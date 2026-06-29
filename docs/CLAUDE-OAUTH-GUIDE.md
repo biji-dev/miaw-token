@@ -200,20 +200,26 @@ Start Miaw Token:
 npm run dev
 ```
 
-Then call the Anthropic-compatible endpoint:
+Then call the Anthropic-compatible endpoint for each current Anthropic model alias:
 
 ```bash
-curl http://127.0.0.1:3000/v1/messages \
-  -H "Authorization: Bearer dev-local-key" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "model": "anthropic/claude-sonnet-4-5",
-    "max_tokens": 32,
-    "system": "Reply with exactly: miaw oauth ok",
-    "messages": [
-      { "role": "user", "content": "Integration test." }
-    ]
-  }'
+for model in \
+  anthropic/claude-fable-5 \
+  anthropic/claude-opus-4-8 \
+  anthropic/claude-sonnet-4-6 \
+  anthropic/claude-haiku-4-5; do
+  curl http://127.0.0.1:3000/v1/messages \
+    -H "Authorization: Bearer dev-local-key" \
+    -H "Content-Type: application/json" \
+    -d "{
+      \"model\": \"$model\",
+      \"max_tokens\": 32,
+      \"system\": \"Reply with exactly: miaw oauth ok\",
+      \"messages\": [
+        { \"role\": \"user\", \"content\": \"Integration test.\" }
+      ]
+    }"
+done
 ```
 
 Expected result:
