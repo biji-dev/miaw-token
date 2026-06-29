@@ -65,9 +65,20 @@ export interface AnthropicMessageRequest {
     role: 'user' | 'assistant';
     content: string;
   }>;
-  system?: string;
+  system?: AnthropicSystemPrompt;
   stream?: boolean;
 }
+
+export interface AnthropicSystemTextBlock {
+  type: 'text';
+  text: string;
+  cache_control?: {
+    type: 'ephemeral';
+    ttl?: string;
+  };
+}
+
+export type AnthropicSystemPrompt = string | AnthropicSystemTextBlock[];
 
 export interface AnthropicMessageResponse {
   id: string;
@@ -115,7 +126,7 @@ export interface ProviderChatCompletionRequest extends ProviderRequestBase {
 
 export interface ProviderAnthropicMessageRequest extends ProviderRequestBase {
   messages: AnthropicMessageRequest['messages'];
-  system?: string;
+  system?: AnthropicSystemPrompt;
   maxTokens: number;
 }
 
@@ -145,12 +156,12 @@ export interface ModelDefinition {
 
 export interface ProviderCredential {
   provider: ProviderId;
-  type: 'api-key' | 'experimental-personal-token';
+  type: 'api-key' | 'experimental-personal-token' | 'oauth';
   value: string;
 }
 
 export interface CredentialStore {
-  getCredential(provider: ProviderId): ProviderCredential | undefined;
+  getCredential(provider: ProviderId): ProviderCredential | undefined | Promise<ProviderCredential | undefined>;
 }
 
 export interface GatewayAuthenticator {

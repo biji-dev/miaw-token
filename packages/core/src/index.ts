@@ -12,6 +12,12 @@ export {
   ExperimentalPersonalTokenStore,
   EncryptedSqliteCredentialStore
 } from './credentials.js';
+export type {
+  ClaudeCodeCredentialPayload,
+  ClaudeCodeCredentialSource,
+  ClaudeCodeOAuthCredentials,
+  EnvCredentialStoreOptions
+} from './credentials.js';
 export { StaticModelRegistry, createDefaultModelRegistry } from './models.js';
 export { AnthropicProvider, OpenAIProvider, createDefaultProviders } from './providers.js';
 export type {

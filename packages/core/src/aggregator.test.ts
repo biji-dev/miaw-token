@@ -203,18 +203,28 @@ describe('Aggregator', () => {
     ).rejects.toBeInstanceOf(ModelNotFoundError);
   });
 
-  it('loads provider credentials from environment variables', () => {
-    const store = new EnvCredentialStore({
-      OPENAI_API_KEY: 'sk-openai',
-      ANTHROPIC_API_KEY: 'sk-anthropic'
-    });
+  it('loads provider credentials from environment variables', async () => {
+    const store = new EnvCredentialStore(
+      {
+        OPENAI_API_KEY: 'sk-openai',
+        ANTHROPIC_API_KEY: 'sk-anthropic'
+      },
+      {
+        claudeCodeCredentialSource: {
+          async read() {
+            return undefined;
+          },
+          async write() {}
+        }
+      }
+    );
 
     expect(store.getCredential('openai')).toEqual({
       provider: 'openai',
       type: 'api-key',
       value: 'sk-openai'
     });
-    expect(store.getCredential('anthropic')).toEqual({
+    await expect(Promise.resolve(store.getCredential('anthropic'))).resolves.toEqual({
       provider: 'anthropic',
       type: 'api-key',
       value: 'sk-anthropic'
