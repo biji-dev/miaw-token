@@ -1,0 +1,102 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+> Note: a different `CLAUDE.md` exists at the parent path `../CLAUDE.md` and documents an unrelated WhatsApp automation project. It does **not** apply here. This repository (`miaw-token`) is a self-hosted AI endpoint aggregator and is independent of that one.
+
+## Project Overview
+
+**Miaw Token** is a local-first AI endpoint aggregator. It exposes **OpenAI-compatible** and **Anthropic-compatible** HTTP endpoints in front of upstream provider APIs, and also ships an embeddable Node.js library that wraps the same routing core.
+
+The MVP targets official provider API keys, **Claude OAuth** for local Anthropic routing (single-user/local only — not for hosted multi-tenant SaaS), and Zed-compatible endpoint shapes. Credential ownership is explicit and pluggable.
+
+## Commands
+
+This is an npm **workspaces** monorepo (`packages/*`). Run all commands from the repo root unless noted. Node `>=20`.
+
+```bash
+npm install               # install all workspaces
+npm run build             # tsc -b across core → client → server (project references)
+npm run typecheck         # type-check only, no emit
+npm run clean             # remove dist/ and coverage/
+
+npm test                  # vitest run (all packages)
+npm run test:watch        # vitest watch mode
+
+npm run dev               # run the server via tsx (no build needed)
+npm start                 # run the compiled server (requires npm run build first)
+```
+
+**Run a single test file or test:**
+```bash
+npx vitest run packages/core/src/aggregator.test.ts        # one file
+npx vitest run -t "resolves anthropic"                      # by test name
+npx vitest packages/server/src/server.test.ts              # watch one file
+```
+
+Tests are colocated with source as `*.test.ts` (vitest `include: packages/**/*.test.ts`). Vitest aliases `@miaw-token/core` directly to `packages/core/src/index.ts`, so tests run against TypeScript source without a build step.
+
+## Architecture
+
+Three packages, with a single dependency direction: **server** and **client** both depend on **core**.
+
+### `@miaw-token/core` — the routing engine
+The only package with real logic. Everything flows through one class.
+
+- **`Aggregator`** (`aggregator.ts`) — the orchestrator. Each public method (`createChatCompletion`, `streamChatCompletion`, `createResponse`, `createAnthropicMessage`, `streamAnthropicMessage`) follows the same pipeline:
+  1. `assertAuthenticated(authToken)` via the `GatewayAuthenticator`
+  2. `resolveModel(id)` via the `ModelRegistry` → `ModelDefinition`
+  3. `resolveProvider(model.provider)` → `ProviderAdapter`
+  4. fetch the provider credential from the `CredentialStore`
+  5. call the adapter and normalize its `ProviderTextResult` back into the OpenAI/Anthropic response shape.
+
+  All four collaborators (registry, authenticator, providers, credentialStore) are injected via `AggregatorOptions` and fall back to defaults — this is the main extension seam.
+
+- **`models.ts`** — `StaticModelRegistry` + `createDefaultModelRegistry()`. A model has a public `id`, a `provider`, the upstream `providerModel`, and an optional `target` alias. `resolve()` matches on either `id` or `target`, so e.g. both `coding-fast` and `openai/gpt-5.5` route to the same upstream model. **Adding/renaming models happens here.**
+
+- **`providers.ts`** — `OpenAIProvider` and `AnthropicProvider`, both `fetch`-based `ProviderAdapter`s. Capabilities are optional methods on the adapter (`chatCompletion`, `responses`, `messages`, `stream*`); missing capabilities surface as `UnsupportedOperationError`. The Anthropic adapter branches on `credential.type === 'oauth'`: OAuth requests use `Bearer` auth + Claude Code beta headers + a CLI user-agent, and prepend the `"You are Claude Code…"` system block (`wrapOAuthSystemPrompt`); API-key requests use the plain `x-api-key` path.
+
+- **`credentials.ts`** — `CredentialStore` implementations:
+  - `EnvCredentialStore` (default): reads `OPENAI_API_KEY`; for Anthropic prefers `ANTHROPIC_AUTH_TOKEN` (oauth) → **Claude Code login credentials** → `ANTHROPIC_API_KEY` (api-key). Claude Code creds are read from the macOS Keychain (`security`) on darwin, or `~/.claude/.credentials.json` elsewhere; expired OAuth tokens are auto-refreshed against `console.anthropic.com` and written back.
+  - `EncryptedSqliteCredentialStore`: AES-256-GCM encrypted values in a `sql.js` SQLite file (`open()` factory, async persist on every write).
+  - `ExperimentalPersonalTokenStore`: gated, off by default.
+
+- **`auth.ts`** — `GatewayAuthenticator`s: `LocalApiKeyAuthenticator` (allow-all when no keys configured, otherwise set membership) and `JwtGatewayAuthenticator` (`jose` HS verification).
+
+- **`errors.ts`** — `AggregatorError` base with `code` + `statusCode`; subclasses (`AuthError` 401, `ModelNotFoundError` 404, `ProviderUnavailableError` 503, `UnsupportedOperationError` 400) drive HTTP status mapping in the server.
+
+- **`types.ts`** — all shared interfaces and the public/provider request-response shapes. `index.ts` is the package's public API barrel.
+
+### `@miaw-token/server` — Fastify HTTP gateway
+- **`index.ts`** — `buildServer(options)` returns a `FastifyInstance` wrapping one `Aggregator`. Routes: `GET /healthz`, `GET /v1/models`, `POST /v1/chat/completions`, `POST /v1/responses`, `POST /v1/messages` (Anthropic), and a `501` stub for `/v1/messages/count_tokens`. Bearer tokens are extracted from the `Authorization` header; `stream: true` requests are collected and emitted as SSE (`encodeSse`, with `[DONE]` for OpenAI and named `event:` lines for Anthropic). `setErrorHandler` maps `AggregatorError` → OpenAI-style error JSON. `readServerOptionsFromEnv` maps env → `ServerOptions`.
+- **`env.ts`** — walks up from cwd to find the nearest `.env` and loads it via dotenv.
+- **`cli.ts`** — the `miaw-token-server` bin entry: load env, read `HOST`/`PORT`, `buildServer`, `listen`.
+
+### `@miaw-token/client` — embeddable library
+- **`MiawTokenClient`** (`index.ts`) — thin wrapper that constructs an in-process `Aggregator` and exposes `chatCompletions.create`, injecting the configured `gatewayApiKey` as the auth token. No HTTP — calls the core directly.
+
+## Conventions
+
+- **ESM throughout** (`"type": "module"`, `module: NodeNext`). Relative imports **must** use explicit `.js` extensions even in `.ts` source (e.g. `import { Aggregator } from './aggregator.js'`).
+- **Adding a new model** → edit `createDefaultModelRegistry()` in `core/src/models.ts`.
+- **Adding a new provider** → implement `ProviderAdapter` in `core/src/providers.ts`, register it in `createDefaultProviders()`, and export from `core/src/index.ts`. Implement only the capability methods it supports.
+- **Adding a public core symbol** → export it (and its types) from `core/src/index.ts`, or server/client can't import it.
+- **Errors that should reach clients** → throw an `AggregatorError` subclass so the server maps the right HTTP status.
+
+## Environment Variables (server)
+
+```bash
+PORT=3000
+HOST=127.0.0.1
+AGGREGATOR_API_KEYS=dev-local-key      # CSV of accepted gateway keys; empty = allow all
+OPENAI_API_KEY=
+ANTHROPIC_AUTH_TOKEN=                   # Claude OAuth bearer (preferred for Anthropic)
+ANTHROPIC_API_KEY=                      # fallback if no OAuth
+ENABLE_EXPERIMENTAL_PERSONAL_TOKENS=false
+```
+
+## Further Docs
+
+- `docs/setup-and-testing.md` — full setup + manual testing walkthrough
+- `docs/CLAUDE-OAUTH-GUIDE.md` — Claude OAuth token extraction/setup
+- `docs/requirements.md`, `docs/research.md` — design background
