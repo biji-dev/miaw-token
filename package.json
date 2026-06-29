@@ -1,0 +1,28 @@
+{
+  "name": "miaw-token",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Self-hosted OpenAI and Anthropic compatible AI endpoint aggregator.",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "workspaces": [
+    "packages/*"
+  ],
+  "scripts": {
+    "build": "tsc -b packages/core packages/client packages/server",
+    "clean": "rm -rf packages/*/dist coverage",
+    "dev": "npm --workspace @miaw-token/server run dev",
+    "start": "npm --workspace @miaw-token/server start",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "tsc -b packages/core packages/client packages/server --pretty false"
+  },
+  "devDependencies": {
+    "@types/node": "^20.14.15",
+    "tsx": "^4.16.2",
+    "typescript": "^5.5.4",
+    "vitest": "^4.1.9"
+  }
+}
