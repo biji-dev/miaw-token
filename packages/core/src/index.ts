@@ -16,7 +16,8 @@ export type {
   ClaudeCodeCredentialPayload,
   ClaudeCodeCredentialSource,
   ClaudeCodeOAuthCredentials,
-  EnvCredentialStoreOptions
+  EnvCredentialStoreOptions,
+  OpenAIWorkloadIdentityTokenRequest
 } from './credentials.js';
 export { StaticModelRegistry, createDefaultModelRegistry } from './models.js';
 export { AnthropicProvider, OpenAIProvider, createDefaultProviders } from './providers.js';
