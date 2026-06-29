@@ -11,7 +11,7 @@ Minimum for local gateway testing:
 
 For live provider testing:
 
-- OpenAI API credentials through `OPENAI_API_KEY`, or local Codex CLI login for subscription-backed Codex routing.
+- OpenAI API credentials through `OPENAI_API_KEY`, direct ChatGPT subscription sign-in, or local Codex CLI login for fallback subscription-backed routing.
 - Claude/Anthropic credentials. Miaw Token tries OAuth first, then falls back to `ANTHROPIC_API_KEY`.
 
 The current automated tests do not require live provider keys. They use test provider adapters so the routing, auth, response shape, encrypted storage, and SSE behavior can be verified without spending tokens.
@@ -32,20 +32,38 @@ AGGREGATOR_API_KEYS=dev-local-key
 OPENAI_API_KEY=your-openai-api-key
 ANTHROPIC_AUTH_TOKEN=optional-claude-oauth-token
 ANTHROPIC_API_KEY=your-anthropic-api-key
+ENABLE_OPENAI_SUBSCRIPTION_PROVIDER=false
 ENABLE_CODEX_PROVIDER=false
 ENABLE_EXPERIMENTAL_PERSONAL_TOKENS=false
 ```
 
 `AGGREGATOR_API_KEYS` protects this gateway. Apps such as Zed should use one of these values as their API key when calling Miaw Token.
 
-## OpenAI API And Codex Subscription Credentials
+## OpenAI API And Subscription Credentials
 
-Miaw Token has two separate OpenAI-family paths:
+Miaw Token has three separate OpenAI-family paths:
 
 - `OPENAI_API_KEY` routes through the normal OpenAI API provider and uses OpenAI API billing.
-- `ENABLE_CODEX_PROVIDER=true` adds local Codex model aliases that invoke `codex exec` and reuse the local Codex CLI login.
+- `ENABLE_OPENAI_SUBSCRIPTION_PROVIDER=true` adds direct ChatGPT subscription aliases that use a local browser OAuth flow and call the ChatGPT Codex backend.
+- `ENABLE_CODEX_PROVIDER=true` adds fallback local Codex model aliases that invoke `codex exec` and reuse the local Codex CLI login.
 
-For subscription-backed local routing, install Codex and sign in:
+For the direct ChatGPT subscription path:
+
+```bash
+ENABLE_OPENAI_SUBSCRIPTION_PROVIDER=true
+npm run auth:openai-subscription
+```
+
+This adds:
+
+- `coding-fast-direct-subscription`
+- `chatgpt/gpt-5.5`
+
+The auth command saves refresh credentials locally without printing tokens. By default it writes to `~/.miaw-token/openai-subscription.json`. You can override that with `OPENAI_SUBSCRIPTION_CREDENTIALS_PATH`.
+
+For setup details and manual test commands, see [OPENAI-CHATGPT-SUBSCRIPTION-GUIDE.md](OPENAI-CHATGPT-SUBSCRIPTION-GUIDE.md).
+
+For the Codex CLI fallback path, install Codex and sign in:
 
 ```bash
 codex login
@@ -63,7 +81,7 @@ This adds:
 - `coding-fast-subscription`
 - `codex/gpt-5.5`
 
-Miaw Token never reads or exports `~/.codex/auth.json`, `CODEX_ACCESS_TOKEN`, or raw ChatGPT tokens. The Codex provider shells out to the official `codex exec` command and reads only the final response text. This path is local-only, single-user, slower than direct API calls, and not suitable for a hosted public gateway.
+Miaw Token never reads or exports `~/.codex/auth.json`, `CODEX_ACCESS_TOKEN`, raw ChatGPT session cookies, or browser session tokens. The Codex CLI fallback shells out to the official `codex exec` command and reads only the final response text. Subscription paths are local-only, single-user, and not suitable for a hosted public gateway.
 
 For setup details and manual test commands, see [CODEX-SUBSCRIPTION-GUIDE.md](CODEX-SUBSCRIPTION-GUIDE.md).
 
@@ -191,6 +209,36 @@ curl http://127.0.0.1:3000/v1/responses \
 
 This path shells out to `codex exec` and uses the local Codex login. It does not use `OPENAI_API_KEY`.
 
+## Test Direct ChatGPT Subscription Routes
+
+First sign in:
+
+```bash
+npm run auth:openai-subscription
+```
+
+Then set:
+
+```bash
+ENABLE_OPENAI_SUBSCRIPTION_PROVIDER=true
+```
+
+Restart Miaw Token and send a chat completion request:
+
+```bash
+curl http://127.0.0.1:3000/v1/chat/completions \
+  -H "Authorization: Bearer dev-local-key" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "coding-fast-direct-subscription",
+    "messages": [
+      { "role": "user", "content": "Say hello in one short sentence." }
+    ]
+  }'
+```
+
+This path uses local ChatGPT subscription OAuth credentials and the ChatGPT Codex backend. It does not use `OPENAI_API_KEY` or shell out to `codex exec`.
+
 ## Test Anthropic-Compatible Routes
 
 ```bash
@@ -262,6 +310,13 @@ coding-fast-subscription
 codex/gpt-5.5
 ```
 
+If `ENABLE_OPENAI_SUBSCRIPTION_PROVIDER=true`, direct ChatGPT subscription aliases are also available:
+
+```text
+coding-fast-direct-subscription
+chatgpt/gpt-5.5
+```
+
 Anthropic-compatible base URL:
 
 ```text
@@ -283,7 +338,8 @@ anthropic/claude-haiku-4-5
 - Default automated tests do not make live provider calls.
 - Provider streaming adapters are shaped and tested, but full live-provider streaming parity needs another implementation pass.
 - `/v1/messages/count_tokens` returns `501` in this MVP foundation.
-- Codex subscription routing shells out to `codex exec`; it is not a raw OpenAI API replacement and is slower than direct provider calls.
+- Direct ChatGPT subscription routing depends on ChatGPT/Codex backend behavior and is local single-user upstream auth.
+- Codex subscription fallback shells out to `codex exec`; it is not a raw OpenAI API replacement and is slower than direct provider calls.
 - Claude OAuth is local single-user upstream auth; hosted or multi-user deployments should use provider API keys.
 
 ## Good Next Manual Test

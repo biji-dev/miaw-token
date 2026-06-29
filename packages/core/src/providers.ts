@@ -7,6 +7,7 @@ import {
   ProviderTextResult
 } from './types.js';
 import { CodexCliProvider } from './codex-provider.js';
+import { OpenAIChatGPTSubscriptionProvider } from './openai-subscription-provider.js';
 
 const CLAUDE_CODE_SYSTEM_PREFIX = "You are Claude Code, Anthropic's official CLI for Claude.";
 const OAUTH_BETA_HEADERS = 'claude-code-20250219,oauth-2025-04-20';
@@ -133,7 +134,9 @@ export class AnthropicProvider implements ProviderAdapter {
   }
 }
 
-export function createDefaultProviders(options: { enableCodexProvider?: boolean } = {}): Partial<Record<string, ProviderAdapter>> {
+export function createDefaultProviders(
+  options: { enableCodexProvider?: boolean; enableOpenAISubscriptionProvider?: boolean } = {}
+): Partial<Record<string, ProviderAdapter>> {
   const providers: Partial<Record<string, ProviderAdapter>> = {
     openai: new OpenAIProvider(),
     anthropic: new AnthropicProvider()
@@ -141,6 +144,10 @@ export function createDefaultProviders(options: { enableCodexProvider?: boolean 
 
   if (options.enableCodexProvider) {
     providers.codex = new CodexCliProvider();
+  }
+
+  if (options.enableOpenAISubscriptionProvider) {
+    providers['openai-subscription'] = new OpenAIChatGPTSubscriptionProvider();
   }
 
   return providers;

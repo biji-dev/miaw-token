@@ -50,6 +50,28 @@ describe('Aggregator', () => {
     );
   });
 
+  it('adds direct ChatGPT subscription model aliases only when enabled', () => {
+    expect(createDefaultModelRegistry().list()).not.toEqual(
+      expect.arrayContaining([expect.objectContaining({ id: 'chatgpt/gpt-5.5' })])
+    );
+
+    expect(createDefaultModelRegistry({ enableOpenAISubscriptionProvider: true }).list()).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: 'chatgpt/gpt-5.5',
+          provider: 'openai-subscription',
+          providerModel: 'gpt-5.5'
+        }),
+        expect.objectContaining({
+          id: 'coding-fast-direct-subscription',
+          provider: 'openai-subscription',
+          providerModel: 'gpt-5.5',
+          target: 'chatgpt/gpt-5.5'
+        })
+      ])
+    );
+  });
+
   it('requires local gateway API keys before routing requests', async () => {
     const aggregator = new Aggregator({
       registry: createDefaultModelRegistry(),

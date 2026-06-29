@@ -4,6 +4,8 @@ This guide explains how Miaw Token can route OpenAI-compatible requests through 
 
 This is a local, single-user path. Do not expose it as a hosted or multi-user SaaS gateway.
 
+For the faster direct ChatGPT/Codex backend path, see [OPENAI-CHATGPT-SUBSCRIPTION-GUIDE.md](OPENAI-CHATGPT-SUBSCRIPTION-GUIDE.md). Keep this Codex CLI provider enabled as a fallback when you want the official CLI to own auth and request execution.
+
 ## Important Boundary
 
 Miaw Token does not read `~/.codex/auth.json`, OS keyring Codex credentials, `CODEX_ACCESS_TOKEN`, or raw ChatGPT tokens.

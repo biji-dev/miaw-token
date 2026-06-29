@@ -12,6 +12,7 @@
   ],
   "scripts": {
     "build": "tsc -b packages/core packages/client packages/server",
+    "auth:openai-subscription": "npm --workspace @miaw-token/server run auth:openai-subscription",
     "clean": "rm -rf packages/*/dist coverage",
     "dev": "npm --workspace @miaw-token/server run dev",
     "start": "npm --workspace @miaw-token/server start",

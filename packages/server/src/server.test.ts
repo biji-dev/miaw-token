@@ -82,6 +82,30 @@ describe('server compatibility endpoints', () => {
     );
   });
 
+  it('returns direct ChatGPT subscription model aliases only when enabled', async () => {
+    const app = buildServer({
+      gatewayApiKeys: ['local-key'],
+      enableOpenAISubscriptionProvider: true
+    });
+
+    const response = await app.inject({
+      method: 'GET',
+      url: '/v1/models',
+      headers: { authorization: 'Bearer local-key' }
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json().data).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: 'chatgpt/gpt-5.5', owned_by: 'openai-subscription' }),
+        expect.objectContaining({
+          id: 'coding-fast-direct-subscription',
+          owned_by: 'openai-subscription'
+        })
+      ])
+    );
+  });
+
   it('reads ENABLE_CODEX_PROVIDER from environment options', () => {
     expect(
       readServerOptionsFromEnv({
@@ -92,6 +116,20 @@ describe('server compatibility endpoints', () => {
       expect.objectContaining({
         gatewayApiKeys: ['local-key'],
         enableCodexProvider: true
+      })
+    );
+  });
+
+  it('reads ENABLE_OPENAI_SUBSCRIPTION_PROVIDER from environment options', () => {
+    expect(
+      readServerOptionsFromEnv({
+        AGGREGATOR_API_KEYS: 'local-key',
+        ENABLE_OPENAI_SUBSCRIPTION_PROVIDER: 'true'
+      })
+    ).toEqual(
+      expect.objectContaining({
+        gatewayApiKeys: ['local-key'],
+        enableOpenAISubscriptionProvider: true
       })
     );
   });

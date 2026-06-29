@@ -2,7 +2,7 @@
 
 Miaw Token is a local-first AI endpoint aggregator. It exposes OpenAI-compatible and Anthropic-compatible HTTP endpoints while also providing a Node.js library API for apps that want to embed routing directly.
 
-The MVP focuses on official provider API keys, local Codex subscription routing, Claude OAuth for local Anthropic routing, Zed-compatible endpoint shapes, streaming-compatible service boundaries, and explicit credential ownership. Subscription-backed credential paths are intended for local single-user use and are not recommended for hosted third-party SaaS deployments.
+The MVP focuses on official provider API keys, direct local ChatGPT subscription routing, local Codex CLI subscription fallback, Claude OAuth for local Anthropic routing, Zed-compatible endpoint shapes, streaming-compatible service boundaries, and explicit credential ownership. Subscription-backed credential paths are intended for local single-user use and are not recommended for hosted third-party SaaS deployments.
 
 ## Packages
 
@@ -20,7 +20,7 @@ npm test
 npm run dev
 ```
 
-Default local auth accepts keys from `AGGREGATOR_API_KEYS`. Provider keys can be supplied through `OPENAI_API_KEY` and `ANTHROPIC_API_KEY`; OpenAI subscription usage can be routed through the local Codex CLI with `ENABLE_CODEX_PROVIDER=true`, and Anthropic supports Claude OAuth via `ANTHROPIC_AUTH_TOKEN` or Claude Code login credentials.
+Default local auth accepts keys from `AGGREGATOR_API_KEYS`. Provider keys can be supplied through `OPENAI_API_KEY` and `ANTHROPIC_API_KEY`; OpenAI subscription usage can be routed directly through ChatGPT/Codex OAuth with `ENABLE_OPENAI_SUBSCRIPTION_PROVIDER=true`, or through the local Codex CLI fallback with `ENABLE_CODEX_PROVIDER=true`. Anthropic supports Claude OAuth via `ANTHROPIC_AUTH_TOKEN` or Claude Code login credentials.
 
 For the full setup and manual testing walkthrough, see [docs/setup-and-testing.md](docs/setup-and-testing.md).
 
@@ -30,6 +30,7 @@ For the full setup and manual testing walkthrough, see [docs/setup-and-testing.m
 - Anthropic-compatible `POST /v1/messages`.
 - Local gateway API-key auth, plus a pluggable JWT authenticator built on `jose`.
 - Official OpenAI and Anthropic API-key provider adapters.
+- Optional direct ChatGPT subscription provider using local OAuth credentials.
 - Optional local Codex CLI provider for ChatGPT/Codex subscription-backed requests.
 - Claude OAuth-first Anthropic credentials with API-key fallback.
 - Environment credential loading and encrypted SQLite credential storage through `EncryptedSqliteCredentialStore`.

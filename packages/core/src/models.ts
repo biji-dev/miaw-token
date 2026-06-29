@@ -16,7 +16,9 @@ export class StaticModelRegistry implements ModelRegistry {
   }
 }
 
-export function createDefaultModelRegistry(options: { enableCodexProvider?: boolean } = {}): ModelRegistry {
+export function createDefaultModelRegistry(
+  options: { enableCodexProvider?: boolean; enableOpenAISubscriptionProvider?: boolean } = {}
+): ModelRegistry {
   const models: ModelDefinition[] = [
     {
       id: 'coding-fast',
@@ -71,6 +73,24 @@ export function createDefaultModelRegistry(options: { enableCodexProvider?: bool
         provider: 'codex',
         providerModel: 'gpt-5.5',
         displayName: 'GPT 5.5 via Codex'
+      }
+    );
+  }
+
+  if (options.enableOpenAISubscriptionProvider) {
+    models.push(
+      {
+        id: 'coding-fast-direct-subscription',
+        provider: 'openai-subscription',
+        providerModel: 'gpt-5.5',
+        target: 'chatgpt/gpt-5.5',
+        displayName: 'Coding Fast Direct Subscription'
+      },
+      {
+        id: 'chatgpt/gpt-5.5',
+        provider: 'openai-subscription',
+        providerModel: 'gpt-5.5',
+        displayName: 'GPT 5.5 via ChatGPT Subscription'
       }
     );
   }

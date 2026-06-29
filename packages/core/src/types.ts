@@ -158,6 +158,10 @@ export interface ProviderCredential {
   provider: ProviderId;
   type: 'api-key' | 'experimental-personal-token' | 'oauth';
   value: string;
+  metadata?: {
+    accountId?: string;
+    email?: string;
+  };
 }
 
 export interface CredentialStore {
@@ -176,6 +180,7 @@ export interface AggregatorOptions {
   credentialStore?: CredentialStore;
   enableExperimentalPersonalTokens?: boolean;
   enableCodexProvider?: boolean;
+  enableOpenAISubscriptionProvider?: boolean;
 }
 
 export interface AuthenticatedRequest<TBody> {

@@ -30,11 +30,18 @@ export class Aggregator {
   constructor(options: AggregatorOptions = {}) {
     this.registry = Array.isArray(options.registry)
       ? new StaticModelRegistry(options.registry)
-      : (options.registry ?? createDefaultModelRegistry({ enableCodexProvider: options.enableCodexProvider }));
+      : (options.registry ??
+        createDefaultModelRegistry({
+          enableCodexProvider: options.enableCodexProvider,
+          enableOpenAISubscriptionProvider: options.enableOpenAISubscriptionProvider
+        }));
     this.gatewayAuthenticator =
       options.gatewayAuthenticator ?? new LocalApiKeyAuthenticator(options.gatewayApiKeys);
     this.providers = {
-      ...createDefaultProviders({ enableCodexProvider: options.enableCodexProvider }),
+      ...createDefaultProviders({
+        enableCodexProvider: options.enableCodexProvider,
+        enableOpenAISubscriptionProvider: options.enableOpenAISubscriptionProvider
+      }),
       ...options.providers
     };
     this.credentialStore = options.credentialStore ?? new EnvCredentialStore();
