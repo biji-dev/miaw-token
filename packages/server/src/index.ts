@@ -92,7 +92,8 @@ export function buildServer(options: ServerOptions = {}): FastifyInstance {
 export function readServerOptionsFromEnv(env: NodeJS.ProcessEnv = process.env): ServerOptions {
   return {
     gatewayApiKeys: splitCsv(env.AGGREGATOR_API_KEYS),
-    enableExperimentalPersonalTokens: env.ENABLE_EXPERIMENTAL_PERSONAL_TOKENS === 'true'
+    enableExperimentalPersonalTokens: env.ENABLE_EXPERIMENTAL_PERSONAL_TOKENS === 'true',
+    enableCodexProvider: env.ENABLE_CODEX_PROVIDER === 'true'
   };
 }
 

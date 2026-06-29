@@ -6,6 +6,7 @@ import {
   ProviderCredential,
   ProviderTextResult
 } from './types.js';
+import { CodexCliProvider } from './codex-provider.js';
 
 const CLAUDE_CODE_SYSTEM_PREFIX = "You are Claude Code, Anthropic's official CLI for Claude.";
 const OAUTH_BETA_HEADERS = 'claude-code-20250219,oauth-2025-04-20';
@@ -132,11 +133,17 @@ export class AnthropicProvider implements ProviderAdapter {
   }
 }
 
-export function createDefaultProviders(): Partial<Record<string, ProviderAdapter>> {
-  return {
+export function createDefaultProviders(options: { enableCodexProvider?: boolean } = {}): Partial<Record<string, ProviderAdapter>> {
+  const providers: Partial<Record<string, ProviderAdapter>> = {
     openai: new OpenAIProvider(),
     anthropic: new AnthropicProvider()
   };
+
+  if (options.enableCodexProvider) {
+    providers.codex = new CodexCliProvider();
+  }
+
+  return providers;
 }
 
 function extractResponsesOutputText(output: Array<{ content?: Array<{ type?: string; text?: string }> }> = []): string {

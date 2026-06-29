@@ -16,9 +16,14 @@ export type {
   ClaudeCodeCredentialPayload,
   ClaudeCodeCredentialSource,
   ClaudeCodeOAuthCredentials,
-  EnvCredentialStoreOptions,
-  OpenAIWorkloadIdentityTokenRequest
+  EnvCredentialStoreOptions
 } from './credentials.js';
+export {
+  CodexCliProvider,
+  formatCodexChatPrompt,
+  formatCodexResponsePrompt
+} from './codex-provider.js';
+export type { CodexCommandRequest, CodexCommandRunner, CodexCliProviderOptions } from './codex-provider.js';
 export { StaticModelRegistry, createDefaultModelRegistry } from './models.js';
 export { AnthropicProvider, OpenAIProvider, createDefaultProviders } from './providers.js';
 export type {

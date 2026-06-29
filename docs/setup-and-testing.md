@@ -11,7 +11,7 @@ Minimum for local gateway testing:
 
 For live provider testing:
 
-- OpenAI credentials. Miaw Token tries `OPENAI_ACCESS_TOKEN`, then OpenAI Workload Identity Federation, then falls back to `OPENAI_API_KEY`.
+- OpenAI API credentials through `OPENAI_API_KEY`, or local Codex CLI login for subscription-backed Codex routing.
 - Claude/Anthropic credentials. Miaw Token tries OAuth first, then falls back to `ANTHROPIC_API_KEY`.
 
 The current automated tests do not require live provider keys. They use test provider adapters so the routing, auth, response shape, encrypted storage, and SSE behavior can be verified without spending tokens.
@@ -29,42 +29,43 @@ Edit `.env`:
 PORT=3000
 HOST=127.0.0.1
 AGGREGATOR_API_KEYS=dev-local-key
-OPENAI_ACCESS_TOKEN=optional-openai-access-token
-OPENAI_WORKLOAD_IDENTITY_SUBJECT_TOKEN=optional-external-oidc-jwt
-OPENAI_WORKLOAD_IDENTITY_PROVIDER_ID=optional-openai-wif-provider-id
-OPENAI_WORKLOAD_IDENTITY_SERVICE_ACCOUNT_ID=optional-openai-service-account-id
-OPENAI_WORKLOAD_IDENTITY_SUBJECT_TOKEN_TYPE=
 OPENAI_API_KEY=your-openai-api-key
 ANTHROPIC_AUTH_TOKEN=optional-claude-oauth-token
 ANTHROPIC_API_KEY=your-anthropic-api-key
+ENABLE_CODEX_PROVIDER=false
 ENABLE_EXPERIMENTAL_PERSONAL_TOKENS=false
 ```
 
 `AGGREGATOR_API_KEYS` protects this gateway. Apps such as Zed should use one of these values as their API key when calling Miaw Token.
 
-## OpenAI OAuth And Workload Identity Credentials
+## OpenAI API And Codex Subscription Credentials
 
-OpenAI-compatible requests use bearer credentials. Miaw Token resolves OpenAI credentials in this order:
+Miaw Token has two separate OpenAI-family paths:
 
-1. `OPENAI_ACCESS_TOKEN`
-2. Workload Identity Federation token exchange
-3. `OPENAI_API_KEY`
+- `OPENAI_API_KEY` routes through the normal OpenAI API provider and uses OpenAI API billing.
+- `ENABLE_CODEX_PROVIDER=true` adds local Codex model aliases that invoke `codex exec` and reuse the local Codex CLI login.
 
-For Workload Identity Federation, configure a trusted provider and service account mapping in OpenAI, then set:
+For subscription-backed local routing, install Codex and sign in:
 
 ```bash
-OPENAI_WORKLOAD_IDENTITY_SUBJECT_TOKEN=...
-OPENAI_WORKLOAD_IDENTITY_PROVIDER_ID=...
-OPENAI_WORKLOAD_IDENTITY_SERVICE_ACCOUNT_ID=...
+codex login
+codex login status
 ```
 
-`OPENAI_WORKLOAD_IDENTITY_SUBJECT_TOKEN_TYPE` is optional and defaults to `urn:ietf:params:oauth:token-type:jwt`.
+Then set:
 
-Miaw Token exchanges those values at OpenAI's token endpoint, caches the short-lived access token in memory, and re-exchanges within 60 seconds of expiry. If exchange fails, it falls back to `OPENAI_API_KEY` when configured.
+```bash
+ENABLE_CODEX_PROVIDER=true
+```
 
-Miaw Token does not read Codex or ChatGPT auth caches for OpenAI provider calls. OpenAI documents Codex access tokens for Codex local workflows, while general OpenAI API calls should use Platform API keys or Workload Identity Federation access tokens.
+This adds:
 
-For setup details and manual test commands, see [OPENAI-OAUTH-GUIDE.md](OPENAI-OAUTH-GUIDE.md).
+- `coding-fast-subscription`
+- `codex/gpt-5.5`
+
+Miaw Token never reads or exports `~/.codex/auth.json`, `CODEX_ACCESS_TOKEN`, or raw ChatGPT tokens. The Codex provider shells out to the official `codex exec` command and reads only the final response text. This path is local-only, single-user, slower than direct API calls, and not suitable for a hosted public gateway.
+
+For setup details and manual test commands, see [CODEX-SUBSCRIPTION-GUIDE.md](CODEX-SUBSCRIPTION-GUIDE.md).
 
 ## Claude OAuth Credentials
 
@@ -100,7 +101,7 @@ npm audit --audit-level=high
 
 Expected result for the current baseline:
 
-- 27 tests pass.
+- The test suite passes.
 - TypeScript build succeeds.
 - Typecheck succeeds.
 - Audit reports `found 0 vulnerabilities`.
@@ -161,6 +162,34 @@ curl http://127.0.0.1:3000/v1/responses \
     "input": "Say hello in one short sentence."
   }'
 ```
+
+## Test Codex Subscription Routes
+
+First confirm the local Codex CLI is signed in:
+
+```bash
+codex login status
+```
+
+Then set:
+
+```bash
+ENABLE_CODEX_PROVIDER=true
+```
+
+Restart Miaw Token and send a Responses-style request:
+
+```bash
+curl http://127.0.0.1:3000/v1/responses \
+  -H "Authorization: Bearer dev-local-key" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "codex/gpt-5.5",
+    "input": "Reply with exactly: miaw codex ok"
+  }'
+```
+
+This path shells out to `codex exec` and uses the local Codex login. It does not use `OPENAI_API_KEY`.
 
 ## Test Anthropic-Compatible Routes
 
@@ -226,6 +255,13 @@ Recommended model ID for the current default alias:
 coding-fast
 ```
 
+If `ENABLE_CODEX_PROVIDER=true`, subscription-backed Codex aliases are also available:
+
+```text
+coding-fast-subscription
+codex/gpt-5.5
+```
+
 Anthropic-compatible base URL:
 
 ```text
@@ -247,7 +283,7 @@ anthropic/claude-haiku-4-5
 - Default automated tests do not make live provider calls.
 - Provider streaming adapters are shaped and tested, but full live-provider streaming parity needs another implementation pass.
 - `/v1/messages/count_tokens` returns `501` in this MVP foundation.
-- OpenAI OAuth support uses official access-token bearer credentials or Workload Identity Federation, not Codex or ChatGPT auth cache tokens.
+- Codex subscription routing shells out to `codex exec`; it is not a raw OpenAI API replacement and is slower than direct provider calls.
 - Claude OAuth is local single-user upstream auth; hosted or multi-user deployments should use provider API keys.
 
 ## Good Next Manual Test

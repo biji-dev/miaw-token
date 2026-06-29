@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildServer } from './index.js';
+import { buildServer, readServerOptionsFromEnv } from './index.js';
 
 const latestOpenAIModelIds = ['coding-fast', 'openai/gpt-5.5'];
 const latestAnthropicModelIds = [
@@ -57,6 +57,41 @@ describe('server compatibility endpoints', () => {
         data: expect.arrayContaining(
           latestModelIds.map((id) => expect.objectContaining({ id, object: 'model' }))
         )
+      })
+    );
+  });
+
+  it('returns Codex subscription model aliases only when enabled', async () => {
+    const app = buildServer({
+      gatewayApiKeys: ['local-key'],
+      enableCodexProvider: true
+    });
+
+    const response = await app.inject({
+      method: 'GET',
+      url: '/v1/models',
+      headers: { authorization: 'Bearer local-key' }
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json().data).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: 'coding-fast-subscription', owned_by: 'codex' }),
+        expect.objectContaining({ id: 'codex/gpt-5.5', owned_by: 'codex' })
+      ])
+    );
+  });
+
+  it('reads ENABLE_CODEX_PROVIDER from environment options', () => {
+    expect(
+      readServerOptionsFromEnv({
+        AGGREGATOR_API_KEYS: 'local-key',
+        ENABLE_CODEX_PROVIDER: 'true'
+      })
+    ).toEqual(
+      expect.objectContaining({
+        gatewayApiKeys: ['local-key'],
+        enableCodexProvider: true
       })
     );
   });

@@ -16,8 +16,8 @@ export class StaticModelRegistry implements ModelRegistry {
   }
 }
 
-export function createDefaultModelRegistry(): ModelRegistry {
-  return new StaticModelRegistry([
+export function createDefaultModelRegistry(options: { enableCodexProvider?: boolean } = {}): ModelRegistry {
+  const models: ModelDefinition[] = [
     {
       id: 'coding-fast',
       provider: 'openai',
@@ -55,5 +55,25 @@ export function createDefaultModelRegistry(): ModelRegistry {
       providerModel: 'claude-haiku-4-5',
       displayName: 'Claude Haiku 4.5'
     }
-  ]);
+  ];
+
+  if (options.enableCodexProvider) {
+    models.push(
+      {
+        id: 'coding-fast-subscription',
+        provider: 'codex',
+        providerModel: 'gpt-5.5',
+        target: 'codex/gpt-5.5',
+        displayName: 'Coding Fast Subscription'
+      },
+      {
+        id: 'codex/gpt-5.5',
+        provider: 'codex',
+        providerModel: 'gpt-5.5',
+        displayName: 'GPT 5.5 via Codex'
+      }
+    );
+  }
+
+  return new StaticModelRegistry(models);
 }

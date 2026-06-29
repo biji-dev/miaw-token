@@ -175,6 +175,7 @@ export interface AggregatorOptions {
   providers?: Partial<Record<ProviderId, ProviderAdapter>>;
   credentialStore?: CredentialStore;
   enableExperimentalPersonalTokens?: boolean;
+  enableCodexProvider?: boolean;
 }
 
 export interface AuthenticatedRequest<TBody> {
