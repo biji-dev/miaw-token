@@ -62,6 +62,8 @@ npm run dev
 
 The server listens on `http://127.0.0.1:3000` by default.
 
+`npm run dev` loads the repo-root `.env` file even though the server runs from the `packages/server` workspace.
+
 Health check:
 
 ```bash

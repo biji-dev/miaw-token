@@ -73,12 +73,19 @@ export class OpenAIProvider implements ProviderAdapter {
       id?: string;
       model?: string;
       output_text?: string;
+      output?: Array<{
+        type?: string;
+        content?: Array<{
+          type?: string;
+          text?: string;
+        }>;
+      }>;
     };
 
     return {
       id: data.id ?? `resp_${crypto.randomUUID()}`,
       model: data.model ?? request.providerModel,
-      content: data.output_text ?? ''
+      content: data.output_text ?? extractResponsesOutputText(data.output)
     };
   }
 }
@@ -135,4 +142,12 @@ export function createDefaultProviders(): Partial<Record<string, ProviderAdapter
     openai: new OpenAIProvider(),
     anthropic: new AnthropicProvider()
   };
+}
+
+function extractResponsesOutputText(output: Array<{ content?: Array<{ type?: string; text?: string }> }> = []): string {
+  return output
+    .flatMap((item) => item.content ?? [])
+    .filter((content) => content.type === 'output_text' && content.text)
+    .map((content) => content.text)
+    .join('');
 }
