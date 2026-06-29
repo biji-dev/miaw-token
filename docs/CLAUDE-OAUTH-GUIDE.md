@@ -1,0 +1,202 @@
+# Claude OAuth Integration Guide
+
+This guide explains how Miaw Token authenticates Anthropic requests with Claude OAuth tokens from Claude Code, while still falling back to normal Anthropic API keys.
+
+Claude OAuth is for local, single-user use. Hosted or multi-user deployments should use `ANTHROPIC_API_KEY`.
+
+## Credential Precedence
+
+Miaw Token resolves Anthropic credentials in this order:
+
+1. `ANTHROPIC_AUTH_TOKEN`
+2. Claude Code credentials from macOS Keychain service `Claude Code-credentials`
+3. Claude Code credentials from `~/.claude/.credentials.json` on non-macOS platforms
+4. `ANTHROPIC_API_KEY`
+
+The implementation lives in:
+
+- [packages/core/src/credentials.ts](../packages/core/src/credentials.ts)
+- [packages/core/src/providers.ts](../packages/core/src/providers.ts)
+- [packages/core/src/types.ts](../packages/core/src/types.ts)
+
+## Setup
+
+The quickest setup is an env var:
+
+```bash
+ANTHROPIC_AUTH_TOKEN=sk-ant-oat01-...
+```
+
+For the recommended local setup, install Claude Code and run:
+
+```bash
+claude auth login
+```
+
+On macOS, Claude Code stores credentials in Keychain. On Linux and Windows, Claude Code stores credentials at `~/.claude/.credentials.json`.
+
+Do not commit `.env`, OAuth tokens, API keys, or Claude Code credential files.
+
+## Token Shapes
+
+Miaw Token recognizes these Anthropic credential types:
+
+| Credential | Env/config source | Miaw Token type | Notes |
+| --- | --- | --- | --- |
+| `sk-ant-oat01-...` | `ANTHROPIC_AUTH_TOKEN` | `oauth` | OAuth bearer token, preferred when present. |
+| Claude Code `claudeAiOauth.accessToken` | Keychain or `~/.claude/.credentials.json` | `oauth` | Refreshed when expired and `refreshToken` exists. |
+| `sk-ant-api03-...` | `ANTHROPIC_API_KEY` | `api-key` | Fallback pay-per-token API key. |
+
+## Required OAuth Request Shape
+
+OAuth requests must use bearer auth and the Claude Code beta/app headers:
+
+```http
+Authorization: Bearer <oauth-token>
+anthropic-version: 2023-06-01
+anthropic-beta: claude-code-20250219,oauth-2025-04-20
+user-agent: claude-cli/2.1.75
+x-app: cli
+content-type: application/json
+accept: application/json
+```
+
+OAuth requests must not send `x-api-key`.
+
+API-key requests keep the normal Anthropic headers:
+
+```http
+x-api-key: <api-key>
+anthropic-version: 2023-06-01
+content-type: application/json
+```
+
+## Required OAuth System Prompt Prefix
+
+For OAuth requests, Miaw Token prepends this text as the first system block:
+
+```text
+You are Claude Code, Anthropic's official CLI for Claude.
+```
+
+If a caller passes a string system prompt:
+
+```json
+"system": "Reply briefly."
+```
+
+Miaw Token sends:
+
+```json
+"system": [
+  {
+    "type": "text",
+    "text": "You are Claude Code, Anthropic's official CLI for Claude."
+  },
+  {
+    "type": "text",
+    "text": "Reply briefly."
+  }
+]
+```
+
+Empty system blocks are omitted. If the prefix is already first, Miaw Token does not duplicate it.
+
+## Refresh Behavior
+
+Claude Code credential payloads look like this:
+
+```json
+{
+  "claudeAiOauth": {
+    "accessToken": "sk-ant-oat01-...",
+    "refreshToken": "sk-ant-ort01-...",
+    "expiresAt": 1735000000000,
+    "scopes": [],
+    "subscriptionType": "max",
+    "rateLimitTier": "..."
+  }
+}
+```
+
+`expiresAt` is milliseconds since epoch. When the access token is expired and a refresh token is available, Miaw Token calls:
+
+```http
+POST https://console.anthropic.com/v1/oauth/token
+content-type: application/x-www-form-urlencoded
+```
+
+With form body:
+
+```text
+grant_type=refresh_token&refresh_token=<refresh-token>
+```
+
+The response uses seconds:
+
+```json
+{
+  "access_token": "sk-ant-oat01-...",
+  "refresh_token": "sk-ant-ort01-...",
+  "expires_in": 28800
+}
+```
+
+Miaw Token computes the new `expiresAt`, updates `accessToken`, persists the rotated `refreshToken`, and writes the payload back to the same source.
+
+## Local Integration Test
+
+Start Miaw Token:
+
+```bash
+npm run dev
+```
+
+Then call the Anthropic-compatible endpoint:
+
+```bash
+curl http://127.0.0.1:3000/v1/messages \
+  -H "Authorization: Bearer dev-local-key" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "anthropic/claude-sonnet-4-5",
+    "max_tokens": 32,
+    "system": "Reply with exactly: miaw oauth ok",
+    "messages": [
+      { "role": "user", "content": "Integration test." }
+    ]
+  }'
+```
+
+Expected result:
+
+- HTTP 200
+- `content[0].text` is `miaw oauth ok`
+- `model` is an Anthropic Claude model ID
+
+## Automated Coverage
+
+OAuth behavior is covered by unit tests:
+
+- [packages/core/src/credentials.test.ts](../packages/core/src/credentials.test.ts)
+- [packages/core/src/providers.test.ts](../packages/core/src/providers.test.ts)
+- [packages/core/src/aggregator.test.ts](../packages/core/src/aggregator.test.ts)
+
+Run:
+
+```bash
+npm test
+npm run typecheck
+npm run build
+```
+
+## Common Failures
+
+| Symptom | Likely cause | Fix |
+| --- | --- | --- |
+| `401 OAuth authentication is currently not supported` | Missing one of the two `anthropic-beta` flags. | Use the OAuth header set from this guide. |
+| Generic `400 Error` | OAuth system prompt prefix missing or not first. | Let `AnthropicProvider` wrap the system prompt. |
+| `401 authentication_error` | Token expired, revoked, or refresh failed. | Run `claude auth login` again or replace `ANTHROPIC_AUTH_TOKEN`. |
+| `403 permission_denied` | Account lacks subscription or model access. | Check Claude account and model availability. |
+| `429` with subscription or daily/monthly limit language | Claude Pro/Max quota exhausted. | Wait for quota reset or use `ANTHROPIC_API_KEY`. |
+

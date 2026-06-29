@@ -14,15 +14,15 @@ The assumption is partly true. Existing gateways already aggregate providers and
 
 ## Implication For This Project
 
-Miaw Token should not position personal OAuth tokens as the main production path. The durable product value is:
+Miaw Token should not position personal OAuth tokens as the hosted production path. The durable product value is:
 
 - a self-hosted gateway with OpenAI and Anthropic compatibility,
 - explicit local credential ownership,
 - a library API for embedding,
 - gateway-side OAuth/OIDC/JWT support for clients,
 - official provider API-key support,
-- experimental personal-token interfaces behind feature flags for local research only.
+- Claude OAuth support for local single-user Anthropic routing.
 
 ## Recommended MVP
 
-Build the compatibility and routing layer first. Treat OAuth as inbound auth to Miaw Token, not as the default upstream provider auth strategy. Keep experimental personal token adapters typed but disabled, with clear warnings in documentation and configuration.
+Build the compatibility and routing layer first. Use provider API keys for hosted or multi-user deployments. Keep Claude OAuth available for local single-user Anthropic routing with clear warnings in documentation and configuration.
