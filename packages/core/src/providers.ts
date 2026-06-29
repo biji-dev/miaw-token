@@ -26,10 +26,7 @@ export class OpenAIProvider implements ProviderAdapter {
   async chatCompletion(request: ProviderChatCompletionRequest): Promise<ProviderTextResult> {
     const response = await fetch(`${this.baseUrl}/chat/completions`, {
       method: 'POST',
-      headers: {
-        authorization: `Bearer ${request.credential?.value ?? ''}`,
-        'content-type': 'application/json'
-      },
+      headers: createOpenAIHeaders(request.credential),
       body: JSON.stringify({
         model: request.providerModel,
         messages: request.messages,
@@ -58,10 +55,7 @@ export class OpenAIProvider implements ProviderAdapter {
   async responses(request: ProviderResponseRequest): Promise<ProviderTextResult> {
     const response = await fetch(`${this.baseUrl}/responses`, {
       method: 'POST',
-      headers: {
-        authorization: `Bearer ${request.credential?.value ?? ''}`,
-        'content-type': 'application/json'
-      },
+      headers: createOpenAIHeaders(request.credential),
       body: JSON.stringify({
         model: request.providerModel,
         input: request.input,
@@ -151,6 +145,13 @@ function extractResponsesOutputText(output: Array<{ content?: Array<{ type?: str
     .filter((content) => content.type === 'output_text' && content.text)
     .map((content) => content.text)
     .join('');
+}
+
+function createOpenAIHeaders(credential: ProviderCredential | undefined): Record<string, string> {
+  return {
+    authorization: `Bearer ${credential?.value ?? ''}`,
+    'content-type': 'application/json'
+  };
 }
 
 function createAnthropicHeaders(credential: ProviderCredential | undefined): Record<string, string> {

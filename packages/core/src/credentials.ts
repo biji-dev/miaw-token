@@ -11,6 +11,10 @@ type EnvLike = Record<string, string | undefined>;
 const execFileAsync = promisify(execFile);
 const CLAUDE_CODE_KEYCHAIN_SERVICE = 'Claude Code-credentials';
 const CLAUDE_CODE_CREDENTIALS_PATH = join('.claude', '.credentials.json');
+const OPENAI_WORKLOAD_IDENTITY_TOKEN_EXCHANGE_URL = 'https://auth.openai.com/oauth/token';
+const OPENAI_WORKLOAD_IDENTITY_GRANT_TYPE = 'urn:ietf:params:oauth:grant-type:token-exchange';
+const OPENAI_WORKLOAD_IDENTITY_DEFAULT_SUBJECT_TOKEN_TYPE = 'urn:ietf:params:oauth:token-type:jwt';
+const OPENAI_TOKEN_REFRESH_SKEW_MS = 60_000;
 
 export interface ClaudeCodeOAuthCredentials {
   accessToken?: string;
@@ -39,9 +43,26 @@ interface ClaudeOAuthRefreshResponse {
 
 type FetchTokenResult = ClaudeOAuthRefreshResponse | Response | undefined | null;
 
+export interface OpenAIWorkloadIdentityTokenRequest {
+  subjectToken: string;
+  subjectTokenType: string;
+  identityProviderId: string;
+  serviceAccountId: string;
+}
+
+interface OpenAIWorkloadIdentityTokenResponse {
+  access_token: string;
+  token_type?: string;
+  expires_in: number;
+  scope?: string;
+}
+
+type OpenAIFetchTokenResult = OpenAIWorkloadIdentityTokenResponse | Response | undefined | null;
+
 export interface EnvCredentialStoreOptions {
   claudeCodeCredentialSource?: ClaudeCodeCredentialSource;
   fetchToken?: (refreshToken: string) => Promise<FetchTokenResult>;
+  fetchOpenAIToken?: (request: OpenAIWorkloadIdentityTokenRequest) => Promise<OpenAIFetchTokenResult>;
   now?: () => number;
   platform?: NodeJS.Platform;
   homeDir?: string;
@@ -51,7 +72,12 @@ export class EnvCredentialStore implements CredentialStore {
   private readonly env: EnvLike;
   private readonly claudeCodeCredentialSource: ClaudeCodeCredentialSource;
   private readonly fetchToken: (refreshToken: string) => Promise<FetchTokenResult>;
+  private readonly fetchOpenAIToken: (request: OpenAIWorkloadIdentityTokenRequest) => Promise<OpenAIFetchTokenResult>;
   private readonly now: () => number;
+  private openAITokenCache?: {
+    accessToken: string;
+    expiresAt: number;
+  };
 
   constructor(env: EnvLike = process.env, options: EnvCredentialStoreOptions = {}) {
     this.env = env;
@@ -62,16 +88,13 @@ export class EnvCredentialStore implements CredentialStore {
         homeDir: options.homeDir ?? homedir()
       });
     this.fetchToken = options.fetchToken ?? defaultFetchToken;
+    this.fetchOpenAIToken = options.fetchOpenAIToken ?? defaultFetchOpenAIToken;
     this.now = options.now ?? Date.now;
   }
 
   getCredential(provider: ProviderId): ProviderCredential | undefined | Promise<ProviderCredential | undefined> {
-    if (provider === 'openai' && this.env.OPENAI_API_KEY) {
-      return {
-        provider,
-        type: 'api-key',
-        value: this.env.OPENAI_API_KEY
-      };
+    if (provider === 'openai') {
+      return this.getOpenAICredential(provider);
     }
 
     if (provider === 'anthropic') {
@@ -79,6 +102,81 @@ export class EnvCredentialStore implements CredentialStore {
     }
 
     return undefined;
+  }
+
+  private async getOpenAICredential(provider: ProviderId): Promise<ProviderCredential | undefined> {
+    if (this.env.OPENAI_ACCESS_TOKEN) {
+      return {
+        provider,
+        type: 'oauth',
+        value: this.env.OPENAI_ACCESS_TOKEN
+      };
+    }
+
+    const workloadIdentityCredential = await this.getOpenAIWorkloadIdentityCredential(provider);
+    if (workloadIdentityCredential) {
+      return workloadIdentityCredential;
+    }
+
+    if (this.env.OPENAI_API_KEY) {
+      return {
+        provider,
+        type: 'api-key',
+        value: this.env.OPENAI_API_KEY
+      };
+    }
+
+    return undefined;
+  }
+
+  private async getOpenAIWorkloadIdentityCredential(provider: ProviderId): Promise<ProviderCredential | undefined> {
+    const request = this.createOpenAIWorkloadIdentityRequest();
+    if (!request) {
+      return undefined;
+    }
+
+    if (this.openAITokenCache && this.now() < this.openAITokenCache.expiresAt - OPENAI_TOKEN_REFRESH_SKEW_MS) {
+      return {
+        provider,
+        type: 'oauth',
+        value: this.openAITokenCache.accessToken
+      };
+    }
+
+    const exchanged = await parseOpenAIWorkloadIdentityTokenResponse(await this.fetchOpenAIToken(request));
+    if (!exchanged?.access_token || !Number.isFinite(exchanged.expires_in) || exchanged.expires_in <= 0) {
+      return undefined;
+    }
+
+    this.openAITokenCache = {
+      accessToken: exchanged.access_token,
+      expiresAt: this.now() + exchanged.expires_in * 1000
+    };
+
+    return {
+      provider,
+      type: 'oauth',
+      value: exchanged.access_token
+    };
+  }
+
+  private createOpenAIWorkloadIdentityRequest(): OpenAIWorkloadIdentityTokenRequest | undefined {
+    const subjectToken = this.env.OPENAI_WORKLOAD_IDENTITY_SUBJECT_TOKEN;
+    const identityProviderId = this.env.OPENAI_WORKLOAD_IDENTITY_PROVIDER_ID;
+    const serviceAccountId = this.env.OPENAI_WORKLOAD_IDENTITY_SERVICE_ACCOUNT_ID;
+
+    if (!subjectToken || !identityProviderId || !serviceAccountId) {
+      return undefined;
+    }
+
+    return {
+      subjectToken,
+      subjectTokenType:
+        this.env.OPENAI_WORKLOAD_IDENTITY_SUBJECT_TOKEN_TYPE ??
+        OPENAI_WORKLOAD_IDENTITY_DEFAULT_SUBJECT_TOKEN_TYPE,
+      identityProviderId,
+      serviceAccountId
+    };
   }
 
   private async getAnthropicCredential(provider: ProviderId): Promise<ProviderCredential | undefined> {
@@ -359,6 +457,25 @@ async function defaultFetchToken(refreshToken: string): Promise<Response | undef
   }
 }
 
+async function defaultFetchOpenAIToken(request: OpenAIWorkloadIdentityTokenRequest): Promise<Response | undefined> {
+  try {
+    return await fetch(OPENAI_WORKLOAD_IDENTITY_TOKEN_EXCHANGE_URL, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        grant_type: OPENAI_WORKLOAD_IDENTITY_GRANT_TYPE,
+        subject_token_type: request.subjectTokenType,
+        subject_token: request.subjectToken,
+        identity_provider_id: request.identityProviderId,
+        service_account_id: request.serviceAccountId
+      }),
+      signal: AbortSignal.timeout(15_000)
+    });
+  } catch {
+    return undefined;
+  }
+}
+
 async function parseRefreshResponse(result: FetchTokenResult): Promise<ClaudeOAuthRefreshResponse | undefined> {
   if (!result) {
     return undefined;
@@ -369,6 +486,23 @@ async function parseRefreshResponse(result: FetchTokenResult): Promise<ClaudeOAu
       return undefined;
     }
     return (await result.json()) as ClaudeOAuthRefreshResponse;
+  }
+
+  return result;
+}
+
+async function parseOpenAIWorkloadIdentityTokenResponse(
+  result: OpenAIFetchTokenResult
+): Promise<OpenAIWorkloadIdentityTokenResponse | undefined> {
+  if (!result) {
+    return undefined;
+  }
+
+  if (result instanceof Response) {
+    if (!result.ok) {
+      return undefined;
+    }
+    return (await result.json()) as OpenAIWorkloadIdentityTokenResponse;
   }
 
   return result;
