@@ -67,6 +67,11 @@ Anthropic-compatible base URL:
           "name": "anthropic/claude-sonnet-4-5",
           "display_name": "Claude Sonnet via Miaw Token",
           "max_tokens": 200000
+        },
+        {
+          "name": "anthropic/claude-opus-4-8",
+          "display_name": "Claude Opus via Miaw Token",
+          "max_tokens": 200000
         }
       ]
     }

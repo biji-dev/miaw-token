@@ -209,6 +209,12 @@ Recommended model ID:
 anthropic/claude-sonnet-4-5
 ```
 
+Opus 4.8 is also available:
+
+```text
+anthropic/claude-opus-4-8
+```
+
 ## Current Limitations
 
 - Model aliases are currently hardcoded in `@miaw-token/core`.

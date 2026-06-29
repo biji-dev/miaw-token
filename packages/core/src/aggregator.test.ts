@@ -149,6 +149,37 @@ describe('Aggregator', () => {
     expect(response.content[0]?.text).toBe('anthropic:hello');
   });
 
+  it('routes Claude Opus 4.8 through the Anthropic provider adapter', async () => {
+    const aggregator = new Aggregator({
+      registry: createDefaultModelRegistry(),
+      gatewayApiKeys: ['local-key'],
+      providers: {
+        anthropic: {
+          id: 'anthropic',
+          async messages(request) {
+            return {
+              id: 'msg_test',
+              model: request.model,
+              content: `opus:${request.messages[0]?.content}`
+            };
+          }
+        }
+      }
+    });
+
+    const response = await aggregator.createAnthropicMessage({
+      authToken: 'local-key',
+      body: {
+        model: 'anthropic/claude-opus-4-8',
+        max_tokens: 256,
+        messages: [{ role: 'user', content: 'hello' }]
+      }
+    });
+
+    expect(response.model).toBe('claude-opus-4-8');
+    expect(response.content[0]?.text).toBe('opus:hello');
+  });
+
   it('streams Anthropic message events from provider adapters', async () => {
     const aggregator = new Aggregator({
       registry: createDefaultModelRegistry(),
