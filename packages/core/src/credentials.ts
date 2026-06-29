@@ -94,36 +94,31 @@ export class EnvCredentialStore implements CredentialStore {
 
   getCredential(provider: ProviderId): ProviderCredential | undefined | Promise<ProviderCredential | undefined> {
     if (provider === 'openai') {
-      return this.getOpenAICredential(provider);
+      if (this.env.OPENAI_ACCESS_TOKEN) {
+        return {
+          provider,
+          type: 'oauth',
+          value: this.env.OPENAI_ACCESS_TOKEN
+        };
+      }
+
+      if (this.createOpenAIWorkloadIdentityRequest()) {
+        return this.getOpenAIWorkloadIdentityCredential(provider);
+      }
+
+      if (this.env.OPENAI_API_KEY) {
+        return {
+          provider,
+          type: 'api-key',
+          value: this.env.OPENAI_API_KEY
+        };
+      }
+
+      return undefined;
     }
 
     if (provider === 'anthropic') {
       return this.getAnthropicCredential(provider);
-    }
-
-    return undefined;
-  }
-
-  private async getOpenAICredential(provider: ProviderId): Promise<ProviderCredential | undefined> {
-    if (this.env.OPENAI_ACCESS_TOKEN) {
-      return {
-        provider,
-        type: 'oauth',
-        value: this.env.OPENAI_ACCESS_TOKEN
-      };
-    }
-
-    const workloadIdentityCredential = await this.getOpenAIWorkloadIdentityCredential(provider);
-    if (workloadIdentityCredential) {
-      return workloadIdentityCredential;
-    }
-
-    if (this.env.OPENAI_API_KEY) {
-      return {
-        provider,
-        type: 'api-key',
-        value: this.env.OPENAI_API_KEY
-      };
     }
 
     return undefined;
@@ -145,6 +140,14 @@ export class EnvCredentialStore implements CredentialStore {
 
     const exchanged = await parseOpenAIWorkloadIdentityTokenResponse(await this.fetchOpenAIToken(request));
     if (!exchanged?.access_token || !Number.isFinite(exchanged.expires_in) || exchanged.expires_in <= 0) {
+      if (this.env.OPENAI_API_KEY) {
+        return {
+          provider,
+          type: 'api-key',
+          value: this.env.OPENAI_API_KEY
+        };
+      }
+
       return undefined;
     }
 
