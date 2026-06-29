@@ -54,6 +54,8 @@ claude auth login
 
 Then start Miaw Token normally. If the Claude Code access token is expired, Miaw Token refreshes it with the stored refresh token and writes the rotated token back to the same credential source.
 
+For manual token extraction commands and the implementation references, see [CLAUDE-OAUTH-GUIDE.md](CLAUDE-OAUTH-GUIDE.md).
+
 Claude OAuth uses a single human Claude Pro/Max subscription session. Treat it as local, single-user authentication only; do not use this path for hosted multi-user services. Use `ANTHROPIC_API_KEY` for pay-per-token or multi-tenant deployments.
 
 ## Verify The Project

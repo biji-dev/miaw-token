@@ -21,21 +21,69 @@ The implementation lives in:
 
 ## Setup
 
-The quickest setup is an env var:
-
-```bash
-ANTHROPIC_AUTH_TOKEN=sk-ant-oat01-...
-```
-
-For the recommended local setup, install Claude Code and run:
+The recommended setup is to let Miaw Token read Claude Code credentials directly:
 
 ```bash
 claude auth login
 ```
 
-On macOS, Claude Code stores credentials in Keychain. On Linux and Windows, Claude Code stores credentials at `~/.claude/.credentials.json`.
+After login, start Miaw Token normally. No OAuth token needs to be copied into `.env`.
+
+The quickest manual setup is an env var:
+
+```bash
+ANTHROPIC_AUTH_TOKEN=sk-ant-oat01-...
+```
+
+Manual env setup is useful for temporary testing, but it is easier to leak because the token is copied into shell history, process environments, or local notes.
 
 Do not commit `.env`, OAuth tokens, API keys, or Claude Code credential files.
+
+## Getting A Claude OAuth Token
+
+Prefer `claude auth login` and let Miaw Token read Claude Code credentials automatically. Use the commands below only when you intentionally want to extract the current access token and set `ANTHROPIC_AUTH_TOKEN` yourself.
+
+1. Install Claude Code.
+2. Log in:
+
+```bash
+claude auth login
+```
+
+3. Extract the access token from the Claude Code credential store.
+
+On macOS:
+
+```bash
+security find-generic-password -s "Claude Code-credentials" -w \
+  | jq -r '.claudeAiOauth.accessToken'
+```
+
+On Linux or Windows:
+
+```bash
+jq -r '.claudeAiOauth.accessToken' ~/.claude/.credentials.json
+```
+
+4. Put the token in `.env`:
+
+```bash
+ANTHROPIC_AUTH_TOKEN=sk-ant-oat01-...
+```
+
+The access token can expire. If you use `ANTHROPIC_AUTH_TOKEN`, replace it when it expires. If you let Miaw Token read Claude Code credentials directly, Miaw Token can refresh expired credentials when a `refreshToken` is present.
+
+The code that reads and refreshes Claude Code credentials is in [packages/core/src/credentials.ts](../packages/core/src/credentials.ts):
+
+- `EnvCredentialStore` applies the Anthropic credential precedence.
+- `readClaudeCodeOAuthCredential` validates and refreshes Claude Code OAuth credentials.
+- `MacOsKeychainClaudeCodeCredentialSource` reads/writes macOS Keychain credentials.
+- `FileClaudeCodeCredentialSource` reads/writes `~/.claude/.credentials.json`.
+
+The code that turns OAuth credentials into Anthropic request headers and system prompt shape is in [packages/core/src/providers.ts](../packages/core/src/providers.ts):
+
+- `createAnthropicHeaders` sends bearer auth and the required OAuth beta/app headers.
+- `wrapOAuthSystemPrompt` prepends the required Claude Code system prompt block.
 
 ## Token Shapes
 
@@ -199,4 +247,3 @@ npm run build
 | `401 authentication_error` | Token expired, revoked, or refresh failed. | Run `claude auth login` again or replace `ANTHROPIC_AUTH_TOKEN`. |
 | `403 permission_denied` | Account lacks subscription or model access. | Check Claude account and model availability. |
 | `429` with subscription or daily/monthly limit language | Claude Pro/Max quota exhausted. | Wait for quota reset or use `ANTHROPIC_API_KEY`. |
-
