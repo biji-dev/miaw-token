@@ -12,7 +12,7 @@ Minimum for local gateway testing:
 For live provider testing:
 
 - `OPENAI_API_KEY` for OpenAI-compatible routes backed by OpenAI.
-- `ANTHROPIC_API_KEY` for Anthropic-compatible routes backed by Anthropic.
+- Claude/Anthropic credentials. Miaw Token tries OAuth first, then falls back to `ANTHROPIC_API_KEY`.
 
 The current automated tests do not require live provider keys. They use test provider adapters so the routing, auth, response shape, encrypted storage, and SSE behavior can be verified without spending tokens.
 
@@ -30,11 +30,33 @@ PORT=3000
 HOST=127.0.0.1
 AGGREGATOR_API_KEYS=dev-local-key
 OPENAI_API_KEY=your-openai-api-key
+ANTHROPIC_AUTH_TOKEN=optional-claude-oauth-token
 ANTHROPIC_API_KEY=your-anthropic-api-key
 ENABLE_EXPERIMENTAL_PERSONAL_TOKENS=false
 ```
 
 `AGGREGATOR_API_KEYS` protects this gateway. Apps such as Zed should use one of these values as their API key when calling Miaw Token.
+
+## Claude OAuth Credentials
+
+Anthropic requests use OAuth first when available:
+
+1. `ANTHROPIC_AUTH_TOKEN`
+2. Claude Code credentials from macOS Keychain service `Claude Code-credentials`
+3. Claude Code credentials from `~/.claude/.credentials.json` on non-macOS platforms
+4. `ANTHROPIC_API_KEY`
+
+For the recommended local setup, install Claude Code, run:
+
+```bash
+claude auth login
+```
+
+Then start Miaw Token normally. If the Claude Code access token is expired, Miaw Token refreshes it with the stored refresh token and writes the rotated token back to the same credential source.
+
+For manual token extraction commands and the implementation references, see [CLAUDE-OAUTH-GUIDE.md](CLAUDE-OAUTH-GUIDE.md).
+
+Claude OAuth uses a single human Claude Pro/Max subscription session. Treat it as local, single-user authentication only; do not use this path for hosted multi-user services. Use `ANTHROPIC_API_KEY` for pay-per-token or multi-tenant deployments.
 
 ## Verify The Project
 
@@ -49,7 +71,7 @@ npm audit --audit-level=high
 
 Expected result for the current baseline:
 
-- 17 tests pass.
+- 27 tests pass.
 - TypeScript build succeeds.
 - Typecheck succeeds.
 - Audit reports `found 0 vulnerabilities`.
@@ -187,13 +209,19 @@ Recommended model ID:
 anthropic/claude-sonnet-4-5
 ```
 
+Opus 4.8 is also available:
+
+```text
+anthropic/claude-opus-4-8
+```
+
 ## Current Limitations
 
 - Model aliases are currently hardcoded in `@miaw-token/core`.
 - Default automated tests do not make live provider calls.
 - Provider streaming adapters are shaped and tested, but full live-provider streaming parity needs another implementation pass.
 - `/v1/messages/count_tokens` returns `501` in this MVP foundation.
-- Experimental personal-token adapters are intentionally disabled by default.
+- Claude OAuth is local single-user upstream auth; hosted or multi-user deployments should use provider API keys.
 
 ## Good Next Manual Test
 

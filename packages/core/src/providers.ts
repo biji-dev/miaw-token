@@ -3,8 +3,12 @@ import {
   ProviderAnthropicMessageRequest,
   ProviderChatCompletionRequest,
   ProviderResponseRequest,
+  ProviderCredential,
   ProviderTextResult
 } from './types.js';
+
+const CLAUDE_CODE_SYSTEM_PREFIX = "You are Claude Code, Anthropic's official CLI for Claude.";
+const OAUTH_BETA_HEADERS = 'claude-code-20250219,oauth-2025-04-20';
 
 async function readProviderError(response: Response): Promise<Error> {
   const text = await response.text();
@@ -99,17 +103,14 @@ export class AnthropicProvider implements ProviderAdapter {
   }
 
   async messages(request: ProviderAnthropicMessageRequest): Promise<ProviderTextResult> {
+    const isOAuth = request.credential?.type === 'oauth';
     const response = await fetch(`${this.baseUrl}/messages`, {
       method: 'POST',
-      headers: {
-        'x-api-key': request.credential?.value ?? '',
-        'anthropic-version': '2023-06-01',
-        'content-type': 'application/json'
-      },
+      headers: createAnthropicHeaders(request.credential),
       body: JSON.stringify({
         model: request.providerModel,
         max_tokens: request.maxTokens,
-        system: request.system,
+        system: isOAuth ? wrapOAuthSystemPrompt(request.system) : request.system,
         messages: request.messages
       })
     });
@@ -150,4 +151,39 @@ function extractResponsesOutputText(output: Array<{ content?: Array<{ type?: str
     .filter((content) => content.type === 'output_text' && content.text)
     .map((content) => content.text)
     .join('');
+}
+
+function createAnthropicHeaders(credential: ProviderCredential | undefined): Record<string, string> {
+  if (credential?.type === 'oauth') {
+    return {
+      authorization: `Bearer ${credential.value}`,
+      'anthropic-version': '2023-06-01',
+      'anthropic-beta': OAUTH_BETA_HEADERS,
+      accept: 'application/json',
+      'content-type': 'application/json',
+      'user-agent': 'claude-cli/2.1.75',
+      'x-app': 'cli'
+    };
+  }
+
+  return {
+    'x-api-key': credential?.value ?? '',
+    'anthropic-version': '2023-06-01',
+    'content-type': 'application/json'
+  };
+}
+
+function wrapOAuthSystemPrompt(system: ProviderAnthropicMessageRequest['system']) {
+  const prefix = { type: 'text' as const, text: CLAUDE_CODE_SYSTEM_PREFIX };
+  const blocks = Array.isArray(system)
+    ? system.filter((block) => block.text.trim().length > 0)
+    : system?.trim()
+      ? [{ type: 'text' as const, text: system }]
+      : [];
+
+  if (blocks[0]?.text === CLAUDE_CODE_SYSTEM_PREFIX) {
+    return blocks;
+  }
+
+  return [prefix, ...blocks];
 }

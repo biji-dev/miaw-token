@@ -1,19 +1,71 @@
 import type { CredentialStore, ProviderCredential, ProviderId } from './types.js';
+import { execFile } from 'node:child_process';
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { dirname } from 'node:path';
+import { homedir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { promisify } from 'node:util';
 import initSqlJs, { type Database } from 'sql.js';
 
 type EnvLike = Record<string, string | undefined>;
+const execFileAsync = promisify(execFile);
+const CLAUDE_CODE_KEYCHAIN_SERVICE = 'Claude Code-credentials';
+const CLAUDE_CODE_CREDENTIALS_PATH = join('.claude', '.credentials.json');
+
+export interface ClaudeCodeOAuthCredentials {
+  accessToken?: string;
+  refreshToken?: string;
+  expiresAt?: number;
+  scopes?: string[];
+  subscriptionType?: string;
+  rateLimitTier?: string;
+}
+
+export interface ClaudeCodeCredentialPayload {
+  claudeAiOauth?: ClaudeCodeOAuthCredentials;
+  [key: string]: unknown;
+}
+
+export interface ClaudeCodeCredentialSource {
+  read(): Promise<ClaudeCodeCredentialPayload | undefined>;
+  write(credentials: ClaudeCodeCredentialPayload): Promise<void>;
+}
+
+interface ClaudeOAuthRefreshResponse {
+  access_token: string;
+  refresh_token?: string;
+  expires_in: number;
+}
+
+type FetchTokenResult = ClaudeOAuthRefreshResponse | Response | undefined | null;
+
+export interface EnvCredentialStoreOptions {
+  claudeCodeCredentialSource?: ClaudeCodeCredentialSource;
+  fetchToken?: (refreshToken: string) => Promise<FetchTokenResult>;
+  now?: () => number;
+  platform?: NodeJS.Platform;
+  homeDir?: string;
+}
 
 export class EnvCredentialStore implements CredentialStore {
   private readonly env: EnvLike;
+  private readonly claudeCodeCredentialSource: ClaudeCodeCredentialSource;
+  private readonly fetchToken: (refreshToken: string) => Promise<FetchTokenResult>;
+  private readonly now: () => number;
 
-  constructor(env: EnvLike = process.env) {
+  constructor(env: EnvLike = process.env, options: EnvCredentialStoreOptions = {}) {
     this.env = env;
+    this.claudeCodeCredentialSource =
+      options.claudeCodeCredentialSource ??
+      createDefaultClaudeCodeCredentialSource({
+        platform: options.platform ?? process.platform,
+        homeDir: options.homeDir ?? homedir()
+      });
+    this.fetchToken = options.fetchToken ?? defaultFetchToken;
+    this.now = options.now ?? Date.now;
   }
 
-  getCredential(provider: ProviderId): ProviderCredential | undefined {
+  getCredential(provider: ProviderId): ProviderCredential | undefined | Promise<ProviderCredential | undefined> {
     if (provider === 'openai' && this.env.OPENAI_API_KEY) {
       return {
         provider,
@@ -22,7 +74,28 @@ export class EnvCredentialStore implements CredentialStore {
       };
     }
 
-    if (provider === 'anthropic' && this.env.ANTHROPIC_API_KEY) {
+    if (provider === 'anthropic') {
+      return this.getAnthropicCredential(provider);
+    }
+
+    return undefined;
+  }
+
+  private async getAnthropicCredential(provider: ProviderId): Promise<ProviderCredential | undefined> {
+    if (this.env.ANTHROPIC_AUTH_TOKEN) {
+      return {
+        provider,
+        type: 'oauth',
+        value: this.env.ANTHROPIC_AUTH_TOKEN
+      };
+    }
+
+    const oauthCredential = await this.readClaudeCodeOAuthCredential(provider);
+    if (oauthCredential) {
+      return oauthCredential;
+    }
+
+    if (this.env.ANTHROPIC_API_KEY) {
       return {
         provider,
         type: 'api-key',
@@ -31,6 +104,45 @@ export class EnvCredentialStore implements CredentialStore {
     }
 
     return undefined;
+  }
+
+  private async readClaudeCodeOAuthCredential(provider: ProviderId): Promise<ProviderCredential | undefined> {
+    const payload = await this.claudeCodeCredentialSource.read().catch(() => undefined);
+    const oauth = payload?.claudeAiOauth;
+
+    if (!payload || !oauth?.accessToken) {
+      return undefined;
+    }
+
+    if (oauth.expiresAt && this.now() >= oauth.expiresAt) {
+      if (!oauth.refreshToken) {
+        return undefined;
+      }
+
+      const refreshed = await parseRefreshResponse(await this.fetchToken(oauth.refreshToken));
+      if (!refreshed?.access_token) {
+        return undefined;
+      }
+
+      payload.claudeAiOauth = {
+        ...oauth,
+        accessToken: refreshed.access_token,
+        refreshToken: refreshed.refresh_token ?? oauth.refreshToken,
+        expiresAt: this.now() + refreshed.expires_in * 1000
+      };
+      await this.claudeCodeCredentialSource.write(payload);
+    }
+
+    const accessToken = payload.claudeAiOauth?.accessToken;
+    if (!accessToken) {
+      return undefined;
+    }
+
+    return {
+      provider,
+      type: 'oauth',
+      value: accessToken
+    };
   }
 }
 
@@ -113,7 +225,7 @@ export class EncryptedSqliteCredentialStore implements CredentialStore {
 
     return {
       provider: String(row[0]),
-      type: row[1] === 'experimental-personal-token' ? 'experimental-personal-token' : 'api-key',
+      type: toStoredCredentialType(String(row[1])),
       value: this.decrypt(String(row[2]))
     };
   }
@@ -158,4 +270,106 @@ export class EncryptedSqliteCredentialStore implements CredentialStore {
     decipher.setAuthTag(tag);
     return Buffer.concat([decipher.update(encrypted), decipher.final()]).toString('utf8');
   }
+}
+
+function toStoredCredentialType(type: string): ProviderCredential['type'] {
+  if (type === 'experimental-personal-token' || type === 'oauth') {
+    return type;
+  }
+  return 'api-key';
+}
+
+function createDefaultClaudeCodeCredentialSource(options: {
+  platform: NodeJS.Platform;
+  homeDir: string;
+}): ClaudeCodeCredentialSource {
+  if (options.platform === 'darwin') {
+    return new MacOsKeychainClaudeCodeCredentialSource();
+  }
+
+  return new FileClaudeCodeCredentialSource(join(options.homeDir, CLAUDE_CODE_CREDENTIALS_PATH));
+}
+
+class MacOsKeychainClaudeCodeCredentialSource implements ClaudeCodeCredentialSource {
+  async read(): Promise<ClaudeCodeCredentialPayload | undefined> {
+    try {
+      const { stdout } = await execFileAsync('security', [
+        'find-generic-password',
+        '-s',
+        CLAUDE_CODE_KEYCHAIN_SERVICE,
+        '-w'
+      ]);
+      return parseClaudeCodeCredentialPayload(stdout);
+    } catch {
+      return undefined;
+    }
+  }
+
+  async write(credentials: ClaudeCodeCredentialPayload): Promise<void> {
+    await execFileAsync('security', [
+      'add-generic-password',
+      '-s',
+      CLAUDE_CODE_KEYCHAIN_SERVICE,
+      '-w',
+      JSON.stringify(credentials),
+      '-U'
+    ]);
+  }
+}
+
+class FileClaudeCodeCredentialSource implements ClaudeCodeCredentialSource {
+  constructor(private readonly filePath: string) {}
+
+  async read(): Promise<ClaudeCodeCredentialPayload | undefined> {
+    try {
+      return parseClaudeCodeCredentialPayload(await readFile(this.filePath, 'utf8'));
+    } catch {
+      return undefined;
+    }
+  }
+
+  async write(credentials: ClaudeCodeCredentialPayload): Promise<void> {
+    await mkdir(dirname(this.filePath), { recursive: true });
+    await writeFile(this.filePath, `${JSON.stringify(credentials, null, 2)}\n`, { mode: 0o600 });
+  }
+}
+
+function parseClaudeCodeCredentialPayload(value: string): ClaudeCodeCredentialPayload | undefined {
+  try {
+    const parsed = JSON.parse(value) as ClaudeCodeCredentialPayload;
+    return typeof parsed === 'object' && parsed !== null ? parsed : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+async function defaultFetchToken(refreshToken: string): Promise<Response | undefined> {
+  try {
+    return await fetch('https://console.anthropic.com/v1/oauth/token', {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        grant_type: 'refresh_token',
+        refresh_token: refreshToken
+      }).toString(),
+      signal: AbortSignal.timeout(15_000)
+    });
+  } catch {
+    return undefined;
+  }
+}
+
+async function parseRefreshResponse(result: FetchTokenResult): Promise<ClaudeOAuthRefreshResponse | undefined> {
+  if (!result) {
+    return undefined;
+  }
+
+  if (result instanceof Response) {
+    if (!result.ok) {
+      return undefined;
+    }
+    return (await result.json()) as ClaudeOAuthRefreshResponse;
+  }
+
+  return result;
 }

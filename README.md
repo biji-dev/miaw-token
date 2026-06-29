@@ -2,7 +2,7 @@
 
 Miaw Token is a local-first AI endpoint aggregator. It exposes OpenAI-compatible and Anthropic-compatible HTTP endpoints while also providing a Node.js library API for apps that want to embed routing directly.
 
-The MVP focuses on official provider API keys, Zed-compatible endpoint shapes, streaming-compatible service boundaries, and explicit experimental hooks for personal token adapters. Personal/subscription token adapters are disabled by default and are not recommended for hosted third-party SaaS deployments.
+The MVP focuses on official provider API keys, Claude OAuth for local Anthropic routing, Zed-compatible endpoint shapes, streaming-compatible service boundaries, and explicit credential ownership. Claude OAuth is intended for local single-user use and is not recommended for hosted third-party SaaS deployments.
 
 ## Packages
 
@@ -20,7 +20,7 @@ npm test
 npm run dev
 ```
 
-Default local auth accepts keys from `AGGREGATOR_API_KEYS`. Provider keys can be supplied through `OPENAI_API_KEY` and `ANTHROPIC_API_KEY`.
+Default local auth accepts keys from `AGGREGATOR_API_KEYS`. Provider keys can be supplied through `OPENAI_API_KEY` and `ANTHROPIC_API_KEY`; Anthropic also supports Claude OAuth via `ANTHROPIC_AUTH_TOKEN` or Claude Code login credentials.
 
 For the full setup and manual testing walkthrough, see [docs/setup-and-testing.md](docs/setup-and-testing.md).
 
@@ -30,6 +30,7 @@ For the full setup and manual testing walkthrough, see [docs/setup-and-testing.m
 - Anthropic-compatible `POST /v1/messages`.
 - Local gateway API-key auth, plus a pluggable JWT authenticator built on `jose`.
 - Official OpenAI and Anthropic API-key provider adapters.
+- Claude OAuth-first Anthropic credentials with API-key fallback.
 - Environment credential loading and encrypted SQLite credential storage through `EncryptedSqliteCredentialStore`.
 - Async iterable stream adapters with SSE output for OpenAI-compatible chat completions.
 
@@ -65,6 +66,11 @@ Anthropic-compatible base URL:
         {
           "name": "anthropic/claude-sonnet-4-5",
           "display_name": "Claude Sonnet via Miaw Token",
+          "max_tokens": 200000
+        },
+        {
+          "name": "anthropic/claude-opus-4-8",
+          "display_name": "Claude Opus via Miaw Token",
           "max_tokens": 200000
         }
       ]

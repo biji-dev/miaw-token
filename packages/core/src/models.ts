@@ -36,6 +36,12 @@ export function createDefaultModelRegistry(): ModelRegistry {
       provider: 'anthropic',
       providerModel: 'claude-sonnet-4-5',
       displayName: 'Claude Sonnet 4.5'
+    },
+    {
+      id: 'anthropic/claude-opus-4-8',
+      provider: 'anthropic',
+      providerModel: 'claude-opus-4-8',
+      displayName: 'Claude Opus 4.8'
     }
   ]);
 }

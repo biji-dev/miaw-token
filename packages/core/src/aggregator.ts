@@ -70,7 +70,7 @@ export class Aggregator {
     const result = await provider.chatCompletion({
       model: model.providerModel,
       providerModel: model.providerModel,
-      credential: this.credentialStore.getCredential(model.provider),
+      credential: await this.getProviderCredential(model.provider),
       messages: request.body.messages,
       temperature: request.body.temperature,
       maxTokens: request.body.max_tokens
@@ -105,7 +105,7 @@ export class Aggregator {
       yield* provider.streamChatCompletion({
         model: model.providerModel,
         providerModel: model.providerModel,
-        credential: this.credentialStore.getCredential(model.provider),
+        credential: await this.getProviderCredential(model.provider),
         messages: request.body.messages,
         temperature: request.body.temperature,
         maxTokens: request.body.max_tokens
@@ -148,7 +148,7 @@ export class Aggregator {
       ? await provider.responses({
           model: model.providerModel,
           providerModel: model.providerModel,
-          credential: this.credentialStore.getCredential(model.provider),
+          credential: await this.getProviderCredential(model.provider),
           input: request.body.input,
           maxOutputTokens: request.body.max_output_tokens
         })
@@ -178,7 +178,7 @@ export class Aggregator {
     const result = await provider.messages({
       model: model.providerModel,
       providerModel: model.providerModel,
-      credential: this.credentialStore.getCredential(model.provider),
+      credential: await this.getProviderCredential(model.provider),
       maxTokens: request.body.max_tokens,
       messages: request.body.messages,
       system: request.body.system
@@ -210,7 +210,7 @@ export class Aggregator {
       yield* provider.streamMessages({
         model: model.providerModel,
         providerModel: model.providerModel,
-        credential: this.credentialStore.getCredential(model.provider),
+        credential: await this.getProviderCredential(model.provider),
         maxTokens: request.body.max_tokens,
         messages: request.body.messages,
         system: request.body.system
@@ -272,11 +272,15 @@ export class Aggregator {
     return provider.chatCompletion({
       model: model.providerModel,
       providerModel: model.providerModel,
-      credential: this.credentialStore.getCredential(model.provider),
+      credential: await this.getProviderCredential(model.provider),
       messages: Array.isArray(request.input)
         ? request.input
         : [{ role: 'user', content: request.input }],
       maxTokens: request.max_output_tokens
     });
+  }
+
+  private async getProviderCredential(provider: string) {
+    return await Promise.resolve(this.credentialStore.getCredential(provider));
   }
 }
