@@ -1,0 +1,258 @@
+import { describe, expect, it } from 'vitest';
+import {
+  Aggregator,
+  AuthError,
+  EnvCredentialStore,
+  EncryptedSqliteCredentialStore,
+  ModelNotFoundError,
+  createDefaultModelRegistry
+} from './index.js';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+
+describe('Aggregator', () => {
+  it('lists configured model aliases and provider model IDs', () => {
+    const aggregator = new Aggregator({
+      registry: createDefaultModelRegistry()
+    });
+
+    expect(aggregator.listModels()).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: 'coding-fast', target: 'openai/gpt-5.5' }),
+        expect.objectContaining({ id: 'anthropic/claude-sonnet-4-5', provider: 'anthropic' })
+      ])
+    );
+  });
+
+  it('requires local gateway API keys before routing requests', async () => {
+    const aggregator = new Aggregator({
+      registry: createDefaultModelRegistry(),
+      gatewayApiKeys: ['local-key']
+    });
+
+    await expect(
+      aggregator.createChatCompletion({
+        authToken: 'wrong-key',
+        body: {
+          model: 'coding-fast',
+          messages: [{ role: 'user', content: 'hello' }]
+        }
+      })
+    ).rejects.toBeInstanceOf(AuthError);
+  });
+
+  it('routes OpenAI chat completions through the resolved provider adapter', async () => {
+    const aggregator = new Aggregator({
+      registry: createDefaultModelRegistry(),
+      gatewayApiKeys: ['local-key'],
+      providers: {
+        openai: {
+          id: 'openai',
+          async chatCompletion(request) {
+            return {
+              id: 'chatcmpl_test',
+              model: request.model,
+              content: `openai:${request.messages[0]?.content}`
+            };
+          }
+        }
+      }
+    });
+
+    const response = await aggregator.createChatCompletion({
+      authToken: 'local-key',
+      body: {
+        model: 'coding-fast',
+        messages: [{ role: 'user', content: 'hello' }]
+      }
+    });
+
+    expect(response.model).toBe('gpt-5.5');
+    expect(response.choices[0]?.message.content).toBe('openai:hello');
+  });
+
+  it('streams OpenAI chat completion events from provider adapters', async () => {
+    const aggregator = new Aggregator({
+      registry: createDefaultModelRegistry(),
+      gatewayApiKeys: ['local-key'],
+      providers: {
+        openai: {
+          id: 'openai',
+          async *streamChatCompletion(request) {
+            yield {
+              type: 'chat.completion.chunk',
+              data: {
+                model: request.model,
+                choices: [{ delta: { content: 'hel' } }]
+              }
+            };
+            yield {
+              type: 'chat.completion.chunk',
+              data: {
+                model: request.model,
+                choices: [{ delta: { content: 'lo' }, finish_reason: 'stop' }]
+              }
+            };
+          }
+        }
+      }
+    });
+
+    const events = [];
+    for await (const event of aggregator.streamChatCompletion({
+      authToken: 'local-key',
+      body: {
+        model: 'coding-fast',
+        stream: true,
+        messages: [{ role: 'user', content: 'hello' }]
+      }
+    })) {
+      events.push(event);
+    }
+
+    expect(events).toEqual([
+      expect.objectContaining({ type: 'chat.completion.chunk' }),
+      expect.objectContaining({ type: 'chat.completion.chunk' })
+    ]);
+    expect(events[0]?.data).toEqual(expect.objectContaining({ model: 'gpt-5.5' }));
+  });
+
+  it('routes Anthropic messages through the resolved provider adapter', async () => {
+    const aggregator = new Aggregator({
+      registry: createDefaultModelRegistry(),
+      gatewayApiKeys: ['local-key'],
+      providers: {
+        anthropic: {
+          id: 'anthropic',
+          async messages(request) {
+            return {
+              id: 'msg_test',
+              model: request.model,
+              content: `anthropic:${request.messages[0]?.content}`
+            };
+          }
+        }
+      }
+    });
+
+    const response = await aggregator.createAnthropicMessage({
+      authToken: 'local-key',
+      body: {
+        model: 'anthropic/claude-sonnet-4-5',
+        max_tokens: 256,
+        messages: [{ role: 'user', content: 'hello' }]
+      }
+    });
+
+    expect(response.model).toBe('claude-sonnet-4-5');
+    expect(response.content[0]?.text).toBe('anthropic:hello');
+  });
+
+  it('streams Anthropic message events from provider adapters', async () => {
+    const aggregator = new Aggregator({
+      registry: createDefaultModelRegistry(),
+      gatewayApiKeys: ['local-key'],
+      providers: {
+        anthropic: {
+          id: 'anthropic',
+          async *streamMessages(request) {
+            yield {
+              type: 'content_block_delta',
+              data: {
+                model: request.model,
+                delta: { type: 'text_delta', text: 'hello' }
+              }
+            };
+          }
+        }
+      }
+    });
+
+    const events = [];
+    for await (const event of aggregator.streamAnthropicMessage({
+      authToken: 'local-key',
+      body: {
+        model: 'anthropic/claude-sonnet-4-5',
+        max_tokens: 256,
+        stream: true,
+        messages: [{ role: 'user', content: 'hello' }]
+      }
+    })) {
+      events.push(event);
+    }
+
+    expect(events).toEqual([expect.objectContaining({ type: 'content_block_delta' })]);
+    expect(events[0]?.data).toEqual(expect.objectContaining({ model: 'claude-sonnet-4-5' }));
+  });
+
+  it('rejects unknown models before calling providers', async () => {
+    const aggregator = new Aggregator({
+      registry: createDefaultModelRegistry(),
+      gatewayApiKeys: ['local-key']
+    });
+
+    await expect(
+      aggregator.createChatCompletion({
+        authToken: 'local-key',
+        body: {
+          model: 'missing-model',
+          messages: [{ role: 'user', content: 'hello' }]
+        }
+      })
+    ).rejects.toBeInstanceOf(ModelNotFoundError);
+  });
+
+  it('loads provider credentials from environment variables', () => {
+    const store = new EnvCredentialStore({
+      OPENAI_API_KEY: 'sk-openai',
+      ANTHROPIC_API_KEY: 'sk-anthropic'
+    });
+
+    expect(store.getCredential('openai')).toEqual({
+      provider: 'openai',
+      type: 'api-key',
+      value: 'sk-openai'
+    });
+    expect(store.getCredential('anthropic')).toEqual({
+      provider: 'anthropic',
+      type: 'api-key',
+      value: 'sk-anthropic'
+    });
+  });
+
+  it('persists provider credentials encrypted in SQLite', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'miaw-token-'));
+    const databasePath = join(directory, 'credentials.sqlite');
+
+    try {
+      const store = await EncryptedSqliteCredentialStore.open({
+        databasePath,
+        encryptionKey: 'test-encryption-key'
+      });
+      await store.setCredential({
+        provider: 'openai',
+        type: 'api-key',
+        value: 'sk-secret-value'
+      });
+      await store.close();
+
+      const rawDatabase = await readFile(databasePath, 'utf8');
+      expect(rawDatabase).not.toContain('sk-secret-value');
+
+      const reopened = await EncryptedSqliteCredentialStore.open({
+        databasePath,
+        encryptionKey: 'test-encryption-key'
+      });
+
+      expect(reopened.getCredential('openai')).toEqual({
+        provider: 'openai',
+        type: 'api-key',
+        value: 'sk-secret-value'
+      });
+      await reopened.close();
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+});

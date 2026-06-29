@@ -1,0 +1,177 @@
+export type ProviderId = 'openai' | 'anthropic' | string;
+
+export type ChatRole = 'system' | 'user' | 'assistant' | 'tool';
+
+export interface ChatMessage {
+  role: ChatRole;
+  content: string;
+}
+
+export interface OpenAIChatCompletionRequest {
+  model: string;
+  messages: ChatMessage[];
+  temperature?: number;
+  max_tokens?: number;
+  stream?: boolean;
+}
+
+export interface OpenAIChatCompletionResponse {
+  id: string;
+  object: 'chat.completion';
+  created: number;
+  model: string;
+  choices: Array<{
+    index: number;
+    message: {
+      role: 'assistant';
+      content: string;
+    };
+    finish_reason: 'stop' | 'length' | 'tool_calls' | null;
+  }>;
+}
+
+export interface OpenAIModelObject {
+  id: string;
+  object: 'model';
+  created: number;
+  owned_by: string;
+}
+
+export interface OpenAIModelList {
+  object: 'list';
+  data: OpenAIModelObject[];
+}
+
+export interface OpenAIResponseRequest {
+  model: string;
+  input: string | ChatMessage[];
+  stream?: boolean;
+  max_output_tokens?: number;
+}
+
+export interface OpenAIResponseObject {
+  id: string;
+  object: 'response';
+  created_at: number;
+  model: string;
+  output_text: string;
+  status: 'completed';
+}
+
+export interface AnthropicMessageRequest {
+  model: string;
+  max_tokens: number;
+  messages: Array<{
+    role: 'user' | 'assistant';
+    content: string;
+  }>;
+  system?: string;
+  stream?: boolean;
+}
+
+export interface AnthropicMessageResponse {
+  id: string;
+  type: 'message';
+  role: 'assistant';
+  model: string;
+  content: Array<{
+    type: 'text';
+    text: string;
+  }>;
+  stop_reason: 'end_turn' | 'max_tokens' | 'stop_sequence' | null;
+  stop_sequence: string | null;
+  usage: {
+    input_tokens: number;
+    output_tokens: number;
+  };
+}
+
+export interface ProviderTextResult {
+  id: string;
+  model: string;
+  content: string;
+  usage?: {
+    inputTokens?: number;
+    outputTokens?: number;
+  };
+}
+
+export interface ProviderStreamEvent {
+  type: string;
+  data: unknown;
+}
+
+export interface ProviderRequestBase {
+  model: string;
+  providerModel: string;
+  credential?: ProviderCredential;
+}
+
+export interface ProviderChatCompletionRequest extends ProviderRequestBase {
+  messages: ChatMessage[];
+  temperature?: number;
+  maxTokens?: number;
+}
+
+export interface ProviderAnthropicMessageRequest extends ProviderRequestBase {
+  messages: AnthropicMessageRequest['messages'];
+  system?: string;
+  maxTokens: number;
+}
+
+export interface ProviderResponseRequest extends ProviderRequestBase {
+  input: OpenAIResponseRequest['input'];
+  maxOutputTokens?: number;
+}
+
+export interface ProviderAdapter {
+  id: ProviderId;
+  chatCompletion?(request: ProviderChatCompletionRequest): Promise<ProviderTextResult>;
+  streamChatCompletion?(
+    request: ProviderChatCompletionRequest
+  ): AsyncIterable<ProviderStreamEvent>;
+  messages?(request: ProviderAnthropicMessageRequest): Promise<ProviderTextResult>;
+  streamMessages?(request: ProviderAnthropicMessageRequest): AsyncIterable<ProviderStreamEvent>;
+  responses?(request: ProviderResponseRequest): Promise<ProviderTextResult>;
+}
+
+export interface ModelDefinition {
+  id: string;
+  provider: ProviderId;
+  providerModel: string;
+  target?: string;
+  displayName?: string;
+}
+
+export interface ProviderCredential {
+  provider: ProviderId;
+  type: 'api-key' | 'experimental-personal-token';
+  value: string;
+}
+
+export interface CredentialStore {
+  getCredential(provider: ProviderId): ProviderCredential | undefined;
+}
+
+export interface GatewayAuthenticator {
+  authenticate(authToken: string | undefined): boolean | Promise<boolean>;
+}
+
+export interface AggregatorOptions {
+  registry?: ModelRegistry | ModelDefinition[];
+  gatewayApiKeys?: string[];
+  gatewayAuthenticator?: GatewayAuthenticator;
+  providers?: Partial<Record<ProviderId, ProviderAdapter>>;
+  credentialStore?: CredentialStore;
+  enableExperimentalPersonalTokens?: boolean;
+}
+
+export interface AuthenticatedRequest<TBody> {
+  authToken?: string;
+  body: TBody;
+}
+
+export interface ModelRegistry {
+  list(): ModelDefinition[];
+  resolve(model: string): ModelDefinition | undefined;
+}

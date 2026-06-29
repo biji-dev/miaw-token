@@ -1,0 +1,94 @@
+# Miaw Token
+
+Miaw Token is a local-first AI endpoint aggregator. It exposes OpenAI-compatible and Anthropic-compatible HTTP endpoints while also providing a Node.js library API for apps that want to embed routing directly.
+
+The MVP focuses on official provider API keys, Zed-compatible endpoint shapes, streaming-compatible service boundaries, and explicit experimental hooks for personal token adapters. Personal/subscription token adapters are disabled by default and are not recommended for hosted third-party SaaS deployments.
+
+## Packages
+
+- `@miaw-token/core`: provider abstractions, routing, request normalization, credential loading, and error normalization.
+- `@miaw-token/server`: Fastify HTTP gateway exposing `/v1` compatibility endpoints.
+- `@miaw-token/client`: embeddable Node.js client around the same core aggregator.
+
+## Quick Start
+
+```bash
+npm install
+cp .env.example .env
+npm run build
+npm test
+npm run dev
+```
+
+Default local auth accepts keys from `AGGREGATOR_API_KEYS`. Provider keys can be supplied through `OPENAI_API_KEY` and `ANTHROPIC_API_KEY`.
+
+For the full setup and manual testing walkthrough, see [docs/setup-and-testing.md](docs/setup-and-testing.md).
+
+## Implemented Capabilities
+
+- OpenAI-compatible `GET /v1/models`, `POST /v1/chat/completions`, and `POST /v1/responses`.
+- Anthropic-compatible `POST /v1/messages`.
+- Local gateway API-key auth, plus a pluggable JWT authenticator built on `jose`.
+- Official OpenAI and Anthropic API-key provider adapters.
+- Environment credential loading and encrypted SQLite credential storage through `EncryptedSqliteCredentialStore`.
+- Async iterable stream adapters with SSE output for OpenAI-compatible chat completions.
+
+## Zed Examples
+
+OpenAI-compatible base URL:
+
+```json
+{
+  "language_models": {
+    "openai": {
+      "api_url": "http://127.0.0.1:3000/v1",
+      "available_models": [
+        {
+          "name": "coding-fast",
+          "display_name": "Coding Fast",
+          "max_tokens": 128000
+        }
+      ]
+    }
+  }
+}
+```
+
+Anthropic-compatible base URL:
+
+```json
+{
+  "language_models": {
+    "anthropic": {
+      "api_url": "http://127.0.0.1:3000",
+      "available_models": [
+        {
+          "name": "anthropic/claude-sonnet-4-5",
+          "display_name": "Claude Sonnet via Miaw Token",
+          "max_tokens": 200000
+        }
+      ]
+    }
+  }
+}
+```
+
+Use one of the values from `AGGREGATOR_API_KEYS` as the API key in the consuming app.
+
+## Library Usage
+
+```ts
+import { MiawTokenClient } from '@miaw-token/client';
+
+const client = new MiawTokenClient({
+  gatewayApiKey: 'dev-local-key',
+  gatewayApiKeys: ['dev-local-key']
+});
+
+const response = await client.chatCompletions.create({
+  model: 'coding-fast',
+  messages: [{ role: 'user', content: 'hello' }]
+});
+
+console.log(response.choices[0]?.message.content);
+```

@@ -1,0 +1,153 @@
+import {
+  ProviderAdapter,
+  ProviderAnthropicMessageRequest,
+  ProviderChatCompletionRequest,
+  ProviderResponseRequest,
+  ProviderTextResult
+} from './types.js';
+
+async function readProviderError(response: Response): Promise<Error> {
+  const text = await response.text();
+  return new Error(`Provider request failed (${response.status}): ${text}`);
+}
+
+export class OpenAIProvider implements ProviderAdapter {
+  readonly id = 'openai';
+  private readonly baseUrl: string;
+
+  constructor(options: { baseUrl?: string } = {}) {
+    this.baseUrl = options.baseUrl ?? 'https://api.openai.com/v1';
+  }
+
+  async chatCompletion(request: ProviderChatCompletionRequest): Promise<ProviderTextResult> {
+    const response = await fetch(`${this.baseUrl}/chat/completions`, {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${request.credential?.value ?? ''}`,
+        'content-type': 'application/json'
+      },
+      body: JSON.stringify({
+        model: request.providerModel,
+        messages: request.messages,
+        temperature: request.temperature,
+        max_tokens: request.maxTokens
+      })
+    });
+
+    if (!response.ok) {
+      throw await readProviderError(response);
+    }
+
+    const data = (await response.json()) as {
+      id?: string;
+      model?: string;
+      choices?: Array<{ message?: { content?: string } }>;
+    };
+
+    return {
+      id: data.id ?? `chatcmpl_${crypto.randomUUID()}`,
+      model: data.model ?? request.providerModel,
+      content: data.choices?.[0]?.message?.content ?? ''
+    };
+  }
+
+  async responses(request: ProviderResponseRequest): Promise<ProviderTextResult> {
+    const response = await fetch(`${this.baseUrl}/responses`, {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${request.credential?.value ?? ''}`,
+        'content-type': 'application/json'
+      },
+      body: JSON.stringify({
+        model: request.providerModel,
+        input: request.input,
+        max_output_tokens: request.maxOutputTokens
+      })
+    });
+
+    if (!response.ok) {
+      throw await readProviderError(response);
+    }
+
+    const data = (await response.json()) as {
+      id?: string;
+      model?: string;
+      output_text?: string;
+      output?: Array<{
+        type?: string;
+        content?: Array<{
+          type?: string;
+          text?: string;
+        }>;
+      }>;
+    };
+
+    return {
+      id: data.id ?? `resp_${crypto.randomUUID()}`,
+      model: data.model ?? request.providerModel,
+      content: data.output_text ?? extractResponsesOutputText(data.output)
+    };
+  }
+}
+
+export class AnthropicProvider implements ProviderAdapter {
+  readonly id = 'anthropic';
+  private readonly baseUrl: string;
+
+  constructor(options: { baseUrl?: string } = {}) {
+    this.baseUrl = options.baseUrl ?? 'https://api.anthropic.com/v1';
+  }
+
+  async messages(request: ProviderAnthropicMessageRequest): Promise<ProviderTextResult> {
+    const response = await fetch(`${this.baseUrl}/messages`, {
+      method: 'POST',
+      headers: {
+        'x-api-key': request.credential?.value ?? '',
+        'anthropic-version': '2023-06-01',
+        'content-type': 'application/json'
+      },
+      body: JSON.stringify({
+        model: request.providerModel,
+        max_tokens: request.maxTokens,
+        system: request.system,
+        messages: request.messages
+      })
+    });
+
+    if (!response.ok) {
+      throw await readProviderError(response);
+    }
+
+    const data = (await response.json()) as {
+      id?: string;
+      model?: string;
+      content?: Array<{ type: string; text?: string }>;
+      usage?: { input_tokens?: number; output_tokens?: number };
+    };
+
+    return {
+      id: data.id ?? `msg_${crypto.randomUUID()}`,
+      model: data.model ?? request.providerModel,
+      content: data.content?.find((item) => item.type === 'text')?.text ?? '',
+      usage: {
+        inputTokens: data.usage?.input_tokens,
+        outputTokens: data.usage?.output_tokens
+      }
+    };
+  }
+}
+
+export function createDefaultProviders(): Partial<Record<string, ProviderAdapter>> {
+  return {
+    openai: new OpenAIProvider(),
+    anthropic: new AnthropicProvider()
+  };
+}
+
+function extractResponsesOutputText(output: Array<{ content?: Array<{ type?: string; text?: string }> }> = []): string {
+  return output
+    .flatMap((item) => item.content ?? [])
+    .filter((content) => content.type === 'output_text' && content.text)
+    .map((content) => content.text)
+    .join('');
+}
