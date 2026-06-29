@@ -32,16 +32,28 @@ export function createDefaultModelRegistry(): ModelRegistry {
       displayName: 'GPT 5.5'
     },
     {
-      id: 'anthropic/claude-sonnet-4-5',
+      id: 'anthropic/claude-fable-5',
       provider: 'anthropic',
-      providerModel: 'claude-sonnet-4-5',
-      displayName: 'Claude Sonnet 4.5'
+      providerModel: 'claude-fable-5',
+      displayName: 'Claude Fable 5'
     },
     {
       id: 'anthropic/claude-opus-4-8',
       provider: 'anthropic',
       providerModel: 'claude-opus-4-8',
       displayName: 'Claude Opus 4.8'
+    },
+    {
+      id: 'anthropic/claude-sonnet-4-6',
+      provider: 'anthropic',
+      providerModel: 'claude-sonnet-4-6',
+      displayName: 'Claude Sonnet 4.6'
+    },
+    {
+      id: 'anthropic/claude-haiku-4-5',
+      provider: 'anthropic',
+      providerModel: 'claude-haiku-4-5',
+      displayName: 'Claude Haiku 4.5'
     }
   ]);
 }
