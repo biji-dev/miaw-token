@@ -20,7 +20,10 @@ describe('Aggregator', () => {
     expect(aggregator.listModels()).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ id: 'coding-fast', target: 'openai/gpt-5.5' }),
-        expect.objectContaining({ id: 'anthropic/claude-sonnet-4-5', provider: 'anthropic' })
+        expect.objectContaining({ id: 'anthropic/claude-fable-5', provider: 'anthropic' }),
+        expect.objectContaining({ id: 'anthropic/claude-opus-4-8', provider: 'anthropic' }),
+        expect.objectContaining({ id: 'anthropic/claude-sonnet-4-6', provider: 'anthropic' }),
+        expect.objectContaining({ id: 'anthropic/claude-haiku-4-5', provider: 'anthropic' })
       ])
     );
   });
@@ -139,14 +142,45 @@ describe('Aggregator', () => {
     const response = await aggregator.createAnthropicMessage({
       authToken: 'local-key',
       body: {
-        model: 'anthropic/claude-sonnet-4-5',
+        model: 'anthropic/claude-sonnet-4-6',
         max_tokens: 256,
         messages: [{ role: 'user', content: 'hello' }]
       }
     });
 
-    expect(response.model).toBe('claude-sonnet-4-5');
+    expect(response.model).toBe('claude-sonnet-4-6');
     expect(response.content[0]?.text).toBe('anthropic:hello');
+  });
+
+  it('routes Claude Fable 5 through the Anthropic provider adapter', async () => {
+    const aggregator = new Aggregator({
+      registry: createDefaultModelRegistry(),
+      gatewayApiKeys: ['local-key'],
+      providers: {
+        anthropic: {
+          id: 'anthropic',
+          async messages(request) {
+            return {
+              id: 'msg_test',
+              model: request.model,
+              content: `fable:${request.messages[0]?.content}`
+            };
+          }
+        }
+      }
+    });
+
+    const response = await aggregator.createAnthropicMessage({
+      authToken: 'local-key',
+      body: {
+        model: 'anthropic/claude-fable-5',
+        max_tokens: 256,
+        messages: [{ role: 'user', content: 'hello' }]
+      }
+    });
+
+    expect(response.model).toBe('claude-fable-5');
+    expect(response.content[0]?.text).toBe('fable:hello');
   });
 
   it('routes Claude Opus 4.8 through the Anthropic provider adapter', async () => {
@@ -204,7 +238,7 @@ describe('Aggregator', () => {
     for await (const event of aggregator.streamAnthropicMessage({
       authToken: 'local-key',
       body: {
-        model: 'anthropic/claude-sonnet-4-5',
+        model: 'anthropic/claude-haiku-4-5',
         max_tokens: 256,
         stream: true,
         messages: [{ role: 'user', content: 'hello' }]
@@ -214,7 +248,7 @@ describe('Aggregator', () => {
     }
 
     expect(events).toEqual([expect.objectContaining({ type: 'content_block_delta' })]);
-    expect(events[0]?.data).toEqual(expect.objectContaining({ model: 'claude-sonnet-4-5' }));
+    expect(events[0]?.data).toEqual(expect.objectContaining({ model: 'claude-haiku-4-5' }));
   });
 
   it('rejects unknown models before calling providers', async () => {

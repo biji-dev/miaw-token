@@ -64,13 +64,23 @@ Anthropic-compatible base URL:
       "api_url": "http://127.0.0.1:3000",
       "available_models": [
         {
-          "name": "anthropic/claude-sonnet-4-5",
-          "display_name": "Claude Sonnet via Miaw Token",
+          "name": "anthropic/claude-fable-5",
+          "display_name": "Claude Fable via Miaw Token",
           "max_tokens": 200000
         },
         {
           "name": "anthropic/claude-opus-4-8",
           "display_name": "Claude Opus via Miaw Token",
+          "max_tokens": 200000
+        },
+        {
+          "name": "anthropic/claude-sonnet-4-6",
+          "display_name": "Claude Sonnet via Miaw Token",
+          "max_tokens": 200000
+        },
+        {
+          "name": "anthropic/claude-haiku-4-5",
+          "display_name": "Claude Haiku via Miaw Token",
           "max_tokens": 200000
         }
       ]

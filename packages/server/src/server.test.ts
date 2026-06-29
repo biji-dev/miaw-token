@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { buildServer } from './index.js';
 
+const latestOpenAIModelIds = ['coding-fast', 'openai/gpt-5.5'];
+const latestAnthropicModelIds = [
+  'anthropic/claude-fable-5',
+  'anthropic/claude-opus-4-8',
+  'anthropic/claude-sonnet-4-6',
+  'anthropic/claude-haiku-4-5'
+];
+const latestModelIds = [...latestOpenAIModelIds, ...latestAnthropicModelIds];
+
 describe('server compatibility endpoints', () => {
   it('serves health checks without auth', async () => {
     const app = buildServer({ gatewayApiKeys: ['local-key'] });
@@ -32,7 +41,7 @@ describe('server compatibility endpoints', () => {
     });
   });
 
-  it('returns OpenAI-compatible models with auth', async () => {
+  it('returns all latest model aliases with auth', async () => {
     const app = buildServer({ gatewayApiKeys: ['local-key'] });
 
     const response = await app.inject({
@@ -45,14 +54,14 @@ describe('server compatibility endpoints', () => {
     expect(response.json()).toEqual(
       expect.objectContaining({
         object: 'list',
-        data: expect.arrayContaining([
-          expect.objectContaining({ id: 'coding-fast', object: 'model' })
-        ])
+        data: expect.arrayContaining(
+          latestModelIds.map((id) => expect.objectContaining({ id, object: 'model' }))
+        )
       })
     );
   });
 
-  it('serves OpenAI-compatible chat completions', async () => {
+  it.each(latestOpenAIModelIds)('serves OpenAI-compatible chat completions for %s', async (model) => {
     const app = buildServer({
       gatewayApiKeys: ['local-key'],
       providers: {
@@ -62,7 +71,7 @@ describe('server compatibility endpoints', () => {
             return {
               id: 'chatcmpl_test',
               model: request.model,
-              content: 'hello from openai'
+              content: `hello from ${request.model}`
             };
           }
         }
@@ -74,7 +83,7 @@ describe('server compatibility endpoints', () => {
       url: '/v1/chat/completions',
       headers: { authorization: 'Bearer local-key' },
       payload: {
-        model: 'coding-fast',
+        model,
         messages: [{ role: 'user', content: 'hello' }]
       }
     });
@@ -85,7 +94,7 @@ describe('server compatibility endpoints', () => {
         object: 'chat.completion',
         choices: [
           expect.objectContaining({
-            message: expect.objectContaining({ content: 'hello from openai' })
+            message: expect.objectContaining({ content: expect.stringMatching(/^hello from gpt-5\.5$/) })
           })
         ]
       })
@@ -129,7 +138,7 @@ describe('server compatibility endpoints', () => {
     expect(response.body).toContain('data: [DONE]');
   });
 
-  it('serves Anthropic-compatible messages', async () => {
+  it.each(latestAnthropicModelIds)('serves Anthropic-compatible messages for %s', async (model) => {
     const app = buildServer({
       gatewayApiKeys: ['local-key'],
       providers: {
@@ -139,7 +148,7 @@ describe('server compatibility endpoints', () => {
             return {
               id: 'msg_test',
               model: request.model,
-              content: 'hello from anthropic'
+              content: `hello from ${request.model}`
             };
           }
         }
@@ -151,7 +160,7 @@ describe('server compatibility endpoints', () => {
       url: '/v1/messages',
       headers: { authorization: 'Bearer local-key' },
       payload: {
-        model: 'anthropic/claude-sonnet-4-5',
+        model,
         max_tokens: 256,
         messages: [{ role: 'user', content: 'hello' }]
       }
@@ -161,7 +170,7 @@ describe('server compatibility endpoints', () => {
     expect(response.json()).toEqual(
       expect.objectContaining({
         type: 'message',
-        content: [{ type: 'text', text: 'hello from anthropic' }]
+        content: [{ type: 'text', text: expect.stringMatching(/^hello from claude-/) }]
       })
     );
   });
@@ -189,7 +198,7 @@ describe('server compatibility endpoints', () => {
       url: '/v1/messages',
       headers: { authorization: 'Bearer local-key' },
       payload: {
-        model: 'anthropic/claude-sonnet-4-5',
+        model: 'anthropic/claude-sonnet-4-6',
         max_tokens: 256,
         stream: true,
         messages: [{ role: 'user', content: 'hello' }]

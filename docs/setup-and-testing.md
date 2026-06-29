@@ -140,7 +140,7 @@ curl http://127.0.0.1:3000/v1/messages \
   -H "Authorization: Bearer dev-local-key" \
   -H "Content-Type: application/json" \
   -d '{
-    "model": "anthropic/claude-sonnet-4-5",
+    "model": "anthropic/claude-sonnet-4-6",
     "max_tokens": 128,
     "messages": [
       { "role": "user", "content": "Say hello in one short sentence." }
@@ -172,7 +172,7 @@ curl -N http://127.0.0.1:3000/v1/messages \
   -H "Authorization: Bearer dev-local-key" \
   -H "Content-Type: application/json" \
   -d '{
-    "model": "anthropic/claude-sonnet-4-5",
+    "model": "anthropic/claude-sonnet-4-6",
     "max_tokens": 128,
     "stream": true,
     "messages": [
@@ -203,16 +203,13 @@ Anthropic-compatible base URL:
 http://127.0.0.1:3000
 ```
 
-Recommended model ID:
+Recommended Anthropic-compatible model IDs:
 
 ```text
-anthropic/claude-sonnet-4-5
-```
-
-Opus 4.8 is also available:
-
-```text
+anthropic/claude-fable-5
 anthropic/claude-opus-4-8
+anthropic/claude-sonnet-4-6
+anthropic/claude-haiku-4-5
 ```
 
 ## Current Limitations

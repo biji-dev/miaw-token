@@ -52,7 +52,7 @@ describe('AnthropicProvider', () => {
       return new Response(
         JSON.stringify({
           id: 'msg_test',
-          model: 'claude-sonnet-4-5',
+          model: 'claude-sonnet-4-6',
           content: [{ type: 'text', text: 'hello from oauth' }],
           usage: { input_tokens: 12, output_tokens: 4 }
         }),
@@ -63,8 +63,8 @@ describe('AnthropicProvider', () => {
 
     const provider = new AnthropicProvider();
     const response = await provider.messages({
-      model: 'claude-sonnet-4-5',
-      providerModel: 'claude-sonnet-4-5',
+      model: 'claude-sonnet-4-6',
+      providerModel: 'claude-sonnet-4-6',
       credential: {
         provider: 'anthropic',
         type: 'oauth',
@@ -105,7 +105,7 @@ describe('AnthropicProvider', () => {
       return new Response(
         JSON.stringify({
           id: 'msg_test',
-          model: 'claude-sonnet-4-5',
+          model: 'claude-sonnet-4-6',
           content: [{ type: 'text', text: 'hello from api key' }]
         }),
         { status: 200, headers: { 'content-type': 'application/json' } }
@@ -115,8 +115,8 @@ describe('AnthropicProvider', () => {
 
     const provider = new AnthropicProvider();
     await provider.messages({
-      model: 'claude-sonnet-4-5',
-      providerModel: 'claude-sonnet-4-5',
+      model: 'claude-sonnet-4-6',
+      providerModel: 'claude-sonnet-4-6',
       credential: {
         provider: 'anthropic',
         type: 'api-key',
