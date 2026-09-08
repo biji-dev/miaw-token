@@ -271,6 +271,26 @@ describe('EnvCredentialStore Anthropic OAuth credentials', () => {
   });
 });
 
+describe('EnvCredentialStore Z.AI Coding Plan credentials', () => {
+  it('uses ZAI_SUBSCRIPTION_API_KEY for Z.AI Coding Plan calls', () => {
+    const store = new EnvCredentialStore({
+      ZAI_SUBSCRIPTION_API_KEY: 'zai-key'
+    });
+
+    expect(store.getCredential('zai-subscription')).toEqual({
+      provider: 'zai-subscription',
+      type: 'api-key',
+      value: 'zai-key'
+    });
+  });
+
+  it('returns undefined when ZAI_SUBSCRIPTION_API_KEY is absent', () => {
+    const store = new EnvCredentialStore({});
+
+    expect(store.getCredential('zai-subscription')).toBeUndefined();
+  });
+});
+
 function createEnvCredentialStore(
   env: Record<string, string | undefined>,
   options: Record<string, unknown>

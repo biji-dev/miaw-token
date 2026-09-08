@@ -106,6 +106,28 @@ describe('server compatibility endpoints', () => {
     );
   });
 
+  it('returns Z.AI subscription model aliases only when enabled', async () => {
+    const app = buildServer({
+      gatewayApiKeys: ['local-key'],
+      enableZaiSubscriptionProvider: true
+    });
+
+    const response = await app.inject({
+      method: 'GET',
+      url: '/v1/models',
+      headers: { authorization: 'Bearer local-key' }
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json().data).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: 'zai/glm-5.3', owned_by: 'zai-subscription' }),
+        expect.objectContaining({ id: 'zai/glm-5.3-flash', owned_by: 'zai-subscription' }),
+        expect.objectContaining({ id: 'coding-fast-glm', owned_by: 'zai-subscription' })
+      ])
+    );
+  });
+
   it('reads ENABLE_CODEX_PROVIDER from environment options', () => {
     expect(
       readServerOptionsFromEnv({
@@ -144,6 +166,20 @@ describe('server compatibility endpoints', () => {
       expect.objectContaining({
         gatewayApiKeys: ['local-key'],
         enableOpenAISubscriptionImageProvider: true
+      })
+    );
+  });
+
+  it('reads ENABLE_ZAI_SUBSCRIPTION_PROVIDER from environment options', () => {
+    expect(
+      readServerOptionsFromEnv({
+        AGGREGATOR_API_KEYS: 'local-key',
+        ENABLE_ZAI_SUBSCRIPTION_PROVIDER: 'true'
+      })
+    ).toEqual(
+      expect.objectContaining({
+        gatewayApiKeys: ['local-key'],
+        enableZaiSubscriptionProvider: true
       })
     );
   });
@@ -388,6 +424,45 @@ describe('server compatibility endpoints', () => {
       expect.objectContaining({
         type: 'message',
         content: [{ type: 'text', text: expect.stringMatching(/^hello from claude-/) }]
+      })
+    );
+  });
+
+  it('serves Anthropic-compatible messages for Z.AI subscription models', async () => {
+    const app = buildServer({
+      gatewayApiKeys: ['local-key'],
+      enableZaiSubscriptionProvider: true,
+      providers: {
+        'zai-subscription': {
+          id: 'zai-subscription',
+          async messages(request) {
+            return {
+              id: 'msg_zai',
+              model: request.model,
+              content: `hello from ${request.model}`
+            };
+          }
+        }
+      }
+    });
+
+    const response = await app.inject({
+      method: 'POST',
+      url: '/v1/messages',
+      headers: { authorization: 'Bearer local-key' },
+      payload: {
+        model: 'zai/glm-5.3',
+        max_tokens: 256,
+        messages: [{ role: 'user', content: 'hello' }]
+      }
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual(
+      expect.objectContaining({
+        type: 'message',
+        model: 'glm-5.3',
+        content: [{ type: 'text', text: 'hello from glm-5.3' }]
       })
     );
   });
