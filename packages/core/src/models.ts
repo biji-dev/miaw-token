@@ -183,7 +183,7 @@ export function createDefaultModelRegistry(
       {
         id: 'zai-web/glm-5.3-flash',
         provider: 'zai-web',
-        providerModel: 'glm-5.3-flash',
+        providerModel: 'x-preview-l',
         displayName: 'GLM 5.3 Flash via Z.AI Web Chat'
       },
       {

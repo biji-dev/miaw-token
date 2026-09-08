@@ -88,7 +88,10 @@ curl -X PUT http://127.0.0.1:3000/v1/ai/credentials/zai-web \
 ```
 
 Models registered under the provider: `zai-web/glm-5.3`, `zai-web/glm-5.3-flash`,
-`zai-web/glm-5.2` (upstream names follow the sidecar's `/v1/models`).
+`zai-web/glm-5.2` — upstream names follow the sidecar's `/v1/models`. Note
+that Z.AI serves the Flash model under the internal id `x-preview-l`
+(the `glm-5.3-flash` name stopped working upstream), which is what the
+`zai-web/glm-5.3-flash` alias maps to.
 
 ## 4. Verify
 
