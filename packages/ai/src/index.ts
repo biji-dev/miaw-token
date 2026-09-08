@@ -1,6 +1,16 @@
 export const MIW_AI_VERSION = '0.1.0';
 
 export { PROVIDER_CATALOG, getProviderDescriptor, isProviderEnabled } from './catalog.js';
+export {
+  ChainedCredentialStore,
+  RuntimeCredentialManager,
+  StaticCredentialStore,
+  maskCredentialValue
+} from './credentials.js';
+export type {
+  ChainedCredentialStoreOptions,
+  RuntimeCredentialManagerOptions
+} from './credentials.js';
 export type {
   AiAuthMethod,
   AiCallOptions,
