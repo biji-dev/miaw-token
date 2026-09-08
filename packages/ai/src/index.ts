@@ -11,6 +11,8 @@ export type {
   ChainedCredentialStoreOptions,
   RuntimeCredentialManagerOptions
 } from './credentials.js';
+export { MiawAI } from './miaw-ai.js';
+export type { MiawAIOptions } from './miaw-ai.js';
 export type {
   AiAuthMethod,
   AiCallOptions,

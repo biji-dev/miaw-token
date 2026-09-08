@@ -114,7 +114,15 @@ export class Aggregator {
           },
           finish_reason: 'stop'
         }
-      ]
+      ],
+      ...(result.usage
+        ? {
+            usage: {
+              prompt_tokens: result.usage.inputTokens,
+              completion_tokens: result.usage.outputTokens
+            }
+          }
+        : {})
     };
   }
 
