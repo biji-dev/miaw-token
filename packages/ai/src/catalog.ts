@@ -1,0 +1,117 @@
+import type { ProviderDescriptor } from './types.js';
+
+/**
+ * Declarative catalog of every provider miaw-token supports. Each provider
+ * uses its best available auth: OAuth where the provider offers it (Claude,
+ * ChatGPT sign-in), subscription API keys otherwise (Z.AI, OpenAI API).
+ */
+export const PROVIDER_CATALOG: ProviderDescriptor[] = [
+  {
+    id: 'openai',
+    displayName: 'OpenAI API',
+    description: 'Official OpenAI platform API for chat, responses, and images.',
+    auth: {
+      methods: ['api-key'],
+      preferred: 'api-key',
+      envVars: ['OPENAI_API_KEY']
+    },
+    capabilities: ['chat', 'stream', 'responses', 'image-generation', 'image-edit'],
+    defaultEnabled: true
+  },
+  {
+    id: 'anthropic',
+    displayName: 'Anthropic (Claude)',
+    description:
+      'Anthropic Messages API. Prefers Claude OAuth credentials (Claude Code login or ANTHROPIC_AUTH_TOKEN); falls back to an API key.',
+    auth: {
+      methods: ['oauth', 'api-key'],
+      preferred: 'oauth',
+      envVars: ['ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_API_KEY'],
+      oauth: {
+        flow: 'external',
+        note:
+          'Anthropic offers no third-party OAuth login. Sign in with Claude Code and miaw-token reuses its stored credentials, or set ANTHROPIC_AUTH_TOKEN directly.'
+      }
+    },
+    capabilities: ['chat', 'stream', 'messages'],
+    defaultEnabled: true
+  },
+  {
+    id: 'codex',
+    displayName: 'Codex CLI',
+    description: 'Shells out to the local Codex CLI; authentication is owned by `codex login`.',
+    auth: {
+      methods: ['external'],
+      preferred: 'external',
+      oauth: {
+        flow: 'external',
+        note: 'Run `codex login` to authenticate; credentials stay inside the Codex CLI.'
+      }
+    },
+    capabilities: ['chat', 'stream'],
+    defaultEnabled: false,
+    enableEnvVar: 'ENABLE_CODEX_PROVIDER'
+  },
+  {
+    id: 'openai-subscription',
+    displayName: 'ChatGPT Subscription',
+    description: 'Routes through the ChatGPT Codex backend using an OAuth sign-in (PKCE browser flow).',
+    auth: {
+      methods: ['oauth'],
+      preferred: 'oauth',
+      envVars: ['OPENAI_SUBSCRIPTION_CREDENTIALS_PATH'],
+      oauth: {
+        flow: 'authorization-code-pkce',
+        note: 'Start the browser sign-in via the login flow; tokens refresh automatically.'
+      }
+    },
+    capabilities: ['chat', 'stream', 'responses', 'image-generation', 'image-edit'],
+    defaultEnabled: false,
+    enableEnvVar: 'ENABLE_OPENAI_SUBSCRIPTION_PROVIDER'
+  },
+  {
+    id: 'zai-subscription',
+    displayName: 'Z.AI GLM Coding Plan',
+    description: 'Z.AI GLM Coding Plan endpoints using a subscription API key.',
+    auth: {
+      methods: ['api-key'],
+      preferred: 'api-key',
+      envVars: ['ZAI_SUBSCRIPTION_API_KEY']
+    },
+    capabilities: ['chat', 'stream', 'messages'],
+    defaultEnabled: false,
+    enableEnvVar: 'ENABLE_ZAI_SUBSCRIPTION_PROVIDER'
+  }
+];
+
+export function getProviderDescriptor(id: string): ProviderDescriptor | undefined {
+  return PROVIDER_CATALOG.find((provider) => provider.id === id);
+}
+
+export function isProviderEnabled(
+  descriptor: ProviderDescriptor,
+  options: {
+    enableCodexProvider?: boolean;
+    enableOpenAISubscriptionProvider?: boolean;
+    enableOpenAISubscriptionImageProvider?: boolean;
+    enableZaiSubscriptionProvider?: boolean;
+  } = {}
+): boolean {
+  if (descriptor.defaultEnabled) {
+    return true;
+  }
+
+  switch (descriptor.id) {
+    case 'codex':
+      return options.enableCodexProvider === true;
+    case 'openai-subscription':
+      return (
+        options.enableOpenAISubscriptionProvider === true ||
+        options.enableOpenAISubscriptionImageProvider === true
+      );
+    case 'zai-subscription':
+      return options.enableZaiSubscriptionProvider === true;
+    default:
+      return false;
+  }
+}
