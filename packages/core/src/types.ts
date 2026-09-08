@@ -226,6 +226,7 @@ export interface AggregatorOptions {
   enableCodexProvider?: boolean;
   enableOpenAISubscriptionProvider?: boolean;
   enableOpenAISubscriptionImageProvider?: boolean;
+  enableZaiSubscriptionProvider?: boolean;
 }
 
 export interface AuthenticatedRequest<TBody> {

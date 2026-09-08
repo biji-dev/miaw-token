@@ -10,6 +10,7 @@ import {
 } from './types.js';
 import { CodexCliProvider } from './codex-provider.js';
 import { OpenAIChatGPTSubscriptionProvider } from './openai-subscription-provider.js';
+import { ZaiSubscriptionProvider } from './zai-subscription-provider.js';
 
 const CLAUDE_CODE_SYSTEM_PREFIX = "You are Claude Code, Anthropic's official CLI for Claude.";
 const OAUTH_BETA_HEADERS = 'claude-code-20250219,oauth-2025-04-20';
@@ -187,6 +188,7 @@ export function createDefaultProviders(
     enableCodexProvider?: boolean;
     enableOpenAISubscriptionProvider?: boolean;
     enableOpenAISubscriptionImageProvider?: boolean;
+    enableZaiSubscriptionProvider?: boolean;
   } = {}
 ): Partial<Record<string, ProviderAdapter>> {
   const providers: Partial<Record<string, ProviderAdapter>> = {
@@ -200,6 +202,10 @@ export function createDefaultProviders(
 
   if (options.enableOpenAISubscriptionProvider || options.enableOpenAISubscriptionImageProvider) {
     providers['openai-subscription'] = new OpenAIChatGPTSubscriptionProvider();
+  }
+
+  if (options.enableZaiSubscriptionProvider) {
+    providers['zai-subscription'] = new ZaiSubscriptionProvider();
   }
 
   return providers;

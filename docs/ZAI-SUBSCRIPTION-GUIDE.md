@@ -1,0 +1,134 @@
+# Z.AI Coding Plan Subscription Provider Guide
+
+This guide explains how Miaw Token can route OpenAI- and Anthropic-compatible requests through the Z.AI GLM Coding Plan subscription endpoint so usage follows your Coding Plan quota instead of pay-as-you-go billing.
+
+This is a local, single-user path. Do not expose it as a hosted or multi-user SaaS gateway.
+
+## Important Boundary
+
+Miaw Token only reads the Coding Plan API key you put in `ZAI_SUBSCRIPTION_API_KEY`. It does not read your Z.AI browser session, account password, or any other Z.AI credential.
+
+Requests are forwarded to the official Z.AI Coding Plan endpoints:
+
+- OpenAI protocol: `POST https://api.z.ai/api/coding/paas/v4/chat/completions`
+- Anthropic protocol: `POST https://api.z.ai/api/anthropic/v1/messages`
+
+Both endpoints authenticate with `Authorization: Bearer <ZAI_SUBSCRIPTION_API_KEY>`. Per the Z.AI usage policy, the Coding Plan endpoints are for coding scenarios only.
+
+## Setup
+
+Subscribe to a GLM Coding Plan (Lite, Pro, or Max) at [z.ai/subscribe](https://z.ai/subscribe), then create a Coding Plan API key in the Z.AI console under your plan overview.
+
+Enable the provider in `.env`:
+
+```bash
+ZAI_SUBSCRIPTION_API_KEY=your-coding-plan-api-key
+ENABLE_ZAI_SUBSCRIPTION_PROVIDER=true
+```
+
+Start Miaw Token:
+
+```bash
+npm run dev
+```
+
+To connect third-party clients to this provider through Miaw Token, see [THIRD-PARTY-CLIENTS.md](THIRD-PARTY-CLIENTS.md).
+
+## Models
+
+When `ENABLE_ZAI_SUBSCRIPTION_PROVIDER=true`, Miaw Token adds these model IDs:
+
+| Model | Provider | Notes |
+| --- | --- | --- |
+| `coding-fast-glm` | `zai-subscription` | Friendly alias for `zai/glm-5.3`. |
+| `zai/glm-5.3` | `zai-subscription` | Flagship GLM 5.3. |
+| `zai/glm-5.3-flash` | `zai-subscription` | Faster GLM 5.3 Flash. |
+| `zai/glm-5.2` | `zai-subscription` | Legacy name; Z.AI routes to GLM 5.3. |
+| `zai/glm-4.7` | `zai-subscription` | Legacy name; Z.AI routes to GLM 5.3 Flash. |
+
+Coding Plan quota is metered in credits over rolling 5-hour and weekly windows; off-peak usage is discounted. See the [Z.AI Coding Plan docs](https://docs.z.ai/devpack/overview) for current limits per tier.
+
+These aliases work on both `/v1/chat/completions` (OpenAI clients, `Authorization: Bearer`) and `/v1/messages` (Anthropic clients, `Authorization: Bearer` or `x-api-key`), so Claude Code can use the Coding Plan directly through Miaw Token:
+
+```bash
+ANTHROPIC_BASE_URL=http://127.0.0.1:3000 \
+ANTHROPIC_API_KEY=dev-local-key \
+claude -p "hello" --model zai/glm-5.3
+```
+
+## Local Integration Test
+
+List models:
+
+```bash
+curl http://127.0.0.1:3000/v1/models \
+  -H "Authorization: Bearer dev-local-key"
+```
+
+Expected: the response includes `coding-fast-glm` and `zai/glm-5.3`.
+
+Call the OpenAI-compatible endpoint:
+
+```bash
+curl http://127.0.0.1:3000/v1/chat/completions \
+  -H "Authorization: Bearer dev-local-key" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "zai/glm-5.3",
+    "messages": [{ "role": "user", "content": "Reply with exactly: miaw glm ok" }]
+  }'
+```
+
+Call the Anthropic-compatible endpoint:
+
+```bash
+curl http://127.0.0.1:3000/v1/messages \
+  -H "Authorization: Bearer dev-local-key" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "zai/glm-5.3",
+    "max_tokens": 64,
+    "messages": [{ "role": "user", "content": "Reply with exactly: miaw glm ok" }]
+  }'
+```
+
+Expected for both:
+
+- HTTP 200
+- The reply content contains the model answer
+- `model` is `glm-5.3`
+
+## Tradeoffs
+
+- Streaming currently falls back to the gateway's non-streaming response path.
+- The Coding Plan endpoints are restricted to coding-tool usage by the Z.AI usage policy.
+- 5-hour and weekly credit windows apply; heavy bursts can hit the quota mid-session.
+- Tool-call payloads and other advanced OpenAI/Anthropic fields are not forwarded in this MVP; only messages, system, temperature, and token limits.
+
+## Common Failures
+
+| Symptom | Likely cause | Fix |
+| --- | --- | --- |
+| `Provider unavailable: zai-subscription` or model not found | `ENABLE_ZAI_SUBSCRIPTION_PROVIDER` is not true. | Set `ENABLE_ZAI_SUBSCRIPTION_PROVIDER=true` and restart the server. |
+| 401 `missing_provider_credentials` | `ZAI_SUBSCRIPTION_API_KEY` is unset or empty. | Set it to the API key from your GLM Coding Plan console. |
+| 401/403 from upstream | The key is invalid, expired, or has no active Coding Plan. | Recreate the key in the Z.AI console and confirm the subscription is active. |
+| 429 from upstream | Coding Plan credit quota exhausted (5-hour or weekly window). | Wait for the window to reset or upgrade the plan tier. |
+| 200 but empty content | `max_tokens` too small; GLM spends the budget on internal reasoning before the final answer. | Raise `max_tokens` (hundreds or more) and retry. |
+| Wrong model in response for `zai/glm-5.2` or `zai/glm-4.7` | Expected behavior; Z.AI auto-routes legacy names. | Use `zai/glm-5.3` or `zai/glm-5.3-flash` for explicit routing. |
+
+## Automated Coverage
+
+Z.AI provider behavior is covered by unit tests:
+
+- [packages/core/src/zai-subscription-provider.test.ts](../packages/core/src/zai-subscription-provider.test.ts)
+- [packages/core/src/aggregator.test.ts](../packages/core/src/aggregator.test.ts)
+- [packages/core/src/credentials.test.ts](../packages/core/src/credentials.test.ts)
+- [packages/server/src/server.test.ts](../packages/server/src/server.test.ts)
+
+Run:
+
+```bash
+npm test
+npm run typecheck
+npm run build
+```

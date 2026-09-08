@@ -14,6 +14,7 @@ import {
   type OpenAISubscriptionTokenResponse,
   tokenResponseToCredentials
 } from './openai-subscription-provider.js';
+import { ZAI_SUBSCRIPTION_PROVIDER_ID } from './zai-subscription-provider.js';
 
 type EnvLike = Record<string, string | undefined>;
 const execFileAsync = promisify(execFile);
@@ -110,6 +111,18 @@ export class EnvCredentialStore implements CredentialStore {
 
     if (provider === OPENAI_SUBSCRIPTION_PROVIDER_ID) {
       return this.getOpenAISubscriptionCredential(provider);
+    }
+
+    if (provider === ZAI_SUBSCRIPTION_PROVIDER_ID) {
+      if (this.env.ZAI_SUBSCRIPTION_API_KEY) {
+        return {
+          provider,
+          type: 'api-key',
+          value: this.env.ZAI_SUBSCRIPTION_API_KEY
+        };
+      }
+
+      return undefined;
     }
 
     if (provider === 'anthropic') {

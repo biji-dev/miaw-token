@@ -42,6 +42,15 @@ export type {
   OpenAIChatGPTSubscriptionProviderOptions,
   OpenAISubscriptionCredentials
 } from './openai-subscription-provider.js';
+export {
+  ZaiSubscriptionProvider,
+  ZAI_SUBSCRIPTION_ANTHROPIC_BASE_URL,
+  ZAI_SUBSCRIPTION_CODING_BASE_URL,
+  ZAI_SUBSCRIPTION_PROVIDER_ID,
+  createZaiSubscriptionAnthropicHeaders,
+  createZaiSubscriptionHeaders
+} from './zai-subscription-provider.js';
+export type { ZaiSubscriptionProviderOptions } from './zai-subscription-provider.js';
 export type {
   AggregatorOptions,
   AnthropicMessageRequest,

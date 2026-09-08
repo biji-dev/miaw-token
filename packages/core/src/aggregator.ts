@@ -39,7 +39,8 @@ export class Aggregator {
         createDefaultModelRegistry({
           enableCodexProvider: options.enableCodexProvider,
           enableOpenAISubscriptionProvider: options.enableOpenAISubscriptionProvider,
-          enableOpenAISubscriptionImageProvider: options.enableOpenAISubscriptionImageProvider
+          enableOpenAISubscriptionImageProvider: options.enableOpenAISubscriptionImageProvider,
+          enableZaiSubscriptionProvider: options.enableZaiSubscriptionProvider
         }));
     this.gatewayAuthenticator =
       options.gatewayAuthenticator ?? new LocalApiKeyAuthenticator(options.gatewayApiKeys);
@@ -47,7 +48,8 @@ export class Aggregator {
       ...createDefaultProviders({
         enableCodexProvider: options.enableCodexProvider,
         enableOpenAISubscriptionProvider: options.enableOpenAISubscriptionProvider,
-        enableOpenAISubscriptionImageProvider: options.enableOpenAISubscriptionImageProvider
+        enableOpenAISubscriptionImageProvider: options.enableOpenAISubscriptionImageProvider,
+        enableZaiSubscriptionProvider: options.enableZaiSubscriptionProvider
       }),
       ...options.providers
     };

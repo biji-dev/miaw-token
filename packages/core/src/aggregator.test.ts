@@ -89,6 +89,43 @@ describe('Aggregator', () => {
     );
   });
 
+  it('adds Z.AI subscription model aliases only when enabled', () => {
+    expect(createDefaultModelRegistry().list()).not.toEqual(
+      expect.arrayContaining([expect.objectContaining({ id: 'zai/glm-5.3' })])
+    );
+
+    expect(createDefaultModelRegistry({ enableZaiSubscriptionProvider: true }).list()).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: 'coding-fast-glm',
+          provider: 'zai-subscription',
+          providerModel: 'glm-5.3',
+          target: 'zai/glm-5.3'
+        }),
+        expect.objectContaining({
+          id: 'zai/glm-5.3',
+          provider: 'zai-subscription',
+          providerModel: 'glm-5.3'
+        }),
+        expect.objectContaining({
+          id: 'zai/glm-5.3-flash',
+          provider: 'zai-subscription',
+          providerModel: 'glm-5.3-flash'
+        }),
+        expect.objectContaining({
+          id: 'zai/glm-5.2',
+          provider: 'zai-subscription',
+          providerModel: 'glm-5.2'
+        }),
+        expect.objectContaining({
+          id: 'zai/glm-4.7',
+          provider: 'zai-subscription',
+          providerModel: 'glm-4.7'
+        })
+      ])
+    );
+  });
+
   it('requires local gateway API keys before routing requests', async () => {
     const aggregator = new Aggregator({
       registry: createDefaultModelRegistry(),
@@ -134,6 +171,37 @@ describe('Aggregator', () => {
 
     expect(response.model).toBe('gpt-5.5');
     expect(response.choices[0]?.message.content).toBe('openai:hello');
+  });
+
+  it('routes Z.AI chat completions with the env credential when enabled', async () => {
+    const aggregator = new Aggregator({
+      registry: createDefaultModelRegistry({ enableZaiSubscriptionProvider: true }),
+      gatewayApiKeys: ['local-key'],
+      credentialStore: new EnvCredentialStore({ ZAI_SUBSCRIPTION_API_KEY: 'zai-key' }),
+      providers: {
+        'zai-subscription': {
+          id: 'zai-subscription',
+          async chatCompletion(request) {
+            return {
+              id: 'chatcmpl_zai',
+              model: request.model,
+              content: `zai:${request.credential?.value}:${request.messages[0]?.content}`
+            };
+          }
+        }
+      }
+    });
+
+    const response = await aggregator.createChatCompletion({
+      authToken: 'local-key',
+      body: {
+        model: 'zai/glm-5.3',
+        messages: [{ role: 'user', content: 'hello' }]
+      }
+    });
+
+    expect(response.model).toBe('glm-5.3');
+    expect(response.choices[0]?.message.content).toBe('zai:zai-key:hello');
   });
 
   it('streams OpenAI chat completion events from provider adapters', async () => {
