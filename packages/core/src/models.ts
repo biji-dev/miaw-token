@@ -21,6 +21,7 @@ export function createDefaultModelRegistry(
     enableCodexProvider?: boolean;
     enableOpenAISubscriptionProvider?: boolean;
     enableOpenAISubscriptionImageProvider?: boolean;
+    enableZaiSubscriptionProvider?: boolean;
   } = {}
 ): ModelRegistry {
   const models: ModelDefinition[] = [
@@ -132,6 +133,42 @@ export function createDefaultModelRegistry(
       target: 'chatgpt/image-generation',
       displayName: 'ChatGPT Image Subscription'
     });
+  }
+
+  if (options.enableZaiSubscriptionProvider) {
+    models.push(
+      {
+        id: 'coding-fast-glm',
+        provider: 'zai-subscription',
+        providerModel: 'glm-5.3',
+        target: 'zai/glm-5.3',
+        displayName: 'Coding Fast GLM'
+      },
+      {
+        id: 'zai/glm-5.3',
+        provider: 'zai-subscription',
+        providerModel: 'glm-5.3',
+        displayName: 'GLM 5.3 via Z.AI Coding Plan'
+      },
+      {
+        id: 'zai/glm-5.3-flash',
+        provider: 'zai-subscription',
+        providerModel: 'glm-5.3-flash',
+        displayName: 'GLM 5.3 Flash via Z.AI Coding Plan'
+      },
+      {
+        id: 'zai/glm-5.2',
+        provider: 'zai-subscription',
+        providerModel: 'glm-5.2',
+        displayName: 'GLM 5.2 via Z.AI Coding Plan (routed to GLM 5.3)'
+      },
+      {
+        id: 'zai/glm-4.7',
+        provider: 'zai-subscription',
+        providerModel: 'glm-4.7',
+        displayName: 'GLM 4.7 via Z.AI Coding Plan (routed to GLM 5.3 Flash)'
+      }
+    );
   }
 
   return new StaticModelRegistry(models);
