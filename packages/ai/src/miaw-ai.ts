@@ -8,7 +8,9 @@ import {
   type AnthropicMessageRequest,
   type ChatMessage,
   type CredentialStore,
+  type FetchLike,
   type OpenAIChatCompletionRequest,
+  type OpenAISubscriptionCredentialSource,
   type ProviderCredential,
   type ProviderId
 } from '@miaw-token/core';
@@ -16,6 +18,13 @@ import {
 import { PROVIDER_CATALOG, getProviderDescriptor, isProviderEnabled } from './catalog.js';
 import { ChainedCredentialStore, RuntimeCredentialManager } from './credentials.js';
 import type { RuntimeCredentialManagerOptions } from './credentials.js';
+import {
+  completeOpenAISubscriptionLogin,
+  runOpenAISubscriptionBrowserLogin,
+  startOpenAISubscriptionLogin,
+  type BrowserLoginOptions,
+  type PendingLogin
+} from './oauth-login.js';
 import { buildSchemaDocument } from './schema.js';
 import type {
   AiCallOptions,
@@ -58,6 +67,7 @@ export class MiawAI {
   private readonly customCredentialStore: CredentialStore | undefined;
   private readonly runtimeManager: RuntimeCredentialManager;
   private readonly enableOptions: EnableOptions;
+  private readonly pendingLogins = new Map<string, PendingLogin>();
 
   constructor(options: MiawAIOptions = {}) {
     const { credentials, runtimeCredentials, fallbackCredentialStore, ...aggregatorOptions } =
@@ -264,6 +274,84 @@ export class MiawAI {
           hint: '***custom'
         }
       : { provider, configured: false };
+  }
+
+  /**
+   * Runs the full browser OAuth sign-in for providers that support it
+   * (currently openai-subscription). Resolves once credentials are stored.
+   */
+  async login(
+    provider: ProviderId,
+    options: BrowserLoginOptions = {}
+  ): Promise<{ email?: string }> {
+    this.assertBrowserLoginSupported(provider);
+
+    if (provider === 'openai-subscription') {
+      const result = await runOpenAISubscriptionBrowserLogin(options);
+      return { email: result.email };
+    }
+
+    throw new UnsupportedOperationError(`login:${provider}`);
+  }
+
+  /**
+   * Starts a login without spinning up a callback server — the HTTP login
+   * endpoint uses this so the gateway itself receives the OAuth redirect.
+   */
+  async startLogin(
+    provider: ProviderId,
+    redirectUri: string
+  ): Promise<{ loginUrl: string; redirectUri: string }> {
+    this.assertBrowserLoginSupported(provider);
+
+    if (provider !== 'openai-subscription') {
+      throw new UnsupportedOperationError(`login:${provider}`);
+    }
+
+    const pending = startOpenAISubscriptionLogin({ redirectUri });
+    this.pendingLogins.set(pending.state, pending);
+    return { loginUrl: pending.loginUrl, redirectUri: pending.redirectUri };
+  }
+
+  /** Completes a login started via startLogin with the OAuth callback params. */
+  async completeLogin(
+    callback: { code?: string; state?: string; error?: string },
+    options: { fetch?: FetchLike; credentialsSource?: OpenAISubscriptionCredentialSource } = {}
+  ): Promise<{ email?: string }> {
+    if (callback.error) {
+      throw new Error(`OAuth sign-in failed: ${callback.error}`);
+    }
+
+    if (!callback.code || !callback.state) {
+      throw new InvalidRequestError('OAuth callback is missing code or state.');
+    }
+
+    const pending = this.pendingLogins.get(callback.state);
+    if (!pending) {
+      throw new InvalidRequestError('Unknown or expired OAuth login state.');
+    }
+    this.pendingLogins.delete(callback.state);
+
+    const credentials = await completeOpenAISubscriptionLogin(
+      pending,
+      { code: callback.code, state: callback.state },
+      { fetch: options.fetch, credentialsSource: options.credentialsSource }
+    );
+    return { email: credentials.email };
+  }
+
+  private assertBrowserLoginSupported(provider: ProviderId): void {
+    const descriptor = getProviderDescriptor(provider);
+    if (!descriptor) {
+      throw new InvalidRequestError(`Unknown provider: ${provider}`);
+    }
+
+    if (descriptor.auth.oauth?.flow !== 'authorization-code-pkce') {
+      const guidance =
+        descriptor.auth.oauth?.note ??
+        `Set ${descriptor.auth.envVars?.[0] ?? 'an API key'} instead.`;
+      throw new UnsupportedOperationError(`login:${provider} — ${guidance}`);
+    }
   }
 
   private async isCredentialConfigured(provider: ProviderId): Promise<boolean> {

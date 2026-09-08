@@ -40,6 +40,7 @@ export {
   extractOpenAISubscriptionClaims
 } from './openai-subscription-provider.js';
 export type {
+  FetchLike,
   OpenAIChatGPTSubscriptionProviderOptions,
   OpenAISubscriptionCredentials
 } from './openai-subscription-provider.js';

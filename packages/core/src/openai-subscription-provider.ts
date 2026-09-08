@@ -21,7 +21,7 @@ export const OPENAI_SUBSCRIPTION_ORIGINATOR = 'miaw_token';
 export const OPENAI_SUBSCRIPTION_SCOPE =
   'openid profile email offline_access api.connectors.read api.connectors.invoke';
 
-type FetchLike = typeof fetch;
+export type FetchLike = typeof fetch;
 
 export interface OpenAIChatGPTSubscriptionProviderOptions {
   baseUrl?: string;
