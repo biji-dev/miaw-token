@@ -2,7 +2,7 @@ import { AuthError, ModelNotFoundError, ProviderUnavailableError, UnsupportedOpe
 import { LocalApiKeyAuthenticator } from './auth.js';
 import { EnvCredentialStore } from './credentials.js';
 import { createDefaultModelRegistry, StaticModelRegistry } from './models.js';
-import { createDefaultProviders } from './providers.js';
+import { ZAI_WEB_PROVIDER_ID, createDefaultProviders } from './providers.js';
 import type {
   AggregatorOptions,
   AnthropicMessageRequest,
@@ -23,6 +23,7 @@ import type {
   OpenAIResponseRequest,
   ProviderAdapter,
   ProviderCredential,
+  ProviderId,
   ProviderTextResult,
   GatewayAuthenticator,
   ProviderStreamEvent
@@ -30,11 +31,18 @@ import type {
 
 const DEFAULT_OPENAI_IMAGE_MODEL = 'openai/gpt-image-1-mini';
 
+export const DYNAMIC_MODEL_TTL_MS = 60_000;
+
 export class Aggregator {
   private readonly registry: ModelRegistry;
   private readonly providers: Partial<Record<string, ProviderAdapter>>;
   private readonly credentialStore: CredentialStore;
   private readonly gatewayAuthenticator: GatewayAuthenticator;
+  private readonly dynamicModelProviders: ProviderId[];
+  private readonly dynamicModelsNow: () => number;
+  private dynamicModels: ModelDefinition[] = [];
+  private dynamicModelsFetchedAt = 0;
+  private dynamicModelsRefresh?: Promise<void>;
 
   constructor(options: AggregatorOptions = {}) {
     this.registry = Array.isArray(options.registry)
@@ -61,14 +69,79 @@ export class Aggregator {
       ...options.providers
     };
     this.credentialStore = options.credentialStore ?? new EnvCredentialStore();
+    this.dynamicModelProviders = options.dynamicModelProviders ??
+      (options.enableZaiWebProvider ? [ZAI_WEB_PROVIDER_ID] : []);
+    this.dynamicModelsNow = options.now ?? Date.now;
+
+    if (this.dynamicModelProviders.length > 0) {
+      void this.refreshDynamicModels().catch(() => {});
+    }
   }
 
   listModels(): ModelDefinition[] {
-    return this.registry.list();
+    if (this.dynamicModelProviders.length > 0) {
+      void this.refreshDynamicModels().catch(() => {});
+    }
+
+    const registryModels = this.registry.list();
+    const extras = this.dynamicModels.filter(
+      (entry) => !overlapsCuratedModel(registryModels, entry)
+    );
+
+    return [...registryModels, ...extras];
   }
 
   findModel(model: string): ModelDefinition | undefined {
-    return this.registry.resolve(model);
+    return this.registry.resolve(model) ?? this.resolveDynamicModel(model);
+  }
+
+  /**
+   * Re-fetches the model catalogs of dynamic providers (e.g. the GLM-Free-API
+   * sidecar's live list). Failures keep the previous snapshot; the static
+   * registry is always served regardless.
+   */
+  async refreshDynamicModels(): Promise<void> {
+    if (this.dynamicModelsRefresh) {
+      return this.dynamicModelsRefresh;
+    }
+
+    if (this.dynamicModelsNow() - this.dynamicModelsFetchedAt < DYNAMIC_MODEL_TTL_MS) {
+      return;
+    }
+
+    this.dynamicModelsRefresh = (async () => {
+      const entries: ModelDefinition[] = [];
+
+      for (const providerId of this.dynamicModelProviders) {
+        const provider = this.providers[providerId];
+
+        if (!provider?.listModels) {
+          continue;
+        }
+
+        try {
+          const credential = await this.getProviderCredential(providerId);
+          const providerModels = await provider.listModels({ credential });
+
+          for (const providerModel of providerModels) {
+            entries.push({
+              id: `${providerId}/${providerModel}`,
+              provider: providerId,
+              providerModel
+            });
+          }
+        } catch {
+          // Dynamic catalog is best-effort; keep serving the static registry.
+        }
+      }
+
+      this.dynamicModels = entries;
+      this.dynamicModelsFetchedAt = this.dynamicModelsNow();
+    })().finally(() => {
+      this.dynamicModelsRefresh = undefined;
+    });
+
+    return this.dynamicModelsRefresh;
   }
 
   getProvider(id: string): ProviderAdapter | undefined {
@@ -327,13 +400,35 @@ export class Aggregator {
   }
 
   private resolveModel(model: string): ModelDefinition {
-    const definition = this.registry.resolve(model);
+    const definition = this.registry.resolve(model) ?? this.resolveDynamicModel(model);
 
     if (!definition) {
       throw new ModelNotFoundError(model);
     }
 
     return definition;
+  }
+
+  private resolveDynamicModel(model: string): ModelDefinition | undefined {
+    const dynamic = this.dynamicModels.find(
+      (entry) => entry.id === model || entry.target === model
+    );
+
+    if (dynamic) {
+      return dynamic;
+    }
+
+    // Prefix fallback: any <dynamic-provider>/<upstream-id> resolves on the
+    // spot, so brand-new upstream models work before a sync even runs.
+    for (const providerId of this.dynamicModelProviders) {
+      const prefix = `${providerId}/`;
+
+      if (model.startsWith(prefix) && this.providers[providerId]) {
+        return { id: model, provider: providerId, providerModel: model.slice(prefix.length) };
+      }
+    }
+
+    return undefined;
   }
 
   private resolveProvider(model: ModelDefinition): ProviderAdapter {
@@ -408,4 +503,12 @@ function flattenAnthropicSystem(system: AnthropicSystemPrompt | undefined): stri
     .map((block) => block.text.trim())
     .filter(Boolean)
     .join('\n\n');
+}
+
+function overlapsCuratedModel(curated: ModelDefinition[], entry: ModelDefinition): boolean {
+  return curated.some(
+    (model) =>
+      model.id === entry.id ||
+      (model.provider === entry.provider && model.providerModel === entry.providerModel)
+  );
 }

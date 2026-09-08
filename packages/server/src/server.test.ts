@@ -649,11 +649,54 @@ describe('server zai-web sidecar provider', () => {
       gatewayApiKeys: ['local-key'],
       enableZaiWebProvider: true,
       zaiWebBaseUrl: 'http://127.0.0.1:9099/v1',
+      dynamicModelProviders: [],
       credentials: {
         'zai-web': { provider: 'zai-web', type: 'api-key', value: 'sidecar-key' }
       }
     });
   }
+
+  it('auto-syncs available sidecar models into the model listing', async () => {
+    const fetchMock = vi.fn(async (input: unknown) => {
+      const url = String(input);
+      if (url.endsWith('/models')) {
+        return new Response(
+          JSON.stringify({ data: [{ id: 'glm-4.7' }, { id: 'GLM-5-Turbo' }] }),
+          { status: 200, headers: { 'content-type': 'application/json' } }
+        );
+      }
+      throw new Error('unexpected fetch: ' + url);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const app = buildServer({
+      gatewayApiKeys: ['local-key'],
+      enableZaiWebProvider: true,
+      zaiWebBaseUrl: 'http://127.0.0.1:9099/v1',
+      credentials: {
+        'zai-web': { provider: 'zai-web', type: 'api-key', value: 'sidecar-key' }
+      }
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+
+    const response = await app.inject({
+      method: 'GET',
+      url: '/v1/models',
+      headers: { authorization: 'Bearer local-key' }
+    });
+
+    expect(response.statusCode).toBe(200);
+    const ids = response.json().data.map((model: { id: string }) => model.id);
+    expect(ids).toEqual(
+      expect.arrayContaining(['zai-web/glm-5.3', 'zai-web/glm-4.7', 'zai-web/GLM-5-Turbo'])
+    );
+    expect(ids.filter((id: string) => id === 'zai-web/glm-5.2')).toHaveLength(1);
+    expect(fetchMock).toHaveBeenCalledWith(
+      'http://127.0.0.1:9099/v1/models',
+      expect.objectContaining({
+        headers: expect.objectContaining({ authorization: 'Bearer sidecar-key' })
+      })
+    );
+  });
 
   it('serves chat completions for zai-web models through the sidecar', async () => {
     const fetchMock = stubSidecarFetch();

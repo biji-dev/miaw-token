@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   Aggregator,
   AuthError,
+  DYNAMIC_MODEL_TTL_MS,
   EnvCredentialStore,
   EncryptedSqliteCredentialStore,
   ModelNotFoundError,
@@ -385,6 +386,113 @@ describe('Aggregator', () => {
         void _event;
       }
     }).rejects.toBeInstanceOf(UnsupportedOperationError);
+  });
+
+  it('merges synced provider models into the catalog without duplicating curated entries', async () => {
+    const aggregator = new Aggregator({
+      registry: [
+        { id: 'zai-web/glm-5.2', provider: 'zai-web', providerModel: 'glm-5.2' },
+        { id: 'zai-web/glm-5.3-flash', provider: 'zai-web', providerModel: 'x-preview-l' }
+      ],
+      dynamicModelProviders: ['zai-web'],
+      providers: {
+        'zai-web': {
+          id: 'zai-web',
+          async chatCompletion(request) {
+            return { id: 'chatcmpl_x', model: request.model, content: 'ok' };
+          },
+          async listModels() {
+            return ['glm-5.2', 'x-preview-l', 'glm-4.7', 'GLM-5-Turbo'];
+          }
+        }
+      }
+    });
+
+    await aggregator.refreshDynamicModels();
+    const models = aggregator.listModels();
+
+    expect(models.map((model) => model.id)).toEqual(
+      expect.arrayContaining([
+        'zai-web/glm-5.2',
+        'zai-web/glm-5.3-flash',
+        'zai-web/glm-4.7',
+        'zai-web/GLM-5-Turbo'
+      ])
+    );
+    expect(models.filter((model) => model.providerModel === 'glm-5.2')).toHaveLength(1);
+    expect(models.filter((model) => model.providerModel === 'x-preview-l')).toHaveLength(1);
+  });
+
+  it('refreshes dynamic models at most once per TTL window', async () => {
+    let clock = 1_000_000;
+    let fetches = 0;
+    const aggregator = new Aggregator({
+      registry: [],
+      dynamicModelProviders: ['zai-web'],
+      now: () => clock,
+      providers: {
+        'zai-web': {
+          id: 'zai-web',
+          async listModels() {
+            fetches += 1;
+            return ['glm-4.7'];
+          }
+        }
+      }
+    });
+
+    await aggregator.refreshDynamicModels();
+    clock += 10_000;
+    await aggregator.refreshDynamicModels();
+    expect(fetches).toBe(1);
+
+    clock += DYNAMIC_MODEL_TTL_MS;
+    await aggregator.refreshDynamicModels();
+    expect(fetches).toBe(2);
+  });
+
+  it('resolves provider-prefixed models before any sync completes', async () => {
+    const requests: unknown[] = [];
+    const aggregator = new Aggregator({
+      registry: [],
+      gatewayApiKeys: ['local-key'],
+      dynamicModelProviders: ['zai-web'],
+      providers: {
+        'zai-web': {
+          id: 'zai-web',
+          async chatCompletion(request) {
+            requests.push(request);
+            return { id: 'chatcmpl_x', model: request.model, content: 'ok' };
+          }
+        }
+      }
+    });
+
+    const response = await aggregator.createChatCompletion({
+      authToken: 'local-key',
+      body: { model: 'zai-web/glm-6', messages: [{ role: 'user', content: 'hi' }] }
+    });
+
+    expect(response.model).toBe('glm-6');
+    expect(requests[0]).toMatchObject({ providerModel: 'glm-6' });
+  });
+
+  it('keeps the static catalog when the dynamic fetch fails', async () => {
+    const aggregator = new Aggregator({
+      registry: [{ id: 'zai-web/glm-5.2', provider: 'zai-web', providerModel: 'glm-5.2' }],
+      dynamicModelProviders: ['zai-web'],
+      providers: {
+        'zai-web': {
+          id: 'zai-web',
+          async listModels() {
+            throw new Error('sidecar down');
+          }
+        }
+      }
+    });
+
+    await expect(aggregator.refreshDynamicModels()).resolves.toBeUndefined();
+    expect(aggregator.listModels().map((model) => model.id)).toEqual(['zai-web/glm-5.2']);
   });
 
   it('streams OpenAI chat completion events from provider adapters', async () => {

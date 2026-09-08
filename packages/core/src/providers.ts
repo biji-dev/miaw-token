@@ -2,10 +2,11 @@ import {
   ProviderAdapter,
   ProviderAnthropicMessageRequest,
   ProviderChatCompletionRequest,
-  ProviderResponseRequest,
-  ProviderCredential,
   ProviderImageEditRequest,
   ProviderImageGenerationRequest,
+  ProviderModelListRequest,
+  ProviderResponseRequest,
+  ProviderCredential,
   ProviderTextResult
 } from './types.js';
 import { CodexCliProvider } from './codex-provider.js';
@@ -137,6 +138,21 @@ export class OpenAIProvider implements ProviderAdapter {
     }
 
     return normalizeOpenAIImagesResponse(await response.json());
+  }
+
+  async listModels(request: ProviderModelListRequest): Promise<string[]> {
+    const response = await fetch(`${this.baseUrl}/models`, {
+      headers: createOpenAIHeaders(request.credential)
+    });
+
+    if (!response.ok) {
+      throw await readProviderError(response);
+    }
+
+    const data = (await response.json()) as { data?: Array<{ id?: unknown }> };
+    return (data.data ?? [])
+      .map((model) => model.id)
+      .filter((id): id is string => typeof id === 'string' && id.length > 0);
   }
 }
 

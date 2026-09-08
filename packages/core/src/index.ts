@@ -1,4 +1,4 @@
-export { Aggregator } from './aggregator.js';
+export { Aggregator, DYNAMIC_MODEL_TTL_MS } from './aggregator.js';
 export { JwtGatewayAuthenticator, LocalApiKeyAuthenticator } from './auth.js';
 export {
   AggregatorError,

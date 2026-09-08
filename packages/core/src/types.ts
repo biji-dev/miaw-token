@@ -150,6 +150,10 @@ export interface ProviderRequestBase {
   credential?: ProviderCredential;
 }
 
+export interface ProviderModelListRequest {
+  credential?: ProviderCredential;
+}
+
 export interface ProviderChatCompletionRequest extends ProviderRequestBase {
   messages: ChatMessage[];
   temperature?: number;
@@ -192,6 +196,7 @@ export interface ProviderAdapter {
   responses?(request: ProviderResponseRequest): Promise<ProviderTextResult>;
   imageGeneration?(request: ProviderImageGenerationRequest): Promise<OpenAIImagesResponse>;
   imageEdit?(request: ProviderImageEditRequest): Promise<OpenAIImagesResponse>;
+  listModels?(request: ProviderModelListRequest): Promise<string[]>;
 }
 
 export interface ModelDefinition {
@@ -233,6 +238,8 @@ export interface AggregatorOptions {
   enableZaiSubscriptionProvider?: boolean;
   enableZaiWebProvider?: boolean;
   zaiWebBaseUrl?: string;
+  dynamicModelProviders?: ProviderId[];
+  now?: () => number;
 }
 
 export interface AuthenticatedRequest<TBody> {
