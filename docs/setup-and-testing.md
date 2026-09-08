@@ -32,9 +32,11 @@ AGGREGATOR_API_KEYS=dev-local-key
 OPENAI_API_KEY=your-openai-api-key
 ANTHROPIC_AUTH_TOKEN=optional-claude-oauth-token
 ANTHROPIC_API_KEY=your-anthropic-api-key
+ZAI_SUBSCRIPTION_API_KEY=your-zai-coding-plan-api-key
 ENABLE_OPENAI_SUBSCRIPTION_PROVIDER=false
 ENABLE_OPENAI_SUBSCRIPTION_IMAGE_PROVIDER=false
 ENABLE_CODEX_PROVIDER=false
+ENABLE_ZAI_SUBSCRIPTION_PROVIDER=false
 ENABLE_EXPERIMENTAL_PERSONAL_TOKENS=false
 ```
 
@@ -94,6 +96,27 @@ This adds:
 Miaw Token never reads or exports `~/.codex/auth.json`, `CODEX_ACCESS_TOKEN`, raw ChatGPT session cookies, or browser session tokens. The Codex CLI fallback shells out to the official `codex exec` command and reads only the final response text. Subscription paths are local-only, single-user, and not suitable for a hosted public gateway.
 
 For setup details and manual test commands, see [CODEX-SUBSCRIPTION-GUIDE.md](CODEX-SUBSCRIPTION-GUIDE.md).
+
+## Z.AI GLM Coding Plan Credentials
+
+Miaw Token can route through the Z.AI GLM Coding Plan subscription endpoints with a Coding Plan API key:
+
+```bash
+ZAI_SUBSCRIPTION_API_KEY=your-coding-plan-api-key
+ENABLE_ZAI_SUBSCRIPTION_PROVIDER=true
+```
+
+This adds:
+
+- `coding-fast-glm`
+- `zai/glm-5.3`
+- `zai/glm-5.3-flash`
+- `zai/glm-5.2` (auto-routed to GLM 5.3 by Z.AI)
+- `zai/glm-4.7` (auto-routed to GLM 5.3 Flash by Z.AI)
+
+These aliases work on both `/v1/chat/completions` and `/v1/messages`. Create the API key in the Z.AI console after subscribing at [z.ai/subscribe](https://z.ai/subscribe). The Coding Plan endpoints follow Z.AI's coding-tool usage policy and are metered in credits over 5-hour and weekly windows.
+
+For setup details and manual test commands, see [ZAI-SUBSCRIPTION-GUIDE.md](ZAI-SUBSCRIPTION-GUIDE.md).
 
 ## Claude OAuth Credentials
 

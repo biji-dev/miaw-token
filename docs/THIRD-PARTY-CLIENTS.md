@@ -40,6 +40,7 @@ curl http://127.0.0.1:3000/v1/models \
 | OpenAI API | `coding-fast`, `openai/gpt-5.5` | `OPENAI_API_KEY` | OpenAI API billing |
 | Direct ChatGPT subscription | `coding-fast-direct-subscription`, `chatgpt/gpt-5.5` | `ENABLE_OPENAI_SUBSCRIPTION_PROVIDER=true` | Local ChatGPT/Codex subscription auth |
 | Codex CLI fallback | `coding-fast-subscription`, `codex/gpt-5.5` | `ENABLE_CODEX_PROVIDER=true` | Local Codex CLI login |
+| Z.AI GLM Coding Plan | `coding-fast-glm`, `zai/glm-5.3`, `zai/glm-5.3-flash`, `zai/glm-5.2`, `zai/glm-4.7` | `ENABLE_ZAI_SUBSCRIPTION_PROVIDER=true` + `ZAI_SUBSCRIPTION_API_KEY` | Z.AI GLM Coding Plan quota |
 | Anthropic API or Claude OAuth | `anthropic/claude-fable-5`, `anthropic/claude-opus-4-8`, `anthropic/claude-sonnet-4-6`, `anthropic/claude-haiku-4-5` | `ANTHROPIC_AUTH_TOKEN`, Claude Code login, or `ANTHROPIC_API_KEY` | Claude OAuth first, then Anthropic API key fallback |
 
 Subscription-backed upstream paths are local and single-user. They are not suitable for a hosted multi-user gateway.

@@ -20,7 +20,7 @@ npm test
 npm run dev
 ```
 
-Default local auth accepts keys from `AGGREGATOR_API_KEYS`. Provider keys can be supplied through `OPENAI_API_KEY` and `ANTHROPIC_API_KEY`; OpenAI subscription usage can be routed directly through ChatGPT/Codex OAuth with `ENABLE_OPENAI_SUBSCRIPTION_PROVIDER=true`, or through the local Codex CLI fallback with `ENABLE_CODEX_PROVIDER=true`. Anthropic supports Claude OAuth via `ANTHROPIC_AUTH_TOKEN` or Claude Code login credentials.
+Default local auth accepts keys from `AGGREGATOR_API_KEYS`. Provider keys can be supplied through `OPENAI_API_KEY` and `ANTHROPIC_API_KEY`; OpenAI subscription usage can be routed directly through ChatGPT/Codex OAuth with `ENABLE_OPENAI_SUBSCRIPTION_PROVIDER=true`, or through the local Codex CLI fallback with `ENABLE_CODEX_PROVIDER=true`. Z.AI GLM Coding Plan usage can be routed with `ENABLE_ZAI_SUBSCRIPTION_PROVIDER=true` plus `ZAI_SUBSCRIPTION_API_KEY` (see [docs/ZAI-SUBSCRIPTION-GUIDE.md](docs/ZAI-SUBSCRIPTION-GUIDE.md)). Anthropic supports Claude OAuth via `ANTHROPIC_AUTH_TOKEN` or Claude Code login credentials.
 
 For the full setup and manual testing walkthrough, see [docs/setup-and-testing.md](docs/setup-and-testing.md). For third-party client setup, see [docs/THIRD-PARTY-CLIENTS.md](docs/THIRD-PARTY-CLIENTS.md).
 
@@ -33,6 +33,7 @@ For the full setup and manual testing walkthrough, see [docs/setup-and-testing.m
 - Official OpenAI API-key image generation with `gpt-image-1-mini` as the low-cost default.
 - Optional direct ChatGPT subscription provider using local OAuth credentials, with separately gated experimental image generation.
 - Optional local Codex CLI provider for ChatGPT/Codex subscription-backed requests.
+- Optional Z.AI GLM Coding Plan provider covering both OpenAI- and Anthropic-compatible requests.
 - Claude OAuth-first Anthropic credentials with API-key fallback.
 - Environment credential loading and encrypted SQLite credential storage through `EncryptedSqliteCredentialStore`.
 - Async iterable stream adapters with SSE output for OpenAI-compatible chat completions.

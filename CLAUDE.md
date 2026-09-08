@@ -54,7 +54,7 @@ The only package with real logic. Everything flows through one class.
 
 - **`models.ts`** — `StaticModelRegistry` + `createDefaultModelRegistry()`. A model has a public `id`, a `provider`, the upstream `providerModel`, and an optional `target` alias. `resolve()` matches on either `id` or `target`, so e.g. both `coding-fast` and `openai/gpt-5.5` route to the same upstream model. **Adding/renaming models happens here.**
 
-- **`providers.ts`** — `OpenAIProvider` and `AnthropicProvider`, both `fetch`-based `ProviderAdapter`s. Capabilities are optional methods on the adapter (`chatCompletion`, `responses`, `messages`, `stream*`); missing capabilities surface as `UnsupportedOperationError`. The Anthropic adapter branches on `credential.type === 'oauth'`: OAuth requests use `Bearer` auth + Claude Code beta headers + a CLI user-agent, and prepend the `"You are Claude Code…"` system block (`wrapOAuthSystemPrompt`); API-key requests use the plain `x-api-key` path.
+- **`providers.ts`** — `OpenAIProvider` and `AnthropicProvider`, both `fetch`-based `ProviderAdapter`s. Capabilities are optional methods on the adapter (`chatCompletion`, `responses`, `messages`, `stream*`); missing capabilities surface as `UnsupportedOperationError`. The Anthropic adapter branches on `credential.type === 'oauth'`: OAuth requests use `Bearer` auth + Claude Code beta headers + a CLI user-agent, and prepend the `"You are Claude Code…"` system block (`wrapOAuthSystemPrompt`); API-key requests use the plain `x-api-key` path. Optional subscription providers live in their own files and are registered behind enable flags: `codex-provider.ts` (`codex`), `openai-subscription-provider.ts` (`openai-subscription`), and `zai-subscription-provider.ts` (`zai-subscription`, Z.AI GLM Coding Plan).
 
 - **`credentials.ts`** — `CredentialStore` implementations:
   - `EnvCredentialStore` (default): reads `OPENAI_API_KEY`; for Anthropic prefers `ANTHROPIC_AUTH_TOKEN` (oauth) → **Claude Code login credentials** → `ANTHROPIC_API_KEY` (api-key). Claude Code creds are read from the macOS Keychain (`security`) on darwin, or `~/.claude/.credentials.json` elsewhere; expired OAuth tokens are auto-refreshed against `console.anthropic.com` and written back.
@@ -92,7 +92,12 @@ AGGREGATOR_API_KEYS=dev-local-key      # CSV of accepted gateway keys; empty = a
 OPENAI_API_KEY=
 ANTHROPIC_AUTH_TOKEN=                   # Claude OAuth bearer (preferred for Anthropic)
 ANTHROPIC_API_KEY=                      # fallback if no OAuth
+ZAI_SUBSCRIPTION_API_KEY=               # Z.AI GLM Coding Plan key
 ENABLE_EXPERIMENTAL_PERSONAL_TOKENS=false
+ENABLE_CODEX_PROVIDER=false
+ENABLE_OPENAI_SUBSCRIPTION_PROVIDER=false
+ENABLE_OPENAI_SUBSCRIPTION_IMAGE_PROVIDER=false
+ENABLE_ZAI_SUBSCRIPTION_PROVIDER=false
 ```
 
 ## Further Docs
