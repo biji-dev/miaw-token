@@ -6,6 +6,7 @@
     "composite": true
   },
   "references": [
+    { "path": "../ai" },
     { "path": "../core" }
   ],
   "include": ["src/**/*.ts"],

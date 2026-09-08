@@ -11,14 +11,14 @@
     "packages/*"
   ],
   "scripts": {
-    "build": "tsc -b packages/core packages/client packages/server",
+    "build": "tsc -b packages/core packages/ai packages/client packages/server",
     "auth:openai-subscription": "npm --workspace @miaw-token/server run auth:openai-subscription",
     "clean": "rm -rf packages/*/dist coverage",
     "dev": "npm --workspace @miaw-token/server run dev",
     "start": "npm --workspace @miaw-token/server start",
     "test": "vitest run",
     "test:watch": "vitest",
-    "typecheck": "tsc -b packages/core packages/client packages/server --pretty false"
+    "typecheck": "tsc -b packages/core packages/ai packages/client packages/server --pretty false"
   },
   "devDependencies": {
     "@types/node": "^20.14.15",
