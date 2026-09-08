@@ -111,11 +111,24 @@ curl -X PUT http://127.0.0.1:3000/v1/ai/credentials/zai-web \
   -d '{"type":"api-key","value":"choose-a-sidecar-key"}'
 ```
 
-Models registered under the provider: `zai-web/glm-5.3`, `zai-web/glm-5.3-flash`,
-`zai-web/glm-5.2` — upstream names follow the sidecar's `/v1/models`. Note
-that Z.AI serves the Flash model under the internal id `x-preview-l`
-(the `glm-5.3-flash` name stopped working upstream), which is what the
-`zai-web/glm-5.3-flash` alias maps to.
+## Models
+
+miaw-token keeps three curated aliases — `zai-web/glm-5.3`, `zai-web/glm-5.2`,
+and `zai-web/glm-5.3-flash` (mapped to the internal id `x-preview-l`; the
+`glm-5.3-flash` name stopped working upstream) — and **auto-syncs the live
+catalog** from the sidecar (`GET <sidecar>/v1/models`, 60-second TTL refreshed
+lazily on read). Everything the sidecar reports appears as `zai-web/<id>` in
+`/v1/models`, `/v1/ai/models`, `/v1/ai/providers`, and the schema document.
+Any `zai-web/<id>` also resolves immediately — even before a sync completes —
+so brand-new upstream models are callable without waiting or restarting.
+
+Which models the sidecar reports depends on the session level: guest tokens
+unlock only some models (Flash, glm-4.7); your logged-in token unlocks
+glm-5.3/glm-5.2 and the rest.
+
+Every zai-web model speaks **both client protocols**: OpenAI-compatible
+`/v1/chat/completions`, Anthropic-compatible `/v1/messages` (served through
+the gateway's cross-protocol emulation), and the unified `/v1/ai/generate`.
 
 ## 4. Verify
 
@@ -150,6 +163,7 @@ fallback, like the other subscription providers.
 | "client version … outdated" (code 426) | Z.AI shipped a new frontend; update the sidecar (it scrapes `X-FE-Version` from the homepage). |
 | "Model not available for current user level" (403) | Guest sessions only allow some models (e.g. Flash); set your logged-in token as the sidecar's `ZAI_TOKEN` to unlock `glm-5.3`/`glm-5.2`. |
 | Upstream 500 on a model name | Z.AI renamed an internal model id (e.g. Flash is `x-preview-l` now); check the sidecar's `/v1/models` for live ids. |
+| Dynamic models missing from `/v1/models` | The sidecar was down during the last sync; it retries on the next read (60s TTL). Check `curl http://127.0.0.1:3001/v1/models`. |
 | `zai-web/glm-*` models missing from `/v1/models` | `ENABLE_ZAI_WEB_PROVIDER` is not `true` in the environment the server reads. |
 
 ## Trade-offs

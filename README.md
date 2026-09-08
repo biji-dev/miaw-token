@@ -36,7 +36,8 @@ For the full setup and manual testing walkthrough, see [docs/setup-and-testing.m
 - Optional direct ChatGPT subscription provider using local OAuth credentials, with separately gated experimental image generation.
 - Optional local Codex CLI provider for ChatGPT/Codex subscription-backed requests.
 - Optional Z.AI GLM Coding Plan provider covering both OpenAI- and Anthropic-compatible requests.
-- Optional Z.AI web-chat bridge provider (`zai-web`) routing through a local GLM-Free-API sidecar with your logged-in chat.z.ai session.
+- Optional Z.AI web-chat bridge provider (`zai-web`) routing through a local GLM-Free-API sidecar with your logged-in chat.z.ai session, with live model auto-sync from the sidecar catalog.
+- Cross-protocol emulation: OpenAI-protocol models (OpenAI API, Codex, ChatGPT subscription, zai-web) also serve Anthropic-compatible `/v1/messages` requests.
 - Claude OAuth-first Anthropic credentials with API-key fallback.
 - Environment credential loading and encrypted SQLite credential storage through `EncryptedSqliteCredentialStore`.
 - Async iterable stream adapters with SSE output for OpenAI-compatible chat completions.
