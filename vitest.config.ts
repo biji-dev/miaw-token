@@ -4,7 +4,8 @@ import { defineConfig } from 'vitest/config';
 export default defineConfig({
   resolve: {
     alias: {
-      '@miaw-token/core': fileURLToPath(new URL('./packages/core/src/index.ts', import.meta.url))
+      '@miaw-token/core': fileURLToPath(new URL('./packages/core/src/index.ts', import.meta.url)),
+      '@miaw-token/ai': fileURLToPath(new URL('./packages/ai/src/index.ts', import.meta.url))
     }
   },
   test: {

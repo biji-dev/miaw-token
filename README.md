@@ -7,7 +7,8 @@ The MVP focuses on official provider API keys, direct local ChatGPT subscription
 ## Packages
 
 - `@miaw-token/core`: provider abstractions, routing, request normalization, credential loading, and error normalization.
-- `@miaw-token/server`: Fastify HTTP gateway exposing `/v1` compatibility endpoints.
+- `@miaw-token/ai`: simplified unified AI abstraction (`MiawAI`) — generate/stream on any provider by model string, provider/model catalogs, self-describing schema, runtime credentials, and OAuth login.
+- `@miaw-token/server`: Fastify HTTP gateway exposing `/v1` compatibility endpoints and the unified `/v1/ai` API.
 - `@miaw-token/client`: embeddable Node.js client around the same core aggregator.
 
 ## Quick Start
@@ -26,6 +27,7 @@ For the full setup and manual testing walkthrough, see [docs/setup-and-testing.m
 
 ## Implemented Capabilities
 
+- Unified AI API: `GET /v1/ai/schema`, `GET /v1/ai/providers`, `GET /v1/ai/models`, `POST /v1/ai/generate` (with SSE streaming), a masked credentials API, and OAuth login endpoints — all mirrored by the `@miaw-token/ai` library. See [docs/AI-API.md](docs/AI-API.md).
 - OpenAI-compatible `GET /v1/models`, `POST /v1/chat/completions`, `POST /v1/responses`, `POST /v1/images/generations`, and `POST /v1/images/edits`.
 - Anthropic-compatible `POST /v1/messages`.
 - Local gateway API-key auth, plus a pluggable JWT authenticator built on `jose`.
@@ -73,3 +75,19 @@ const response = await client.chatCompletions.create({
 
 console.log(response.choices[0]?.message.content);
 ```
+
+For the simplified, provider-agnostic surface, import `@miaw-token/ai` instead and switch providers by changing one model string:
+
+```ts
+import { MiawAI } from '@miaw-token/ai';
+
+const ai = new MiawAI({
+  credentials: { 'zai-subscription': { type: 'api-key', value: process.env.ZAI_SUBSCRIPTION_API_KEY! } },
+  enableZaiSubscriptionProvider: true
+});
+
+const result = await ai.generate({ model: 'zai/glm-5.3', prompt: 'hello' });
+console.log(result.content, result.provider, result.usage);
+```
+
+See [docs/AI-API.md](docs/AI-API.md) for the full unified library and HTTP reference.

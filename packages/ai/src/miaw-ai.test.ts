@@ -1,0 +1,326 @@
+import { describe, expect, it } from 'vitest';
+import type { ProviderAdapter, ProviderCredential } from '@miaw-token/core';
+import { InvalidRequestError, ModelNotFoundError } from '@miaw-token/core';
+import { MiawAI } from './miaw-ai.js';
+import type { CredentialStore } from '@miaw-token/core';
+
+const emptyFallbackStore: CredentialStore = { getCredential: () => undefined };
+
+interface RecordedCall {
+  kind: 'chat' | 'messages';
+  credential?: ProviderCredential;
+  messages: Array<{ role: string; content: string }>;
+  system?: string | Array<{ type: string; text: string }>;
+  maxTokens?: number;
+}
+
+function fakeChatProvider(
+  id: string,
+  respond: (call: RecordedCall) => string
+): { adapter: ProviderAdapter; calls: RecordedCall[] } {
+  const calls: RecordedCall[] = [];
+  const adapter: ProviderAdapter = {
+    id,
+    chatCompletion: async (request) => {
+      const call: RecordedCall = {
+        kind: 'chat',
+        credential: request.credential,
+        messages: request.messages,
+        maxTokens: request.maxTokens
+      };
+      calls.push(call);
+      return {
+        id: `chat_${calls.length}`,
+        model: request.providerModel,
+        content: respond(call),
+        usage: { inputTokens: 7, outputTokens: 11 }
+      };
+    }
+  };
+  return { adapter, calls };
+}
+
+function fakeMessagesProvider(
+  id: string,
+  respond: (call: RecordedCall) => string
+): { adapter: ProviderAdapter; calls: RecordedCall[] } {
+  const calls: RecordedCall[] = [];
+  const adapter: ProviderAdapter = {
+    id,
+    messages: async (request) => {
+      const call: RecordedCall = {
+        kind: 'messages',
+        credential: request.credential,
+        messages: request.messages,
+        system: request.system as string | undefined,
+        maxTokens: request.maxTokens
+      };
+      calls.push(call);
+      return {
+        id: `msg_${calls.length}`,
+        model: request.providerModel,
+        content: respond(call),
+        usage: { inputTokens: 5, outputTokens: 9 }
+      };
+    },
+    streamMessages: async function* (request) {
+      yield {
+        type: 'content_block_delta',
+        data: { delta: { type: 'text_delta', text: `hello ${request.messages[0]?.content}` } }
+      };
+    }
+  };
+  return { adapter, calls };
+}
+
+describe('MiawAI.generate', () => {
+  it('routes through the chat capability and returns a unified result', async () => {
+    const { adapter, calls } = fakeChatProvider('zai-fake', () => 'glm says hi');
+    const ai = new MiawAI({
+      enableZaiSubscriptionProvider: true,
+      providers: { 'zai-subscription': adapter },
+      registry: [
+        { id: 'zai/glm-test', provider: 'zai-subscription', providerModel: 'glm-test' }
+      ],
+      runtimeCredentials: { env: {} },
+      fallbackCredentialStore: emptyFallbackStore
+    });
+
+    const result = await ai.generate({ model: 'zai/glm-test', prompt: 'hi' });
+
+    expect(result).toMatchObject({
+      object: 'ai.generation',
+      model: 'zai/glm-test',
+      provider: 'zai-subscription',
+      content: 'glm says hi',
+      usage: { inputTokens: 7, outputTokens: 11 },
+      finishReason: 'stop'
+    });
+    expect(calls[0]?.messages).toEqual([{ role: 'user', content: 'hi' }]);
+  });
+
+  it('falls back to the messages capability for messages-only providers', async () => {
+    const { adapter, calls } = fakeMessagesProvider('anthropic-fake', () => 'claude says hi');
+    const ai = new MiawAI({
+      providers: { anthropic: adapter },
+      registry: [
+        { id: 'anthropic/claude-test', provider: 'anthropic', providerModel: 'claude-test' }
+      ],
+      runtimeCredentials: { env: {} },
+      fallbackCredentialStore: emptyFallbackStore
+    });
+
+    const result = await ai.generate({
+      model: 'anthropic/claude-test',
+      messages: [
+        { role: 'user', content: 'hi' },
+        { role: 'assistant', content: 'hello' },
+        { role: 'user', content: 'bye' }
+      ],
+      system: 'Be terse.'
+    });
+
+    expect(result).toMatchObject({
+      provider: 'anthropic',
+      content: 'claude says hi',
+      usage: { inputTokens: 5, outputTokens: 9 },
+      finishReason: 'stop'
+    });
+    expect(calls[0]?.kind).toBe('messages');
+    expect(calls[0]?.system).toBe('Be terse.');
+    expect(calls[0]?.maxTokens).toBe(4096);
+    expect(calls[0]?.messages).toEqual([
+      { role: 'user', content: 'hi' },
+      { role: 'assistant', content: 'hello' },
+      { role: 'user', content: 'bye' }
+    ]);
+  });
+
+  it('rejects a provider that does not match the model', async () => {
+    const { adapter } = fakeChatProvider('zai-fake', () => 'x');
+    const ai = new MiawAI({
+      providers: { 'zai-subscription': adapter },
+      registry: [
+        { id: 'zai/glm-test', provider: 'zai-subscription', providerModel: 'glm-test' }
+      ],
+      runtimeCredentials: { env: {} },
+      fallbackCredentialStore: emptyFallbackStore
+    });
+
+    await expect(
+      ai.generate({ model: 'zai/glm-test', provider: 'openai', prompt: 'hi' })
+    ).rejects.toMatchObject({
+      constructor: InvalidRequestError,
+      statusCode: 400,
+      message: expect.stringContaining('belongs to provider "zai-subscription"')
+    });
+  });
+
+  it('requires exactly one of prompt or messages', async () => {
+    const ai = new MiawAI({ runtimeCredentials: { env: {} },
+      fallbackCredentialStore: emptyFallbackStore });
+
+    await expect(
+      ai.generate({ model: 'openai/gpt-test', prompt: 'hi', messages: [{ role: 'user', content: 'hi' }] })
+    ).rejects.toBeInstanceOf(InvalidRequestError);
+    await expect(ai.generate({ model: 'openai/gpt-test' })).rejects.toBeInstanceOf(
+      InvalidRequestError
+    );
+  });
+
+  it('surfaces unknown models as 404', async () => {
+    const ai = new MiawAI({ runtimeCredentials: { env: {} },
+      fallbackCredentialStore: emptyFallbackStore });
+    await expect(ai.generate({ model: 'nope', prompt: 'hi' })).rejects.toBeInstanceOf(
+      ModelNotFoundError
+    );
+  });
+
+  it('passes lib credentials through to the adapter', async () => {
+    const { adapter, calls } = fakeChatProvider('zai-fake', () => 'ok');
+    const ai = new MiawAI({
+      providers: { 'zai-subscription': adapter },
+      registry: [
+        { id: 'zai/glm-test', provider: 'zai-subscription', providerModel: 'glm-test' }
+      ],
+      credentials: {
+        'zai-subscription': { type: 'api-key', value: 'sk-test-key' }
+      },
+      runtimeCredentials: { env: {} },
+      fallbackCredentialStore: emptyFallbackStore
+    });
+
+    await ai.generate({ model: 'zai/glm-test', prompt: 'hi' });
+    expect(calls[0]?.credential).toMatchObject({ type: 'api-key', value: 'sk-test-key' });
+  });
+});
+
+describe('MiawAI.stream', () => {
+  it('yields unified deltas for chat providers', async () => {
+    const adapter: ProviderAdapter = {
+      id: 'zai-fake',
+      chatCompletion: async () => ({ id: 'x', model: 'm', content: 'ignored' }),
+      streamChatCompletion: async function* () {
+        yield {
+          type: 'chat.completion.chunk',
+          data: { choices: [{ delta: { content: 'Hello' } }] }
+        };
+        yield {
+          type: 'chat.completion.chunk',
+          data: { choices: [{ delta: { content: ' world' } }] }
+        };
+      }
+    };
+    const ai = new MiawAI({
+      providers: { 'zai-subscription': adapter },
+      registry: [
+        { id: 'zai/glm-test', provider: 'zai-subscription', providerModel: 'glm-test' }
+      ],
+      runtimeCredentials: { env: {} },
+      fallbackCredentialStore: emptyFallbackStore
+    });
+
+    const events = [];
+    for await (const event of ai.stream({ model: 'zai/glm-test', prompt: 'hi' })) {
+      events.push(event);
+    }
+
+    expect(events).toEqual([
+      { type: 'delta', text: 'Hello' },
+      { type: 'delta', text: ' world' },
+      { type: 'done' }
+    ]);
+  });
+
+  it('yields unified deltas for messages-only providers', async () => {
+    const { adapter } = fakeMessagesProvider('anthropic-fake', () => 'x');
+    const ai = new MiawAI({
+      providers: { anthropic: adapter },
+      registry: [
+        { id: 'anthropic/claude-test', provider: 'anthropic', providerModel: 'claude-test' }
+      ],
+      runtimeCredentials: { env: {} },
+      fallbackCredentialStore: emptyFallbackStore
+    });
+
+    const events = [];
+    for await (const event of ai.stream({ model: 'anthropic/claude-test', prompt: 'there' })) {
+      events.push(event);
+    }
+
+    expect(events).toEqual([
+      { type: 'delta', text: 'hello there' },
+      { type: 'done' }
+    ]);
+  });
+});
+
+describe('MiawAI catalogs and credentials', () => {
+  it('lists providers with enabled state, auth, and models', async () => {
+    const ai = new MiawAI({
+      enableZaiSubscriptionProvider: true,
+      runtimeCredentials: { env: {} },
+      fallbackCredentialStore: emptyFallbackStore
+    });
+
+    const providers = await ai.listProviders();
+    const byId = Object.fromEntries(providers.map((provider) => [provider.id, provider]));
+
+    expect(byId.openai.enabled).toBe(true);
+    expect(byId['zai-subscription'].enabled).toBe(true);
+    expect(byId['zai-subscription'].models.map((model) => model.id)).toContain('zai/glm-5.3');
+    expect(byId['openai-subscription'].enabled).toBe(false);
+    expect(byId.anthropic.auth.preferred).toBe('oauth');
+    expect(byId['zai-subscription'].auth.preferred).toBe('api-key');
+  });
+
+  it('reports credentialConfigured once a credential is set', async () => {
+    const ai = new MiawAI({ runtimeCredentials: { env: {} },
+      fallbackCredentialStore: emptyFallbackStore });
+    expect(
+      (await ai.listProviders()).find((provider) => provider.id === 'openai')
+        ?.credentialConfigured
+    ).toBe(false);
+
+    await ai.setCredential('openai', { type: 'api-key', value: 'sk-provider-key-9999' });
+
+    expect(
+      (await ai.listProviders()).find((provider) => provider.id === 'openai')
+        ?.credentialConfigured
+    ).toBe(true);
+    expect(await ai.describeCredential('openai')).toEqual({
+      provider: 'openai',
+      configured: true,
+      type: 'api-key',
+      hint: '***9999',
+      source: 'api'
+    });
+  });
+
+  it('masks credential listings and never exposes values', async () => {
+    const ai = new MiawAI({ runtimeCredentials: { env: {} },
+      fallbackCredentialStore: emptyFallbackStore });
+    await ai.setCredential('zai-subscription', { type: 'api-key', value: 'sk-zai-secret' });
+
+    const listing = await ai.listCredentials();
+    const zai = listing.find((entry) => entry.provider === 'zai-subscription');
+    expect(zai).toMatchObject({ configured: true, hint: '***cret', source: 'api' });
+    expect(JSON.stringify(listing)).not.toContain('sk-zai-secret');
+  });
+
+  it('rejects credentials for unknown providers', async () => {
+    const ai = new MiawAI({ runtimeCredentials: { env: {} },
+      fallbackCredentialStore: emptyFallbackStore });
+    await expect(
+      ai.setCredential('not-a-provider', { type: 'api-key', value: 'sk-x' })
+    ).rejects.toBeInstanceOf(InvalidRequestError);
+  });
+
+  it('lists models with aliases and provider filter', () => {
+    const ai = new MiawAI({ runtimeCredentials: { env: {} },
+      fallbackCredentialStore: emptyFallbackStore });
+    const models = ai.listModels();
+    expect(models.find((model) => model.id === 'coding-fast')?.aliases).toContain('openai/gpt-5.5');
+    expect(ai.listModels({ provider: 'anthropic' }).every((model) => model.provider === 'anthropic')).toBe(true);
+  });
+});

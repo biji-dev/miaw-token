@@ -1,4 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
 import { buildServer, readServerOptionsFromEnv } from './index.js';
 
 const latestOpenAIModelIds = ['coding-fast', 'openai/gpt-5.5'];
@@ -599,5 +602,282 @@ describe('server compatibility endpoints', () => {
     expect(response.headers['content-type']).toContain('text/event-stream');
     expect(response.body).toContain('event: content_block_delta');
     expect(response.body).toContain('data: {"delta":{"type":"text_delta","text":"hello"}}');
+  });
+});
+
+describe('server unified /v1/ai endpoints', () => {
+  function buildUnifiedServer() {
+    return buildServer({
+      gatewayApiKeys: ['local-key'],
+      enableZaiSubscriptionProvider: true,
+      providers: {
+        'zai-subscription': {
+          id: 'zai-fake',
+          chatCompletion: async (request) => ({
+            id: 'uni_1',
+            model: request.providerModel,
+            content: `echo ${request.messages.at(-1)?.content ?? ''}`,
+            usage: { inputTokens: 3, outputTokens: 4 }
+          }),
+          streamChatCompletion: async function* (request) {
+            yield {
+              type: 'chat.completion.chunk',
+              data: { choices: [{ delta: { content: `echo ${request.messages.at(-1)?.content ?? ''}` } }] }
+            };
+          }
+        }
+      },
+      registry: [{ id: 'zai/glm-test', provider: 'zai-subscription', providerModel: 'glm-test' }],
+      runtimeCredentials: { env: {} as NodeJS.ProcessEnv },
+      fallbackCredentialStore: { getCredential: () => undefined }
+    });
+  }
+
+  it('serves the schema document behind gateway auth', async () => {
+    const app = buildUnifiedServer();
+
+    const denied = await app.inject({ method: 'GET', url: '/v1/ai/schema' });
+    expect(denied.statusCode).toBe(401);
+
+    const response = await app.inject({
+      method: 'GET',
+      url: '/v1/ai/schema',
+      headers: { authorization: 'Bearer local-key' }
+    });
+
+    expect(response.statusCode).toBe(200);
+    const document = response.json();
+    expect(document.name).toBe('miaw-token');
+    expect(document.endpoints.map((endpoint: { method: string; path: string }) => `${endpoint.method} ${endpoint.path}`)).toEqual(
+      expect.arrayContaining(['POST /v1/ai/generate', 'PUT /v1/ai/credentials/{provider}'])
+    );
+    expect(document.models.map((model: { id: string }) => model.id)).toContain('zai/glm-test');
+  });
+
+  it('lists providers with auth requirements', async () => {
+    const app = buildUnifiedServer();
+
+    const response = await app.inject({
+      method: 'GET',
+      url: '/v1/ai/providers',
+      headers: { authorization: 'Bearer local-key' }
+    });
+
+    expect(response.statusCode).toBe(200);
+    const byId = Object.fromEntries(
+      response.json().providers.map((provider: { id: string }) => [provider.id, provider])
+    );
+    expect(byId['zai-subscription'].enabled).toBe(true);
+    expect(byId['zai-subscription'].auth).toMatchObject({ preferred: 'api-key' });
+    expect(byId.anthropic.auth).toMatchObject({ preferred: 'oauth' });
+    expect(byId['zai-subscription'].models.map((model: { id: string }) => model.id)).toContain('zai/glm-test');
+  });
+
+  it('lists models with a provider filter', async () => {
+    const app = buildUnifiedServer();
+
+    const response = await app.inject({
+      method: 'GET',
+      url: '/v1/ai/models?provider=zai-subscription',
+      headers: { authorization: 'Bearer local-key' }
+    });
+
+    expect(response.statusCode).toBe(200);
+    const models = response.json().models;
+    expect(models).toHaveLength(1);
+    expect(models[0]).toMatchObject({ id: 'zai/glm-test', provider: 'zai-subscription' });
+  });
+
+  it('generates through the unified endpoint', async () => {
+    const app = buildUnifiedServer();
+
+    const response = await app.inject({
+      method: 'POST',
+      url: '/v1/ai/generate',
+      headers: { authorization: 'Bearer local-key' },
+      payload: { model: 'zai/glm-test', prompt: 'hi' }
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toMatchObject({
+      object: 'ai.generation',
+      model: 'zai/glm-test',
+      provider: 'zai-subscription',
+      content: 'echo hi',
+      usage: { inputTokens: 3, outputTokens: 4 },
+      finishReason: 'stop'
+    });
+  });
+
+  it('validates unified generate requests', async () => {
+    const app = buildUnifiedServer();
+
+    const mismatch = await app.inject({
+      method: 'POST',
+      url: '/v1/ai/generate',
+      headers: { authorization: 'Bearer local-key' },
+      payload: { model: 'zai/glm-test', provider: 'openai', prompt: 'hi' }
+    });
+    expect(mismatch.statusCode).toBe(400);
+    expect(mismatch.json().error.code).toBe('invalid_request');
+
+    const bothInputs = await app.inject({
+      method: 'POST',
+      url: '/v1/ai/generate',
+      headers: { authorization: 'Bearer local-key' },
+      payload: { model: 'zai/glm-test', prompt: 'hi', messages: [{ role: 'user', content: 'hi' }] }
+    });
+    expect(bothInputs.statusCode).toBe(400);
+  });
+
+  it('streams unified generate requests as SSE', async () => {
+    const app = buildUnifiedServer();
+
+    const response = await app.inject({
+      method: 'POST',
+      url: '/v1/ai/generate',
+      headers: { authorization: 'Bearer local-key' },
+      payload: { model: 'zai/glm-test', prompt: 'hi', stream: true }
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.headers['content-type']).toContain('text/event-stream');
+    expect(response.body).toContain('data: {"type":"delta","text":"echo hi"}');
+    expect(response.body).toContain('data: {"type":"done"}');
+    expect(response.body.trim().endsWith('data: [DONE]')).toBe(true);
+  });
+
+  it('manages credentials via the API with masked values', async () => {
+    const app = buildUnifiedServer();
+
+    const put = await app.inject({
+      method: 'PUT',
+      url: '/v1/ai/credentials/zai-subscription',
+      headers: { authorization: 'Bearer local-key' },
+      payload: { type: 'api-key', value: 'sk-zai-http-secret' }
+    });
+    expect(put.statusCode).toBe(200);
+    expect(put.json()).toMatchObject({
+      provider: 'zai-subscription',
+      configured: true,
+      type: 'api-key',
+      hint: '***cret',
+      source: 'api'
+    });
+
+    const list = await app.inject({
+      method: 'GET',
+      url: '/v1/ai/credentials',
+      headers: { authorization: 'Bearer local-key' }
+    });
+    expect(list.statusCode).toBe(200);
+    expect(JSON.stringify(list.json())).not.toContain('sk-zai-http-secret');
+    expect(list.json().credentials.find((entry: { provider: string }) => entry.provider === 'zai-subscription')).toMatchObject(
+      { configured: true, source: 'api' }
+    );
+
+    const remove = await app.inject({
+      method: 'DELETE',
+      url: '/v1/ai/credentials/zai-subscription',
+      headers: { authorization: 'Bearer local-key' }
+    });
+    expect(remove.statusCode).toBe(204);
+  });
+
+  it('rejects invalid credential payloads', async () => {
+    const app = buildUnifiedServer();
+
+    const badType = await app.inject({
+      method: 'PUT',
+      url: '/v1/ai/credentials/openai',
+      headers: { authorization: 'Bearer local-key' },
+      payload: { type: 'basic', value: 'sk-x' }
+    });
+    expect(badType.statusCode).toBe(400);
+
+    const emptyValue = await app.inject({
+      method: 'PUT',
+      url: '/v1/ai/credentials/openai',
+      headers: { authorization: 'Bearer local-key' },
+      payload: { type: 'api-key', value: '' }
+    });
+    expect(emptyValue.statusCode).toBe(400);
+  });
+
+  it('rejects login for providers without a browser OAuth flow', async () => {
+    const app = buildUnifiedServer();
+
+    const response = await app.inject({
+      method: 'POST',
+      url: '/v1/ai/providers/zai-subscription/login',
+      headers: { authorization: 'Bearer local-key' }
+    });
+
+    expect(response.statusCode).toBe(400);
+    expect(response.json().error.message).toContain('ZAI_SUBSCRIPTION_API_KEY');
+  });
+
+  it('starts an OAuth login and completes it at the callback', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'miaw-server-'));
+    const previousCredentialsPath = process.env.OPENAI_SUBSCRIPTION_CREDENTIALS_PATH;
+    process.env.OPENAI_SUBSCRIPTION_CREDENTIALS_PATH = join(directory, 'openai-subscription.json');
+    const idToken = `header.${Buffer.from(
+      JSON.stringify({ chatgpt_account_id: 'acct-7', email: 'user@example.com' })
+    ).toString('base64url')}.signature`;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        new Response(
+          JSON.stringify({
+            access_token: 'access-token-http',
+            refresh_token: 'refresh-token-http',
+            expires_in: 3600,
+            id_token: idToken
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } }
+        )
+      )
+    );
+
+    try {
+      const app = buildUnifiedServer();
+
+      const login = await app.inject({
+        method: 'POST',
+        url: '/v1/ai/providers/openai-subscription/login',
+        headers: { authorization: 'Bearer local-key', host: 'localhost:3000' }
+      });
+      expect(login.statusCode).toBe(200);
+      const { loginUrl, redirectUri } = login.json();
+      expect(loginUrl).toContain('auth.openai.com');
+      expect(redirectUri).toBe('http://localhost:3000/v1/ai/auth/callback');
+
+      const state = new URL(loginUrl).searchParams.get('state');
+      const callback = await app.inject({
+        method: 'GET',
+        url: `/v1/ai/auth/callback?code=auth-code&state=${encodeURIComponent(state!)}`
+      });
+      expect(callback.statusCode).toBe(200);
+      expect(callback.body).toContain('user@example.com');
+
+      const stored = JSON.parse(
+        await readFile(process.env.OPENAI_SUBSCRIPTION_CREDENTIALS_PATH, 'utf8')
+      );
+      expect(JSON.stringify(stored)).toContain('access-token-http');
+
+      const replay = await app.inject({
+        method: 'GET',
+        url: `/v1/ai/auth/callback?code=auth-code&state=${encodeURIComponent(state!)}`
+      });
+      expect(replay.statusCode).toBe(400);
+    } finally {
+      vi.unstubAllGlobals();
+      if (previousCredentialsPath === undefined) {
+        delete process.env.OPENAI_SUBSCRIPTION_CREDENTIALS_PATH;
+      } else {
+        process.env.OPENAI_SUBSCRIPTION_CREDENTIALS_PATH = previousCredentialsPath;
+      }
+      await rm(directory, { recursive: true, force: true });
+    }
   });
 });

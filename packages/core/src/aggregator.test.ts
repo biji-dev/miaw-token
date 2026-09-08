@@ -28,6 +28,23 @@ describe('Aggregator', () => {
     );
   });
 
+  it('exposes model and provider lookups for embedders', () => {
+    const aggregator = new Aggregator({
+      registry: createDefaultModelRegistry()
+    });
+
+    expect(aggregator.findModel('coding-fast')).toMatchObject({
+      id: 'coding-fast',
+      provider: 'openai'
+    });
+    expect(aggregator.findModel('openai/gpt-5.5')).toMatchObject({ provider: 'openai' });
+    expect(aggregator.findModel('not-a-model')).toBeUndefined();
+
+    expect(aggregator.getProvider('openai')?.id).toBe('openai');
+    expect(aggregator.getProvider('anthropic')?.id).toBe('anthropic');
+    expect(aggregator.getProvider('not-a-provider')).toBeUndefined();
+  });
+
   it('adds Codex subscription model aliases only when enabled', () => {
     expect(createDefaultModelRegistry().list()).not.toEqual(
       expect.arrayContaining([expect.objectContaining({ id: 'codex/gpt-5.5' })])
@@ -454,6 +471,47 @@ describe('Aggregator', () => {
         type: 'api-key',
         value: 'sk-secret-value'
       });
+      await reopened.close();
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it('persists credential metadata alongside the encrypted value', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'miaw-token-'));
+    const databasePath = join(directory, 'credentials.sqlite');
+
+    try {
+      const store = await EncryptedSqliteCredentialStore.open({
+        databasePath,
+        encryptionKey: 'test-encryption-key'
+      });
+      await store.setCredential({
+        provider: 'openai-subscription',
+        type: 'oauth',
+        value: 'eyJ-access-token',
+        metadata: { accountId: 'acct-123', email: 'user@example.com' }
+      });
+      await store.close();
+
+      const rawDatabase = await readFile(databasePath, 'utf8');
+      expect(rawDatabase).not.toContain('eyJ-access-token');
+      expect(rawDatabase).not.toContain('user@example.com');
+
+      const reopened = await EncryptedSqliteCredentialStore.open({
+        databasePath,
+        encryptionKey: 'test-encryption-key'
+      });
+
+      expect(reopened.getCredential('openai-subscription')).toEqual({
+        provider: 'openai-subscription',
+        type: 'oauth',
+        value: 'eyJ-access-token',
+        metadata: { accountId: 'acct-123', email: 'user@example.com' }
+      });
+
+      await reopened.deleteCredential('openai-subscription');
+      expect(reopened.getCredential('openai-subscription')).toBeUndefined();
       await reopened.close();
     } finally {
       await rm(directory, { recursive: true, force: true });

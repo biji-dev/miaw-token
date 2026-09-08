@@ -3,6 +3,7 @@ export { JwtGatewayAuthenticator, LocalApiKeyAuthenticator } from './auth.js';
 export {
   AggregatorError,
   AuthError,
+  InvalidRequestError,
   ModelNotFoundError,
   ProviderCredentialMissingError,
   ProviderUnavailableError,
@@ -39,6 +40,7 @@ export {
   extractOpenAISubscriptionClaims
 } from './openai-subscription-provider.js';
 export type {
+  FetchLike,
   OpenAIChatGPTSubscriptionProviderOptions,
   OpenAISubscriptionCredentials
 } from './openai-subscription-provider.js';

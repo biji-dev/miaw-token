@@ -28,6 +28,10 @@ export interface OpenAIChatCompletionResponse {
     };
     finish_reason: 'stop' | 'length' | 'tool_calls' | null;
   }>;
+  usage?: {
+    prompt_tokens?: number;
+    completion_tokens?: number;
+  };
 }
 
 export interface OpenAIModelObject {

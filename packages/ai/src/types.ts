@@ -1,0 +1,142 @@
+import type { ChatMessage, ProviderCredential, ProviderId } from '@miaw-token/core';
+
+export type { ChatMessage, ProviderCredential, ProviderId };
+
+/**
+ * Operations a provider can serve through the unified API. `stream` is listed
+ * when a provider's text operations can be streamed (natively or through the
+ * aggregator's buffered fallback).
+ */
+export type AiCapability =
+  | 'chat'
+  | 'stream'
+  | 'messages'
+  | 'responses'
+  | 'image-generation'
+  | 'image-edit';
+
+export type AiAuthMethod = 'oauth' | 'api-key' | 'external';
+
+export interface ProviderAuthDescriptor {
+  /** Credential types this provider accepts, in supported order. */
+  methods: AiAuthMethod[];
+  /** The auth method the provider should be configured with. */
+  preferred: AiAuthMethod;
+  /** Environment variables consulted for credentials. */
+  envVars?: string[];
+  /** OAuth specifics when `methods` includes oauth. */
+  oauth?: {
+    flow: 'authorization-code-pkce' | 'external';
+    /** Short guidance shown when no OAuth credential is configured. */
+    note?: string;
+  };
+}
+
+export interface ProviderDescriptor {
+  id: ProviderId;
+  displayName: string;
+  description: string;
+  auth: ProviderAuthDescriptor;
+  capabilities: AiCapability[];
+  /** Whether the provider is registered without any enable flag. */
+  defaultEnabled: boolean;
+  /** Env var that gates provider registration. */
+  enableEnvVar?: string;
+}
+
+export interface ModelInfo {
+  id: string;
+  provider: ProviderId;
+  providerModel: string;
+  displayName?: string;
+  aliases: string[];
+}
+
+export interface ProviderInfo {
+  id: ProviderId;
+  displayName: string;
+  description: string;
+  enabled: boolean;
+  auth: ProviderAuthDescriptor;
+  capabilities: AiCapability[];
+  credentialConfigured: boolean;
+  models: ModelInfo[];
+}
+
+export type AiCredentialSource = 'lib' | 'api' | 'env';
+
+export interface CredentialInfo {
+  provider: ProviderId;
+  configured: boolean;
+  type?: ProviderCredential['type'];
+  /** Masked credential hint (`***last4`). Never the full value. */
+  hint?: string;
+  source?: AiCredentialSource;
+}
+
+export interface AiGenerateRequest {
+  /** Model id or alias, e.g. `zai/glm-5.3` or `coding-fast`. */
+  model: string;
+  /** Optional explicit provider; must match the model's provider when given. */
+  provider?: ProviderId;
+  /** Single-turn prompt. Exactly one of `prompt` or `messages` is required. */
+  prompt?: string;
+  /** Multi-turn conversation. */
+  messages?: ChatMessage[];
+  /** Optional system prompt. */
+  system?: string;
+  temperature?: number;
+  maxTokens?: number;
+  stream?: boolean;
+}
+
+export interface AiUsage {
+  inputTokens?: number;
+  outputTokens?: number;
+}
+
+export interface AiGenerateResult {
+  id: string;
+  object: 'ai.generation';
+  created: number;
+  model: string;
+  provider: ProviderId;
+  content: string;
+  usage?: AiUsage;
+  finishReason: 'stop' | 'length' | 'tool_calls' | null;
+}
+
+export type AiStreamEvent =
+  | { type: 'delta'; text: string }
+  | { type: 'done'; usage?: AiUsage };
+
+export interface AiCallOptions {
+  /** Gateway auth token, used when the facade shares a gateway authenticator. */
+  authToken?: string;
+}
+
+export interface SchemaEndpointDoc {
+  method: 'GET' | 'POST' | 'PUT' | 'DELETE';
+  path: string;
+  summary: string;
+  authRequired: boolean;
+  requestSchema?: Record<string, unknown>;
+  responseSchema?: Record<string, unknown>;
+  stream?: {
+    contentType: string;
+    description: string;
+  };
+}
+
+export interface SchemaDocument {
+  name: string;
+  version: string;
+  description: string;
+  auth: {
+    description: string;
+    headers: string[];
+  };
+  providers: ProviderInfo[];
+  models: ModelInfo[];
+  endpoints: SchemaEndpointDoc[];
+}

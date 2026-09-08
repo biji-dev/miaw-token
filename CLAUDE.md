@@ -38,7 +38,7 @@ Tests are colocated with source as `*.test.ts` (vitest `include: packages/**/*.t
 
 ## Architecture
 
-Three packages, with a single dependency direction: **server** and **client** both depend on **core**.
+Four packages, with a single dependency direction: **server → ai → core**, and **client → core**.
 
 ### `@miaw-token/core` — the routing engine
 The only package with real logic. Everything flows through one class.
@@ -67,8 +67,15 @@ The only package with real logic. Everything flows through one class.
 
 - **`types.ts`** — all shared interfaces and the public/provider request-response shapes. `index.ts` is the package's public API barrel.
 
+### `@miaw-token/ai` — simplified unified abstraction
+- **`miaw-ai.ts`** — `MiawAI`, the provider-agnostic facade over `Aggregator`. `generate`/`stream` take one model string (id or alias) and route by adapter capability (chat vs messages), normalizing to a unified `ai.generation` result with provider info and usage. Also exposes `listProviders`, `listModels`, `getSchema`, `setCredential`/`deleteCredential`/`listCredentials` (masked), and OAuth `login`/`startLogin`/`completeLogin`. `getAggregator()` hands back the underlying `Aggregator` for the compatibility surfaces.
+- **`catalog.ts`** — declarative `ProviderDescriptor` registry: auth methods (OAuth preferred for Claude and ChatGPT sign-in, API keys for Z.AI and the OpenAI platform), env vars, capabilities, and enable flags per provider.
+- **`credentials.ts`** — `ChainedCredentialStore` (lib > API-set > env/OS precedence) and `RuntimeCredentialManager` (encrypted SQLite persistence behind `MIAW_CREDENTIALS_DB_PASSPHRASE`/`MIAW_CREDENTIALS_DB_PATH`, memory-only without a passphrase).
+- **`schema.ts`** — `buildSchemaDocument()`: the self-describing catalog served at `GET /v1/ai/schema` (endpoints + JSON Schemas + live provider/model lists).
+- **`oauth-login.ts`** — generalized ChatGPT PKCE browser sign-in: `runOpenAISubscriptionBrowserLogin` (interactive, used by the auth CLI), plus `start`/`completeOpenAISubscriptionLogin` for the gateway's login/callback endpoints.
+
 ### `@miaw-token/server` — Fastify HTTP gateway
-- **`index.ts`** — `buildServer(options)` returns a `FastifyInstance` wrapping one `Aggregator`. Routes: `GET /healthz`, `GET /v1/models`, `POST /v1/chat/completions`, `POST /v1/responses`, `POST /v1/messages` (Anthropic), and a `501` stub for `/v1/messages/count_tokens`. Gateway tokens are extracted from `Authorization: Bearer` or, as a fallback for Anthropic-style clients, the `x-api-key` header; `stream: true` requests are collected and emitted as SSE (`encodeSse`, with `[DONE]` for OpenAI and named `event:` lines for Anthropic). `setErrorHandler` maps `AggregatorError` → OpenAI-style error JSON. `readServerOptionsFromEnv` maps env → `ServerOptions`.
+- **`index.ts`** — `buildServer(options)` returns a `FastifyInstance` wrapping one `MiawAI` facade (whose `Aggregator` serves the compatibility routes). Routes: `GET /healthz`, `GET /v1/models`, `POST /v1/chat/completions`, `POST /v1/responses`, `POST /v1/messages` (Anthropic), a `501` stub for `/v1/messages/count_tokens`, plus the unified surface: `GET /v1/ai/schema`, `GET /v1/ai/providers`, `GET /v1/ai/models`, `POST /v1/ai/generate` (SSE via `encodeUnifiedSse` when `stream`), masked `GET/PUT/DELETE /v1/ai/credentials(/:provider)`, and `POST /v1/ai/providers/:provider/login` + `GET /v1/ai/auth/callback` (the gateway is its own OAuth client). Gateway tokens are extracted from `Authorization: Bearer` or, as a fallback for Anthropic-style clients, the `x-api-key` header; `stream: true` requests are collected and emitted as SSE (`encodeSse`, with `[DONE]` for OpenAI and named `event:` lines for Anthropic). `setErrorHandler` maps `AggregatorError` → OpenAI-style error JSON. `readServerOptionsFromEnv` maps env → `ServerOptions`.
 - **`env.ts`** — walks up from cwd to find the nearest `.env` and loads it via dotenv.
 - **`cli.ts`** — the `miaw-token-server` bin entry: load env, read `HOST`/`PORT`, `buildServer`, `listen`.
 
@@ -98,10 +105,13 @@ ENABLE_CODEX_PROVIDER=false
 ENABLE_OPENAI_SUBSCRIPTION_PROVIDER=false
 ENABLE_OPENAI_SUBSCRIPTION_IMAGE_PROVIDER=false
 ENABLE_ZAI_SUBSCRIPTION_PROVIDER=false
+MIAW_CREDENTIALS_DB_PATH=            # default ~/.miaw-token/credentials.db
+MIAW_CREDENTIALS_DB_PASSPHRASE=      # unset = API-set credentials stay in memory
 ```
 
 ## Further Docs
 
 - `docs/setup-and-testing.md` — full setup + manual testing walkthrough
+- `docs/AI-API.md` — unified AI library + `/v1/ai` API reference
 - `docs/CLAUDE-OAUTH-GUIDE.md` — Claude OAuth token extraction/setup
 - `docs/requirements.md`, `docs/research.md` — design background
