@@ -4,8 +4,12 @@ import {
   ProviderChatCompletionRequest,
   ProviderResponseRequest,
   ProviderCredential,
+  ProviderImageEditRequest,
+  ProviderImageGenerationRequest,
   ProviderTextResult
 } from './types.js';
+import { CodexCliProvider } from './codex-provider.js';
+import { OpenAIChatGPTSubscriptionProvider } from './openai-subscription-provider.js';
 
 const CLAUDE_CODE_SYSTEM_PREFIX = "You are Claude Code, Anthropic's official CLI for Claude.";
 const OAUTH_BETA_HEADERS = 'claude-code-20250219,oauth-2025-04-20';
@@ -26,10 +30,7 @@ export class OpenAIProvider implements ProviderAdapter {
   async chatCompletion(request: ProviderChatCompletionRequest): Promise<ProviderTextResult> {
     const response = await fetch(`${this.baseUrl}/chat/completions`, {
       method: 'POST',
-      headers: {
-        authorization: `Bearer ${request.credential?.value ?? ''}`,
-        'content-type': 'application/json'
-      },
+      headers: createOpenAIHeaders(request.credential),
       body: JSON.stringify({
         model: request.providerModel,
         messages: request.messages,
@@ -58,10 +59,7 @@ export class OpenAIProvider implements ProviderAdapter {
   async responses(request: ProviderResponseRequest): Promise<ProviderTextResult> {
     const response = await fetch(`${this.baseUrl}/responses`, {
       method: 'POST',
-      headers: {
-        authorization: `Bearer ${request.credential?.value ?? ''}`,
-        'content-type': 'application/json'
-      },
+      headers: createOpenAIHeaders(request.credential),
       body: JSON.stringify({
         model: request.providerModel,
         input: request.input,
@@ -91,6 +89,52 @@ export class OpenAIProvider implements ProviderAdapter {
       model: data.model ?? request.providerModel,
       content: data.output_text ?? extractResponsesOutputText(data.output)
     };
+  }
+
+  async imageGeneration(request: ProviderImageGenerationRequest) {
+    const response = await fetch(`${this.baseUrl}/images/generations`, {
+      method: 'POST',
+      headers: createOpenAIHeaders(request.credential),
+      body: JSON.stringify(compactImageRequestBody({
+        model: request.providerModel,
+        prompt: request.prompt,
+        size: request.size,
+        quality: request.quality,
+        n: request.n,
+        response_format: supportsImageResponseFormat(request.providerModel) ? request.responseFormat : undefined,
+        output_format: request.outputFormat
+      }))
+    });
+
+    if (!response.ok) {
+      throw await readProviderError(response);
+    }
+
+    return normalizeOpenAIImagesResponse(await response.json());
+  }
+
+  async imageEdit(request: ProviderImageEditRequest) {
+    const response = await fetch(`${this.baseUrl}/images/edits`, {
+      method: 'POST',
+      headers: createOpenAIHeaders(request.credential),
+      body: JSON.stringify(compactImageRequestBody({
+        model: request.providerModel,
+        prompt: request.prompt,
+        image: request.image,
+        mask: request.mask,
+        size: request.size,
+        quality: request.quality,
+        n: request.n,
+        response_format: supportsImageResponseFormat(request.providerModel) ? request.responseFormat : undefined,
+        output_format: request.outputFormat
+      }))
+    });
+
+    if (!response.ok) {
+      throw await readProviderError(response);
+    }
+
+    return normalizeOpenAIImagesResponse(await response.json());
   }
 }
 
@@ -138,11 +182,27 @@ export class AnthropicProvider implements ProviderAdapter {
   }
 }
 
-export function createDefaultProviders(): Partial<Record<string, ProviderAdapter>> {
-  return {
+export function createDefaultProviders(
+  options: {
+    enableCodexProvider?: boolean;
+    enableOpenAISubscriptionProvider?: boolean;
+    enableOpenAISubscriptionImageProvider?: boolean;
+  } = {}
+): Partial<Record<string, ProviderAdapter>> {
+  const providers: Partial<Record<string, ProviderAdapter>> = {
     openai: new OpenAIProvider(),
     anthropic: new AnthropicProvider()
   };
+
+  if (options.enableCodexProvider) {
+    providers.codex = new CodexCliProvider();
+  }
+
+  if (options.enableOpenAISubscriptionProvider || options.enableOpenAISubscriptionImageProvider) {
+    providers['openai-subscription'] = new OpenAIChatGPTSubscriptionProvider();
+  }
+
+  return providers;
 }
 
 function extractResponsesOutputText(output: Array<{ content?: Array<{ type?: string; text?: string }> }> = []): string {
@@ -151,6 +211,41 @@ function extractResponsesOutputText(output: Array<{ content?: Array<{ type?: str
     .filter((content) => content.type === 'output_text' && content.text)
     .map((content) => content.text)
     .join('');
+}
+
+function compactImageRequestBody(body: Record<string, unknown>): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(body).filter(([, value]) => value !== undefined));
+}
+
+function supportsImageResponseFormat(model: string): boolean {
+  return !model.startsWith('gpt-image-') && model !== 'chatgpt-image-latest';
+}
+
+function normalizeOpenAIImagesResponse(data: unknown) {
+  const value = isRecord(data) ? data : {};
+  const images = Array.isArray(value.data) ? value.data : [];
+
+  return {
+    created: typeof value.created === 'number' ? value.created : Math.floor(Date.now() / 1000),
+    data: images
+      .filter(isRecord)
+      .map((image) => ({
+        ...(typeof image.url === 'string' ? { url: image.url } : {}),
+        ...(typeof image.b64_json === 'string' ? { b64_json: image.b64_json } : {}),
+        ...(typeof image.revised_prompt === 'string' ? { revised_prompt: image.revised_prompt } : {})
+      }))
+  };
+}
+
+function createOpenAIHeaders(credential: ProviderCredential | undefined): Record<string, string> {
+  return {
+    authorization: `Bearer ${credential?.value ?? ''}`,
+    'content-type': 'application/json'
+  };
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null;
 }
 
 function createAnthropicHeaders(credential: ProviderCredential | undefined): Record<string, string> {

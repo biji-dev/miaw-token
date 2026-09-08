@@ -13,6 +13,9 @@ import type {
   ModelRegistry,
   OpenAIChatCompletionRequest,
   OpenAIChatCompletionResponse,
+  OpenAIImageEditRequest,
+  OpenAIImageGenerationRequest,
+  OpenAIImagesResponse,
   OpenAIModelList,
   OpenAIResponseObject,
   OpenAIResponseRequest,
@@ -20,6 +23,8 @@ import type {
   GatewayAuthenticator,
   ProviderStreamEvent
 } from './types.js';
+
+const DEFAULT_OPENAI_IMAGE_MODEL = 'openai/gpt-image-1-mini';
 
 export class Aggregator {
   private readonly registry: ModelRegistry;
@@ -30,11 +35,20 @@ export class Aggregator {
   constructor(options: AggregatorOptions = {}) {
     this.registry = Array.isArray(options.registry)
       ? new StaticModelRegistry(options.registry)
-      : (options.registry ?? createDefaultModelRegistry());
+      : (options.registry ??
+        createDefaultModelRegistry({
+          enableCodexProvider: options.enableCodexProvider,
+          enableOpenAISubscriptionProvider: options.enableOpenAISubscriptionProvider,
+          enableOpenAISubscriptionImageProvider: options.enableOpenAISubscriptionImageProvider
+        }));
     this.gatewayAuthenticator =
       options.gatewayAuthenticator ?? new LocalApiKeyAuthenticator(options.gatewayApiKeys);
     this.providers = {
-      ...createDefaultProviders(),
+      ...createDefaultProviders({
+        enableCodexProvider: options.enableCodexProvider,
+        enableOpenAISubscriptionProvider: options.enableOpenAISubscriptionProvider,
+        enableOpenAISubscriptionImageProvider: options.enableOpenAISubscriptionImageProvider
+      }),
       ...options.providers
     };
     this.credentialStore = options.credentialStore ?? new EnvCredentialStore();
@@ -162,6 +176,54 @@ export class Aggregator {
       output_text: result.content,
       status: 'completed'
     };
+  }
+
+  async createImageGeneration(
+    request: AuthenticatedRequest<OpenAIImageGenerationRequest>
+  ): Promise<OpenAIImagesResponse> {
+    await this.assertAuthenticated(request.authToken);
+    const model = this.resolveModel(request.body.model ?? DEFAULT_OPENAI_IMAGE_MODEL);
+    const provider = this.resolveProvider(model);
+
+    if (!provider.imageGeneration) {
+      throw new UnsupportedOperationError('images.generations');
+    }
+
+    return provider.imageGeneration({
+      model: model.providerModel,
+      providerModel: model.providerModel,
+      credential: await this.getProviderCredential(model.provider),
+      prompt: request.body.prompt,
+      n: request.body.n,
+      size: request.body.size,
+      quality: request.body.quality,
+      responseFormat: request.body.response_format ?? 'b64_json',
+      outputFormat: request.body.output_format
+    });
+  }
+
+  async createImageEdit(request: AuthenticatedRequest<OpenAIImageEditRequest>): Promise<OpenAIImagesResponse> {
+    await this.assertAuthenticated(request.authToken);
+    const model = this.resolveModel(request.body.model ?? DEFAULT_OPENAI_IMAGE_MODEL);
+    const provider = this.resolveProvider(model);
+
+    if (!provider.imageEdit) {
+      throw new UnsupportedOperationError('images.edits');
+    }
+
+    return provider.imageEdit({
+      model: model.providerModel,
+      providerModel: model.providerModel,
+      credential: await this.getProviderCredential(model.provider),
+      prompt: request.body.prompt,
+      image: request.body.image,
+      mask: request.body.mask,
+      n: request.body.n,
+      size: request.body.size,
+      quality: request.body.quality,
+      responseFormat: request.body.response_format ?? 'b64_json',
+      outputFormat: request.body.output_format
+    });
   }
 
   async createAnthropicMessage(

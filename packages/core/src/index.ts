@@ -4,22 +4,44 @@ export {
   AggregatorError,
   AuthError,
   ModelNotFoundError,
+  ProviderCredentialMissingError,
   ProviderUnavailableError,
   UnsupportedOperationError
 } from './errors.js';
 export {
   EnvCredentialStore,
   ExperimentalPersonalTokenStore,
-  EncryptedSqliteCredentialStore
+  EncryptedSqliteCredentialStore,
+  FileOpenAISubscriptionCredentialSource,
+  resolveOpenAISubscriptionCredentialsPath
 } from './credentials.js';
 export type {
   ClaudeCodeCredentialPayload,
   ClaudeCodeCredentialSource,
   ClaudeCodeOAuthCredentials,
-  EnvCredentialStoreOptions
+  EnvCredentialStoreOptions,
+  OpenAISubscriptionCredentialSource
 } from './credentials.js';
+export {
+  CodexCliProvider,
+  formatCodexChatPrompt,
+  formatCodexResponsePrompt
+} from './codex-provider.js';
+export type { CodexCommandRequest, CodexCommandRunner, CodexCliProviderOptions } from './codex-provider.js';
 export { StaticModelRegistry, createDefaultModelRegistry } from './models.js';
 export { AnthropicProvider, OpenAIProvider, createDefaultProviders } from './providers.js';
+export {
+  OpenAIChatGPTSubscriptionProvider,
+  createOAuthState,
+  createOpenAISubscriptionLoginUrl,
+  createPkcePair,
+  exchangeOpenAISubscriptionCode,
+  extractOpenAISubscriptionClaims
+} from './openai-subscription-provider.js';
+export type {
+  OpenAIChatGPTSubscriptionProviderOptions,
+  OpenAISubscriptionCredentials
+} from './openai-subscription-provider.js';
 export type {
   AggregatorOptions,
   AnthropicMessageRequest,
@@ -30,12 +52,19 @@ export type {
   ModelDefinition,
   OpenAIChatCompletionRequest,
   OpenAIChatCompletionResponse,
+  OpenAIImageData,
+  OpenAIImageEditRequest,
+  OpenAIImageGenerationRequest,
+  OpenAIImageResponseFormat,
+  OpenAIImagesResponse,
   OpenAIModelList,
   OpenAIResponseObject,
   OpenAIResponseRequest,
   ProviderAdapter,
   ProviderCredential,
   ProviderId,
+  ProviderImageEditRequest,
+  ProviderImageGenerationRequest,
   ProviderStreamEvent,
   ProviderTextResult
 } from './types.js';

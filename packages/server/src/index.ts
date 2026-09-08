@@ -5,6 +5,8 @@ import {
   AggregatorError,
   type AggregatorOptions,
   type OpenAIChatCompletionRequest,
+  type OpenAIImageEditRequest,
+  type OpenAIImageGenerationRequest,
   type OpenAIResponseRequest,
   type AnthropicMessageRequest
 } from '@miaw-token/core';
@@ -43,6 +45,18 @@ export function buildServer(options: ServerOptions = {}): FastifyInstance {
   app.post<{ Body: OpenAIResponseRequest }>('/v1/responses', async (request, reply) => {
     const authToken = extractBearerToken(request.headers.authorization);
     const body = await aggregator.createResponse({ authToken, body: request.body });
+    return reply.send(body);
+  });
+
+  app.post<{ Body: OpenAIImageGenerationRequest }>('/v1/images/generations', async (request, reply) => {
+    const authToken = extractBearerToken(request.headers.authorization);
+    const body = await aggregator.createImageGeneration({ authToken, body: request.body });
+    return reply.send(body);
+  });
+
+  app.post<{ Body: OpenAIImageEditRequest }>('/v1/images/edits', async (request, reply) => {
+    const authToken = extractBearerToken(request.headers.authorization);
+    const body = await aggregator.createImageEdit({ authToken, body: request.body });
     return reply.send(body);
   });
 
@@ -92,7 +106,10 @@ export function buildServer(options: ServerOptions = {}): FastifyInstance {
 export function readServerOptionsFromEnv(env: NodeJS.ProcessEnv = process.env): ServerOptions {
   return {
     gatewayApiKeys: splitCsv(env.AGGREGATOR_API_KEYS),
-    enableExperimentalPersonalTokens: env.ENABLE_EXPERIMENTAL_PERSONAL_TOKENS === 'true'
+    enableExperimentalPersonalTokens: env.ENABLE_EXPERIMENTAL_PERSONAL_TOKENS === 'true',
+    enableCodexProvider: env.ENABLE_CODEX_PROVIDER === 'true',
+    enableOpenAISubscriptionProvider: env.ENABLE_OPENAI_SUBSCRIPTION_PROVIDER === 'true',
+    enableOpenAISubscriptionImageProvider: env.ENABLE_OPENAI_SUBSCRIPTION_IMAGE_PROVIDER === 'true'
   };
 }
 
@@ -118,7 +135,7 @@ function toOpenAIError(error: AggregatorError) {
   return {
     error: {
       message: error.message,
-      type: error instanceof Error && error.name === 'AuthError' ? 'authentication_error' : 'invalid_request_error',
+      type: error.statusCode === 401 ? 'authentication_error' : 'invalid_request_error',
       code: error.code
     }
   };

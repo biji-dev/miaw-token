@@ -28,6 +28,67 @@ describe('Aggregator', () => {
     );
   });
 
+  it('adds Codex subscription model aliases only when enabled', () => {
+    expect(createDefaultModelRegistry().list()).not.toEqual(
+      expect.arrayContaining([expect.objectContaining({ id: 'codex/gpt-5.5' })])
+    );
+
+    expect(createDefaultModelRegistry({ enableCodexProvider: true }).list()).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: 'coding-fast-subscription',
+          provider: 'codex',
+          providerModel: 'gpt-5.5',
+          target: 'codex/gpt-5.5'
+        }),
+        expect.objectContaining({
+          id: 'codex/gpt-5.5',
+          provider: 'codex',
+          providerModel: 'gpt-5.5'
+        })
+      ])
+    );
+  });
+
+  it('adds direct ChatGPT subscription model aliases only when enabled', () => {
+    expect(createDefaultModelRegistry().list()).not.toEqual(
+      expect.arrayContaining([expect.objectContaining({ id: 'chatgpt/gpt-5.5' })])
+    );
+
+    expect(createDefaultModelRegistry({ enableOpenAISubscriptionProvider: true }).list()).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: 'chatgpt/gpt-5.5',
+          provider: 'openai-subscription',
+          providerModel: 'gpt-5.5'
+        }),
+        expect.objectContaining({
+          id: 'coding-fast-direct-subscription',
+          provider: 'openai-subscription',
+          providerModel: 'gpt-5.5',
+          target: 'chatgpt/gpt-5.5'
+        })
+      ])
+    );
+  });
+
+  it('adds direct ChatGPT subscription image aliases only when explicitly enabled', () => {
+    expect(createDefaultModelRegistry({ enableOpenAISubscriptionProvider: true }).list()).not.toEqual(
+      expect.arrayContaining([expect.objectContaining({ id: 'chatgpt-image-subscription' })])
+    );
+
+    expect(createDefaultModelRegistry({ enableOpenAISubscriptionImageProvider: true }).list()).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: 'chatgpt-image-subscription',
+          provider: 'openai-subscription',
+          providerModel: 'gpt-5.5',
+          target: 'chatgpt/image-generation'
+        })
+      ])
+    );
+  });
+
   it('requires local gateway API keys before routing requests', async () => {
     const aggregator = new Aggregator({
       registry: createDefaultModelRegistry(),

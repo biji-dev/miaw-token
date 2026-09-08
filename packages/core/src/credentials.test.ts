@@ -1,6 +1,170 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { EnvCredentialStore } from './credentials.js';
 
+describe('EnvCredentialStore OpenAI API credentials', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('uses OPENAI_API_KEY for OpenAI API calls', () => {
+    const store = new EnvCredentialStore({
+      OPENAI_API_KEY: 'sk-openai-env'
+    });
+
+    expect(store.getCredential('openai')).toEqual({
+      provider: 'openai',
+      type: 'api-key',
+      value: 'sk-openai-env'
+    });
+  });
+
+  it('ignores OpenAI subscription-looking env vars and preserves OPENAI_API_KEY behavior', () => {
+    const store = new EnvCredentialStore({
+      OPENAI_ACCESS_TOKEN: 'chatgpt-or-codex-token',
+      OPENAI_API_KEY: 'sk-openai-env'
+    });
+
+    expect(store.getCredential('openai')).toEqual({
+      provider: 'openai',
+      type: 'api-key',
+      value: 'sk-openai-env'
+    });
+  });
+});
+
+describe('EnvCredentialStore OpenAI ChatGPT subscription credentials', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('loads an unexpired ChatGPT subscription access token', async () => {
+    const source = createMemoryOpenAISubscriptionCredentialSource({
+      accessToken: 'chatgpt-access-token',
+      refreshToken: 'chatgpt-refresh-token',
+      expiresAtMs: 1_700_000_600_000,
+      accountId: 'account-123',
+      email: 'dedi@example.com'
+    });
+    const store = createEnvCredentialStore(
+      {},
+      {
+        openAISubscriptionCredentialSource: source,
+        now: () => 1_700_000_000_000
+      }
+    );
+
+    await expect(resolveCredential(store, 'openai-subscription')).resolves.toEqual({
+      provider: 'openai-subscription',
+      type: 'oauth',
+      value: 'chatgpt-access-token',
+      metadata: {
+        accountId: 'account-123',
+        email: 'dedi@example.com'
+      }
+    });
+    expect(source.write).not.toHaveBeenCalled();
+  });
+
+  it('refreshes expired ChatGPT subscription credentials and persists rotation', async () => {
+    const source = createMemoryOpenAISubscriptionCredentialSource({
+      accessToken: 'old-access-token',
+      refreshToken: 'old-refresh-token',
+      expiresAtMs: 1_700_000_000_000,
+      accountId: 'old-account'
+    });
+    const fetchOpenAISubscriptionToken = vi.fn(async () => {
+      return new Response(
+        JSON.stringify({
+          access_token: 'new-access-token',
+          refresh_token: 'new-refresh-token',
+          expires_in: 3600,
+          id_token: createJwt({
+            chatgpt_account_id: 'new-account',
+            email: 'new@example.com'
+          })
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
+    });
+    const store = createEnvCredentialStore(
+      {},
+      {
+        openAISubscriptionCredentialSource: source,
+        fetchOpenAISubscriptionToken,
+        now: () => 1_700_000_000_000
+      }
+    );
+
+    await expect(resolveCredential(store, 'openai-subscription')).resolves.toEqual({
+      provider: 'openai-subscription',
+      type: 'oauth',
+      value: 'new-access-token',
+      metadata: {
+        accountId: 'new-account',
+        email: 'new@example.com'
+      }
+    });
+    expect(fetchOpenAISubscriptionToken).toHaveBeenCalledWith('old-refresh-token');
+    expect(source.write).toHaveBeenCalledWith({
+      accessToken: 'new-access-token',
+      refreshToken: 'new-refresh-token',
+      expiresAtMs: 1_700_003_600_000,
+      accountId: 'new-account',
+      email: 'new@example.com'
+    });
+  });
+
+  it('refreshes nearly expired ChatGPT subscription credentials using a five minute skew', async () => {
+    const source = createMemoryOpenAISubscriptionCredentialSource({
+      accessToken: 'old-access-token',
+      refreshToken: 'old-refresh-token',
+      expiresAtMs: 1_700_000_299_000
+    });
+    const fetchOpenAISubscriptionToken = vi.fn(async () => ({
+      access_token: 'new-access-token',
+      refresh_token: 'new-refresh-token',
+      expires_in: 3600
+    }));
+    const store = createEnvCredentialStore(
+      {},
+      {
+        openAISubscriptionCredentialSource: source,
+        fetchOpenAISubscriptionToken,
+        now: () => 1_700_000_000_000
+      }
+    );
+
+    await expect(resolveCredential(store, 'openai-subscription')).resolves.toEqual(
+      expect.objectContaining({
+        value: 'new-access-token'
+      })
+    );
+    expect(fetchOpenAISubscriptionToken).toHaveBeenCalledTimes(1);
+  });
+
+  it('clears credentials on fatal ChatGPT subscription refresh failure', async () => {
+    const source = createMemoryOpenAISubscriptionCredentialSource({
+      accessToken: 'old-access-token',
+      refreshToken: 'old-refresh-token',
+      expiresAtMs: 1_700_000_000_000
+    });
+    const fetchOpenAISubscriptionToken = vi.fn(async () => {
+      return new Response(JSON.stringify({ error: 'invalid_grant' }), { status: 401 });
+    });
+    const store = createEnvCredentialStore(
+      {},
+      {
+        openAISubscriptionCredentialSource: source,
+        fetchOpenAISubscriptionToken,
+        now: () => 1_700_000_000_000
+      }
+    );
+
+    await expect(resolveCredential(store, 'openai-subscription')).resolves.toBeUndefined();
+    expect(source.delete).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('EnvCredentialStore Anthropic OAuth credentials', () => {
   afterEach(() => {
     vi.restoreAllMocks();
@@ -129,4 +293,25 @@ function createMemoryClaudeCredentialSource(initial: unknown) {
       value = next;
     })
   };
+}
+
+function createMemoryOpenAISubscriptionCredentialSource(initial: unknown) {
+  let value = initial;
+  return {
+    read: vi.fn(async () => value),
+    write: vi.fn(async (next: unknown) => {
+      value = next;
+    }),
+    delete: vi.fn(async () => {
+      value = undefined;
+    })
+  };
+}
+
+function createJwt(payload: Record<string, unknown>): string {
+  return [
+    Buffer.from(JSON.stringify({ alg: 'none' })).toString('base64url'),
+    Buffer.from(JSON.stringify(payload)).toString('base64url'),
+    ''
+  ].join('.');
 }

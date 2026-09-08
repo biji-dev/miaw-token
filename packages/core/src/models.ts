@@ -16,8 +16,14 @@ export class StaticModelRegistry implements ModelRegistry {
   }
 }
 
-export function createDefaultModelRegistry(): ModelRegistry {
-  return new StaticModelRegistry([
+export function createDefaultModelRegistry(
+  options: {
+    enableCodexProvider?: boolean;
+    enableOpenAISubscriptionProvider?: boolean;
+    enableOpenAISubscriptionImageProvider?: boolean;
+  } = {}
+): ModelRegistry {
+  const models: ModelDefinition[] = [
     {
       id: 'coding-fast',
       provider: 'openai',
@@ -30,6 +36,31 @@ export function createDefaultModelRegistry(): ModelRegistry {
       provider: 'openai',
       providerModel: 'gpt-5.5',
       displayName: 'GPT 5.5'
+    },
+    {
+      id: 'image-fast',
+      provider: 'openai',
+      providerModel: 'gpt-image-1-mini',
+      target: 'openai/gpt-image-1-mini',
+      displayName: 'Image Fast'
+    },
+    {
+      id: 'openai/gpt-image-1-mini',
+      provider: 'openai',
+      providerModel: 'gpt-image-1-mini',
+      displayName: 'GPT Image 1 Mini'
+    },
+    {
+      id: 'openai/gpt-image-1.5',
+      provider: 'openai',
+      providerModel: 'gpt-image-1.5',
+      displayName: 'GPT Image 1.5'
+    },
+    {
+      id: 'openai/gpt-image-2',
+      provider: 'openai',
+      providerModel: 'gpt-image-2',
+      displayName: 'GPT Image 2'
     },
     {
       id: 'anthropic/claude-fable-5',
@@ -55,5 +86,53 @@ export function createDefaultModelRegistry(): ModelRegistry {
       providerModel: 'claude-haiku-4-5',
       displayName: 'Claude Haiku 4.5'
     }
-  ]);
+  ];
+
+  if (options.enableCodexProvider) {
+    models.push(
+      {
+        id: 'coding-fast-subscription',
+        provider: 'codex',
+        providerModel: 'gpt-5.5',
+        target: 'codex/gpt-5.5',
+        displayName: 'Coding Fast Subscription'
+      },
+      {
+        id: 'codex/gpt-5.5',
+        provider: 'codex',
+        providerModel: 'gpt-5.5',
+        displayName: 'GPT 5.5 via Codex'
+      }
+    );
+  }
+
+  if (options.enableOpenAISubscriptionProvider) {
+    models.push(
+      {
+        id: 'coding-fast-direct-subscription',
+        provider: 'openai-subscription',
+        providerModel: 'gpt-5.5',
+        target: 'chatgpt/gpt-5.5',
+        displayName: 'Coding Fast Direct Subscription'
+      },
+      {
+        id: 'chatgpt/gpt-5.5',
+        provider: 'openai-subscription',
+        providerModel: 'gpt-5.5',
+        displayName: 'GPT 5.5 via ChatGPT Subscription'
+      }
+    );
+  }
+
+  if (options.enableOpenAISubscriptionImageProvider) {
+    models.push({
+      id: 'chatgpt-image-subscription',
+      provider: 'openai-subscription',
+      providerModel: 'gpt-5.5',
+      target: 'chatgpt/image-generation',
+      displayName: 'ChatGPT Image Subscription'
+    });
+  }
+
+  return new StaticModelRegistry(models);
 }

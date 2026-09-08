@@ -1,16 +1,26 @@
 import type { CredentialStore, ProviderCredential, ProviderId } from './types.js';
 import { execFile } from 'node:child_process';
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import initSqlJs, { type Database } from 'sql.js';
+import {
+  OPENAI_SUBSCRIPTION_CLIENT_ID,
+  OPENAI_SUBSCRIPTION_PROVIDER_ID,
+  OPENAI_SUBSCRIPTION_TOKEN_URL,
+  type OpenAISubscriptionCredentials,
+  type OpenAISubscriptionTokenResponse,
+  tokenResponseToCredentials
+} from './openai-subscription-provider.js';
 
 type EnvLike = Record<string, string | undefined>;
 const execFileAsync = promisify(execFile);
 const CLAUDE_CODE_KEYCHAIN_SERVICE = 'Claude Code-credentials';
 const CLAUDE_CODE_CREDENTIALS_PATH = join('.claude', '.credentials.json');
+const OPENAI_SUBSCRIPTION_CREDENTIALS_PATH = join('.miaw-token', 'openai-subscription.json');
+const OPENAI_SUBSCRIPTION_REFRESH_SKEW_MS = 5 * 60 * 1000;
 
 export interface ClaudeCodeOAuthCredentials {
   accessToken?: string;
@@ -31,6 +41,12 @@ export interface ClaudeCodeCredentialSource {
   write(credentials: ClaudeCodeCredentialPayload): Promise<void>;
 }
 
+export interface OpenAISubscriptionCredentialSource {
+  read(): Promise<OpenAISubscriptionCredentials | undefined>;
+  write(credentials: OpenAISubscriptionCredentials): Promise<void>;
+  delete(): Promise<void>;
+}
+
 interface ClaudeOAuthRefreshResponse {
   access_token: string;
   refresh_token?: string;
@@ -38,10 +54,13 @@ interface ClaudeOAuthRefreshResponse {
 }
 
 type FetchTokenResult = ClaudeOAuthRefreshResponse | Response | undefined | null;
+type FetchOpenAISubscriptionTokenResult = OpenAISubscriptionTokenResponse | Response | undefined | null;
 
 export interface EnvCredentialStoreOptions {
   claudeCodeCredentialSource?: ClaudeCodeCredentialSource;
+  openAISubscriptionCredentialSource?: OpenAISubscriptionCredentialSource;
   fetchToken?: (refreshToken: string) => Promise<FetchTokenResult>;
+  fetchOpenAISubscriptionToken?: (refreshToken: string) => Promise<FetchOpenAISubscriptionTokenResult>;
   now?: () => number;
   platform?: NodeJS.Platform;
   homeDir?: string;
@@ -50,7 +69,11 @@ export interface EnvCredentialStoreOptions {
 export class EnvCredentialStore implements CredentialStore {
   private readonly env: EnvLike;
   private readonly claudeCodeCredentialSource: ClaudeCodeCredentialSource;
+  private readonly openAISubscriptionCredentialSource: OpenAISubscriptionCredentialSource;
   private readonly fetchToken: (refreshToken: string) => Promise<FetchTokenResult>;
+  private readonly fetchOpenAISubscriptionToken: (
+    refreshToken: string
+  ) => Promise<FetchOpenAISubscriptionTokenResult>;
   private readonly now: () => number;
 
   constructor(env: EnvLike = process.env, options: EnvCredentialStoreOptions = {}) {
@@ -61,17 +84,32 @@ export class EnvCredentialStore implements CredentialStore {
         platform: options.platform ?? process.platform,
         homeDir: options.homeDir ?? homedir()
       });
+    this.openAISubscriptionCredentialSource =
+      options.openAISubscriptionCredentialSource ??
+      new FileOpenAISubscriptionCredentialSource(
+        resolveOpenAISubscriptionCredentialsPath(this.env, options.homeDir ?? homedir())
+      );
     this.fetchToken = options.fetchToken ?? defaultFetchToken;
+    this.fetchOpenAISubscriptionToken =
+      options.fetchOpenAISubscriptionToken ?? defaultFetchOpenAISubscriptionToken;
     this.now = options.now ?? Date.now;
   }
 
   getCredential(provider: ProviderId): ProviderCredential | undefined | Promise<ProviderCredential | undefined> {
-    if (provider === 'openai' && this.env.OPENAI_API_KEY) {
-      return {
-        provider,
-        type: 'api-key',
-        value: this.env.OPENAI_API_KEY
-      };
+    if (provider === 'openai') {
+      if (this.env.OPENAI_API_KEY) {
+        return {
+          provider,
+          type: 'api-key',
+          value: this.env.OPENAI_API_KEY
+        };
+      }
+
+      return undefined;
+    }
+
+    if (provider === OPENAI_SUBSCRIPTION_PROVIDER_ID) {
+      return this.getOpenAISubscriptionCredential(provider);
     }
 
     if (provider === 'anthropic') {
@@ -79,6 +117,38 @@ export class EnvCredentialStore implements CredentialStore {
     }
 
     return undefined;
+  }
+
+  private async getOpenAISubscriptionCredential(provider: ProviderId): Promise<ProviderCredential | undefined> {
+    const credentials = await this.openAISubscriptionCredentialSource.read().catch(() => undefined);
+    if (!credentials?.accessToken) {
+      return undefined;
+    }
+
+    if (this.now() + OPENAI_SUBSCRIPTION_REFRESH_SKEW_MS >= credentials.expiresAtMs) {
+      if (!credentials.refreshToken) {
+        return undefined;
+      }
+
+      const refreshed = await parseOpenAISubscriptionRefreshResponse(
+        await this.fetchOpenAISubscriptionToken(credentials.refreshToken),
+        this.now
+      );
+
+      if (!refreshed) {
+        return undefined;
+      }
+
+      if (refreshed === 'fatal') {
+        await this.openAISubscriptionCredentialSource.delete().catch(() => undefined);
+        return undefined;
+      }
+
+      await this.openAISubscriptionCredentialSource.write(refreshed);
+      return openAISubscriptionCredentialToProviderCredential(provider, refreshed);
+    }
+
+    return openAISubscriptionCredentialToProviderCredential(provider, credentials);
   }
 
   private async getAnthropicCredential(provider: ProviderId): Promise<ProviderCredential | undefined> {
@@ -144,6 +214,13 @@ export class EnvCredentialStore implements CredentialStore {
       value: accessToken
     };
   }
+}
+
+export function resolveOpenAISubscriptionCredentialsPath(
+  env: EnvLike = process.env,
+  homeDir = homedir()
+): string {
+  return env.OPENAI_SUBSCRIPTION_CREDENTIALS_PATH ?? join(homeDir, OPENAI_SUBSCRIPTION_CREDENTIALS_PATH);
 }
 
 export class ExperimentalPersonalTokenStore implements CredentialStore {
@@ -334,6 +411,27 @@ class FileClaudeCodeCredentialSource implements ClaudeCodeCredentialSource {
   }
 }
 
+export class FileOpenAISubscriptionCredentialSource implements OpenAISubscriptionCredentialSource {
+  constructor(private readonly filePath: string) {}
+
+  async read(): Promise<OpenAISubscriptionCredentials | undefined> {
+    try {
+      return parseOpenAISubscriptionCredentialPayload(await readFile(this.filePath, 'utf8'));
+    } catch {
+      return undefined;
+    }
+  }
+
+  async write(credentials: OpenAISubscriptionCredentials): Promise<void> {
+    await mkdir(dirname(this.filePath), { recursive: true });
+    await writeFile(this.filePath, `${JSON.stringify(credentials, null, 2)}\n`, { mode: 0o600 });
+  }
+
+  async delete(): Promise<void> {
+    await rm(this.filePath, { force: true });
+  }
+}
+
 function parseClaudeCodeCredentialPayload(value: string): ClaudeCodeCredentialPayload | undefined {
   try {
     const parsed = JSON.parse(value) as ClaudeCodeCredentialPayload;
@@ -359,6 +457,23 @@ async function defaultFetchToken(refreshToken: string): Promise<Response | undef
   }
 }
 
+async function defaultFetchOpenAISubscriptionToken(refreshToken: string): Promise<Response | undefined> {
+  try {
+    return await fetch(OPENAI_SUBSCRIPTION_TOKEN_URL, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        grant_type: 'refresh_token',
+        client_id: OPENAI_SUBSCRIPTION_CLIENT_ID,
+        refresh_token: refreshToken
+      }),
+      signal: AbortSignal.timeout(15_000)
+    });
+  } catch {
+    return undefined;
+  }
+}
+
 async function parseRefreshResponse(result: FetchTokenResult): Promise<ClaudeOAuthRefreshResponse | undefined> {
   if (!result) {
     return undefined;
@@ -372,4 +487,62 @@ async function parseRefreshResponse(result: FetchTokenResult): Promise<ClaudeOAu
   }
 
   return result;
+}
+
+function parseOpenAISubscriptionCredentialPayload(value: string): OpenAISubscriptionCredentials | undefined {
+  try {
+    const parsed = JSON.parse(value) as Partial<OpenAISubscriptionCredentials>;
+    if (
+      typeof parsed === 'object' &&
+      parsed !== null &&
+      typeof parsed.accessToken === 'string' &&
+      typeof parsed.refreshToken === 'string' &&
+      typeof parsed.expiresAtMs === 'number'
+    ) {
+      return {
+        accessToken: parsed.accessToken,
+        refreshToken: parsed.refreshToken,
+        expiresAtMs: parsed.expiresAtMs,
+        accountId: typeof parsed.accountId === 'string' ? parsed.accountId : undefined,
+        email: typeof parsed.email === 'string' ? parsed.email : undefined
+      };
+    }
+  } catch {
+    return undefined;
+  }
+
+  return undefined;
+}
+
+async function parseOpenAISubscriptionRefreshResponse(
+  result: FetchOpenAISubscriptionTokenResult,
+  now: () => number
+): Promise<OpenAISubscriptionCredentials | 'fatal' | undefined> {
+  if (!result) {
+    return undefined;
+  }
+
+  if (result instanceof Response) {
+    if (!result.ok) {
+      return result.status === 400 || result.status === 401 || result.status === 403 ? 'fatal' : undefined;
+    }
+    return tokenResponseToCredentials((await result.json()) as OpenAISubscriptionTokenResponse, now);
+  }
+
+  return tokenResponseToCredentials(result, now);
+}
+
+function openAISubscriptionCredentialToProviderCredential(
+  provider: ProviderId,
+  credentials: OpenAISubscriptionCredentials
+): ProviderCredential {
+  return {
+    provider,
+    type: 'oauth',
+    value: credentials.accessToken,
+    metadata: {
+      accountId: credentials.accountId,
+      email: credentials.email
+    }
+  };
 }

@@ -15,7 +15,8 @@
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",
-    "dev": "tsx src/cli.ts",
+    "auth:openai-subscription": "tsx src/openai-subscription-auth.ts",
+    "dev": "npm --workspace @miaw-token/core run build && tsx src/cli.ts",
     "start": "node dist/cli.js",
     "test": "vitest run"
   },

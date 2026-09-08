@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildServer } from './index.js';
+import { buildServer, readServerOptionsFromEnv } from './index.js';
 
 const latestOpenAIModelIds = ['coding-fast', 'openai/gpt-5.5'];
 const latestAnthropicModelIds = [
@@ -61,6 +61,93 @@ describe('server compatibility endpoints', () => {
     );
   });
 
+  it('returns Codex subscription model aliases only when enabled', async () => {
+    const app = buildServer({
+      gatewayApiKeys: ['local-key'],
+      enableCodexProvider: true
+    });
+
+    const response = await app.inject({
+      method: 'GET',
+      url: '/v1/models',
+      headers: { authorization: 'Bearer local-key' }
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json().data).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: 'coding-fast-subscription', owned_by: 'codex' }),
+        expect.objectContaining({ id: 'codex/gpt-5.5', owned_by: 'codex' })
+      ])
+    );
+  });
+
+  it('returns direct ChatGPT subscription model aliases only when enabled', async () => {
+    const app = buildServer({
+      gatewayApiKeys: ['local-key'],
+      enableOpenAISubscriptionProvider: true
+    });
+
+    const response = await app.inject({
+      method: 'GET',
+      url: '/v1/models',
+      headers: { authorization: 'Bearer local-key' }
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json().data).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: 'chatgpt/gpt-5.5', owned_by: 'openai-subscription' }),
+        expect.objectContaining({
+          id: 'coding-fast-direct-subscription',
+          owned_by: 'openai-subscription'
+        })
+      ])
+    );
+  });
+
+  it('reads ENABLE_CODEX_PROVIDER from environment options', () => {
+    expect(
+      readServerOptionsFromEnv({
+        AGGREGATOR_API_KEYS: 'local-key',
+        ENABLE_CODEX_PROVIDER: 'true'
+      })
+    ).toEqual(
+      expect.objectContaining({
+        gatewayApiKeys: ['local-key'],
+        enableCodexProvider: true
+      })
+    );
+  });
+
+  it('reads ENABLE_OPENAI_SUBSCRIPTION_PROVIDER from environment options', () => {
+    expect(
+      readServerOptionsFromEnv({
+        AGGREGATOR_API_KEYS: 'local-key',
+        ENABLE_OPENAI_SUBSCRIPTION_PROVIDER: 'true'
+      })
+    ).toEqual(
+      expect.objectContaining({
+        gatewayApiKeys: ['local-key'],
+        enableOpenAISubscriptionProvider: true
+      })
+    );
+  });
+
+  it('reads ENABLE_OPENAI_SUBSCRIPTION_IMAGE_PROVIDER from environment options', () => {
+    expect(
+      readServerOptionsFromEnv({
+        AGGREGATOR_API_KEYS: 'local-key',
+        ENABLE_OPENAI_SUBSCRIPTION_IMAGE_PROVIDER: 'true'
+      })
+    ).toEqual(
+      expect.objectContaining({
+        gatewayApiKeys: ['local-key'],
+        enableOpenAISubscriptionImageProvider: true
+      })
+    );
+  });
+
   it.each(latestOpenAIModelIds)('serves OpenAI-compatible chat completions for %s', async (model) => {
     const app = buildServer({
       gatewayApiKeys: ['local-key'],
@@ -99,6 +186,136 @@ describe('server compatibility endpoints', () => {
         ]
       })
     );
+  });
+
+  it('serves OpenAI-compatible image generations with the low-cost default model', async () => {
+    const app = buildServer({
+      gatewayApiKeys: ['local-key'],
+      providers: {
+        openai: {
+          id: 'openai',
+          async imageGeneration(request) {
+            return {
+              created: 1_700_000_000,
+              data: [
+                {
+                  b64_json: `image from ${request.providerModel}`,
+                  revised_prompt: request.prompt
+                }
+              ]
+            };
+          }
+        }
+      }
+    });
+
+    const response = await app.inject({
+      method: 'POST',
+      url: '/v1/images/generations',
+      headers: { authorization: 'Bearer local-key' },
+      payload: {
+        prompt: 'draw a cat'
+      }
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({
+      created: 1_700_000_000,
+      data: [
+        {
+          b64_json: 'image from gpt-image-1-mini',
+          revised_prompt: 'draw a cat'
+        }
+      ]
+    });
+  });
+
+  it('serves OpenAI-compatible image edits', async () => {
+    const app = buildServer({
+      gatewayApiKeys: ['local-key'],
+      providers: {
+        openai: {
+          id: 'openai',
+          async imageEdit(request) {
+            return {
+              created: 1_700_000_001,
+              data: [{ b64_json: `${request.prompt}:${request.image}` }]
+            };
+          }
+        }
+      }
+    });
+
+    const response = await app.inject({
+      method: 'POST',
+      url: '/v1/images/edits',
+      headers: { authorization: 'Bearer local-key' },
+      payload: {
+        model: 'openai/gpt-image-2',
+        prompt: 'add a hat',
+        image: 'data:image/png;base64,input-image'
+      }
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({
+      created: 1_700_000_001,
+      data: [{ b64_json: 'add a hat:data:image/png;base64,input-image' }]
+    });
+  });
+
+  it('rejects image generation when the resolved provider does not support images', async () => {
+    const app = buildServer({ gatewayApiKeys: ['local-key'] });
+
+    const response = await app.inject({
+      method: 'POST',
+      url: '/v1/images/generations',
+      headers: { authorization: 'Bearer local-key' },
+      payload: {
+        model: 'anthropic/claude-sonnet-4-6',
+        prompt: 'draw a cat'
+      }
+    });
+
+    expect(response.statusCode).toBe(400);
+    expect(response.json()).toEqual({
+      error: {
+        message: 'Unsupported operation: images.generations',
+        type: 'invalid_request_error',
+        code: 'unsupported_operation'
+      }
+    });
+  });
+
+  it('returns an authentication error when subscription image credentials are missing', async () => {
+    const app = buildServer({
+      gatewayApiKeys: ['local-key'],
+      enableOpenAISubscriptionImageProvider: true,
+      credentialStore: {
+        getCredential() {
+          return undefined;
+        }
+      }
+    });
+
+    const response = await app.inject({
+      method: 'POST',
+      url: '/v1/images/generations',
+      headers: { authorization: 'Bearer local-key' },
+      payload: {
+        model: 'chatgpt-image-subscription',
+        prompt: 'draw a cat'
+      }
+    });
+
+    expect(response.statusCode).toBe(401);
+    expect(response.json()).toEqual({
+      error: {
+        message: 'ChatGPT subscription credentials are missing. Run `npm run auth:openai-subscription` before using this provider.',
+        type: 'authentication_error',
+        code: 'missing_provider_credentials'
+      }
+    });
   });
 
   it('streams OpenAI-compatible chat completions as SSE', async () => {

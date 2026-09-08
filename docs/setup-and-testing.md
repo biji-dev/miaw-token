@@ -11,7 +11,7 @@ Minimum for local gateway testing:
 
 For live provider testing:
 
-- `OPENAI_API_KEY` for OpenAI-compatible routes backed by OpenAI.
+- OpenAI API credentials through `OPENAI_API_KEY`, direct ChatGPT subscription sign-in, or local Codex CLI login for fallback subscription-backed routing.
 - Claude/Anthropic credentials. Miaw Token tries OAuth first, then falls back to `ANTHROPIC_API_KEY`.
 
 The current automated tests do not require live provider keys. They use test provider adapters so the routing, auth, response shape, encrypted storage, and SSE behavior can be verified without spending tokens.
@@ -32,10 +32,68 @@ AGGREGATOR_API_KEYS=dev-local-key
 OPENAI_API_KEY=your-openai-api-key
 ANTHROPIC_AUTH_TOKEN=optional-claude-oauth-token
 ANTHROPIC_API_KEY=your-anthropic-api-key
+ENABLE_OPENAI_SUBSCRIPTION_PROVIDER=false
+ENABLE_OPENAI_SUBSCRIPTION_IMAGE_PROVIDER=false
+ENABLE_CODEX_PROVIDER=false
 ENABLE_EXPERIMENTAL_PERSONAL_TOKENS=false
 ```
 
 `AGGREGATOR_API_KEYS` protects this gateway. Apps such as Zed should use one of these values as their API key when calling Miaw Token.
+
+## OpenAI API And Subscription Credentials
+
+Miaw Token has three separate OpenAI-family paths:
+
+- `OPENAI_API_KEY` routes through the normal OpenAI API provider and uses OpenAI API billing, including `/v1/images/generations` and `/v1/images/edits`.
+- `ENABLE_OPENAI_SUBSCRIPTION_PROVIDER=true` adds direct ChatGPT subscription aliases that use a local browser OAuth flow and call the ChatGPT Codex backend.
+- `ENABLE_OPENAI_SUBSCRIPTION_IMAGE_PROVIDER=true` adds an experimental local-only image alias through the same direct ChatGPT subscription credentials.
+- `ENABLE_CODEX_PROVIDER=true` adds fallback local Codex model aliases that invoke `codex exec` and reuse the local Codex CLI login.
+
+For the direct ChatGPT subscription path:
+
+```bash
+ENABLE_OPENAI_SUBSCRIPTION_PROVIDER=true
+npm run auth:openai-subscription
+```
+
+This adds:
+
+- `coding-fast-direct-subscription`
+- `chatgpt/gpt-5.5`
+
+For experimental image generation through the direct ChatGPT subscription path, also set:
+
+```bash
+ENABLE_OPENAI_SUBSCRIPTION_IMAGE_PROVIDER=true
+```
+
+This adds `chatgpt-image-subscription`. This path is not the public OpenAI API, may break if the ChatGPT/Codex backend changes, and should stay local single-user only. Use the official `OPENAI_API_KEY` image route for stable API-backed or multi-user deployments.
+
+The auth command saves refresh credentials locally without printing tokens. By default it writes to `~/.miaw-token/openai-subscription.json`. You can override that with `OPENAI_SUBSCRIPTION_CREDENTIALS_PATH`.
+
+For setup details and manual test commands, see [OPENAI-CHATGPT-SUBSCRIPTION-GUIDE.md](OPENAI-CHATGPT-SUBSCRIPTION-GUIDE.md).
+
+For the Codex CLI fallback path, install Codex and sign in:
+
+```bash
+codex login
+codex login status
+```
+
+Then set:
+
+```bash
+ENABLE_CODEX_PROVIDER=true
+```
+
+This adds:
+
+- `coding-fast-subscription`
+- `codex/gpt-5.5`
+
+Miaw Token never reads or exports `~/.codex/auth.json`, `CODEX_ACCESS_TOKEN`, raw ChatGPT session cookies, or browser session tokens. The Codex CLI fallback shells out to the official `codex exec` command and reads only the final response text. Subscription paths are local-only, single-user, and not suitable for a hosted public gateway.
+
+For setup details and manual test commands, see [CODEX-SUBSCRIPTION-GUIDE.md](CODEX-SUBSCRIPTION-GUIDE.md).
 
 ## Claude OAuth Credentials
 
@@ -71,7 +129,7 @@ npm audit --audit-level=high
 
 Expected result for the current baseline:
 
-- 27 tests pass.
+- The test suite passes.
 - TypeScript build succeeds.
 - Typecheck succeeds.
 - Audit reports `found 0 vulnerabilities`.
@@ -133,6 +191,103 @@ curl http://127.0.0.1:3000/v1/responses \
   }'
 ```
 
+Generate an image through the official OpenAI API path:
+
+```bash
+curl http://127.0.0.1:3000/v1/images/generations \
+  -H "Authorization: Bearer dev-local-key" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "prompt": "A small orange robot cat reading a book",
+    "size": "1024x1024",
+    "quality": "low",
+    "response_format": "b64_json"
+  }'
+```
+
+If `model` is omitted, Miaw Token uses `openai/gpt-image-1-mini` to minimize API cost. You can override with `openai/gpt-image-2`, `openai/gpt-image-1.5`, or another configured image model alias.
+
+## Test Codex Subscription Routes
+
+First confirm the local Codex CLI is signed in:
+
+```bash
+codex login status
+```
+
+Then set:
+
+```bash
+ENABLE_CODEX_PROVIDER=true
+```
+
+Restart Miaw Token and send a Responses-style request:
+
+```bash
+curl http://127.0.0.1:3000/v1/responses \
+  -H "Authorization: Bearer dev-local-key" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "codex/gpt-5.5",
+    "input": "Reply with exactly: miaw codex ok"
+  }'
+```
+
+This path shells out to `codex exec` and uses the local Codex login. It does not use `OPENAI_API_KEY`.
+
+## Test Direct ChatGPT Subscription Routes
+
+First sign in:
+
+```bash
+npm run auth:openai-subscription
+```
+
+Then set:
+
+```bash
+ENABLE_OPENAI_SUBSCRIPTION_PROVIDER=true
+```
+
+Restart Miaw Token and send a chat completion request:
+
+```bash
+curl http://127.0.0.1:3000/v1/chat/completions \
+  -H "Authorization: Bearer dev-local-key" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "coding-fast-direct-subscription",
+    "messages": [
+      { "role": "user", "content": "Say hello in one short sentence." }
+    ]
+  }'
+```
+
+This path uses local ChatGPT subscription OAuth credentials and the ChatGPT Codex backend. It does not use `OPENAI_API_KEY` or shell out to `codex exec`.
+
+For the experimental subscription image path, set both direct subscription credentials and:
+
+```bash
+ENABLE_OPENAI_SUBSCRIPTION_IMAGE_PROVIDER=true
+```
+
+Then call:
+
+```bash
+curl http://127.0.0.1:3000/v1/images/generations \
+  -H "Authorization: Bearer dev-local-key" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "chatgpt-image-subscription",
+    "prompt": "A small orange robot cat reading a book",
+    "size": "1024x1024",
+    "quality": "low",
+    "response_format": "b64_json"
+  }'
+```
+
+This can reduce API spend by using the local ChatGPT subscription route, but it is experimental, quota-bound, unsupported by the public OpenAI API contract, and not recommended for hosted or shared gateways.
+
 ## Test Anthropic-Compatible Routes
 
 ```bash
@@ -181,36 +336,30 @@ curl -N http://127.0.0.1:3000/v1/messages \
   }'
 ```
 
-## Zed Setup
+## Connect A Client
 
-Use the local gateway key from `AGGREGATOR_API_KEYS` as the API key in Zed.
+Use one of the values from `AGGREGATOR_API_KEYS` as the API key in a third-party client.
 
-OpenAI-compatible base URL:
+OpenAI-compatible clients should use:
 
 ```text
 http://127.0.0.1:3000/v1
 ```
 
-Recommended model ID for the current default alias:
-
-```text
-coding-fast
-```
-
-Anthropic-compatible base URL:
+Anthropic-compatible clients should use:
 
 ```text
 http://127.0.0.1:3000
 ```
 
-Recommended Anthropic-compatible model IDs:
+List available model IDs:
 
-```text
-anthropic/claude-fable-5
-anthropic/claude-opus-4-8
-anthropic/claude-sonnet-4-6
-anthropic/claude-haiku-4-5
+```bash
+curl http://127.0.0.1:3000/v1/models \
+  -H "Authorization: Bearer dev-local-key"
 ```
+
+For Zed, Cursor, VS Code/Continue, OpenCode, Pi, OpenClaw, Hermes Agent, Paperclip, and generic agent setup notes, see [THIRD-PARTY-CLIENTS.md](THIRD-PARTY-CLIENTS.md).
 
 ## Current Limitations
 
@@ -218,6 +367,9 @@ anthropic/claude-haiku-4-5
 - Default automated tests do not make live provider calls.
 - Provider streaming adapters are shaped and tested, but full live-provider streaming parity needs another implementation pass.
 - `/v1/messages/count_tokens` returns `501` in this MVP foundation.
+- Direct ChatGPT subscription routing depends on ChatGPT/Codex backend behavior and is local single-user upstream auth.
+- Direct ChatGPT subscription image routing is experimental and separately gated with `ENABLE_OPENAI_SUBSCRIPTION_IMAGE_PROVIDER`.
+- Codex subscription fallback shells out to `codex exec`; it is not a raw OpenAI API replacement and is slower than direct provider calls.
 - Claude OAuth is local single-user upstream auth; hosted or multi-user deployments should use provider API keys.
 
 ## Good Next Manual Test

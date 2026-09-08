@@ -29,6 +29,8 @@ claude auth login
 
 After login, start Miaw Token normally. No OAuth token needs to be copied into `.env`.
 
+To connect third-party clients to Claude models through Miaw Token, see [THIRD-PARTY-CLIENTS.md](THIRD-PARTY-CLIENTS.md).
+
 The quickest manual setup is an env var:
 
 ```bash
