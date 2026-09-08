@@ -231,6 +231,8 @@ export interface AggregatorOptions {
   enableOpenAISubscriptionProvider?: boolean;
   enableOpenAISubscriptionImageProvider?: boolean;
   enableZaiSubscriptionProvider?: boolean;
+  enableZaiWebProvider?: boolean;
+  zaiWebBaseUrl?: string;
 }
 
 export interface AuthenticatedRequest<TBody> {

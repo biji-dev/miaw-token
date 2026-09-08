@@ -40,7 +40,8 @@ export class Aggregator {
           enableCodexProvider: options.enableCodexProvider,
           enableOpenAISubscriptionProvider: options.enableOpenAISubscriptionProvider,
           enableOpenAISubscriptionImageProvider: options.enableOpenAISubscriptionImageProvider,
-          enableZaiSubscriptionProvider: options.enableZaiSubscriptionProvider
+          enableZaiSubscriptionProvider: options.enableZaiSubscriptionProvider,
+          enableZaiWebProvider: options.enableZaiWebProvider
         }));
     this.gatewayAuthenticator =
       options.gatewayAuthenticator ?? new LocalApiKeyAuthenticator(options.gatewayApiKeys);
@@ -49,7 +50,9 @@ export class Aggregator {
         enableCodexProvider: options.enableCodexProvider,
         enableOpenAISubscriptionProvider: options.enableOpenAISubscriptionProvider,
         enableOpenAISubscriptionImageProvider: options.enableOpenAISubscriptionImageProvider,
-        enableZaiSubscriptionProvider: options.enableZaiSubscriptionProvider
+        enableZaiSubscriptionProvider: options.enableZaiSubscriptionProvider,
+        enableZaiWebProvider: options.enableZaiWebProvider,
+        zaiWebBaseUrl: options.zaiWebBaseUrl
       }),
       ...options.providers
     };

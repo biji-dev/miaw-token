@@ -183,12 +183,17 @@ export class AnthropicProvider implements ProviderAdapter {
   }
 }
 
+export const ZAI_WEB_PROVIDER_ID = 'zai-web';
+export const ZAI_WEB_DEFAULT_BASE_URL = 'http://127.0.0.1:3001/v1';
+
 export function createDefaultProviders(
   options: {
     enableCodexProvider?: boolean;
     enableOpenAISubscriptionProvider?: boolean;
     enableOpenAISubscriptionImageProvider?: boolean;
     enableZaiSubscriptionProvider?: boolean;
+    enableZaiWebProvider?: boolean;
+    zaiWebBaseUrl?: string;
   } = {}
 ): Partial<Record<string, ProviderAdapter>> {
   const providers: Partial<Record<string, ProviderAdapter>> = {
@@ -206,6 +211,12 @@ export function createDefaultProviders(
 
   if (options.enableZaiSubscriptionProvider) {
     providers['zai-subscription'] = new ZaiSubscriptionProvider();
+  }
+
+  if (options.enableZaiWebProvider) {
+    providers[ZAI_WEB_PROVIDER_ID] = new OpenAIProvider({
+      baseUrl: options.zaiWebBaseUrl ?? ZAI_WEB_DEFAULT_BASE_URL
+    });
   }
 
   return providers;

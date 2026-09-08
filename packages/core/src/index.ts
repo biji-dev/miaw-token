@@ -30,7 +30,13 @@ export {
 } from './codex-provider.js';
 export type { CodexCommandRequest, CodexCommandRunner, CodexCliProviderOptions } from './codex-provider.js';
 export { StaticModelRegistry, createDefaultModelRegistry } from './models.js';
-export { AnthropicProvider, OpenAIProvider, createDefaultProviders } from './providers.js';
+export {
+  AnthropicProvider,
+  OpenAIProvider,
+  ZAI_WEB_DEFAULT_BASE_URL,
+  ZAI_WEB_PROVIDER_ID,
+  createDefaultProviders
+} from './providers.js';
 export {
   OpenAIChatGPTSubscriptionProvider,
   createOAuthState,
