@@ -39,14 +39,34 @@ Aliyun captcha pipeline, model mapping) lives in the sidecar.
 
 ## 1. Extract your chat.z.ai session token
 
-1. Log in at [chat.z.ai](https://chat.z.ai) in your browser.
-2. Open DevTools (F12) → **Application** → **Local Storage** →
-   `https://chat.z.ai` → copy the value of the **`token`** key
-   (or run `localStorage.getItem('token')` in the console).
-3. Keep it secret; it *is* your session.
+**Automatic (recommended):** scan your installed browsers for the session and
+write a ready-to-use env file:
+
+```bash
+python3 scripts/extract-zai-web-token.py --check --write /tmp/zai-web-token.env
+```
+
+The script reads the Local Storage LevelDB of Chrome, Edge, Brave, Arc,
+Chromium, and the ZCode in-app browser, decodes every chat.z.ai JWT it finds,
+validates each against `/api/v1/auths/` (`--check`), and writes the best
+non-guest token as `ZAI_TOKEN=...` (mode 0600). Values are never printed in
+full — only masked ids/emails.
+
+**Manual:** log in at [chat.z.ai](https://chat.z.ai), open DevTools (F12) →
+**Application** → **Local Storage** → `https://chat.z.ai` → copy the value of
+the **`token`** key (or run `localStorage.getItem('token')` in the console).
+
+**Pure curl login is not possible:** `POST /api/v1/auths/signin` exists but is
+itself captcha-gated (`{"detail":"The captcha verification failed."}` with
+email/password credentials, verified 2026-09-08). Accounts that sign in with
+Google/GitHub have no password form at all. For a fully automated login flow
+you would need browser automation (Playwright) that completes the Aliyun
+widget — the same technique GLM-Free-API's `token-collector` uses for device
+tokens. Extracting from an existing logged-in browser (the script above) is
+far simpler.
 
 The JWT has no expiry claim — it stays valid until you log out or change your
-password.
+password. Treat it like a password: it *is* your session.
 
 ## 2. Run the GLM-Free-API sidecar
 
@@ -55,7 +75,11 @@ With Go installed:
 ```bash
 git clone https://github.com/izaart95-jpg/GLM-Free-API
 cd GLM-Free-API
-ZAI_TOKEN='<paste your chat.z.ai token>' \
+# seed the captcha device-token pool once (non-interactive):
+go run github.com/mxschmitt/playwright-go/cmd/playwright@v0.6201.1 install --with-deps chromium
+go run ./cmd/token-collector --tokens 12 --batch 2 --parallel 1 --no-tui
+# then start the server with your session:
+ZAI_TOKEN="$(sed -n 's/^ZAI_TOKEN=//p' /tmp/zai-web-token.env)" \
 AUTH_TOKEN='choose-a-sidecar-key' \
 go run .
 # serves http://localhost:3001/v1

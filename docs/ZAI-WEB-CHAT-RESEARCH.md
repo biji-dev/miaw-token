@@ -44,6 +44,10 @@ See [ZAI-WEB-GUIDE.md](./ZAI-WEB-GUIDE.md).
   (bootstrap) — `role: "guest"`, temporary chats enforced, limited models.
 - `GET /api/v1/auths/` with the Bearer header returns the account payload and
   doubles as token validation.
+- `POST /api/v1/auths/signin` (email/password) exists but is itself
+  captcha-gated (`{"detail":"The captcha verification failed."}`), so there is
+  no pure-curl login; extract the JWT from a logged-in browser instead
+  (`scripts/extract-zai-web-token.py`).
 
 ## Endpoints
 
