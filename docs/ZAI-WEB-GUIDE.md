@@ -1,0 +1,137 @@
+# Z.AI Web Chat Guide (zai-web provider)
+
+How to route miaw-token requests through **the Z.AI web chat
+([chat.z.ai](https://chat.z.ai)) using your logged-in account** — no API key,
+no Coding Plan key. The `zai-web` provider talks to a local
+[GLM-Free-API](https://github.com/izaart95-jpg/GLM-Free-API) sidecar that
+drives the web session, including the captcha handling the web protocol
+requires.
+
+For why a sidecar is needed at all (the protocol, the verified request
+signature, and the mandatory single-use captcha), read
+[ZAI-WEB-CHAT-RESEARCH.md](./ZAI-WEB-CHAT-RESEARCH.md).
+
+> **Scope & caveats**
+>
+> - This automates your browser session — a gray area under Z.AI's terms.
+>   Intended for local, personal experimentation.
+> - Web-chat usage counts against your **chat subscription** rate limits, not
+>   API billing.
+> - The session token is invalidated when you log out of chat.z.ai or change
+>   your password; re-extract it if requests start returning 401.
+
+## Architecture
+
+```
+client ──OpenAI protocol──> miaw-token (zai-web provider)
+                                │  OpenAI protocol, Bearer ZAI_WEB_API_KEY
+                                ▼
+                     GLM-Free-API sidecar (localhost:3001)
+                                │  chat.z.ai web protocol
+                                │  (JWT + signature + captcha)
+                                ▼
+                            chat.z.ai
+```
+
+miaw-token only ever speaks plain OpenAI to the sidecar; all web-protocol
+complexity (session handling, `X-Signature`, `X-FE-Version` scraping, the
+Aliyun captcha pipeline, model mapping) lives in the sidecar.
+
+## 1. Extract your chat.z.ai session token
+
+1. Log in at [chat.z.ai](https://chat.z.ai) in your browser.
+2. Open DevTools (F12) → **Application** → **Local Storage** →
+   `https://chat.z.ai` → copy the value of the **`token`** key
+   (or run `localStorage.getItem('token')` in the console).
+3. Keep it secret; it *is* your session.
+
+The JWT has no expiry claim — it stays valid until you log out or change your
+password.
+
+## 2. Run the GLM-Free-API sidecar
+
+With Go installed:
+
+```bash
+git clone https://github.com/izaart95-jpg/GLM-Free-API
+cd GLM-Free-API
+ZAI_TOKEN='<paste your chat.z.ai token>' \
+AUTH_TOKEN='choose-a-sidecar-key' \
+go run .
+# serves http://localhost:3001/v1
+```
+
+(Docker also works; see the project's README. `AUTH_TOKEN` is what clients
+must present to the sidecar — the default is `Waguri`, change it.)
+
+The sidecar unlocks all models for a logged-in token (guests get only the
+free tier). It deletes its throwaway chats after each response, so your web
+chat history stays clean.
+
+## 3. Enable the provider in miaw-token
+
+`.env`:
+
+```ini
+ENABLE_ZAI_WEB_PROVIDER=true
+ZAI_WEB_BASE_URL=http://127.0.0.1:3001/v1   # default; change if the sidecar runs elsewhere
+ZAI_WEB_API_KEY=choose-a-sidecar-key         # the sidecar's AUTH_TOKEN — NOT a Z.AI key
+```
+
+`ZAI_WEB_API_KEY` can also be set at runtime via the credentials API:
+
+```bash
+curl -X PUT http://127.0.0.1:3000/v1/ai/credentials/zai-web \
+  -H 'authorization: Bearer dev-local-key' \
+  -H 'content-type: application/json' \
+  -d '{"type":"api-key","value":"choose-a-sidecar-key"}'
+```
+
+Models registered under the provider: `zai-web/glm-5.3`, `zai-web/glm-5.3-flash`,
+`zai-web/glm-5.2` (upstream names follow the sidecar's `/v1/models`).
+
+## 4. Verify
+
+Through the gateway (OpenAI-compatible):
+
+```bash
+curl http://127.0.0.1:3000/v1/chat/completions \
+  -H 'authorization: Bearer dev-local-key' \
+  -H 'content-type: application/json' \
+  -d '{"model":"zai-web/glm-5.2","messages":[{"role":"user","content":"Reply with the single word: pong"}]}'
+```
+
+Or the unified API:
+
+```bash
+curl http://127.0.0.1:3000/v1/ai/generate \
+  -H 'authorization: Bearer dev-local-key' \
+  -H 'content-type: application/json' \
+  -d '{"model":"zai-web/glm-5.2","prompt":"Reply with the single word: pong"}'
+```
+
+Streaming (`"stream": true`) works through the gateway's buffered SSE
+fallback, like the other subscription providers.
+
+## Troubleshooting
+
+| Symptom | Likely cause / fix |
+| --- | --- |
+| 401 from the sidecar | Sidecar `AUTH_TOKEN` ≠ `ZAI_WEB_API_KEY`. |
+| 401/403 from Z.AI upstream | Your chat.z.ai token went stale (logout/password change) — re-extract it and restart the sidecar. |
+| Captcha generation timeout / 500s | The sidecar's captcha device-token pool is empty — run its Playwright `token-collector` (see the GLM-Free-API README) to refill it. |
+| "client version … outdated" (code 426) | Z.AI shipped a new frontend; update the sidecar (it scrapes `X-FE-Version` from the homepage). |
+| `zai-web/glm-*` models missing from `/v1/models` | `ENABLE_ZAI_WEB_PROVIDER` is not `true` in the environment the server reads. |
+
+## Trade-offs
+
+- The first response after an idle period can be slow while the sidecar
+  regenerates captcha parameters.
+- Requests are serialized per web session by Z.AI's rate limits — this is a
+  single-user path, not a pool.
+- Tool calls, vision uploads, and other web-only features are exposed only as
+  far as the sidecar translates them; the provider forwards plain chat
+  completions.
+- If Z.AI rotates its signing salt or tightens the captcha, only the sidecar
+  needs updating — miaw-token's provider is unaffected as long as the sidecar
+  keeps an OpenAI-compatible surface.
