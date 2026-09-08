@@ -36,7 +36,8 @@ export class OpenAIProvider implements ProviderAdapter {
         model: request.providerModel,
         messages: request.messages,
         temperature: request.temperature,
-        max_tokens: request.maxTokens
+        max_tokens: request.maxTokens,
+        stream: false
       })
     });
 

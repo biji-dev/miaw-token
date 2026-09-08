@@ -124,6 +124,8 @@ fallback, like the other subscription providers.
 | 401/403 from Z.AI upstream | Your chat.z.ai token went stale (logout/password change) — re-extract it and restart the sidecar. |
 | Captcha generation timeout / 500s | The sidecar's captcha device-token pool is empty — run its Playwright `token-collector` (see the GLM-Free-API README) to refill it. |
 | "client version … outdated" (code 426) | Z.AI shipped a new frontend; update the sidecar (it scrapes `X-FE-Version` from the homepage). |
+| "Model not available for current user level" (403) | Guest sessions only allow some models (e.g. Flash); set your logged-in token as the sidecar's `ZAI_TOKEN` to unlock `glm-5.3`/`glm-5.2`. |
+| Upstream 500 on a model name | Z.AI renamed an internal model id (e.g. Flash is `x-preview-l` now); check the sidecar's `/v1/models` for live ids. |
 | `zai-web/glm-*` models missing from `/v1/models` | `ENABLE_ZAI_WEB_PROVIDER` is not `true` in the environment the server reads. |
 
 ## Trade-offs

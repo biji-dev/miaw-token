@@ -232,7 +232,7 @@ describe('createDefaultProviders zai-web registration', () => {
     );
     const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(JSON.parse(String(init.body))).toEqual(
-      expect.objectContaining({ model: 'glm-5.2' })
+      expect.objectContaining({ model: 'glm-5.2', stream: false })
     );
   });
 
