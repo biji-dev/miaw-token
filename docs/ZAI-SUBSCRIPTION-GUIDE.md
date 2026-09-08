@@ -105,6 +105,7 @@ Expected for both:
 | 401 `missing_provider_credentials` | `ZAI_SUBSCRIPTION_API_KEY` is unset or empty. | Set it to the API key from your GLM Coding Plan console. |
 | 401/403 from upstream | The key is invalid, expired, or has no active Coding Plan. | Recreate the key in the Z.AI console and confirm the subscription is active. |
 | 429 from upstream | Coding Plan credit quota exhausted (5-hour or weekly window). | Wait for the window to reset or upgrade the plan tier. |
+| 200 but empty content | `max_tokens` too small; GLM spends the budget on internal reasoning before the final answer. | Raise `max_tokens` (hundreds or more) and retry. |
 | Wrong model in response for `zai/glm-5.2` or `zai/glm-4.7` | Expected behavior; Z.AI auto-routes legacy names. | Use `zai/glm-5.3` or `zai/glm-5.3-flash` for explicit routing. |
 
 ## Automated Coverage
