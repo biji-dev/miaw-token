@@ -467,6 +467,104 @@ describe('server compatibility endpoints', () => {
     );
   });
 
+  it('authenticates Anthropic-compatible clients that send x-api-key instead of a bearer token', async () => {
+    const app = buildServer({
+      gatewayApiKeys: ['local-key'],
+      enableZaiSubscriptionProvider: true,
+      providers: {
+        'zai-subscription': {
+          id: 'zai-subscription',
+          async messages(request) {
+            return {
+              id: 'msg_zai',
+              model: request.model,
+              content: 'hello via x-api-key'
+            };
+          }
+        }
+      }
+    });
+
+    const response = await app.inject({
+      method: 'POST',
+      url: '/v1/messages',
+      headers: {
+        'x-api-key': 'local-key',
+        'anthropic-version': '2023-06-01'
+      },
+      payload: {
+        model: 'zai/glm-5.3',
+        max_tokens: 64,
+        messages: [{ role: 'user', content: 'hello' }]
+      }
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual(
+      expect.objectContaining({
+        content: [{ type: 'text', text: 'hello via x-api-key' }]
+      })
+    );
+  });
+
+  it('rejects an invalid x-api-key gateway token', async () => {
+    const app = buildServer({ gatewayApiKeys: ['local-key'] });
+
+    const response = await app.inject({
+      method: 'POST',
+      url: '/v1/messages',
+      headers: { 'x-api-key': 'wrong-key' },
+      payload: {
+        model: 'anthropic/claude-fable-5',
+        max_tokens: 64,
+        messages: [{ role: 'user', content: 'hello' }]
+      }
+    });
+
+    expect(response.statusCode).toBe(401);
+    expect(response.json()).toEqual({
+      error: {
+        message: 'Missing or invalid gateway API key',
+        type: 'authentication_error',
+        code: 'invalid_api_key'
+      }
+    });
+  });
+
+  it('prefers the bearer token when both authorization and x-api-key are present', async () => {
+    const app = buildServer({
+      gatewayApiKeys: ['local-key'],
+      providers: {
+        anthropic: {
+          id: 'anthropic',
+          async messages(request) {
+            return {
+              id: 'msg_test',
+              model: request.model,
+              content: 'ok'
+            };
+          }
+        }
+      }
+    });
+
+    const response = await app.inject({
+      method: 'POST',
+      url: '/v1/messages',
+      headers: {
+        authorization: 'Bearer local-key',
+        'x-api-key': 'wrong-key'
+      },
+      payload: {
+        model: 'anthropic/claude-fable-5',
+        max_tokens: 64,
+        messages: [{ role: 'user', content: 'hello' }]
+      }
+    });
+
+    expect(response.statusCode).toBe(200);
+  });
+
   it('streams Anthropic-compatible messages as SSE', async () => {
     const app = buildServer({
       gatewayApiKeys: ['local-key'],

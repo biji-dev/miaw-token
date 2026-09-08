@@ -68,7 +68,7 @@ The only package with real logic. Everything flows through one class.
 - **`types.ts`** — all shared interfaces and the public/provider request-response shapes. `index.ts` is the package's public API barrel.
 
 ### `@miaw-token/server` — Fastify HTTP gateway
-- **`index.ts`** — `buildServer(options)` returns a `FastifyInstance` wrapping one `Aggregator`. Routes: `GET /healthz`, `GET /v1/models`, `POST /v1/chat/completions`, `POST /v1/responses`, `POST /v1/messages` (Anthropic), and a `501` stub for `/v1/messages/count_tokens`. Bearer tokens are extracted from the `Authorization` header; `stream: true` requests are collected and emitted as SSE (`encodeSse`, with `[DONE]` for OpenAI and named `event:` lines for Anthropic). `setErrorHandler` maps `AggregatorError` → OpenAI-style error JSON. `readServerOptionsFromEnv` maps env → `ServerOptions`.
+- **`index.ts`** — `buildServer(options)` returns a `FastifyInstance` wrapping one `Aggregator`. Routes: `GET /healthz`, `GET /v1/models`, `POST /v1/chat/completions`, `POST /v1/responses`, `POST /v1/messages` (Anthropic), and a `501` stub for `/v1/messages/count_tokens`. Gateway tokens are extracted from `Authorization: Bearer` or, as a fallback for Anthropic-style clients, the `x-api-key` header; `stream: true` requests are collected and emitted as SSE (`encodeSse`, with `[DONE]` for OpenAI and named `event:` lines for Anthropic). `setErrorHandler` maps `AggregatorError` → OpenAI-style error JSON. `readServerOptionsFromEnv` maps env → `ServerOptions`.
 - **`env.ts`** — walks up from cwd to find the nearest `.env` and loads it via dotenv.
 - **`cli.ts`** — the `miaw-token-server` bin entry: load env, read `HOST`/`PORT`, `buildServer`, `listen`.
 

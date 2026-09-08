@@ -48,6 +48,14 @@ When `ENABLE_ZAI_SUBSCRIPTION_PROVIDER=true`, Miaw Token adds these model IDs:
 
 Coding Plan quota is metered in credits over rolling 5-hour and weekly windows; off-peak usage is discounted. See the [Z.AI Coding Plan docs](https://docs.z.ai/devpack/overview) for current limits per tier.
 
+These aliases work on both `/v1/chat/completions` (OpenAI clients, `Authorization: Bearer`) and `/v1/messages` (Anthropic clients, `Authorization: Bearer` or `x-api-key`), so Claude Code can use the Coding Plan directly through Miaw Token:
+
+```bash
+ANTHROPIC_BASE_URL=http://127.0.0.1:3000 \
+ANTHROPIC_API_KEY=dev-local-key \
+claude -p "hello" --model zai/glm-5.3
+```
+
 ## Local Integration Test
 
 List models:

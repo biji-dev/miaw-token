@@ -24,7 +24,7 @@ API key: dev-local-key
 Auth header: Authorization: Bearer dev-local-key
 ```
 
-Important: Miaw Token currently authenticates inbound gateway requests with `Authorization: Bearer <gateway-key>`. Some Anthropic-compatible clients only send `x-api-key`; those clients need custom-header support before they can call `/v1/messages` directly.
+Important: Miaw Token authenticates inbound gateway requests with either `Authorization: Bearer <gateway-key>` or `x-api-key: <gateway-key>` (the Anthropic-style header). When both are present, the bearer token wins.
 
 List current models:
 
@@ -44,6 +44,18 @@ curl http://127.0.0.1:3000/v1/models \
 | Anthropic API or Claude OAuth | `anthropic/claude-fable-5`, `anthropic/claude-opus-4-8`, `anthropic/claude-sonnet-4-6`, `anthropic/claude-haiku-4-5` | `ANTHROPIC_AUTH_TOKEN`, Claude Code login, or `ANTHROPIC_API_KEY` | Claude OAuth first, then Anthropic API key fallback |
 
 Subscription-backed upstream paths are local and single-user. They are not suitable for a hosted multi-user gateway.
+
+## Claude Code
+
+Claude Code talks the Anthropic protocol and authenticates with `x-api-key`, which Miaw Token accepts directly. Point it at the gateway with environment variables:
+
+```bash
+ANTHROPIC_BASE_URL=http://127.0.0.1:3000 \
+ANTHROPIC_API_KEY=dev-local-key \
+claude -p "hello" --model zai/glm-5.3
+```
+
+Any model ID from the table above works, including `zai/glm-5.3` (Z.AI Coding Plan), `chatgpt/gpt-5.5` (ChatGPT subscription), and `anthropic/claude-*` models. Claude Code may warn that non-Claude model IDs are not in its model catalog; the request still routes normally through Miaw Token.
 
 ## Zed
 

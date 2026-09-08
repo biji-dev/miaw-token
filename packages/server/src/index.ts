@@ -24,12 +24,12 @@ export function buildServer(options: ServerOptions = {}): FastifyInstance {
   app.get('/healthz', async () => ({ ok: true }));
 
   app.get('/v1/models', async (request) => {
-    await assertGatewayToken(request.headers.authorization, aggregator);
+    await aggregator.assertAuthenticated(extractGatewayToken(request.headers));
     return aggregator.listOpenAIModels();
   });
 
   app.post<{ Body: OpenAIChatCompletionRequest }>('/v1/chat/completions', async (request, reply) => {
-    const authToken = extractBearerToken(request.headers.authorization);
+    const authToken = extractGatewayToken(request.headers);
     if (request.body.stream) {
       const stream = aggregator.streamChatCompletion({ authToken, body: request.body });
       return reply
@@ -43,25 +43,25 @@ export function buildServer(options: ServerOptions = {}): FastifyInstance {
   });
 
   app.post<{ Body: OpenAIResponseRequest }>('/v1/responses', async (request, reply) => {
-    const authToken = extractBearerToken(request.headers.authorization);
+    const authToken = extractGatewayToken(request.headers);
     const body = await aggregator.createResponse({ authToken, body: request.body });
     return reply.send(body);
   });
 
   app.post<{ Body: OpenAIImageGenerationRequest }>('/v1/images/generations', async (request, reply) => {
-    const authToken = extractBearerToken(request.headers.authorization);
+    const authToken = extractGatewayToken(request.headers);
     const body = await aggregator.createImageGeneration({ authToken, body: request.body });
     return reply.send(body);
   });
 
   app.post<{ Body: OpenAIImageEditRequest }>('/v1/images/edits', async (request, reply) => {
-    const authToken = extractBearerToken(request.headers.authorization);
+    const authToken = extractGatewayToken(request.headers);
     const body = await aggregator.createImageEdit({ authToken, body: request.body });
     return reply.send(body);
   });
 
   app.post<{ Body: AnthropicMessageRequest }>('/v1/messages', async (request, reply) => {
-    const authToken = extractBearerToken(request.headers.authorization);
+    const authToken = extractGatewayToken(request.headers);
     if (request.body.stream) {
       const stream = aggregator.streamAnthropicMessage({ authToken, body: request.body });
       return reply
@@ -114,9 +114,18 @@ export function readServerOptionsFromEnv(env: NodeJS.ProcessEnv = process.env): 
   };
 }
 
-async function assertGatewayToken(authorization: string | undefined, aggregator: Aggregator): Promise<void> {
-  const token = extractBearerToken(authorization);
-  await aggregator.assertAuthenticated(token);
+function extractGatewayToken(headers: {
+  authorization?: string;
+  'x-api-key'?: string | string[];
+}): string | undefined {
+  const bearerToken = extractBearerToken(headers.authorization);
+  if (bearerToken) {
+    return bearerToken;
+  }
+
+  const apiKeyHeader = headers['x-api-key'];
+  const apiKey = Array.isArray(apiKeyHeader) ? apiKeyHeader[0] : apiKeyHeader;
+  return apiKey || undefined;
 }
 
 function extractBearerToken(authorization: string | undefined): string | undefined {
