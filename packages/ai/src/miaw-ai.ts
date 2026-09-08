@@ -239,6 +239,14 @@ export class MiawAI {
     return buildSchemaDocument(this);
   }
 
+  /**
+   * The underlying Aggregator, for embedders that also need the
+   * OpenAI/Anthropic-compatible surfaces on the same instance.
+   */
+  getAggregator(): Aggregator {
+    return this.aggregator;
+  }
+
   /** Sets a provider credential at runtime (persisted when configured). */
   async setCredential(
     provider: ProviderId,
