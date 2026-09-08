@@ -103,7 +103,7 @@ export interface AiGenerateResult {
   provider: ProviderId;
   content: string;
   usage?: AiUsage;
-  finishReason: 'stop' | 'length' | null;
+  finishReason: 'stop' | 'length' | 'tool_calls' | null;
 }
 
 export type AiStreamEvent =

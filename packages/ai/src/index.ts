@@ -1,5 +1,4 @@
-export const MIW_AI_VERSION = '0.1.0';
-
+export { MIW_AI_VERSION } from './version.js';
 export { PROVIDER_CATALOG, getProviderDescriptor, isProviderEnabled } from './catalog.js';
 export {
   ChainedCredentialStore,
@@ -13,6 +12,7 @@ export type {
 } from './credentials.js';
 export { MiawAI } from './miaw-ai.js';
 export type { MiawAIOptions } from './miaw-ai.js';
+export { buildSchemaDocument } from './schema.js';
 export type {
   AiAuthMethod,
   AiCallOptions,

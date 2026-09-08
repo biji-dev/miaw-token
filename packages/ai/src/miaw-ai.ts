@@ -16,6 +16,7 @@ import {
 import { PROVIDER_CATALOG, getProviderDescriptor, isProviderEnabled } from './catalog.js';
 import { ChainedCredentialStore, RuntimeCredentialManager } from './credentials.js';
 import type { RuntimeCredentialManagerOptions } from './credentials.js';
+import { buildSchemaDocument } from './schema.js';
 import type {
   AiCallOptions,
   AiGenerateRequest,
@@ -23,7 +24,8 @@ import type {
   AiStreamEvent,
   CredentialInfo,
   ModelInfo,
-  ProviderInfo
+  ProviderInfo,
+  SchemaDocument
 } from './types.js';
 
 const DEFAULT_ANTHROPIC_MAX_TOKENS = 4096;
@@ -220,6 +222,11 @@ export class MiawAI {
         displayName: model.displayName,
         aliases: model.target ? [model.target] : []
       }));
+  }
+
+  /** Returns the self-describing schema document (served at GET /v1/ai/schema). */
+  async getSchema(): Promise<SchemaDocument> {
+    return buildSchemaDocument(this);
   }
 
   /** Sets a provider credential at runtime (persisted when configured). */
