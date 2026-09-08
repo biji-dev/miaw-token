@@ -60,6 +60,14 @@ export class Aggregator {
     return this.registry.list();
   }
 
+  findModel(model: string): ModelDefinition | undefined {
+    return this.registry.resolve(model);
+  }
+
+  getProvider(id: string): ProviderAdapter | undefined {
+    return this.providers[id];
+  }
+
   listOpenAIModels(): OpenAIModelList {
     return {
       object: 'list',

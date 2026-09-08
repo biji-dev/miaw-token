@@ -316,7 +316,7 @@ export class EncryptedSqliteCredentialStore implements CredentialStore {
     return {
       provider: String(row[0]),
       type: toStoredCredentialType(String(row[1])),
-      value: this.decrypt(String(row[2]))
+      ...parseStoredCredentialPayload(this.decrypt(String(row[2])))
     };
   }
 
@@ -326,9 +326,16 @@ export class EncryptedSqliteCredentialStore implements CredentialStore {
       {
         $provider: credential.provider,
         $type: credential.type,
-        $encryptedValue: this.encrypt(credential.value)
+        $encryptedValue: this.encrypt(
+          JSON.stringify({ v: 1, value: credential.value, metadata: credential.metadata ?? null })
+        )
       }
     );
+    await this.persist();
+  }
+
+  async deleteCredential(provider: ProviderId): Promise<void> {
+    this.database.run('DELETE FROM credentials WHERE provider = $provider', { $provider: provider });
     await this.persist();
   }
 
@@ -367,6 +374,29 @@ function toStoredCredentialType(type: string): ProviderCredential['type'] {
     return type;
   }
   return 'api-key';
+}
+
+function parseStoredCredentialPayload(
+  payload: string
+): { value: string; metadata?: ProviderCredential['metadata'] } {
+  try {
+    const parsed = JSON.parse(payload) as {
+      v?: unknown;
+      value?: unknown;
+      metadata?: unknown;
+    };
+
+    if (parsed && typeof parsed === 'object' && parsed.v === 1 && typeof parsed.value === 'string') {
+      if (parsed.metadata && typeof parsed.metadata === 'object') {
+        return { value: parsed.value, metadata: parsed.metadata as ProviderCredential['metadata'] };
+      }
+      return { value: parsed.value };
+    }
+  } catch {
+    // Legacy payloads store the raw credential value as a plain string.
+  }
+
+  return { value: payload };
 }
 
 function createDefaultClaudeCodeCredentialSource(options: {

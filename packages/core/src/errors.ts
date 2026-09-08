@@ -45,3 +45,9 @@ export class UnsupportedOperationError extends AggregatorError {
     });
   }
 }
+
+export class InvalidRequestError extends AggregatorError {
+  constructor(message: string) {
+    super(message, { code: 'invalid_request', statusCode: 400 });
+  }
+}

@@ -3,6 +3,7 @@ export { JwtGatewayAuthenticator, LocalApiKeyAuthenticator } from './auth.js';
 export {
   AggregatorError,
   AuthError,
+  InvalidRequestError,
   ModelNotFoundError,
   ProviderCredentialMissingError,
   ProviderUnavailableError,
