@@ -41,6 +41,8 @@ Start Miaw Token:
 npm run dev
 ```
 
+To connect third-party clients to this provider through Miaw Token, see [THIRD-PARTY-CLIENTS.md](THIRD-PARTY-CLIENTS.md).
+
 ## Models
 
 When `ENABLE_CODEX_PROVIDER=true`, Miaw Token adds these model IDs:

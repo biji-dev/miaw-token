@@ -72,6 +72,23 @@ describe('Aggregator', () => {
     );
   });
 
+  it('adds direct ChatGPT subscription image aliases only when explicitly enabled', () => {
+    expect(createDefaultModelRegistry({ enableOpenAISubscriptionProvider: true }).list()).not.toEqual(
+      expect.arrayContaining([expect.objectContaining({ id: 'chatgpt-image-subscription' })])
+    );
+
+    expect(createDefaultModelRegistry({ enableOpenAISubscriptionImageProvider: true }).list()).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: 'chatgpt-image-subscription',
+          provider: 'openai-subscription',
+          providerModel: 'gpt-5.5',
+          target: 'chatgpt/image-generation'
+        })
+      ])
+    );
+  });
+
   it('requires local gateway API keys before routing requests', async () => {
     const aggregator = new Aggregator({
       registry: createDefaultModelRegistry(),

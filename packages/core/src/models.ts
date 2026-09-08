@@ -17,7 +17,11 @@ export class StaticModelRegistry implements ModelRegistry {
 }
 
 export function createDefaultModelRegistry(
-  options: { enableCodexProvider?: boolean; enableOpenAISubscriptionProvider?: boolean } = {}
+  options: {
+    enableCodexProvider?: boolean;
+    enableOpenAISubscriptionProvider?: boolean;
+    enableOpenAISubscriptionImageProvider?: boolean;
+  } = {}
 ): ModelRegistry {
   const models: ModelDefinition[] = [
     {
@@ -32,6 +36,31 @@ export function createDefaultModelRegistry(
       provider: 'openai',
       providerModel: 'gpt-5.5',
       displayName: 'GPT 5.5'
+    },
+    {
+      id: 'image-fast',
+      provider: 'openai',
+      providerModel: 'gpt-image-1-mini',
+      target: 'openai/gpt-image-1-mini',
+      displayName: 'Image Fast'
+    },
+    {
+      id: 'openai/gpt-image-1-mini',
+      provider: 'openai',
+      providerModel: 'gpt-image-1-mini',
+      displayName: 'GPT Image 1 Mini'
+    },
+    {
+      id: 'openai/gpt-image-1.5',
+      provider: 'openai',
+      providerModel: 'gpt-image-1.5',
+      displayName: 'GPT Image 1.5'
+    },
+    {
+      id: 'openai/gpt-image-2',
+      provider: 'openai',
+      providerModel: 'gpt-image-2',
+      displayName: 'GPT Image 2'
     },
     {
       id: 'anthropic/claude-fable-5',
@@ -93,6 +122,16 @@ export function createDefaultModelRegistry(
         displayName: 'GPT 5.5 via ChatGPT Subscription'
       }
     );
+  }
+
+  if (options.enableOpenAISubscriptionImageProvider) {
+    models.push({
+      id: 'chatgpt-image-subscription',
+      provider: 'openai-subscription',
+      providerModel: 'gpt-5.5',
+      target: 'chatgpt/image-generation',
+      displayName: 'ChatGPT Image Subscription'
+    });
   }
 
   return new StaticModelRegistry(models);

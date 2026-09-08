@@ -119,6 +119,178 @@ describe('OpenAIChatGPTSubscriptionProvider', () => {
       })
     ).rejects.toThrow('Run `npm run auth:openai-subscription`');
   });
+
+  it('posts image generation requests to the ChatGPT Codex Responses backend and extracts image results', async () => {
+    const fetchMock = vi.fn(async () => {
+      return new Response(
+        [
+          'event: response.completed',
+          'data: {"response":{"id":"resp_image","model":"gpt-5.5","output":[{"type":"image_generation_call","result":"subscription-image-b64"}]}}',
+          '',
+          'data: [DONE]',
+          ''
+        ].join('\n'),
+        { status: 200, headers: { 'content-type': 'text/event-stream' } }
+      );
+    });
+    const provider = new OpenAIChatGPTSubscriptionProvider({
+      fetch: fetchMock,
+      baseUrl: 'https://chatgpt.test/backend-api/codex',
+      originator: 'miaw_token_test'
+    });
+
+    const response = await provider.imageGeneration({
+      model: 'gpt-5.5',
+      providerModel: 'gpt-5.5',
+      credential: {
+        provider: 'openai-subscription',
+        type: 'oauth',
+        value: 'access-token',
+        metadata: { accountId: 'account-123' }
+      },
+      prompt: 'draw a cat',
+      size: '1024x1024',
+      quality: 'low',
+      responseFormat: 'b64_json'
+    });
+
+    expect(response.data).toEqual([{ b64_json: 'subscription-image-b64' }]);
+    expect(fetchMock).toHaveBeenCalledWith(
+      'https://chatgpt.test/backend-api/codex/responses',
+      expect.objectContaining({
+        method: 'POST',
+        headers: expect.objectContaining({
+          authorization: 'Bearer access-token',
+          accept: 'text/event-stream',
+          'chatgpt-account-id': 'account-123'
+        })
+      })
+    );
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(String(init.body))).toEqual({
+      model: 'gpt-5.5',
+      input: [{ role: 'user', content: 'draw a cat' }],
+      tools: [{ type: 'image_generation', size: '1024x1024', quality: 'low' }],
+      tool_choice: { type: 'image_generation' },
+      store: false,
+      stream: true
+    });
+  });
+
+  it('parses subscription image SSE bodies even when the content type is not event-stream', async () => {
+    const fetchMock = vi.fn(async () => {
+      return new Response(
+        [
+          'event: response.completed',
+          'data: {"response":{"id":"resp_image","model":"gpt-5.5","output":[{"type":"image_generation_call","result":"subscription-image-b64"}]}}',
+          '',
+          'data: [DONE]',
+          ''
+        ].join('\n'),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
+    });
+    const provider = new OpenAIChatGPTSubscriptionProvider({
+      fetch: fetchMock,
+      baseUrl: 'https://chatgpt.test/backend-api/codex'
+    });
+
+    const response = await provider.imageGeneration({
+      model: 'gpt-5.5',
+      providerModel: 'gpt-5.5',
+      credential: {
+        provider: 'openai-subscription',
+        type: 'oauth',
+        value: 'access-token'
+      },
+      prompt: 'draw a cat'
+    });
+
+    expect(response.data).toEqual([{ b64_json: 'subscription-image-b64' }]);
+  });
+
+  it('uses subscription partial image events as image payloads when no final result is emitted', async () => {
+    const fetchMock = vi.fn(async () => {
+      return new Response(
+        [
+          'event: response.image_generation_call.partial_image',
+          'data: {"type":"response.image_generation_call.partial_image","partial_image_b64":"partial-image-b64","output_format":"png"}',
+          '',
+          'event: response.completed',
+          'data: {"response":{"id":"resp_image","model":"gpt-5.5","output":[{"type":"image_generation_call","status":"completed"}]}}',
+          '',
+          'data: [DONE]',
+          ''
+        ].join('\n'),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
+    });
+    const provider = new OpenAIChatGPTSubscriptionProvider({
+      fetch: fetchMock,
+      baseUrl: 'https://chatgpt.test/backend-api/codex'
+    });
+
+    const response = await provider.imageGeneration({
+      model: 'gpt-5.5',
+      providerModel: 'gpt-5.5',
+      credential: {
+        provider: 'openai-subscription',
+        type: 'oauth',
+        value: 'access-token'
+      },
+      prompt: 'draw a cat'
+    });
+
+    expect(response.data).toEqual([{ b64_json: 'partial-image-b64' }]);
+  });
+
+  it('posts image edit requests with input image content to the ChatGPT Codex Responses backend', async () => {
+    const fetchMock = vi.fn(async () => {
+      return new Response(
+        JSON.stringify({
+          id: 'resp_edit_image',
+          model: 'gpt-5.5',
+          output: [{ type: 'image_generation_call', result: 'subscription-edit-b64' }]
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
+    });
+    const provider = new OpenAIChatGPTSubscriptionProvider({
+      fetch: fetchMock,
+      baseUrl: 'https://chatgpt.test/backend-api/codex'
+    });
+
+    const response = await provider.imageEdit({
+      model: 'gpt-5.5',
+      providerModel: 'gpt-5.5',
+      credential: {
+        provider: 'openai-subscription',
+        type: 'oauth',
+        value: 'access-token'
+      },
+      prompt: 'add a hat',
+      image: 'data:image/png;base64,input-image-b64'
+    });
+
+    expect(response.data).toEqual([{ b64_json: 'subscription-edit-b64' }]);
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(String(init.body))).toEqual({
+      model: 'gpt-5.5',
+      input: [
+        {
+          role: 'user',
+          content: [
+            { type: 'input_image', image_url: 'data:image/png;base64,input-image-b64' },
+            { type: 'input_text', text: 'add a hat' }
+          ]
+        }
+      ],
+      tools: [{ type: 'image_generation' }],
+      tool_choice: { type: 'image_generation' },
+      store: false,
+      stream: true
+    });
+  });
 });
 
 describe('OpenAI subscription OAuth helpers', () => {

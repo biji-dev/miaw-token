@@ -10,12 +10,20 @@ This provider is not the public OpenAI API and does not use `OPENAI_API_KEY`. It
 
 Miaw Token does not read `~/.codex/auth.json`, OS keyring Codex credentials, `CODEX_ACCESS_TOKEN`, or raw ChatGPT browser session cookies.
 
+Image generation through this provider is experimental. It is useful for local single-user cost control, but it is not covered by the stable public OpenAI API contract and may break if the ChatGPT/Codex backend changes. Use `OPENAI_API_KEY` for stable API-backed image generation or hosted deployments.
+
 ## Setup
 
 Enable the direct provider in `.env`:
 
 ```bash
 ENABLE_OPENAI_SUBSCRIPTION_PROVIDER=true
+```
+
+For experimental image generation through the same subscription credentials, also set:
+
+```bash
+ENABLE_OPENAI_SUBSCRIPTION_IMAGE_PROVIDER=true
 ```
 
 Run the local sign-in flow:
@@ -49,6 +57,8 @@ Start Miaw Token:
 npm run dev
 ```
 
+To connect Zed, Cursor, VS Code/Continue, OpenCode, Pi, OpenClaw, Hermes Agent, Paperclip, or another client to this provider, see [THIRD-PARTY-CLIENTS.md](THIRD-PARTY-CLIENTS.md).
+
 ## Models
 
 When `ENABLE_OPENAI_SUBSCRIPTION_PROVIDER=true`, Miaw Token adds:
@@ -71,6 +81,16 @@ The normal OpenAI API aliases remain API-billed:
 | --- | --- |
 | `coding-fast` | `openai` |
 | `openai/gpt-5.5` | `openai` |
+| `image-fast` | `openai` |
+| `openai/gpt-image-1-mini` | `openai` |
+| `openai/gpt-image-1.5` | `openai` |
+| `openai/gpt-image-2` | `openai` |
+
+When `ENABLE_OPENAI_SUBSCRIPTION_IMAGE_PROVIDER=true`, Miaw Token also adds:
+
+| Model | Provider | Notes |
+| --- | --- | --- |
+| `chatgpt-image-subscription` | `openai-subscription` | Experimental local-only image generation through the ChatGPT/Codex Responses backend. |
 
 ## Local Integration Test
 
@@ -109,12 +129,28 @@ curl http://127.0.0.1:3000/v1/responses \
   }'
 ```
 
+Call experimental image generation:
+
+```bash
+curl http://127.0.0.1:3000/v1/images/generations \
+  -H "Authorization: Bearer dev-local-key" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "chatgpt-image-subscription",
+    "prompt": "A small orange robot cat reading a book",
+    "size": "1024x1024",
+    "quality": "low",
+    "response_format": "b64_json"
+  }'
+```
+
 ## Tradeoffs
 
 - This path depends on ChatGPT/Codex subscription backend behavior, not the stable OpenAI API.
 - It is local-only and single-user.
 - It stores refresh credentials locally; keep the credential file private.
 - It currently converts chat messages into a single prompt and uses a non-streaming gateway response, even though the upstream request is streamed internally.
+- Image generation is separately gated by `ENABLE_OPENAI_SUBSCRIPTION_IMAGE_PROVIDER=true` because it is more experimental than text routing.
 - If this path breaks, use the Codex CLI fallback or `OPENAI_API_KEY`.
 
 ## Common Failures
@@ -122,6 +158,7 @@ curl http://127.0.0.1:3000/v1/responses \
 | Symptom | Likely cause | Fix |
 | --- | --- | --- |
 | Model not found | `ENABLE_OPENAI_SUBSCRIPTION_PROVIDER` is not true. | Set it to `true` and restart the server. |
+| `chatgpt-image-subscription` not found | `ENABLE_OPENAI_SUBSCRIPTION_IMAGE_PROVIDER` is not true. | Set it to `true` and restart the server. |
 | Missing credentials error | Sign-in has not been run or the credential path differs. | Run `npm run auth:openai-subscription`. |
 | Token refresh fails and credentials disappear | Refresh token was revoked or expired. | Run the auth command again. |
 | Usage limit error | ChatGPT/Codex subscription quota is exhausted. | Wait for reset or use another provider path. |

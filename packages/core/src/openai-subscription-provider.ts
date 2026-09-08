@@ -1,8 +1,12 @@
 import { createHash, randomBytes } from 'node:crypto';
+import { ProviderCredentialMissingError } from './errors.js';
 import type {
+  OpenAIImagesResponse,
   ProviderAdapter,
   ProviderChatCompletionRequest,
   ProviderCredential,
+  ProviderImageEditRequest,
+  ProviderImageGenerationRequest,
   ProviderResponseRequest,
   ProviderTextResult
 } from './types.js';
@@ -80,6 +84,69 @@ export class OpenAIChatGPTSubscriptionProvider implements ProviderAdapter {
     }
 
     return parseSubscriptionResponse(response, request.providerModel);
+  }
+
+  async imageGeneration(request: ProviderImageGenerationRequest): Promise<OpenAIImagesResponse> {
+    const credential = assertSubscriptionCredential(request.credential);
+    const response = await this.fetchFn(`${this.baseUrl}/responses`, {
+      method: 'POST',
+      headers: createOpenAISubscriptionHeaders(credential, this.originator),
+      body: JSON.stringify({
+        model: request.providerModel,
+        input: [{ role: 'user', content: request.prompt }],
+        tools: [compactObject({
+          type: 'image_generation',
+          size: request.size,
+          quality: request.quality,
+          output_format: request.outputFormat
+        })],
+        tool_choice: { type: 'image_generation' },
+        store: false,
+        stream: true
+      })
+    });
+
+    if (!response.ok) {
+      throw new Error(`ChatGPT subscription image request failed (${response.status}): ${await response.text()}`);
+    }
+
+    return parseSubscriptionImageResponse(response);
+  }
+
+  async imageEdit(request: ProviderImageEditRequest): Promise<OpenAIImagesResponse> {
+    const credential = assertSubscriptionCredential(request.credential);
+    const response = await this.fetchFn(`${this.baseUrl}/responses`, {
+      method: 'POST',
+      headers: createOpenAISubscriptionHeaders(credential, this.originator),
+      body: JSON.stringify({
+        model: request.providerModel,
+        input: [
+          {
+            role: 'user',
+            content: [
+              ...normalizeInputImages(request.image),
+              ...(request.mask ? [{ type: 'input_image', image_url: request.mask }] : []),
+              { type: 'input_text', text: request.prompt }
+            ]
+          }
+        ],
+        tools: [compactObject({
+          type: 'image_generation',
+          size: request.size,
+          quality: request.quality,
+          output_format: request.outputFormat
+        })],
+        tool_choice: { type: 'image_generation' },
+        store: false,
+        stream: true
+      })
+    });
+
+    if (!response.ok) {
+      throw new Error(`ChatGPT subscription image edit request failed (${response.status}): ${await response.text()}`);
+    }
+
+    return parseSubscriptionImageResponse(response);
   }
 }
 
@@ -217,13 +284,24 @@ function assertSubscriptionCredential(credential: ProviderCredential | undefined
     return credential;
   }
 
-  throw new Error(
+  throw new ProviderCredentialMissingError(
     'ChatGPT subscription credentials are missing. Run `npm run auth:openai-subscription` before using this provider.'
   );
 }
 
 function formatSubscriptionInput(input: ProviderResponseRequest['input']): string {
   return typeof input === 'string' ? input : formatCodexResponsePrompt(input);
+}
+
+function normalizeInputImages(image: string | string[]): Array<{ type: 'input_image'; image_url: string }> {
+  return (Array.isArray(image) ? image : [image]).map((imageUrl) => ({
+    type: 'input_image',
+    image_url: imageUrl
+  }));
+}
+
+function compactObject<T extends Record<string, unknown>>(value: T): Partial<T> {
+  return Object.fromEntries(Object.entries(value).filter(([, entry]) => entry !== undefined)) as Partial<T>;
 }
 
 async function parseSubscriptionResponse(response: Response, fallbackModel: string): Promise<ProviderTextResult> {
@@ -278,6 +356,83 @@ async function parseSubscriptionResponse(response: Response, fallbackModel: stri
     model: model ?? fallbackModel,
     content: completedText ?? content
   };
+}
+
+async function parseSubscriptionImageResponse(response: Response): Promise<OpenAIImagesResponse> {
+  const contentType = response.headers.get('content-type') ?? '';
+  const created = Math.floor(Date.now() / 1000);
+  const text = await response.text();
+
+  if (!contentType.includes('text/event-stream') && !looksLikeSse(text)) {
+    const data = safeJson(text);
+    return {
+      created,
+      data: extractSubscriptionImages(data)
+    };
+  }
+
+  const images = [];
+
+  for (const event of parseSseEvents(text)) {
+    if (event.data === '[DONE]') {
+      continue;
+    }
+
+    const data = safeJson(event.data);
+    if (!isRecord(data)) {
+      continue;
+    }
+
+    if (event.event === 'error' || isRecord(data.error)) {
+      throw new Error(`ChatGPT subscription image stream error: ${JSON.stringify(data.error ?? data)}`);
+    }
+
+    images.push(...extractSubscriptionImages(data));
+  }
+
+  return { created, data: images };
+}
+
+function looksLikeSse(text: string): boolean {
+  const trimmed = text.trimStart();
+  return trimmed.startsWith('event:') || trimmed.startsWith('data:');
+}
+
+function extractSubscriptionImages(data: unknown): Array<{ b64_json: string; revised_prompt?: string }> {
+  if (!isRecord(data)) {
+    return [];
+  }
+
+  const images = [];
+  const b64 = readString(data.b64_json) ?? readString(data.result) ?? readString(data.partial_image_b64);
+  if (b64) {
+    images.push({
+      b64_json: b64,
+      ...(readString(data.revised_prompt) ? { revised_prompt: readString(data.revised_prompt) } : {})
+    });
+  }
+
+  const output = Array.isArray(data.output)
+    ? data.output
+    : isRecord(data.response) && Array.isArray(data.response.output)
+      ? data.response.output
+      : [];
+
+  for (const item of output) {
+    if (!isRecord(item)) {
+      continue;
+    }
+
+    const result = readString(item.result) ?? readString(item.b64_json);
+    if (item.type === 'image_generation_call' && result) {
+      images.push({
+        b64_json: result,
+        ...(readString(item.revised_prompt) ? { revised_prompt: readString(item.revised_prompt) } : {})
+      });
+    }
+  }
+
+  return images;
 }
 
 function parseSseEvents(text: string): Array<{ event?: string; data: string }> {

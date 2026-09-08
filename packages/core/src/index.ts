@@ -4,6 +4,7 @@ export {
   AggregatorError,
   AuthError,
   ModelNotFoundError,
+  ProviderCredentialMissingError,
   ProviderUnavailableError,
   UnsupportedOperationError
 } from './errors.js';
@@ -51,12 +52,19 @@ export type {
   ModelDefinition,
   OpenAIChatCompletionRequest,
   OpenAIChatCompletionResponse,
+  OpenAIImageData,
+  OpenAIImageEditRequest,
+  OpenAIImageGenerationRequest,
+  OpenAIImageResponseFormat,
+  OpenAIImagesResponse,
   OpenAIModelList,
   OpenAIResponseObject,
   OpenAIResponseRequest,
   ProviderAdapter,
   ProviderCredential,
   ProviderId,
+  ProviderImageEditRequest,
+  ProviderImageGenerationRequest,
   ProviderStreamEvent,
   ProviderTextResult
 } from './types.js';

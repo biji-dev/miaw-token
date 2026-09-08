@@ -58,6 +58,34 @@ export interface OpenAIResponseObject {
   status: 'completed';
 }
 
+export type OpenAIImageResponseFormat = 'url' | 'b64_json';
+
+export interface OpenAIImageGenerationRequest {
+  model?: string;
+  prompt: string;
+  n?: number;
+  size?: string;
+  quality?: string;
+  response_format?: OpenAIImageResponseFormat;
+  output_format?: string;
+}
+
+export interface OpenAIImageEditRequest extends OpenAIImageGenerationRequest {
+  image: string | string[];
+  mask?: string;
+}
+
+export interface OpenAIImageData {
+  url?: string;
+  b64_json?: string;
+  revised_prompt?: string;
+}
+
+export interface OpenAIImagesResponse {
+  created: number;
+  data: OpenAIImageData[];
+}
+
 export interface AnthropicMessageRequest {
   model: string;
   max_tokens: number;
@@ -135,6 +163,20 @@ export interface ProviderResponseRequest extends ProviderRequestBase {
   maxOutputTokens?: number;
 }
 
+export interface ProviderImageGenerationRequest extends ProviderRequestBase {
+  prompt: string;
+  n?: number;
+  size?: string;
+  quality?: string;
+  responseFormat?: OpenAIImageResponseFormat;
+  outputFormat?: string;
+}
+
+export interface ProviderImageEditRequest extends ProviderImageGenerationRequest {
+  image: string | string[];
+  mask?: string;
+}
+
 export interface ProviderAdapter {
   id: ProviderId;
   chatCompletion?(request: ProviderChatCompletionRequest): Promise<ProviderTextResult>;
@@ -144,6 +186,8 @@ export interface ProviderAdapter {
   messages?(request: ProviderAnthropicMessageRequest): Promise<ProviderTextResult>;
   streamMessages?(request: ProviderAnthropicMessageRequest): AsyncIterable<ProviderStreamEvent>;
   responses?(request: ProviderResponseRequest): Promise<ProviderTextResult>;
+  imageGeneration?(request: ProviderImageGenerationRequest): Promise<OpenAIImagesResponse>;
+  imageEdit?(request: ProviderImageEditRequest): Promise<OpenAIImagesResponse>;
 }
 
 export interface ModelDefinition {
@@ -181,6 +225,7 @@ export interface AggregatorOptions {
   enableExperimentalPersonalTokens?: boolean;
   enableCodexProvider?: boolean;
   enableOpenAISubscriptionProvider?: boolean;
+  enableOpenAISubscriptionImageProvider?: boolean;
 }
 
 export interface AuthenticatedRequest<TBody> {

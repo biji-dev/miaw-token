@@ -1,0 +1,265 @@
+# Third-Party Client Guide
+
+This guide explains how to point third-party AI clients and agent tools at Miaw Token.
+
+Miaw Token is the local gateway. The client sends a gateway key to Miaw Token, and Miaw Token chooses the upstream provider credentials locally. Do not put OpenAI, ChatGPT subscription, Codex, Claude OAuth, or Anthropic provider credentials into third-party clients.
+
+## Generic Setup
+
+Use one of the values from `AGGREGATOR_API_KEYS` as the client API key.
+
+OpenAI-compatible clients:
+
+```text
+Base URL: http://127.0.0.1:3000/v1
+API key: dev-local-key
+Auth header: Authorization: Bearer dev-local-key
+```
+
+Anthropic-compatible clients:
+
+```text
+Base URL: http://127.0.0.1:3000
+API key: dev-local-key
+Auth header: Authorization: Bearer dev-local-key
+```
+
+Important: Miaw Token currently authenticates inbound gateway requests with `Authorization: Bearer <gateway-key>`. Some Anthropic-compatible clients only send `x-api-key`; those clients need custom-header support before they can call `/v1/messages` directly.
+
+List current models:
+
+```bash
+curl http://127.0.0.1:3000/v1/models \
+  -H "Authorization: Bearer dev-local-key"
+```
+
+## Model IDs
+
+| Path | Model IDs | Enable with | Upstream billing/auth |
+| --- | --- | --- | --- |
+| OpenAI API | `coding-fast`, `openai/gpt-5.5` | `OPENAI_API_KEY` | OpenAI API billing |
+| Direct ChatGPT subscription | `coding-fast-direct-subscription`, `chatgpt/gpt-5.5` | `ENABLE_OPENAI_SUBSCRIPTION_PROVIDER=true` | Local ChatGPT/Codex subscription auth |
+| Codex CLI fallback | `coding-fast-subscription`, `codex/gpt-5.5` | `ENABLE_CODEX_PROVIDER=true` | Local Codex CLI login |
+| Anthropic API or Claude OAuth | `anthropic/claude-fable-5`, `anthropic/claude-opus-4-8`, `anthropic/claude-sonnet-4-6`, `anthropic/claude-haiku-4-5` | `ANTHROPIC_AUTH_TOKEN`, Claude Code login, or `ANTHROPIC_API_KEY` | Claude OAuth first, then Anthropic API key fallback |
+
+Subscription-backed upstream paths are local and single-user. They are not suitable for a hosted multi-user gateway.
+
+## Zed
+
+Zed supports custom OpenAI and Anthropic provider URLs in `language_models` settings.
+
+OpenAI-compatible example:
+
+```json
+{
+  "language_models": {
+    "openai": {
+      "api_url": "http://127.0.0.1:3000/v1",
+      "available_models": [
+        {
+          "name": "coding-fast-direct-subscription",
+          "display_name": "Miaw ChatGPT Subscription",
+          "max_tokens": 128000
+        },
+        {
+          "name": "coding-fast",
+          "display_name": "Miaw OpenAI API",
+          "max_tokens": 128000
+        }
+      ]
+    }
+  }
+}
+```
+
+Anthropic-compatible example:
+
+```json
+{
+  "language_models": {
+    "anthropic": {
+      "api_url": "http://127.0.0.1:3000",
+      "available_models": [
+        {
+          "name": "anthropic/claude-sonnet-4-6",
+          "display_name": "Miaw Claude Sonnet",
+          "max_tokens": 200000
+        }
+      ]
+    }
+  }
+}
+```
+
+Use the gateway key from `AGGREGATOR_API_KEYS` in Zed's API key field. If Zed sends `x-api-key` for Anthropic custom URLs in your version, use the OpenAI-compatible route until Miaw Token supports `x-api-key` gateway auth.
+
+Reference: [Zed API access docs](https://zed.dev/docs/ai/use-api-access).
+
+## Cursor
+
+Cursor supports OpenAI-compatible custom base URLs through its model settings. Configure:
+
+```text
+OpenAI API key: dev-local-key
+Override OpenAI Base URL: http://127.0.0.1:3000/v1
+Model: coding-fast-direct-subscription
+```
+
+Use OpenAI-compatible models for Cursor. Claude models through Miaw Token need a client path that can call the Anthropic-compatible endpoint with `Authorization: Bearer dev-local-key`; if your Cursor version only exposes OpenAI base URL override, use an OpenAI-compatible alias.
+
+Reference: [Cursor models docs](https://docs.cursor.com/settings/models).
+
+## VS Code And Continue
+
+Continue and similar VS Code agents usually support OpenAI-compatible custom base URLs. Configure:
+
+```yaml
+models:
+  - name: Miaw ChatGPT Subscription
+    provider: openai
+    model: coding-fast-direct-subscription
+    apiBase: http://127.0.0.1:3000/v1
+    apiKey: dev-local-key
+```
+
+For Claude models, prefer a Continue configuration that can send `Authorization: Bearer <gateway-key>` to `http://127.0.0.1:3000/v1/messages`. If the client only supports Anthropic's normal `x-api-key` header, use an OpenAI-compatible model alias instead.
+
+Reference: [Continue model provider docs](https://docs.continue.dev/customize/model-providers).
+
+## OpenCode
+
+OpenCode supports custom provider configuration for OpenAI-compatible APIs. Configure the equivalent of:
+
+```json
+{
+  "provider": {
+    "miaw": {
+      "npm": "@ai-sdk/openai-compatible",
+      "name": "Miaw Token",
+      "options": {
+        "baseURL": "http://127.0.0.1:3000/v1",
+        "apiKey": "dev-local-key"
+      },
+      "models": {
+        "coding-fast-direct-subscription": {}
+      }
+    }
+  }
+}
+```
+
+Use OpenAI-compatible models unless your OpenCode setup can set custom headers for the Anthropic route.
+
+Reference: [OpenCode providers docs](https://opencode.ai/docs/providers/).
+
+## Pi
+
+Pi-style agent harnesses typically let you define custom providers and model names. Use the OpenAI-compatible settings:
+
+```text
+Provider type: OpenAI-compatible
+Base URL: http://127.0.0.1:3000/v1
+API key: dev-local-key
+Model: coding-fast-direct-subscription
+```
+
+For Claude models, only use the Anthropic-compatible route if the harness can send `Authorization: Bearer dev-local-key`.
+
+Reference: [Pi custom models docs](https://pi.dev/docs/latest/models).
+
+## OpenClaw
+
+Use OpenClaw's OpenAI-compatible or custom provider support:
+
+```text
+Base URL: http://127.0.0.1:3000/v1
+API key: dev-local-key
+Model: coding-fast-direct-subscription
+```
+
+If OpenClaw exposes Anthropic-compatible provider settings with custom headers, point it at `http://127.0.0.1:3000` and send `Authorization: Bearer dev-local-key`. Otherwise, use OpenAI-compatible routing.
+
+Reference: [OpenClaw model provider docs](https://docs.openclaw.ai/concepts/model-providers).
+
+## Hermes Agent
+
+Use Hermes Agent's custom OpenAI-compatible provider settings:
+
+```text
+Base URL: http://127.0.0.1:3000/v1
+API key: dev-local-key
+Model: coding-fast-direct-subscription
+```
+
+Use Anthropic-compatible routing only when Hermes can send a bearer `Authorization` header to the gateway.
+
+Reference: [Hermes custom provider docs](https://hermes-agent.nousresearch.com/docs/developer-guide/adding-providers/).
+
+## Paperclip Agent
+
+Use Paperclip's bring-your-own-provider or custom adapter path:
+
+```text
+Protocol: OpenAI-compatible
+Base URL: http://127.0.0.1:3000/v1
+API key: dev-local-key
+Model: coding-fast-direct-subscription
+```
+
+For Claude models, the adapter must call `POST http://127.0.0.1:3000/v1/messages` with `Authorization: Bearer dev-local-key`.
+
+Reference: [Paperclip agent adapters docs](https://paperclip.inc/docs/paperclip/guides/org/agent-adapters) and [custom local LLM adapter](https://github.com/codeg-dev/paperclip-adapter-custom-llm-local).
+
+## Generic AI Agents
+
+Choose OpenAI-compatible mode first. It is the most widely supported third-party integration shape.
+
+Required request shape:
+
+```http
+POST http://127.0.0.1:3000/v1/chat/completions
+Authorization: Bearer dev-local-key
+Content-Type: application/json
+```
+
+Example body:
+
+```json
+{
+  "model": "coding-fast-direct-subscription",
+  "messages": [
+    { "role": "user", "content": "Say hello." }
+  ]
+}
+```
+
+For Anthropic-compatible clients, use:
+
+```http
+POST http://127.0.0.1:3000/v1/messages
+Authorization: Bearer dev-local-key
+Content-Type: application/json
+```
+
+Example body:
+
+```json
+{
+  "model": "anthropic/claude-sonnet-4-6",
+  "max_tokens": 128,
+  "messages": [
+    { "role": "user", "content": "Say hello." }
+  ]
+}
+```
+
+## Troubleshooting
+
+| Symptom | Likely cause | Fix |
+| --- | --- | --- |
+| `401 Missing or invalid gateway API key` | Client did not send `Authorization: Bearer <gateway-key>`. | Check the client API key/header settings. |
+| Model not found | The provider flag is disabled or the model ID is misspelled. | Call `/v1/models` and use one of the returned IDs. |
+| OpenAI API key error from upstream | You used `coding-fast` or `openai/gpt-5.5` without `OPENAI_API_KEY`. | Use a subscription alias or configure `OPENAI_API_KEY`. |
+| Missing ChatGPT subscription credentials | Direct subscription auth has not been run. | Run `npm run auth:openai-subscription`. |
+| Codex CLI failure | Codex provider is enabled but Codex is missing, logged out, or quota-limited. | Run `codex login status` and retry later if quota-limited. |
+| Claude auth or quota failure | Claude OAuth credentials are expired, unavailable, or quota-limited. | Run `claude auth login` or use `ANTHROPIC_API_KEY`. |

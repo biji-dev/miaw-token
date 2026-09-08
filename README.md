@@ -22,76 +22,38 @@ npm run dev
 
 Default local auth accepts keys from `AGGREGATOR_API_KEYS`. Provider keys can be supplied through `OPENAI_API_KEY` and `ANTHROPIC_API_KEY`; OpenAI subscription usage can be routed directly through ChatGPT/Codex OAuth with `ENABLE_OPENAI_SUBSCRIPTION_PROVIDER=true`, or through the local Codex CLI fallback with `ENABLE_CODEX_PROVIDER=true`. Anthropic supports Claude OAuth via `ANTHROPIC_AUTH_TOKEN` or Claude Code login credentials.
 
-For the full setup and manual testing walkthrough, see [docs/setup-and-testing.md](docs/setup-and-testing.md).
+For the full setup and manual testing walkthrough, see [docs/setup-and-testing.md](docs/setup-and-testing.md). For third-party client setup, see [docs/THIRD-PARTY-CLIENTS.md](docs/THIRD-PARTY-CLIENTS.md).
 
 ## Implemented Capabilities
 
-- OpenAI-compatible `GET /v1/models`, `POST /v1/chat/completions`, and `POST /v1/responses`.
+- OpenAI-compatible `GET /v1/models`, `POST /v1/chat/completions`, `POST /v1/responses`, `POST /v1/images/generations`, and `POST /v1/images/edits`.
 - Anthropic-compatible `POST /v1/messages`.
 - Local gateway API-key auth, plus a pluggable JWT authenticator built on `jose`.
 - Official OpenAI and Anthropic API-key provider adapters.
-- Optional direct ChatGPT subscription provider using local OAuth credentials.
+- Official OpenAI API-key image generation with `gpt-image-1-mini` as the low-cost default.
+- Optional direct ChatGPT subscription provider using local OAuth credentials, with separately gated experimental image generation.
 - Optional local Codex CLI provider for ChatGPT/Codex subscription-backed requests.
 - Claude OAuth-first Anthropic credentials with API-key fallback.
 - Environment credential loading and encrypted SQLite credential storage through `EncryptedSqliteCredentialStore`.
 - Async iterable stream adapters with SSE output for OpenAI-compatible chat completions.
 
-## Zed Examples
-
-OpenAI-compatible base URL:
-
-```json
-{
-  "language_models": {
-    "openai": {
-      "api_url": "http://127.0.0.1:3000/v1",
-      "available_models": [
-        {
-          "name": "coding-fast",
-          "display_name": "Coding Fast",
-          "max_tokens": 128000
-        }
-      ]
-    }
-  }
-}
-```
-
-Anthropic-compatible base URL:
-
-```json
-{
-  "language_models": {
-    "anthropic": {
-      "api_url": "http://127.0.0.1:3000",
-      "available_models": [
-        {
-          "name": "anthropic/claude-fable-5",
-          "display_name": "Claude Fable via Miaw Token",
-          "max_tokens": 200000
-        },
-        {
-          "name": "anthropic/claude-opus-4-8",
-          "display_name": "Claude Opus via Miaw Token",
-          "max_tokens": 200000
-        },
-        {
-          "name": "anthropic/claude-sonnet-4-6",
-          "display_name": "Claude Sonnet via Miaw Token",
-          "max_tokens": 200000
-        },
-        {
-          "name": "anthropic/claude-haiku-4-5",
-          "display_name": "Claude Haiku via Miaw Token",
-          "max_tokens": 200000
-        }
-      ]
-    }
-  }
-}
-```
+## Connect A Client
 
 Use one of the values from `AGGREGATOR_API_KEYS` as the API key in the consuming app.
+
+OpenAI-compatible clients should use:
+
+```text
+http://127.0.0.1:3000/v1
+```
+
+Anthropic-compatible clients should use:
+
+```text
+http://127.0.0.1:3000
+```
+
+For Zed, Cursor, VS Code/Continue, OpenCode, Pi, OpenClaw, Hermes Agent, Paperclip, and generic agent examples, see [docs/THIRD-PARTY-CLIENTS.md](docs/THIRD-PARTY-CLIENTS.md).
 
 ## Library Usage
 

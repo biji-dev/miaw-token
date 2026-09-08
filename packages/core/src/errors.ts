@@ -16,6 +16,12 @@ export class AuthError extends AggregatorError {
   }
 }
 
+export class ProviderCredentialMissingError extends AggregatorError {
+  constructor(message: string) {
+    super(message, { code: 'missing_provider_credentials', statusCode: 401 });
+  }
+}
+
 export class ModelNotFoundError extends AggregatorError {
   constructor(model: string) {
     super(`Model not found: ${model}`, { code: 'model_not_found', statusCode: 404 });

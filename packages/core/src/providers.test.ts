@@ -74,6 +74,114 @@ describe('OpenAIProvider', () => {
 
     expect(response.content).toBe('Hello from nested output.');
   });
+
+  it('posts image generation requests to the OpenAI Images API and extracts base64 results', async () => {
+    const fetchMock = vi.fn(async () => {
+      return new Response(
+        JSON.stringify({
+          created: 1_700_000_000,
+          data: [{ b64_json: 'generated-image-b64', revised_prompt: 'a refined cat prompt' }]
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const provider = new OpenAIProvider();
+    const response = await provider.imageGeneration({
+      model: 'gpt-image-1-mini',
+      providerModel: 'gpt-image-1-mini',
+      credential: {
+        provider: 'openai',
+        type: 'api-key',
+        value: 'sk-openai-test'
+      },
+      prompt: 'draw a cat',
+      size: '1024x1024',
+      quality: 'low',
+      n: 1,
+      responseFormat: 'b64_json'
+    });
+
+    expect(response).toEqual({
+      created: 1_700_000_000,
+      data: [{ b64_json: 'generated-image-b64', revised_prompt: 'a refined cat prompt' }]
+    });
+    expect(fetchMock).toHaveBeenCalledWith(
+      'https://api.openai.com/v1/images/generations',
+      expect.objectContaining({
+        method: 'POST',
+        headers: expect.objectContaining({
+          authorization: 'Bearer sk-openai-test',
+          'content-type': 'application/json'
+        })
+      })
+    );
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(String(init.body))).toEqual({
+      model: 'gpt-image-1-mini',
+      prompt: 'draw a cat',
+      size: '1024x1024',
+      quality: 'low',
+      n: 1
+    });
+  });
+
+  it('posts image edit requests to the OpenAI Images API and extracts base64 results', async () => {
+    const fetchMock = vi.fn(async () => {
+      return new Response(
+        JSON.stringify({
+          created: 1_700_000_001,
+          data: [{ b64_json: 'edited-image-b64' }]
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const provider = new OpenAIProvider();
+    const response = await provider.imageEdit({
+      model: 'gpt-image-1-mini',
+      providerModel: 'gpt-image-1-mini',
+      credential: {
+        provider: 'openai',
+        type: 'api-key',
+        value: 'sk-openai-test'
+      },
+      prompt: 'add a small hat',
+      image: 'data:image/png;base64,input-image-b64',
+      mask: 'data:image/png;base64,mask-b64',
+      size: '1024x1024',
+      quality: 'medium',
+      n: 1,
+      responseFormat: 'b64_json'
+    });
+
+    expect(response).toEqual({
+      created: 1_700_000_001,
+      data: [{ b64_json: 'edited-image-b64' }]
+    });
+    expect(fetchMock).toHaveBeenCalledWith(
+      'https://api.openai.com/v1/images/edits',
+      expect.objectContaining({
+        method: 'POST',
+        headers: expect.objectContaining({
+          authorization: 'Bearer sk-openai-test',
+          'content-type': 'application/json'
+        })
+      })
+    );
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(String(init.body))).toEqual({
+      model: 'gpt-image-1-mini',
+      prompt: 'add a small hat',
+      image: 'data:image/png;base64,input-image-b64',
+      mask: 'data:image/png;base64,mask-b64',
+      size: '1024x1024',
+      quality: 'medium',
+      n: 1
+    });
+  });
 });
 
 describe('AnthropicProvider', () => {
