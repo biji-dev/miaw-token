@@ -4,7 +4,14 @@ import { PROVIDER_CATALOG, getProviderDescriptor, isProviderEnabled } from './ca
 describe('provider catalog', () => {
   it('covers every supported provider id', () => {
     expect(PROVIDER_CATALOG.map((provider) => provider.id)).toEqual(
-      expect.arrayContaining(['openai', 'anthropic', 'codex', 'openai-subscription', 'zai-subscription'])
+      expect.arrayContaining([
+        'openai',
+        'anthropic',
+        'codex',
+        'openai-subscription',
+        'zai-subscription',
+        'zai-web'
+      ])
     );
   });
 
@@ -25,6 +32,10 @@ describe('provider catalog', () => {
       preferred: 'api-key',
       envVars: ['ZAI_SUBSCRIPTION_API_KEY']
     });
+    expect(getProviderDescriptor('zai-web')?.auth).toMatchObject({
+      preferred: 'api-key',
+      envVars: ['ZAI_WEB_API_KEY']
+    });
   });
 
   it('returns undefined for unknown providers', () => {
@@ -39,6 +50,10 @@ describe('provider catalog', () => {
     const zai = getProviderDescriptor('zai-subscription')!;
     expect(isProviderEnabled(zai)).toBe(false);
     expect(isProviderEnabled(zai, { enableZaiSubscriptionProvider: true })).toBe(true);
+
+    const zaiWeb = getProviderDescriptor('zai-web')!;
+    expect(isProviderEnabled(zaiWeb)).toBe(false);
+    expect(isProviderEnabled(zaiWeb, { enableZaiWebProvider: true })).toBe(true);
 
     const chatgpt = getProviderDescriptor('openai-subscription')!;
     expect(isProviderEnabled(chatgpt)).toBe(false);

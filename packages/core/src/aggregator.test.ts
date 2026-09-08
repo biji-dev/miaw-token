@@ -221,6 +221,37 @@ describe('Aggregator', () => {
     expect(response.choices[0]?.message.content).toBe('zai:zai-key:hello');
   });
 
+  it('routes zai-web chat completions with the env credential when enabled', async () => {
+    const aggregator = new Aggregator({
+      registry: createDefaultModelRegistry({ enableZaiWebProvider: true }),
+      gatewayApiKeys: ['local-key'],
+      credentialStore: new EnvCredentialStore({ ZAI_WEB_API_KEY: 'sidecar-key' }),
+      providers: {
+        'zai-web': {
+          id: 'zai-web',
+          async chatCompletion(request) {
+            return {
+              id: 'chatcmpl_zai_web',
+              model: request.model,
+              content: `zai-web:${request.credential?.value}:${request.messages[0]?.content}`
+            };
+          }
+        }
+      }
+    });
+
+    const response = await aggregator.createChatCompletion({
+      authToken: 'local-key',
+      body: {
+        model: 'zai-web/glm-5.2',
+        messages: [{ role: 'user', content: 'hello' }]
+      }
+    });
+
+    expect(response.model).toBe('glm-5.2');
+    expect(response.choices[0]?.message.content).toBe('zai-web:sidecar-key:hello');
+  });
+
   it('streams OpenAI chat completion events from provider adapters', async () => {
     const aggregator = new Aggregator({
       registry: createDefaultModelRegistry(),

@@ -291,6 +291,26 @@ describe('EnvCredentialStore Z.AI Coding Plan credentials', () => {
   });
 });
 
+describe('EnvCredentialStore Z.AI web-chat sidecar credentials', () => {
+  it('uses ZAI_WEB_API_KEY for zai-web calls', () => {
+    const store = new EnvCredentialStore({
+      ZAI_WEB_API_KEY: 'sidecar-key'
+    });
+
+    expect(store.getCredential('zai-web')).toEqual({
+      provider: 'zai-web',
+      type: 'api-key',
+      value: 'sidecar-key'
+    });
+  });
+
+  it('returns undefined when ZAI_WEB_API_KEY is absent', () => {
+    const store = new EnvCredentialStore({});
+
+    expect(store.getCredential('zai-web')).toBeUndefined();
+  });
+});
+
 function createEnvCredentialStore(
   env: Record<string, string | undefined>,
   options: Record<string, unknown>

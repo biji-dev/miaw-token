@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { AnthropicProvider, OpenAIProvider } from './providers.js';
+import { AnthropicProvider, OpenAIProvider, createDefaultProviders } from './providers.js';
 
 describe('OpenAIProvider', () => {
   afterEach(() => {
@@ -181,6 +181,90 @@ describe('OpenAIProvider', () => {
       quality: 'medium',
       n: 1
     });
+  });
+});
+
+describe('createDefaultProviders zai-web registration', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('omits the zai-web provider unless enabled', () => {
+    expect(createDefaultProviders()).not.toHaveProperty('zai-web');
+    expect(createDefaultProviders({ enableZaiSubscriptionProvider: true })).not.toHaveProperty('zai-web');
+  });
+
+  it('registers zai-web against the default sidecar base URL when enabled', async () => {
+    const fetchMock = vi.fn(async () => {
+      return new Response(
+        JSON.stringify({
+          id: 'chatcmpl_sidecar',
+          model: 'glm-5.2',
+          choices: [{ message: { content: 'pong' } }]
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const providers = createDefaultProviders({ enableZaiWebProvider: true });
+    const provider = providers['zai-web'];
+    expect(provider).toBeDefined();
+
+    const response = await provider!.chatCompletion!({
+      model: 'zai-web/glm-5.2',
+      providerModel: 'glm-5.2',
+      credential: { provider: 'zai-web', type: 'api-key', value: 'sidecar-key' },
+      messages: [{ role: 'user', content: 'hello' }]
+    });
+
+    expect(response.content).toBe('pong');
+    expect(fetchMock).toHaveBeenCalledWith(
+      'http://127.0.0.1:3001/v1/chat/completions',
+      expect.objectContaining({
+        method: 'POST',
+        headers: expect.objectContaining({
+          authorization: 'Bearer sidecar-key',
+          'content-type': 'application/json'
+        })
+      })
+    );
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(String(init.body))).toEqual(
+      expect.objectContaining({ model: 'glm-5.2' })
+    );
+  });
+
+  it('honors a custom zaiWebBaseUrl', async () => {
+    const fetchMock = vi.fn(async () => {
+      return new Response(
+        JSON.stringify({
+          id: 'chatcmpl_sidecar',
+          model: 'glm-5.2',
+          choices: [{ message: { content: 'pong' } }]
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const providers = createDefaultProviders({
+      enableZaiWebProvider: true,
+      zaiWebBaseUrl: 'http://127.0.0.1:9099/v1'
+    });
+
+    await providers['zai-web']!.chatCompletion!({
+      model: 'zai-web/glm-5.2',
+      providerModel: 'glm-5.2',
+      credential: { provider: 'zai-web', type: 'api-key', value: 'sidecar-key' },
+      messages: [{ role: 'user', content: 'hello' }]
+    });
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      'http://127.0.0.1:9099/v1/chat/completions',
+      expect.anything()
+    );
   });
 });
 
