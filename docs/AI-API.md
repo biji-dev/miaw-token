@@ -1,0 +1,207 @@
+# Unified AI API (`@miaw-token/ai` + `/v1/ai/*`)
+
+The unified AI API is a simplified, provider-agnostic layer over every provider
+miaw-token supports. You pick a model — e.g. `zai/glm-5.3` — and routing,
+protocol translation, and credential resolution follow from the model's
+provider. Switching providers or models is a one-string change.
+
+It is available in two equivalent forms:
+
+- **As a library** — `import { MiawAI } from '@miaw-token/ai'` (in-process, no HTTP).
+- **As an API** — the `/v1/ai/*` routes on the gateway server.
+
+The design follows the patterns used by Vercel AI SDK (provider registry +
+string model ids), LiteLLM (`provider/model` strings + credential management
+API), and OpenRouter (one endpoint + model catalog).
+
+## Library usage
+
+```ts
+import { MiawAI } from '@miaw-token/ai';
+
+const ai = new MiawAI({
+  // Optional: set credentials directly in library usage (highest precedence).
+  credentials: {
+    'zai-subscription': { type: 'api-key', value: process.env.ZAI_SUBSCRIPTION_API_KEY! }
+  },
+  // Same provider flags as the server:
+  enableZaiSubscriptionProvider: true
+});
+
+// Generate — change provider/model by changing one string.
+const result = await ai.generate({ model: 'zai/glm-5.3', prompt: 'Hello!' });
+// {
+//   id, object: 'ai.generation', created,
+//   model: 'zai/glm-5.3', provider: 'zai-subscription',
+//   content: '...', usage: { inputTokens, outputTokens }, finishReason: 'stop'
+// }
+
+// Multi-turn with a system prompt:
+await ai.generate({
+  model: 'anthropic/claude-sonnet-4-6',
+  messages: [
+    { role: 'user', content: 'Hi' },
+    { role: 'assistant', content: 'Hello!' },
+    { role: 'user', content: 'What can you do?' }
+  ],
+  system: 'Be terse.',
+  maxTokens: 512
+});
+
+// Streaming — unified delta events:
+for await (const event of ai.stream({ model: 'zai/glm-5.3', prompt: 'Hello!' })) {
+  if (event.type === 'delta') process.stdout.write(event.text);
+}
+
+// Discovery:
+await ai.listProviders();   // catalog with auth requirements + credential status
+ai.listModels();            // models with aliases
+ai.listModels({ provider: 'anthropic' });
+await ai.getSchema();       // the same document served at GET /v1/ai/schema
+
+// Credentials at runtime (persisted encrypted when configured):
+await ai.setCredential('openai', { type: 'api-key', value: 'sk-...' });
+await ai.deleteCredential('openai');
+await ai.listCredentials(); // masked hints only — never raw values
+
+// OAuth browser sign-in for providers that support it (ChatGPT subscription):
+await ai.login('openai-subscription');
+```
+
+## HTTP API
+
+Start the gateway (`npm run dev` or `npm start`). All `/v1/ai` routes except
+the OAuth callback require gateway auth (`Authorization: Bearer <key>` or
+`x-api-key: <key>`; with no `AGGREGATOR_API_KEYS` configured all requests are
+allowed).
+
+### `POST /v1/ai/generate` — the AI endpoint
+
+```bash
+curl http://127.0.0.1:3000/v1/ai/generate \
+  -H 'authorization: Bearer dev-local-key' \
+  -H 'content-type: application/json' \
+  -d '{"model":"zai/glm-5.3","prompt":"Hello!"}'
+```
+
+Request body:
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `model` | string | Required. Model id or alias (`zai/glm-5.3`, `coding-fast`). |
+| `provider` | string | Optional. Must match the model's provider when given (else 400). |
+| `prompt` | string | Single-turn input. Exactly one of `prompt`/`messages`. |
+| `messages` | array | `{role, content}` turns (`system` allowed; extracted into the system prompt where needed). |
+| `system` | string | Optional system prompt. |
+| `temperature` | number | Optional. |
+| `maxTokens` | integer | Optional (defaults to 4096 on the Anthropic protocol). |
+| `stream` | boolean | SSE when true. |
+
+Response: the unified `ai.generation` object (see library example above).
+
+Streaming (`stream: true`) emits Server-Sent Events:
+
+```
+data: {"type":"delta","text":"Hel"}
+data: {"type":"delta","text":"lo!"}
+data: {"type":"done"}
+data: [DONE]
+```
+
+Note: like the compatibility endpoints, streams are currently buffered by the
+gateway before being sent (no incremental passthrough yet).
+
+### `GET /v1/ai/schema`
+
+Self-describing document: gateway auth guide, live provider and model
+catalogs, and every endpoint (unified + OpenAI/Anthropic-compatible) with
+JSON Schemas for request/response bodies.
+
+### `GET /v1/ai/providers`
+
+Provider catalog: `enabled` state, `auth` (methods, preferred, env vars,
+OAuth flow), `capabilities`, `credentialConfigured`, and the provider's
+models. Use it to decide between `ai.login(...)`, setting an API key, or
+nothing at all.
+
+### `GET /v1/ai/models[?provider=zai-subscription]`
+
+Model listing with `provider`, upstream `providerModel`, and `aliases`.
+
+### Credentials API
+
+```bash
+# Set a credential by API (persisted encrypted when a passphrase is configured):
+curl -X PUT http://127.0.0.1:3000/v1/ai/credentials/zai-subscription \
+  -H 'authorization: Bearer dev-local-key' \
+  -H 'content-type: application/json' \
+  -d '{"type":"api-key","value":"<your-key>"}'
+
+# Masked listing (type + hint like "***last4" + source, never the value):
+curl http://127.0.0.1:3000/v1/ai/credentials -H 'authorization: Bearer dev-local-key'
+
+# Remove an API-set credential:
+curl -X DELETE http://127.0.0.1:3000/v1/ai/credentials/zai-subscription \
+  -H 'authorization: Bearer dev-local-key'
+```
+
+OAuth credentials may include `metadata` (`accountId`, `email`), which is
+persisted alongside the encrypted value.
+
+### OAuth login API
+
+```bash
+curl -X POST http://127.0.0.1:3000/v1/ai/providers/openai-subscription/login \
+  -H 'authorization: Bearer dev-local-key'
+# → {"loginUrl":"https://auth.openai.com/...","redirectUri":"http://localhost:3000/v1/ai/auth/callback"}
+```
+
+Open `loginUrl` in a browser; after consent the provider redirects to the
+gateway's `/v1/ai/auth/callback`, which exchanges the code and stores the
+credentials. The gateway acts as its own OAuth (PKCE) client. The equivalent
+library call is `ai.login('openai-subscription')`, and the interactive CLI
+remains: `npm run auth:openai-subscription`.
+
+## Provider auth model
+
+Each provider uses its best available auth:
+
+| Provider | Preferred auth | How to configure |
+| --- | --- | --- |
+| `anthropic` | OAuth (Claude) | Sign in with Claude Code (miaw-token reuses its Keychain/file credentials, auto-refreshed) or set `ANTHROPIC_AUTH_TOKEN`; `ANTHROPIC_API_KEY` as fallback. No third-party browser login exists. |
+| `openai-subscription` | OAuth (PKCE browser flow) | `ai.login(...)`, the login endpoint, or `npm run auth:openai-subscription`. Tokens auto-refresh. |
+| `zai-subscription` | API key | `ZAI_SUBSCRIPTION_API_KEY`, library `credentials`, or the credentials API. |
+| `openai` | API key | `OPENAI_API_KEY`, library `credentials`, or the credentials API. |
+| `codex` | external | `codex login` (credentials stay in the Codex CLI). |
+
+## Credential precedence
+
+Credentials resolve in this order; the first layer with a value wins:
+
+1. **Library** — `new MiawAI({ credentials: {...} })`.
+2. **API** — `PUT /v1/ai/credentials/:provider` (RuntimeCredentialManager).
+3. **Env / OS** — `EnvCredentialStore`: env vars, Claude Code credentials
+   (macOS Keychain or `~/.claude/.credentials.json`), and the ChatGPT
+   subscription token file (`~/.miaw-token/openai-subscription.json`), each
+   with automatic OAuth refresh where applicable.
+
+`GET /v1/ai/credentials` reports which layer is winning (`source`) plus a
+masked `hint` — raw values are never returned by any endpoint.
+
+### Encrypted persistence for API-set credentials
+
+When `MIAW_CREDENTIALS_DB_PASSPHRASE` is set, credentials set via the API (or
+`ai.setCredential`) persist to an AES-256-GCM encrypted SQLite database at
+`MIAW_CREDENTIALS_DB_PATH` (default `~/.miaw-token/credentials.db`) and
+survive restarts. Without a passphrase they are kept in memory for the
+lifetime of the process only.
+
+## Error mapping
+
+| Condition | HTTP | `error.code` |
+| --- | --- | --- |
+| Missing/invalid gateway key | 401 | `invalid_api_key` |
+| Both/neither of `prompt`/`messages`, provider mismatch, bad credential payload | 400 | `invalid_request` |
+| Unknown model | 404 | `model_not_found` |
+| Provider not enabled | 503 | `provider_unavailable` |
+| Unsupported operation (e.g. login on a non-OAuth provider) | 400 | `unsupported_operation` |
