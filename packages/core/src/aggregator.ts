@@ -7,7 +7,9 @@ import type {
   AggregatorOptions,
   AnthropicMessageRequest,
   AnthropicMessageResponse,
+  AnthropicSystemPrompt,
   AuthenticatedRequest,
+  ChatMessage,
   CredentialStore,
   ModelDefinition,
   ModelRegistry,
@@ -20,6 +22,8 @@ import type {
   OpenAIResponseObject,
   OpenAIResponseRequest,
   ProviderAdapter,
+  ProviderCredential,
+  ProviderTextResult,
   GatewayAuthenticator,
   ProviderStreamEvent
 } from './types.js';
@@ -253,19 +257,18 @@ export class Aggregator {
     await this.assertAuthenticated(request.authToken);
     const model = this.resolveModel(request.body.model);
     const provider = this.resolveProvider(model);
+    const credential = await this.getProviderCredential(model.provider);
 
-    if (!provider.messages) {
-      throw new UnsupportedOperationError('messages');
-    }
-
-    const result = await provider.messages({
-      model: model.providerModel,
-      providerModel: model.providerModel,
-      credential: await this.getProviderCredential(model.provider),
-      maxTokens: request.body.max_tokens,
-      messages: request.body.messages,
-      system: request.body.system
-    });
+    const result = provider.messages
+      ? await provider.messages({
+          model: model.providerModel,
+          providerModel: model.providerModel,
+          credential,
+          maxTokens: request.body.max_tokens,
+          messages: request.body.messages,
+          system: request.body.system
+        })
+      : await this.createAnthropicMessageViaChat(model, provider, request.body, credential);
 
     return {
       id: result.id,
@@ -301,7 +304,7 @@ export class Aggregator {
       return;
     }
 
-    if (!provider.messages) {
+    if (!provider.messages && !provider.chatCompletion) {
       throw new UnsupportedOperationError('messages.stream');
     }
 
@@ -363,7 +366,46 @@ export class Aggregator {
     });
   }
 
+  private async createAnthropicMessageViaChat(
+    model: ModelDefinition,
+    provider: ProviderAdapter,
+    request: AnthropicMessageRequest,
+    credential: ProviderCredential | undefined
+  ): Promise<ProviderTextResult> {
+    if (!provider.chatCompletion) {
+      throw new UnsupportedOperationError('messages');
+    }
+
+    const system = flattenAnthropicSystem(request.system);
+    const messages: ChatMessage[] = system
+      ? [{ role: 'system', content: system }, ...request.messages]
+      : [...request.messages];
+
+    return provider.chatCompletion({
+      model: model.providerModel,
+      providerModel: model.providerModel,
+      credential,
+      maxTokens: request.max_tokens,
+      messages
+    });
+  }
+
   private async getProviderCredential(provider: string) {
     return await Promise.resolve(this.credentialStore.getCredential(provider));
   }
+}
+
+function flattenAnthropicSystem(system: AnthropicSystemPrompt | undefined): string {
+  if (system === undefined || system === null) {
+    return '';
+  }
+
+  if (typeof system === 'string') {
+    return system;
+  }
+
+  return system
+    .map((block) => block.text.trim())
+    .filter(Boolean)
+    .join('\n\n');
 }

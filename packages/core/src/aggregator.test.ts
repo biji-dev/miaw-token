@@ -5,6 +5,7 @@ import {
   EnvCredentialStore,
   EncryptedSqliteCredentialStore,
   ModelNotFoundError,
+  UnsupportedOperationError,
   createDefaultModelRegistry
 } from './index.js';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
@@ -250,6 +251,140 @@ describe('Aggregator', () => {
 
     expect(response.model).toBe('glm-5.2');
     expect(response.choices[0]?.message.content).toBe('zai-web:sidecar-key:hello');
+  });
+
+  it('serves Anthropic messages through chatCompletion-only providers', async () => {
+    const requests: unknown[] = [];
+    const aggregator = new Aggregator({
+      registry: [{ id: 'zai-web/glm-e', provider: 'zai-web', providerModel: 'glm-e' }],
+      gatewayApiKeys: ['local-key'],
+      providers: {
+        'zai-web': {
+          id: 'zai-web',
+          async chatCompletion(request) {
+            requests.push(request);
+            return { id: 'chatcmpl_e', model: request.model, content: 'emulated reply' };
+          }
+        }
+      }
+    });
+
+    const response = await aggregator.createAnthropicMessage({
+      authToken: 'local-key',
+      body: {
+        model: 'zai-web/glm-e',
+        max_tokens: 128,
+        system: 'Be terse.',
+        messages: [{ role: 'user', content: 'hello' }]
+      }
+    });
+
+    expect(response).toEqual({
+      id: 'chatcmpl_e',
+      type: 'message',
+      role: 'assistant',
+      model: 'glm-e',
+      content: [{ type: 'text', text: 'emulated reply' }],
+      stop_reason: 'end_turn',
+      stop_sequence: null,
+      usage: { input_tokens: 0, output_tokens: 0 }
+    });
+    expect(requests[0]).toMatchObject({
+      providerModel: 'glm-e',
+      maxTokens: 128,
+      messages: [
+        { role: 'system', content: 'Be terse.' },
+        { role: 'user', content: 'hello' }
+      ]
+    });
+  });
+
+  it('flattens Anthropic system blocks into one system message for emulation', async () => {
+    const requests: unknown[] = [];
+    const aggregator = new Aggregator({
+      registry: [{ id: 'zai-web/glm-e', provider: 'zai-web', providerModel: 'glm-e' }],
+      gatewayApiKeys: ['local-key'],
+      providers: {
+        'zai-web': {
+          id: 'zai-web',
+          async chatCompletion(request) {
+            requests.push(request);
+            return { id: 'chatcmpl_e', model: request.model, content: 'ok' };
+          }
+        }
+      }
+    });
+
+    await aggregator.createAnthropicMessage({
+      authToken: 'local-key',
+      body: {
+        model: 'zai-web/glm-e',
+        max_tokens: 32,
+        system: [
+          { type: 'text', text: 'First rule.' },
+          { type: 'text', text: 'Second rule.' }
+        ],
+        messages: [{ role: 'user', content: 'hello' }]
+      }
+    });
+
+    expect(requests[0]).toMatchObject({
+      messages: [
+        { role: 'system', content: 'First rule.\n\nSecond rule.' },
+        { role: 'user', content: 'hello' }
+      ]
+    });
+  });
+
+  it('streams Anthropic messages through chatCompletion-only providers', async () => {
+    const aggregator = new Aggregator({
+      registry: [{ id: 'zai-web/glm-e', provider: 'zai-web', providerModel: 'glm-e' }],
+      gatewayApiKeys: ['local-key'],
+      providers: {
+        'zai-web': {
+          id: 'zai-web',
+          async chatCompletion(request) {
+            return { id: 'chatcmpl_e', model: request.model, content: 'emulated stream' };
+          }
+        }
+      }
+    });
+
+    const events = [];
+    for await (const event of aggregator.streamAnthropicMessage({
+      authToken: 'local-key',
+      body: { model: 'zai-web/glm-e', max_tokens: 64, messages: [{ role: 'user', content: 'hi' }] }
+    })) {
+      events.push(event);
+    }
+
+    expect(events).toEqual([
+      { type: 'content_block_delta', data: { delta: { type: 'text_delta', text: 'emulated stream' } } }
+    ]);
+  });
+
+  it('rejects Anthropic messages when the provider supports neither protocol', async () => {
+    const aggregator = new Aggregator({
+      registry: [{ id: 'stub/only', provider: 'stub', providerModel: 'only' }],
+      gatewayApiKeys: ['local-key'],
+      providers: { stub: { id: 'stub' } }
+    });
+
+    await expect(
+      aggregator.createAnthropicMessage({
+        authToken: 'local-key',
+        body: { model: 'stub/only', max_tokens: 8, messages: [{ role: 'user', content: 'x' }] }
+      })
+    ).rejects.toBeInstanceOf(UnsupportedOperationError);
+
+    await expect(async () => {
+      for await (const _event of aggregator.streamAnthropicMessage({
+        authToken: 'local-key',
+        body: { model: 'stub/only', max_tokens: 8, messages: [{ role: 'user', content: 'x' }] }
+      })) {
+        void _event;
+      }
+    }).rejects.toBeInstanceOf(UnsupportedOperationError);
   });
 
   it('streams OpenAI chat completion events from provider adapters', async () => {

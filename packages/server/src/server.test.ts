@@ -715,6 +715,52 @@ describe('server zai-web sidecar provider', () => {
     expect(response.body).toContain('data: [DONE]');
   });
 
+  it('serves Anthropic-compatible messages for zai-web models through the sidecar', async () => {
+    const fetchMock = stubSidecarFetch();
+    vi.stubGlobal('fetch', fetchMock);
+    const app = buildZaiWebServer();
+
+    const response = await app.inject({
+      method: 'POST',
+      url: '/v1/messages',
+      headers: { authorization: 'Bearer local-key', 'anthropic-version': '2023-06-01' },
+      payload: {
+        model: 'zai-web/glm-5.2',
+        max_tokens: 64,
+        system: 'Be terse.',
+        messages: [{ role: 'user', content: 'hello' }]
+      }
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual(
+      expect.objectContaining({
+        type: 'message',
+        role: 'assistant',
+        content: [{ type: 'text', text: 'pong from sidecar' }],
+        stop_reason: 'end_turn'
+      })
+    );
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledWith(
+      'http://127.0.0.1:9099/v1/chat/completions',
+      expect.objectContaining({
+        method: 'POST',
+        headers: expect.objectContaining({ authorization: 'Bearer sidecar-key' })
+      })
+    );
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(String(init.body))).toEqual({
+      model: 'glm-5.2',
+      max_tokens: 64,
+      messages: [
+        { role: 'system', content: 'Be terse.' },
+        { role: 'user', content: 'hello' }
+      ],
+      stream: false
+    });
+  });
+
   it('lists zai-web in the unified provider catalog when enabled', async () => {
     const app = buildZaiWebServer();
 

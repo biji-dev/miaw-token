@@ -15,7 +15,7 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
       preferred: 'api-key',
       envVars: ['OPENAI_API_KEY']
     },
-    capabilities: ['chat', 'stream', 'responses', 'image-generation', 'image-edit'],
+    capabilities: ['chat', 'stream', 'responses', 'image-generation', 'image-edit', 'messages'],
     defaultEnabled: true
   },
   {
@@ -48,7 +48,7 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
         note: 'Run `codex login` to authenticate; credentials stay inside the Codex CLI.'
       }
     },
-    capabilities: ['chat', 'stream'],
+    capabilities: ['chat', 'stream', 'messages'],
     defaultEnabled: false,
     enableEnvVar: 'ENABLE_CODEX_PROVIDER'
   },
@@ -65,7 +65,7 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
         note: 'Start the browser sign-in via the login flow; tokens refresh automatically.'
       }
     },
-    capabilities: ['chat', 'stream', 'responses', 'image-generation', 'image-edit'],
+    capabilities: ['chat', 'stream', 'responses', 'image-generation', 'image-edit', 'messages'],
     defaultEnabled: false,
     enableEnvVar: 'ENABLE_OPENAI_SUBSCRIPTION_PROVIDER'
   },
@@ -94,7 +94,7 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
       preferred: 'api-key',
       envVars: ['ZAI_WEB_API_KEY']
     },
-    capabilities: ['chat', 'stream'],
+    capabilities: ['chat', 'stream', 'messages'],
     defaultEnabled: false,
     enableEnvVar: 'ENABLE_ZAI_WEB_PROVIDER'
   }
