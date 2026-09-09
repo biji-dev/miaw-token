@@ -1,0 +1,17 @@
+{
+  "$schema": "https://typedoc.org/schema.json",
+  "entryPoints": ["src/index.ts"],
+  "out": "../../docs/api/ai",
+  "name": "@miaw-token/ai API Reference",
+  "includeVersion": true,
+  "excludePrivate": true,
+  "excludeInternal": true,
+  "categorizeByGroup": true,
+  "sort": ["source-order"],
+  "navigation": {
+    "includeCategories": false,
+    "includeGroups": true
+  },
+  "sourceLinkTemplate": "https://github.com/mdedirudianto/miaw-token/blob/{gitRevision}/{path}#L{line}",
+  "gitRevision": "main"
+}
