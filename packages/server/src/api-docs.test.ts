@@ -252,6 +252,32 @@ describe('developer guides site', () => {
     await app.close();
   });
 
+  it('redirects the gateway root to the guides', async () => {
+    const app = buildServer({ gatewayApiKeys: ['local-key'] });
+
+    const redirect = await app.inject({ method: 'GET', url: '/' });
+    expect(redirect.statusCode).toBe(302);
+    expect(redirect.headers.location).toBe('/docs/');
+
+    await app.close();
+  });
+
+  it('answers unknown docs paths with the site 404 page when built', async () => {
+    const app = buildServer({ gatewayApiKeys: ['local-key'] });
+
+    const missing = await app.inject({ method: 'GET', url: '/docs/this-page-does-not-exist.html' });
+    expect(missing.statusCode).toBe(404);
+    if (missing.headers['content-type']?.includes('text/html')) {
+      expect(missing.body).toContain('404');
+    } else {
+      // Without generated guides output there is no site 404 page; the
+      // gateway's JSON envelope answers instead.
+      expect(JSON.parse(missing.body).statusCode).toBe(404);
+    }
+
+    await app.close();
+  });
+
   it('keeps the documentation routes out of the OpenAPI document', async () => {
     const app = buildServer({ gatewayApiKeys: ['local-key'] });
 
@@ -259,7 +285,7 @@ describe('developer guides site', () => {
     expect(spec.statusCode).toBe(200);
 
     const paths = Object.keys(JSON.parse(spec.body).paths);
-    for (const docsPath of ['/docs', '/docs/', '/docs/api', '/docs/api/', '/docs/lib', '/docs/ai', '/openapi.json']) {
+    for (const docsPath of ['/', '/docs', '/docs/', '/docs/api', '/docs/api/', '/docs/lib', '/docs/ai', '/openapi.json']) {
       expect(paths).not.toContain(docsPath);
     }
 

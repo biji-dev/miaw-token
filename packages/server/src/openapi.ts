@@ -2,6 +2,8 @@ import swagger from '@fastify/swagger';
 import apiReference from '@scalar/fastify-api-reference';
 import fastifyStatic from '@fastify/static';
 import { existsSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { FastifyInstance } from 'fastify';
 import { MIW_AI_VERSION } from '@miaw-token/ai';
@@ -917,6 +919,7 @@ export function decorateOpenApiSpec(spec: SpecObject): SpecObject {
   const paths = decorated.paths as Record<string, Record<string, Operation>> | undefined;
   if (paths) {
     delete paths['/openapi.json'];
+    delete paths['/'];
     delete paths['/docs'];
     delete paths['/docs/api'];
     delete paths['/docs/lib'];
@@ -977,14 +980,20 @@ export function getDecoratedSpec(app: FastifyInstance): SpecObject {
 /**
  * Serves the gateway's documentation surfaces: the VitePress developer guides
  * at `/docs`, the runnable Scalar API reference at `/docs/api`, and the TypeDoc
- * reference of the @miaw-token/ai library at `/docs/lib`. The Scalar page loads
- * the OpenAPI document from `/openapi.json`, so try-it-out requests run against
- * this gateway instance; the auth sidebar persists a gateway key once entered.
- * The guides and library references are static build output, generated on
- * demand and served only when present — otherwise their entry route explains
- * how to generate them.
+ * reference of the @miaw-token/ai library at `/docs/lib`. `GET /` redirects to
+ * the guides. The Scalar page loads the OpenAPI document from
+ * `/openapi.json`, so try-it-out requests run against this gateway instance;
+ * the auth sidebar persists a gateway key once entered. The guides and library
+ * references are static build output, generated on demand and served only when
+ * present — otherwise their entry route explains how to generate them; unknown
+ * guides paths get the site's own 404 page.
  */
 export async function registerApiReference(app: FastifyInstance): Promise<void> {
+  // Humans opening the gateway root in a browser land on the developer guides.
+  app.get('/', { schema: { hide: true } }, async (_request, reply) => {
+    return reply.redirect('/docs/');
+  });
+
   await app.register(apiReference, {
     routePrefix: '/docs/api',
     configuration: {
@@ -994,11 +1003,25 @@ export async function registerApiReference(app: FastifyInstance): Promise<void> 
   });
 
   if (guidesDocsDir) {
-    await app.register(fastifyStatic, {
-      root: guidesDocsDir,
-      prefix: '/docs/',
-      decorateReply: false
-    });
+    // The guides static serving lives in its own /docs-prefixed scope so a
+    // missing page (the static plugin calls the not-found chain) is answered
+    // with the VitePress 404 page instead of the gateway's JSON envelope.
+    await app.register(
+      async (scope) => {
+        const notFoundPage = await readFile(join(guidesDocsDir, '404.html'), 'utf8');
+
+        await scope.register(fastifyStatic, {
+          root: guidesDocsDir,
+          prefix: '/',
+          decorateReply: false
+        });
+
+        scope.setNotFoundHandler(async (_request, reply) => {
+          return reply.code(404).type('text/html; charset=utf-8').send(notFoundPage);
+        });
+      },
+      { prefix: '/docs' }
+    );
   }
 
   app.get('/docs', { schema: { hide: true } }, async (_request, reply) => {
