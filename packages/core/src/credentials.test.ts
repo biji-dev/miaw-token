@@ -269,6 +269,104 @@ describe('EnvCredentialStore Anthropic OAuth credentials', () => {
 
     await expect(resolveCredential(store, 'anthropic')).resolves.toBeUndefined();
   });
+
+  it('loads miaw-token Claude OAuth credentials after Claude Code credentials and before ANTHROPIC_API_KEY', async () => {
+    const claudeCodeSource = createMemoryClaudeCredentialSource(undefined);
+    const ownSource = createMemoryClaudeCredentialSource({
+      claudeAiOauth: {
+        accessToken: 'sk-ant-oat01-own',
+        expiresAt: 1_700_000_600_000
+      }
+    });
+    const store = createEnvCredentialStore(
+      { ANTHROPIC_API_KEY: 'sk-ant-api03-env' },
+      {
+        claudeCodeCredentialSource: claudeCodeSource,
+        claudeOAuthCredentialSource: ownSource,
+        now: () => 1_700_000_000_000
+      }
+    );
+
+    await expect(resolveCredential(store, 'anthropic')).resolves.toEqual({
+      provider: 'anthropic',
+      type: 'oauth',
+      value: 'sk-ant-oat01-own'
+    });
+  });
+
+  it('prefers Claude Code credentials over miaw-token Claude OAuth credentials', async () => {
+    const claudeCodeSource = createMemoryClaudeCredentialSource({
+      claudeAiOauth: {
+        accessToken: 'sk-ant-oat01-claude-code',
+        expiresAt: 1_700_000_600_000
+      }
+    });
+    const ownSource = createMemoryClaudeCredentialSource({
+      claudeAiOauth: {
+        accessToken: 'sk-ant-oat01-own',
+        expiresAt: 1_700_000_600_000
+      }
+    });
+    const store = createEnvCredentialStore(
+      {},
+      {
+        claudeCodeCredentialSource: claudeCodeSource,
+        claudeOAuthCredentialSource: ownSource,
+        now: () => 1_700_000_000_000
+      }
+    );
+
+    await expect(resolveCredential(store, 'anthropic')).resolves.toEqual({
+      provider: 'anthropic',
+      type: 'oauth',
+      value: 'sk-ant-oat01-claude-code'
+    });
+  });
+
+  it('refreshes expired miaw-token Claude OAuth credentials and persists rotation to its own store', async () => {
+    const claudeCodeSource = createMemoryClaudeCredentialSource(undefined);
+    const ownSource = createMemoryClaudeCredentialSource({
+      claudeAiOauth: {
+        accessToken: 'sk-ant-oat01-old',
+        refreshToken: 'sk-ant-ort01-old',
+        expiresAt: 1_700_000_000_000
+      }
+    });
+    const fetchToken = vi.fn(async () => {
+      return new Response(
+        JSON.stringify({
+          access_token: 'sk-ant-oat01-new',
+          refresh_token: 'sk-ant-ort01-new',
+          expires_in: 28_800
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
+    });
+    const store = createEnvCredentialStore(
+      {},
+      {
+        claudeCodeCredentialSource: claudeCodeSource,
+        claudeOAuthCredentialSource: ownSource,
+        fetchToken,
+        now: () => 1_700_000_000_000
+      }
+    );
+
+    await expect(resolveCredential(store, 'anthropic')).resolves.toEqual({
+      provider: 'anthropic',
+      type: 'oauth',
+      value: 'sk-ant-oat01-new'
+    });
+    expect(fetchToken).toHaveBeenCalledWith('sk-ant-ort01-old');
+    expect(ownSource.write).toHaveBeenCalledWith({
+      claudeAiOauth: {
+        accessToken: 'sk-ant-oat01-new',
+        refreshToken: 'sk-ant-ort01-new',
+        expiresAt: 1_700_028_800_000
+      }
+    });
+    expect(claudeCodeSource.write).not.toHaveBeenCalled();
+  });
 });
 
 describe('EnvCredentialStore Z.AI Coding Plan credentials', () => {

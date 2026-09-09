@@ -14,6 +14,7 @@ import {
   type OpenAISubscriptionTokenResponse,
   tokenResponseToCredentials
 } from './openai-subscription-provider.js';
+import { CLAUDE_OAUTH_TOKEN_URL } from './claude-oauth.js';
 import { ZAI_SUBSCRIPTION_PROVIDER_ID } from './zai-subscription-provider.js';
 import { ZAI_WEB_PROVIDER_ID } from './providers.js';
 
@@ -21,6 +22,7 @@ type EnvLike = Record<string, string | undefined>;
 const execFileAsync = promisify(execFile);
 const CLAUDE_CODE_KEYCHAIN_SERVICE = 'Claude Code-credentials';
 const CLAUDE_CODE_CREDENTIALS_PATH = join('.claude', '.credentials.json');
+const CLAUDE_OAUTH_CREDENTIALS_PATH = join('.miaw-token', 'claude-oauth.json');
 const OPENAI_SUBSCRIPTION_CREDENTIALS_PATH = join('.miaw-token', 'openai-subscription.json');
 const OPENAI_SUBSCRIPTION_REFRESH_SKEW_MS = 5 * 60 * 1000;
 
@@ -60,6 +62,7 @@ type FetchOpenAISubscriptionTokenResult = OpenAISubscriptionTokenResponse | Resp
 
 export interface EnvCredentialStoreOptions {
   claudeCodeCredentialSource?: ClaudeCodeCredentialSource;
+  claudeOAuthCredentialSource?: ClaudeCodeCredentialSource;
   openAISubscriptionCredentialSource?: OpenAISubscriptionCredentialSource;
   fetchToken?: (refreshToken: string) => Promise<FetchTokenResult>;
   fetchOpenAISubscriptionToken?: (refreshToken: string) => Promise<FetchOpenAISubscriptionTokenResult>;
@@ -71,6 +74,7 @@ export interface EnvCredentialStoreOptions {
 export class EnvCredentialStore implements CredentialStore {
   private readonly env: EnvLike;
   private readonly claudeCodeCredentialSource: ClaudeCodeCredentialSource;
+  private readonly claudeOAuthCredentialSource: ClaudeCodeCredentialSource;
   private readonly openAISubscriptionCredentialSource: OpenAISubscriptionCredentialSource;
   private readonly fetchToken: (refreshToken: string) => Promise<FetchTokenResult>;
   private readonly fetchOpenAISubscriptionToken: (
@@ -86,6 +90,11 @@ export class EnvCredentialStore implements CredentialStore {
         platform: options.platform ?? process.platform,
         homeDir: options.homeDir ?? homedir()
       });
+    this.claudeOAuthCredentialSource =
+      options.claudeOAuthCredentialSource ??
+      new FileClaudeOAuthCredentialSource(
+        resolveClaudeOAuthCredentialsPath(this.env, options.homeDir ?? homedir())
+      );
     this.openAISubscriptionCredentialSource =
       options.openAISubscriptionCredentialSource ??
       new FileOpenAISubscriptionCredentialSource(
@@ -186,9 +195,14 @@ export class EnvCredentialStore implements CredentialStore {
       };
     }
 
-    const oauthCredential = await this.readClaudeCodeOAuthCredential(provider);
-    if (oauthCredential) {
-      return oauthCredential;
+    const claudeCodeCredential = await this.readClaudeOAuthCredential(provider, this.claudeCodeCredentialSource);
+    if (claudeCodeCredential) {
+      return claudeCodeCredential;
+    }
+
+    const ownCredential = await this.readClaudeOAuthCredential(provider, this.claudeOAuthCredentialSource);
+    if (ownCredential) {
+      return ownCredential;
     }
 
     if (this.env.ANTHROPIC_API_KEY) {
@@ -202,8 +216,11 @@ export class EnvCredentialStore implements CredentialStore {
     return undefined;
   }
 
-  private async readClaudeCodeOAuthCredential(provider: ProviderId): Promise<ProviderCredential | undefined> {
-    const payload = await this.claudeCodeCredentialSource.read().catch(() => undefined);
+  private async readClaudeOAuthCredential(
+    provider: ProviderId,
+    source: ClaudeCodeCredentialSource
+  ): Promise<ProviderCredential | undefined> {
+    const payload = await source.read().catch(() => undefined);
     const oauth = payload?.claudeAiOauth;
 
     if (!payload || !oauth?.accessToken) {
@@ -226,7 +243,7 @@ export class EnvCredentialStore implements CredentialStore {
         refreshToken: refreshed.refresh_token ?? oauth.refreshToken,
         expiresAt: this.now() + refreshed.expires_in * 1000
       };
-      await this.claudeCodeCredentialSource.write(payload);
+      await source.write(payload);
     }
 
     const accessToken = payload.claudeAiOauth?.accessToken;
@@ -247,6 +264,13 @@ export function resolveOpenAISubscriptionCredentialsPath(
   homeDir = homedir()
 ): string {
   return env.OPENAI_SUBSCRIPTION_CREDENTIALS_PATH ?? join(homeDir, OPENAI_SUBSCRIPTION_CREDENTIALS_PATH);
+}
+
+export function resolveClaudeOAuthCredentialsPath(
+  env: EnvLike = process.env,
+  homeDir = homedir()
+): string {
+  return env.CLAUDE_OAUTH_CREDENTIALS_PATH ?? join(homeDir, CLAUDE_OAUTH_CREDENTIALS_PATH);
 }
 
 export class ExperimentalPersonalTokenStore implements CredentialStore {
@@ -412,7 +436,7 @@ function parseStoredCredentialPayload(
   return { value: payload };
 }
 
-function createDefaultClaudeCodeCredentialSource(options: {
+export function createDefaultClaudeCodeCredentialSource(options: {
   platform: NodeJS.Platform;
   homeDir: string;
 }): ClaudeCodeCredentialSource {
@@ -421,6 +445,33 @@ function createDefaultClaudeCodeCredentialSource(options: {
   }
 
   return new FileClaudeCodeCredentialSource(join(options.homeDir, CLAUDE_CODE_CREDENTIALS_PATH));
+}
+
+/**
+ * Stores OAuth credentials from miaw-token's own Claude sign-in. The payload
+ * shape matches Claude Code's so the shared refresh path works unchanged, but
+ * the file lives under ~/.miaw-token and never touches Claude Code's own
+ * keychain entry or credentials file.
+ */
+export class FileClaudeOAuthCredentialSource implements ClaudeCodeCredentialSource {
+  constructor(private readonly filePath: string) {}
+
+  async read(): Promise<ClaudeCodeCredentialPayload | undefined> {
+    try {
+      return parseClaudeCodeCredentialPayload(await readFile(this.filePath, 'utf8'));
+    } catch {
+      return undefined;
+    }
+  }
+
+  async write(credentials: ClaudeCodeCredentialPayload): Promise<void> {
+    await mkdir(dirname(this.filePath), { recursive: true });
+    await writeFile(this.filePath, `${JSON.stringify(credentials, null, 2)}\n`, { mode: 0o600 });
+  }
+
+  async delete(): Promise<void> {
+    await rm(this.filePath, { force: true });
+  }
 }
 
 class MacOsKeychainClaudeCodeCredentialSource implements ClaudeCodeCredentialSource {
@@ -499,7 +550,7 @@ function parseClaudeCodeCredentialPayload(value: string): ClaudeCodeCredentialPa
 
 async function defaultFetchToken(refreshToken: string): Promise<Response | undefined> {
   try {
-    return await fetch('https://console.anthropic.com/v1/oauth/token', {
+    return await fetch(CLAUDE_OAUTH_TOKEN_URL, {
       method: 'POST',
       headers: { 'content-type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams({
