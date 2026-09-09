@@ -15,9 +15,9 @@ Miaw Token resolves Anthropic credentials in this order:
 
 The implementation lives in:
 
-- [packages/core/src/credentials.ts](../packages/core/src/credentials.ts)
-- [packages/core/src/providers.ts](../packages/core/src/providers.ts)
-- [packages/core/src/types.ts](../packages/core/src/types.ts)
+- [packages/core/src/credentials.ts](https://github.com/mdedirudianto/miaw-token/blob/main/packages/core/src/credentials.ts)
+- [packages/core/src/providers.ts](https://github.com/mdedirudianto/miaw-token/blob/main/packages/core/src/providers.ts)
+- [packages/core/src/types.ts](https://github.com/mdedirudianto/miaw-token/blob/main/packages/core/src/types.ts)
 
 ## Setup
 
@@ -75,14 +75,14 @@ ANTHROPIC_AUTH_TOKEN=sk-ant-oat01-...
 
 The access token can expire. If you use `ANTHROPIC_AUTH_TOKEN`, replace it when it expires. If you let Miaw Token read Claude Code credentials directly, Miaw Token can refresh expired credentials when a `refreshToken` is present.
 
-The code that reads and refreshes Claude Code credentials is in [packages/core/src/credentials.ts](../packages/core/src/credentials.ts):
+The code that reads and refreshes Claude Code credentials is in [packages/core/src/credentials.ts](https://github.com/mdedirudianto/miaw-token/blob/main/packages/core/src/credentials.ts):
 
 - `EnvCredentialStore` applies the Anthropic credential precedence.
 - `readClaudeCodeOAuthCredential` validates and refreshes Claude Code OAuth credentials.
 - `MacOsKeychainClaudeCodeCredentialSource` reads/writes macOS Keychain credentials.
 - `FileClaudeCodeCredentialSource` reads/writes `~/.claude/.credentials.json`.
 
-The code that turns OAuth credentials into Anthropic request headers and system prompt shape is in [packages/core/src/providers.ts](../packages/core/src/providers.ts):
+The code that turns OAuth credentials into Anthropic request headers and system prompt shape is in [packages/core/src/providers.ts](https://github.com/mdedirudianto/miaw-token/blob/main/packages/core/src/providers.ts):
 
 - `createAnthropicHeaders` sends bearer auth and the required OAuth beta/app headers.
 - `wrapOAuthSystemPrompt` prepends the required Claude Code system prompt block.
@@ -234,9 +234,9 @@ Expected result:
 
 OAuth behavior is covered by unit tests:
 
-- [packages/core/src/credentials.test.ts](../packages/core/src/credentials.test.ts)
-- [packages/core/src/providers.test.ts](../packages/core/src/providers.test.ts)
-- [packages/core/src/aggregator.test.ts](../packages/core/src/aggregator.test.ts)
+- [packages/core/src/credentials.test.ts](https://github.com/mdedirudianto/miaw-token/blob/main/packages/core/src/credentials.test.ts)
+- [packages/core/src/providers.test.ts](https://github.com/mdedirudianto/miaw-token/blob/main/packages/core/src/providers.test.ts)
+- [packages/core/src/aggregator.test.ts](https://github.com/mdedirudianto/miaw-token/blob/main/packages/core/src/aggregator.test.ts)
 
 Run:
 

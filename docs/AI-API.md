@@ -12,8 +12,8 @@ It is available in two equivalent forms:
 
 Reference documentation:
 
-- **Runnable REST reference** — Scalar at `http://127.0.0.1:3000/docs` while the gateway runs (try-it-out client included); the OpenAPI document is served at `/openapi.json`.
-- **Library reference** — TypeDoc for `@miaw-token/ai`: run `npm run docs:ai`, then open `docs/api/ai/index.html` or the served copy at `/docs/ai` on the gateway.
+- **Runnable REST reference** — Scalar at `http://127.0.0.1:3000/docs/api` while the gateway runs (try-it-out client included); the OpenAPI document is served at `/openapi.json`.
+- **Library reference** — TypeDoc for `@miaw-token/ai`: run `npm run docs:ai`, then open `docs/api/ai/index.html` or the served copy at `/docs/lib` on the gateway.
 - **Machine-readable self-description** — `GET /v1/ai/schema` on the running gateway.
 
 The design follows the patterns used by Vercel AI SDK (provider registry +

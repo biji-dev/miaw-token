@@ -25,6 +25,10 @@ npm run test:watch        # vitest watch mode
 
 npm run dev               # run the server via tsx (no build needed)
 npm start                 # run the compiled server (requires npm run build first)
+
+npm run docs:ai           # generate the TypeDoc reference for @miaw-token/ai (served at /docs/lib)
+npm run docs:site         # build the VitePress developer guides site (served at /docs)
+npm run docs:site:dev     # live-preview the guides site while writing docs
 ```
 
 **Run a single test file or test:**
@@ -110,6 +114,8 @@ MIAW_CREDENTIALS_DB_PASSPHRASE=      # unset = API-set credentials stay in memor
 ```
 
 ## Further Docs
+
+The `docs/` directory doubles as the source of the VitePress developer-guides site (`npm run docs:site`, served at `/docs` on the gateway; `/docs/api` is Scalar, `/docs/lib` is the TypeDoc reference — internal design notes like `requirements.md` are excluded from the site).
 
 - `docs/setup-and-testing.md` — full setup + manual testing walkthrough
 - `docs/AI-API.md` — unified AI library + `/v1/ai` API reference

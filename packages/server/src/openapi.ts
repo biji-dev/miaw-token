@@ -2,6 +2,8 @@ import swagger from '@fastify/swagger';
 import apiReference from '@scalar/fastify-api-reference';
 import fastifyStatic from '@fastify/static';
 import { existsSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { FastifyInstance } from 'fastify';
 import { MIW_AI_VERSION } from '@miaw-token/ai';
@@ -491,8 +493,9 @@ export async function registerOpenApi(app: FastifyInstance): Promise<void> {
           'is also available at `GET /v1/ai/schema`.\n\n' +
           '**Auth:** most endpoints require a gateway key via `Authorization: Bearer <key>` or the ' +
           '`x-api-key` header. With no `AGGREGATOR_API_KEYS` configured the gateway allows all requests.\n\n' +
-          '**Library reference:** the `@miaw-token/ai` TypeScript API reference (`MiawAI`) is served at ' +
-          '[/docs/ai](/docs/ai) — generate it first with `npm run docs:ai` if it is missing.'
+          '**Docs:** developer guides are served at [/docs](/docs) — generate them first with ' +
+          '`npm run docs:site` if they are missing. The `@miaw-token/ai` TypeScript API reference ' +
+          '(`MiawAI`) lives at [/docs/lib](/docs/lib), generated with `npm run docs:ai`.'
       },
       tags: [
         { name: 'System', description: 'Health and infrastructure endpoints.' },
@@ -916,7 +919,10 @@ export function decorateOpenApiSpec(spec: SpecObject): SpecObject {
   const paths = decorated.paths as Record<string, Record<string, Operation>> | undefined;
   if (paths) {
     delete paths['/openapi.json'];
+    delete paths['/'];
     delete paths['/docs'];
+    delete paths['/docs/api'];
+    delete paths['/docs/lib'];
 
     for (const [path, pathItem] of Object.entries(paths)) {
       for (const [method, operation] of Object.entries(pathItem)) {
@@ -972,59 +978,108 @@ export function getDecoratedSpec(app: FastifyInstance): SpecObject {
 }
 
 /**
- * Serves the runnable Scalar API reference at `/docs` and the TypeDoc
- * reference of the @miaw-token/ai library at `/docs/ai`. The Scalar page loads
- * the OpenAPI document from `/openapi.json`, so try-it-out requests run
- * against this gateway instance; the auth sidebar persists a gateway key once
- * entered.
+ * Serves the gateway's documentation surfaces: the VitePress developer guides
+ * at `/docs`, the runnable Scalar API reference at `/docs/api`, and the TypeDoc
+ * reference of the @miaw-token/ai library at `/docs/lib`. `GET /` redirects to
+ * the guides. The Scalar page loads the OpenAPI document from
+ * `/openapi.json`, so try-it-out requests run against this gateway instance;
+ * the auth sidebar persists a gateway key once entered. The guides and library
+ * references are static build output, generated on demand and served only when
+ * present — otherwise their entry route explains how to generate them; unknown
+ * guides paths get the site's own 404 page.
  */
 export async function registerApiReference(app: FastifyInstance): Promise<void> {
+  // Humans opening the gateway root in a browser land on the developer guides.
+  app.get('/', { schema: { hide: true } }, async (_request, reply) => {
+    return reply.redirect('/docs/');
+  });
+
   await app.register(apiReference, {
-    routePrefix: '/docs',
+    routePrefix: '/docs/api',
     configuration: {
       spec: { url: '/openapi.json' },
       hideClientButton: true
     }
   });
 
+  if (guidesDocsDir) {
+    // The guides static serving lives in its own /docs-prefixed scope so a
+    // missing page (the static plugin calls the not-found chain) is answered
+    // with the VitePress 404 page instead of the gateway's JSON envelope.
+    await app.register(
+      async (scope) => {
+        const notFoundPage = await readFile(join(guidesDocsDir, '404.html'), 'utf8');
+
+        await scope.register(fastifyStatic, {
+          root: guidesDocsDir,
+          prefix: '/',
+          decorateReply: false
+        });
+
+        scope.setNotFoundHandler(async (_request, reply) => {
+          return reply.code(404).type('text/html; charset=utf-8').send(notFoundPage);
+        });
+      },
+      { prefix: '/docs' }
+    );
+  }
+
+  app.get('/docs', { schema: { hide: true } }, async (_request, reply) => {
+    if (!guidesDocsDir) {
+      return reply
+        .type('text/html; charset=utf-8')
+        .send(docsMissingPage('Developer guides site', 'The developer guides are built with VitePress and are not committed to the repository.', 'npm run docs:site'));
+    }
+    return reply.redirect('/docs/');
+  });
+
   if (libraryDocsDir) {
     await app.register(fastifyStatic, {
       root: libraryDocsDir,
-      prefix: '/docs/ai/',
+      prefix: '/docs/lib/',
       decorateReply: false
     });
   }
 
-  app.get('/docs/ai', { schema: { hide: true } }, async (_request, reply) => {
+  app.get('/docs/lib', { schema: { hide: true } }, async (_request, reply) => {
     if (!libraryDocsDir) {
-      return reply.type('text/html; charset=utf-8').send(libraryDocsMissingPage);
+      return reply
+        .type('text/html; charset=utf-8')
+        .send(docsMissingPage('Library reference', 'The <code>@miaw-token/ai</code> TypeScript API reference is generated with TypeDoc and is not committed to the repository.', 'npm run docs:ai'));
     }
-    return reply.redirect('/docs/ai/');
+    return reply.redirect('/docs/lib/');
+  });
+
+  // The library reference used to live at /docs/ai; keep the old path working.
+  app.get('/docs/ai', { schema: { hide: true } }, async (_request, reply) => {
+    return reply.redirect('/docs/lib/');
   });
 }
 
-// TypeDoc output is generated on demand (`npm run docs:ai`) into
-// <repo-root>/docs/api/ai; the server package sits at <repo-root>/packages/server.
+// Generated docs live under <repo-root>/docs, which is git-ignored; the server
+// package sits at <repo-root>/packages/server. Both are optional at runtime.
 const typedocOutputDir = fileURLToPath(new URL('../../../docs/api/ai', import.meta.url));
 const libraryDocsDir: string | null = existsSync(typedocOutputDir) ? typedocOutputDir : null;
 
-const libraryDocsMissingPage = `<!doctype html>
+const vitepressOutputDir = fileURLToPath(new URL('../../../docs/.vitepress/dist', import.meta.url));
+const guidesDocsDir: string | null = existsSync(vitepressOutputDir) ? vitepressOutputDir : null;
+
+function docsMissingPage(title: string, description: string, command: string): string {
+  return `<!doctype html>
 <html>
   <head>
-    <title>miaw-token &mdash; library reference not generated</title>
+    <title>miaw-token &mdash; ${title.toLowerCase()} not generated</title>
     <style>
       body { font-family: ui-sans-serif, system-ui, sans-serif; max-width: 40rem; margin: 4rem auto; padding: 0 1.5rem; color: #1a1a1a; }
       code { background: #f3f4f6; padding: 0.15rem 0.4rem; border-radius: 0.25rem; }
     </style>
   </head>
   <body>
-    <h1>Library reference not generated yet</h1>
-    <p>
-      The <code>@miaw-token/ai</code> TypeScript API reference is generated with
-      TypeDoc and is not committed to the repository.
-    </p>
+    <h1>${title} not generated yet</h1>
+    <p>${description}</p>
     <p>Generate it from the repository root, then reload this page:</p>
-    <pre><code>npm run docs:ai</code></pre>
+    <pre><code>${command}</code></pre>
   </body>
 </html>
 `;
+}
