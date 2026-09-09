@@ -7,6 +7,7 @@ import {
   type AggregatorOptions,
   type AnthropicMessageRequest,
   type ChatMessage,
+  type ClaudeCodeCredentialSource,
   type CredentialStore,
   type FetchLike,
   type OpenAIChatCompletionRequest,
@@ -19,8 +20,11 @@ import { PROVIDER_CATALOG, getProviderDescriptor, isProviderEnabled } from './ca
 import { ChainedCredentialStore, RuntimeCredentialManager } from './credentials.js';
 import type { RuntimeCredentialManagerOptions } from './credentials.js';
 import {
+  completeClaudeLogin,
   completeOpenAISubscriptionLogin,
+  runClaudeBrowserLogin,
   runOpenAISubscriptionBrowserLogin,
+  startClaudeLogin,
   startOpenAISubscriptionLogin,
   type BrowserLoginOptions,
   type PendingLogin
@@ -288,7 +292,7 @@ export class MiawAI {
 
   /**
    * Runs the full browser OAuth sign-in for providers that support it
-   * (currently openai-subscription). Resolves once credentials are stored.
+   * (openai-subscription and anthropic). Resolves once credentials are stored.
    */
   async login(
     provider: ProviderId,
@@ -299,6 +303,11 @@ export class MiawAI {
     if (provider === 'openai-subscription') {
       const result = await runOpenAISubscriptionBrowserLogin(options);
       return { email: result.email };
+    }
+
+    if (provider === 'anthropic') {
+      await runClaudeBrowserLogin(options);
+      return {};
     }
 
     throw new UnsupportedOperationError(`login:${provider}`);
@@ -314,11 +323,17 @@ export class MiawAI {
   ): Promise<{ loginUrl: string; redirectUri: string }> {
     this.assertBrowserLoginSupported(provider);
 
-    if (provider !== 'openai-subscription') {
+    const pending =
+      provider === 'anthropic'
+        ? startClaudeLogin({ redirectUri })
+        : provider === 'openai-subscription'
+          ? startOpenAISubscriptionLogin({ redirectUri })
+          : undefined;
+
+    if (!pending) {
       throw new UnsupportedOperationError(`login:${provider}`);
     }
 
-    const pending = startOpenAISubscriptionLogin({ redirectUri });
     this.pendingLogins.set(pending.state, pending);
     return { loginUrl: pending.loginUrl, redirectUri: pending.redirectUri };
   }
@@ -326,7 +341,11 @@ export class MiawAI {
   /** Completes a login started via startLogin with the OAuth callback params. */
   async completeLogin(
     callback: { code?: string; state?: string; error?: string },
-    options: { fetch?: FetchLike; credentialsSource?: OpenAISubscriptionCredentialSource } = {}
+    options: {
+      fetch?: FetchLike;
+      credentialsSource?: OpenAISubscriptionCredentialSource;
+      claudeCredentialsSource?: ClaudeCodeCredentialSource;
+    } = {}
   ): Promise<{ email?: string }> {
     if (callback.error) {
       throw new Error(`OAuth sign-in failed: ${callback.error}`);
@@ -341,6 +360,15 @@ export class MiawAI {
       throw new InvalidRequestError('Unknown or expired OAuth login state.');
     }
     this.pendingLogins.delete(callback.state);
+
+    if (pending.provider === 'anthropic') {
+      await completeClaudeLogin(
+        pending,
+        { code: callback.code, state: callback.state },
+        { fetch: options.fetch, credentialsSource: options.claudeCredentialsSource }
+      );
+      return {};
+    }
 
     const credentials = await completeOpenAISubscriptionLogin(
       pending,

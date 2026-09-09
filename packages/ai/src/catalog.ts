@@ -22,15 +22,16 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
     id: 'anthropic',
     displayName: 'Anthropic (Claude)',
     description:
-      'Anthropic Messages API. Prefers Claude OAuth credentials (Claude Code login or ANTHROPIC_AUTH_TOKEN); falls back to an API key.',
+      'Anthropic Messages API. Prefers Claude OAuth credentials (browser sign-in, Claude Code login, or ANTHROPIC_AUTH_TOKEN); falls back to an API key.',
     auth: {
       methods: ['oauth', 'api-key'],
       preferred: 'oauth',
       envVars: ['ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_API_KEY'],
       oauth: {
-        flow: 'external',
+        flow: 'authorization-code-pkce',
         note:
-          'Anthropic offers no third-party OAuth login. Sign in with Claude Code and miaw-token reuses its stored credentials, or set ANTHROPIC_AUTH_TOKEN directly.'
+          'Sign in through the browser login (PKCE with Claude Code\u2019s public OAuth client). ' +
+          'miaw-token also reuses Claude Code stored credentials or ANTHROPIC_AUTH_TOKEN.'
       }
     },
     capabilities: ['chat', 'stream', 'messages'],

@@ -1,12 +1,18 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { spawn } from 'node:child_process';
 import {
+  FileClaudeOAuthCredentialSource,
   FileOpenAISubscriptionCredentialSource,
+  createClaudeOAuthLoginUrl,
   createOAuthState,
   createOpenAISubscriptionLoginUrl,
   createPkcePair,
+  exchangeClaudeOAuthCode,
   exchangeOpenAISubscriptionCode,
+  resolveClaudeOAuthCredentialsPath,
   resolveOpenAISubscriptionCredentialsPath,
+  type ClaudeCodeCredentialSource,
+  type ClaudeCodeOAuthCredentials,
   type FetchLike,
   type OpenAISubscriptionCredentialSource,
   type OpenAISubscriptionCredentials
@@ -14,6 +20,7 @@ import {
 
 const DEFAULT_CALLBACK_HOST = 'localhost';
 const DEFAULT_CALLBACK_PORTS = [1455, 1457];
+const CLAUDE_CALLBACK_PORTS = [1459, 1461];
 const CALLBACK_PATH = '/auth/callback';
 
 /**
@@ -77,6 +84,53 @@ export async function completeOpenAISubscriptionLogin(
   return credentials;
 }
 
+export function startClaudeLogin(options: { redirectUri: string }): PendingLogin {
+  const pkce = createPkcePair();
+  const state = createOAuthState();
+  const login = createClaudeOAuthLoginUrl({
+    redirectUri: options.redirectUri,
+    codeChallenge: pkce.challenge,
+    state
+  });
+
+  return {
+    provider: 'anthropic',
+    loginUrl: login.url.toString(),
+    redirectUri: options.redirectUri,
+    state,
+    verifier: pkce.verifier
+  };
+}
+
+export async function completeClaudeLogin(
+  pending: PendingLogin,
+  callback: { code: string; state?: string },
+  options: {
+    credentialsSource?: ClaudeCodeCredentialSource;
+    fetch?: FetchLike;
+    env?: NodeJS.ProcessEnv;
+  } = {}
+): Promise<ClaudeCodeOAuthCredentials> {
+  if (callback.state !== pending.state) {
+    throw new Error('OAuth state mismatch. Please start the sign-in again.');
+  }
+
+  const credentials = await exchangeClaudeOAuthCode({
+    code: callback.code,
+    codeVerifier: pending.verifier,
+    redirectUri: pending.redirectUri,
+    fetch: options.fetch
+  });
+
+  const source =
+    options.credentialsSource ??
+    new FileClaudeOAuthCredentialSource(
+      resolveClaudeOAuthCredentialsPath(options.env ?? process.env)
+    );
+  await source.write({ claudeAiOauth: credentials });
+  return credentials;
+}
+
 export interface BrowserLoginOptions {
   /** Localhost ports for the callback server, tried in order. */
   ports?: number[];
@@ -85,6 +139,7 @@ export interface BrowserLoginOptions {
   /** Opens the login URL in a browser; override for tests. */
   openBrowser?: (url: string) => void;
   credentialsSource?: OpenAISubscriptionCredentialSource;
+  claudeCredentialsSource?: ClaudeCodeCredentialSource;
   fetch?: FetchLike;
 }
 
@@ -115,6 +170,33 @@ export async function runOpenAISubscriptionBrowserLogin(
     });
 
     return { email: credentials.email };
+  } finally {
+    await callback.close();
+  }
+}
+
+/**
+ * Runs the full Claude OAuth browser flow with a temporary localhost callback
+ * server. Credentials are stored in miaw-token's own claude-oauth store, so
+ * Claude Code's own keychain entry is left untouched.
+ */
+export async function runClaudeBrowserLogin(
+  options: BrowserLoginOptions = {}
+): Promise<BrowserLoginResult> {
+  const callback = await startCallbackServer(options.ports ?? CLAUDE_CALLBACK_PORTS);
+  try {
+    const pending = startClaudeLogin({ redirectUri: callback.redirectUri });
+    options.onStatus?.(`Opening Anthropic sign-in in your browser...`);
+    options.onStatus?.(`Callback server listening at ${callback.redirectUri}`);
+    (options.openBrowser ?? openUrlInBrowser)(pending.loginUrl);
+
+    const result = await callback.waitForCallback;
+    await completeClaudeLogin(pending, result, {
+      credentialsSource: options.claudeCredentialsSource,
+      fetch: options.fetch
+    });
+
+    return {};
   } finally {
     await callback.close();
   }
@@ -174,7 +256,7 @@ function handleCallbackRequest(
   const error = url.searchParams.get('error');
   if (error) {
     response.writeHead(400, { 'content-type': 'text/plain' }).end('Sign-in failed. You can close this tab.');
-    rejectCallback(new Error(`OpenAI sign-in failed: ${error}`));
+    rejectCallback(new Error(`OAuth sign-in failed: ${error}`));
     return;
   }
 

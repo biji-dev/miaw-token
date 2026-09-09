@@ -1,8 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import type { OpenAISubscriptionCredentials, OpenAISubscriptionCredentialSource } from '@miaw-token/core';
+import type {
+  ClaudeCodeCredentialPayload,
+  OpenAISubscriptionCredentials,
+  OpenAISubscriptionCredentialSource
+} from '@miaw-token/core';
 import { InvalidRequestError, UnsupportedOperationError } from '@miaw-token/core';
 import { MiawAI } from './miaw-ai.js';
-import { startOpenAISubscriptionLogin, completeOpenAISubscriptionLogin } from './oauth-login.js';
+import {
+  startOpenAISubscriptionLogin,
+  completeOpenAISubscriptionLogin,
+  startClaudeLogin,
+  completeClaudeLogin
+} from './oauth-login.js';
 
 function fakeIdToken(claims: Record<string, unknown>): string {
   const payload = Buffer.from(JSON.stringify(claims)).toString('base64url');
@@ -82,6 +91,58 @@ describe('oauth login', () => {
   });
 });
 
+describe('claude login', () => {
+  it('starts a PKCE login against the Anthropic authorize endpoint', () => {
+    const pending = startClaudeLogin({
+      redirectUri: 'http://localhost:1459/auth/callback'
+    });
+
+    expect(pending.provider).toBe('anthropic');
+    expect(pending.redirectUri).toBe('http://localhost:1459/auth/callback');
+    const url = new URL(pending.loginUrl);
+    expect(url.origin + url.pathname).toBe('https://console.anthropic.com/v1/oauth/authorize');
+    expect(url.searchParams.get('redirect_uri')).toBe(pending.redirectUri);
+    expect(url.searchParams.get('state')).toBe(pending.state);
+    expect(url.searchParams.get('code_challenge_method')).toBe('S256');
+    expect(pending.verifier).toBeTruthy();
+  });
+
+  it('exchanges the code, stores credentials in the own source, and validates state', async () => {
+    const pending = startClaudeLogin({ redirectUri: 'http://localhost:1459/auth/callback' });
+    let stored: ClaudeCodeCredentialPayload | undefined;
+    const source = {
+      read: async () => stored,
+      write: async (payload: ClaudeCodeCredentialPayload) => {
+        stored = payload;
+      }
+    };
+
+    await expect(
+      completeClaudeLogin(pending, { code: 'auth-code', state: 'wrong-state' }, { credentialsSource: source })
+    ).rejects.toThrow('state mismatch');
+
+    const fetch = (async () =>
+      new Response(
+        JSON.stringify({
+          access_token: 'sk-ant-oat01-value',
+          refresh_token: 'sk-ant-ort01-value',
+          expires_in: 28_800
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      )) as typeof fetch;
+
+    await expect(
+      completeClaudeLogin(pending, { code: 'auth-code', state: pending.state }, { credentialsSource: source, fetch })
+    ).resolves.toMatchObject({
+      accessToken: 'sk-ant-oat01-value',
+      refreshToken: 'sk-ant-ort01-value'
+    });
+    expect(stored).toMatchObject({
+      claudeAiOauth: { accessToken: 'sk-ant-oat01-value' }
+    });
+  });
+});
+
 describe('MiawAI login', () => {
   it('startLogin/completeLogin round-trips through pending state', async () => {
     const ai = new MiawAI({ runtimeCredentials: { env: {} } });
@@ -114,11 +175,44 @@ describe('MiawAI login', () => {
       constructor: UnsupportedOperationError,
       message: expect.stringContaining('ZAI_SUBSCRIPTION_API_KEY')
     });
-    await expect(ai.login('anthropic')).rejects.toMatchObject({
+    await expect(ai.login('codex')).rejects.toMatchObject({
       constructor: UnsupportedOperationError,
-      message: expect.stringContaining('Claude Code')
+      message: expect.stringContaining('codex login')
     });
     await expect(ai.login('not-a-provider')).rejects.toBeInstanceOf(InvalidRequestError);
+  });
+
+  it('startLogin/completeLogin round-trips the anthropic provider', async () => {
+    const ai = new MiawAI({ runtimeCredentials: { env: {} } });
+    const started = await ai.startLogin('anthropic', 'http://localhost:3000/v1/ai/auth/callback');
+    expect(started.loginUrl).toContain('console.anthropic.com');
+
+    let stored: ClaudeCodeCredentialPayload | undefined;
+    const claudeCredentialsSource = {
+      read: async () => stored,
+      write: async (payload: ClaudeCodeCredentialPayload) => {
+        stored = payload;
+      }
+    };
+    const fetch = (async () =>
+      new Response(
+        JSON.stringify({
+          access_token: 'sk-ant-oat01-value',
+          refresh_token: 'sk-ant-ort01-value',
+          expires_in: 28_800
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      )) as typeof fetch;
+
+    await expect(
+      ai.completeLogin(
+        { code: 'auth-code', state: new URL(started.loginUrl).searchParams.get('state')! },
+        { fetch, claudeCredentialsSource }
+      )
+    ).resolves.toEqual({});
+    expect(stored).toMatchObject({
+      claudeAiOauth: { accessToken: 'sk-ant-oat01-value' }
+    });
   });
 
   it('validates callback params', async () => {
