@@ -18,6 +18,8 @@
     "docs:ai": "typedoc --options packages/ai/typedoc.json",
     "docs:site": "vitepress build docs",
     "docs:site:dev": "vitepress dev docs",
+    "setup": "npm --workspace @miaw-token/cli run dev",
+    "setup:status": "npm --workspace @miaw-token/cli run dev -- status",
     "start": "npm --workspace @miaw-token/server start",
     "test": "vitest run",
     "test:watch": "vitest",
