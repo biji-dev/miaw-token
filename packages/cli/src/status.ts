@@ -1,0 +1,307 @@
+import { homedir } from 'node:os';
+import {
+  createDefaultClaudeCodeCredentialSource,
+  resolveClaudeOAuthCredentialsPath,
+  resolveOpenAISubscriptionCredentialsPath,
+  FileClaudeOAuthCredentialSource,
+  FileOpenAISubscriptionCredentialSource,
+  ZAI_WEB_DEFAULT_BASE_URL,
+  type ClaudeCodeCredentialSource,
+  type OpenAISubscriptionCredentialSource
+} from '@miaw-token/core';
+import { maskCredentialValue } from '@miaw-token/ai';
+import { detectCommand, findExtractorScript, probeSidecar } from './tools.js';
+
+type EnvLike = Record<string, string | undefined>;
+
+export interface ProviderStatus {
+  id: string;
+  displayName: string;
+  configured: boolean;
+  enabled: boolean;
+  /** Human-readable credential location, e.g. "env ANTHROPIC_AUTH_TOKEN". */
+  source?: string;
+  /** Masked credential or expiry detail; never the full value. */
+  hint?: string;
+}
+
+export interface AnthropicCredentialStatus {
+  configured: boolean;
+  type?: 'oauth' | 'api-key';
+  source?: string;
+  masked?: string;
+  expiresAt?: number;
+}
+
+export interface StatusReport {
+  envFilePath?: string;
+  gateway: {
+    host: string;
+    port: string;
+    apiKeyConfigured: boolean;
+    apiKeyHint?: string;
+  };
+  providers: ProviderStatus[];
+  tools: {
+    claudeCodeInstalled: boolean;
+    codexInstalled: boolean;
+    python3Installed: boolean;
+    extractorScriptPath?: string;
+  };
+  zaiWeb: {
+    baseUrl: string;
+    sidecarReachable?: boolean;
+  };
+}
+
+export interface StatusOptions {
+  env?: EnvLike;
+  envFilePath?: string;
+  claudeCodeSource?: ClaudeCodeCredentialSource;
+  claudeOAuthSource?: ClaudeCodeCredentialSource;
+  openAISubscriptionSource?: OpenAISubscriptionCredentialSource;
+  now?: () => number;
+  platform?: NodeJS.Platform;
+  homeDir?: string;
+  /** Probe the GLM-Free-API sidecar; defaults to true. */
+  checkSidecar?: boolean;
+  /** Detect installed CLI tools; defaults to true. Pass a stub for tests. */
+  detect?: (command: string) => Promise<boolean>;
+  fetch?: typeof fetch;
+  extractorSearchDir?: string;
+}
+
+export async function collectStatus(options: StatusOptions = {}): Promise<StatusReport> {
+  const env = options.env ?? {};
+  const now = options.now ?? Date.now;
+  const homeDir = options.homeDir ?? homedir();
+  const claudeCodeSource =
+    options.claudeCodeSource ??
+    createDefaultClaudeCodeCredentialSource({ platform: options.platform ?? process.platform, homeDir });
+  const claudeOAuthSource =
+    options.claudeOAuthSource ??
+    new FileClaudeOAuthCredentialSource(resolveClaudeOAuthCredentialsPath(env, homeDir));
+  const openAISubscriptionSource =
+    options.openAISubscriptionSource ??
+    new FileOpenAISubscriptionCredentialSource(resolveOpenAISubscriptionCredentialsPath(env, homeDir));
+  const detect = options.detect ?? ((command: string) => detectCommand(command));
+  const fetch = options.fetch ?? globalThis.fetch;
+
+  const anthropic = await checkAnthropic({ env, claudeCodeSource, claudeOAuthSource, now });
+  const subscription = await openAISubscriptionSource.read().catch(() => undefined);
+  const zaiWebBase = env.ZAI_WEB_BASE_URL ?? ZAI_WEB_DEFAULT_BASE_URL;
+  const codexEnabled = env.ENABLE_CODEX_PROVIDER === 'true';
+
+  const providers: ProviderStatus[] = [
+    {
+      id: 'openai',
+      displayName: 'OpenAI API',
+      configured: Boolean(env.OPENAI_API_KEY),
+      enabled: true,
+      source: env.OPENAI_API_KEY ? 'env OPENAI_API_KEY' : undefined,
+      hint: env.OPENAI_API_KEY ? maskCredentialValue(env.OPENAI_API_KEY) : undefined
+    },
+    {
+      id: 'anthropic',
+      displayName: 'Anthropic (Claude)',
+      configured: anthropic.configured,
+      enabled: true,
+      source: anthropic.source,
+      hint: [anthropic.masked, describeExpiry(anthropic.expiresAt, now)]
+        .filter(Boolean)
+        .join(', ') || undefined
+    },
+    {
+      id: 'openai-subscription',
+      displayName: 'ChatGPT Subscription',
+      configured: Boolean(subscription?.accessToken),
+      enabled: env.ENABLE_OPENAI_SUBSCRIPTION_PROVIDER === 'true',
+      source: subscription?.accessToken ? 'miaw-token store (~/.miaw-token/openai-subscription.json)' : undefined,
+      hint: subscription?.accessToken
+        ? [subscription.email, describeExpiry(subscription.expiresAtMs, now)].filter(Boolean).join(', ')
+        : undefined
+    },
+    {
+      id: 'codex',
+      displayName: 'Codex CLI',
+      configured: codexEnabled,
+      enabled: codexEnabled,
+      source: 'authentication owned by `codex login`',
+      hint: codexEnabled ? 'enabled in .env' : 'not enabled'
+    },
+    {
+      id: 'zai-subscription',
+      displayName: 'Z.AI GLM Coding Plan',
+      configured: Boolean(env.ZAI_SUBSCRIPTION_API_KEY),
+      enabled: env.ENABLE_ZAI_SUBSCRIPTION_PROVIDER === 'true',
+      source: env.ZAI_SUBSCRIPTION_API_KEY ? 'env ZAI_SUBSCRIPTION_API_KEY' : undefined,
+      hint: env.ZAI_SUBSCRIPTION_API_KEY ? maskCredentialValue(env.ZAI_SUBSCRIPTION_API_KEY) : undefined
+    },
+    {
+      id: 'zai-web',
+      displayName: 'Z.AI Web Chat (sidecar)',
+      configured: Boolean(env.ZAI_WEB_API_KEY),
+      enabled: env.ENABLE_ZAI_WEB_PROVIDER === 'true',
+      source: env.ZAI_WEB_API_KEY ? 'env ZAI_WEB_API_KEY (sidecar key)' : undefined,
+      hint: env.ZAI_WEB_API_KEY ? maskCredentialValue(env.ZAI_WEB_API_KEY) : undefined
+    }
+  ];
+
+  const [claudeCodeInstalled, codexInstalled, python3Installed] = await Promise.all([
+    detect('claude'),
+    detect('codex'),
+    detect('python3')
+  ]);
+
+  const apiKey = env.AGGREGATOR_API_KEYS;
+
+  return {
+    envFilePath: options.envFilePath,
+    gateway: {
+      host: env.HOST ?? '127.0.0.1',
+      port: env.PORT ?? '3000',
+      apiKeyConfigured: Boolean(apiKey),
+      apiKeyHint: apiKey
+        ? `${apiKey.split(',').length} key(s), first ${maskCredentialValue(apiKey.split(',')[0])}`
+        : undefined
+    },
+    providers,
+    tools: {
+      claudeCodeInstalled,
+      codexInstalled,
+      python3Installed,
+      extractorScriptPath: findExtractorScript(options.extractorSearchDir ?? process.cwd())
+    },
+    zaiWeb: {
+      baseUrl: zaiWebBase,
+      sidecarReachable:
+        options.checkSidecar === false
+          ? undefined
+          : await probeSidecar(zaiWebBase, env.ZAI_WEB_API_KEY, fetch)
+    }
+  };
+}
+
+/**
+ * Applies the anthropic credential precedence and reports which source won:
+ * ANTHROPIC_AUTH_TOKEN, Claude Code credentials, the miaw-token Claude OAuth
+ * store, then ANTHROPIC_API_KEY.
+ */
+export async function checkAnthropic(options: {
+  env: EnvLike;
+  claudeCodeSource: ClaudeCodeCredentialSource;
+  claudeOAuthSource: ClaudeCodeCredentialSource;
+  now?: () => number;
+}): Promise<AnthropicCredentialStatus> {
+  const { env } = options;
+
+  if (env.ANTHROPIC_AUTH_TOKEN) {
+    return {
+      configured: true,
+      type: 'oauth',
+      source: 'env ANTHROPIC_AUTH_TOKEN',
+      masked: maskCredentialValue(env.ANTHROPIC_AUTH_TOKEN)
+    };
+  }
+
+  const claudeCode = await readOAuthSource(options.claudeCodeSource);
+  if (claudeCode.configured) {
+    return { ...claudeCode, source: 'Claude Code credentials (keychain or ~/.claude/.credentials.json)' };
+  }
+
+  const own = await readOAuthSource(options.claudeOAuthSource);
+  if (own.configured) {
+    return { ...own, source: 'miaw-token store (~/.miaw-token/claude-oauth.json)' };
+  }
+
+  if (env.ANTHROPIC_API_KEY) {
+    return {
+      configured: true,
+      type: 'api-key',
+      source: 'env ANTHROPIC_API_KEY',
+      masked: maskCredentialValue(env.ANTHROPIC_API_KEY)
+    };
+  }
+
+  return { configured: false };
+}
+
+async function readOAuthSource(
+  source: ClaudeCodeCredentialSource
+): Promise<Omit<AnthropicCredentialStatus, 'source'>> {
+  const payload = await source.read().catch(() => undefined);
+  const oauth = payload?.claudeAiOauth;
+
+  if (!oauth?.accessToken) {
+    return { configured: false };
+  }
+
+  return {
+    configured: true,
+    type: 'oauth',
+    masked: maskCredentialValue(oauth.accessToken),
+    expiresAt: oauth.expiresAt
+  };
+}
+
+function describeExpiry(expiresAt: number | undefined, now: () => number): string | undefined {
+  if (expiresAt === undefined) {
+    return undefined;
+  }
+  if (now() >= expiresAt) {
+    return 'expired (refreshes automatically when possible)';
+  }
+  return `expires ${new Date(expiresAt).toISOString().slice(0, 10)}`;
+}
+
+/** Renders the status report as plain text for the terminal. */
+export function renderStatusReport(report: StatusReport): string {
+  const lines: string[] = [];
+
+  lines.push('miaw-token status');
+  lines.push('');
+  lines.push(`env file: ${report.envFilePath ?? 'not found (run: npm run setup)'}`);
+  lines.push(
+    `gateway:  ${report.gateway.host}:${report.gateway.port} — ${
+      report.gateway.apiKeyConfigured
+        ? `gateway key configured (${report.gateway.apiKeyHint})`
+        : 'AGGREGATOR_API_KEYS missing'
+    }`
+  );
+  lines.push('');
+  lines.push('Providers:');
+
+  for (const provider of report.providers) {
+    const mark = provider.configured ? '✓' : '✗';
+    const enabled = provider.enabled ? '' : ' [disabled]';
+    const detail = [provider.source, provider.hint].filter(Boolean).join(' — ');
+    lines.push(`  ${mark} ${provider.displayName}${enabled}`);
+    if (detail) {
+      lines.push(`      ${detail}`);
+    }
+  }
+
+  lines.push('');
+  lines.push('Local tools:');
+  lines.push(`  Claude Code CLI: ${report.tools.claudeCodeInstalled ? 'installed' : 'not found'}`);
+  lines.push(`  Codex CLI:       ${report.tools.codexInstalled ? 'installed' : 'not found'}`);
+  lines.push(`  python3:         ${report.tools.python3Installed ? 'installed' : 'not found'}`);
+  lines.push(
+    `  z.ai extractor:  ${report.tools.extractorScriptPath ?? 'not found (scripts/ outside this checkout)'}`
+  );
+  lines.push('');
+  lines.push('Z.AI web sidecar:');
+  const sidecarState =
+    report.zaiWeb.sidecarReachable === undefined
+      ? 'not probed'
+      : report.zaiWeb.sidecarReachable
+        ? 'reachable'
+        : 'not reachable';
+  lines.push(`  ${report.zaiWeb.baseUrl} — ${sidecarState}`);
+  lines.push('');
+  lines.push('Next steps:');
+  lines.push('  Configure a provider: npm run setup claude|chatgpt|zai|zai-web');
+  lines.push('  Start the gateway:    npm run dev');
+
+  return lines.join('\n');
+}
