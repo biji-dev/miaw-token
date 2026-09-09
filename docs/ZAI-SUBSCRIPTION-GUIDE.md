@@ -120,10 +120,10 @@ Expected for both:
 
 Z.AI provider behavior is covered by unit tests:
 
-- [packages/core/src/zai-subscription-provider.test.ts](../packages/core/src/zai-subscription-provider.test.ts)
-- [packages/core/src/aggregator.test.ts](../packages/core/src/aggregator.test.ts)
-- [packages/core/src/credentials.test.ts](../packages/core/src/credentials.test.ts)
-- [packages/server/src/server.test.ts](../packages/server/src/server.test.ts)
+- [packages/core/src/zai-subscription-provider.test.ts](https://github.com/mdedirudianto/miaw-token/blob/main/packages/core/src/zai-subscription-provider.test.ts)
+- [packages/core/src/aggregator.test.ts](https://github.com/mdedirudianto/miaw-token/blob/main/packages/core/src/aggregator.test.ts)
+- [packages/core/src/credentials.test.ts](https://github.com/mdedirudianto/miaw-token/blob/main/packages/core/src/credentials.test.ts)
+- [packages/server/src/server.test.ts](https://github.com/mdedirudianto/miaw-token/blob/main/packages/server/src/server.test.ts)
 
 Run:
 

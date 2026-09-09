@@ -167,10 +167,10 @@ curl http://127.0.0.1:3000/v1/images/generations \
 
 Direct subscription behavior is covered by unit tests:
 
-- [packages/core/src/openai-subscription-provider.test.ts](../packages/core/src/openai-subscription-provider.test.ts)
-- [packages/core/src/credentials.test.ts](../packages/core/src/credentials.test.ts)
-- [packages/core/src/aggregator.test.ts](../packages/core/src/aggregator.test.ts)
-- [packages/server/src/server.test.ts](../packages/server/src/server.test.ts)
+- [packages/core/src/openai-subscription-provider.test.ts](https://github.com/mdedirudianto/miaw-token/blob/main/packages/core/src/openai-subscription-provider.test.ts)
+- [packages/core/src/credentials.test.ts](https://github.com/mdedirudianto/miaw-token/blob/main/packages/core/src/credentials.test.ts)
+- [packages/core/src/aggregator.test.ts](https://github.com/mdedirudianto/miaw-token/blob/main/packages/core/src/aggregator.test.ts)
+- [packages/server/src/server.test.ts](https://github.com/mdedirudianto/miaw-token/blob/main/packages/server/src/server.test.ts)
 
 Run:
 

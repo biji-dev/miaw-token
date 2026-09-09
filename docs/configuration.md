@@ -1,0 +1,61 @@
+# Configuration
+
+miaw-token is configured through environment variables. On startup the server walks up from its working directory to find the nearest `.env` file and loads it, so you can keep configuration at the repository root.
+
+Start from the template:
+
+```bash
+cp .env.example .env
+```
+
+## Server & network
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `PORT` | `3000` | Gateway listen port. |
+| `HOST` | `127.0.0.1` | Gateway bind address. Keep it local unless you deliberately expose the gateway. |
+
+## Gateway authentication
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `AGGREGATOR_API_KEYS` | _(unset)_ | CSV of accepted gateway keys. Consuming apps send one of them as `Authorization: Bearer <key>` or `x-api-key: <key>`. **Empty or unset means allow all requests** — fine for local use, never for an exposed deployment. |
+
+The key check is pluggable: the server ships a local API-key authenticator and a JWT authenticator built on `jose`; embedders can supply their own through the library APIs.
+
+## Official provider API keys
+
+| Variable | Description |
+| --- | --- |
+| `OPENAI_API_KEY` | Official OpenAI platform key for chat, responses, and image endpoints. |
+| `ANTHROPIC_AUTH_TOKEN` | Claude OAuth bearer token — the **preferred** Anthropic credential when set. |
+| `ANTHROPIC_API_KEY` | Official Anthropic API key — used when no OAuth credential is available. |
+
+For Anthropic, resolution order is: `ANTHROPIC_AUTH_TOKEN` → Claude Code login credentials (macOS Keychain on darwin, `~/.claude/.credentials.json` elsewhere, with automatic token refresh) → `ANTHROPIC_API_KEY`. See the [Claude OAuth guide](/claude-oauth).
+
+## Subscription providers
+
+Each optional provider is off until its flag is enabled. Subscription-backed paths rely on personal account credentials and are intended for **single-user local use** — not hosted multi-tenant deployments.
+
+| Variable | Companion settings | Description |
+| --- | --- | --- |
+| `ENABLE_OPENAI_SUBSCRIPTION_PROVIDER` | `ENABLE_OPENAI_SUBSCRIPTION_IMAGE_PROVIDER` (experimental images) | Routes requests through your ChatGPT/Codex subscription using local OAuth credentials. See the [ChatGPT subscription guide](/openai-chatgpt-subscription). |
+| `ENABLE_CODEX_PROVIDER` | — | Fallback routing through the locally installed Codex CLI, which owns auth and request execution. See the [Codex CLI guide](/codex-subscription). |
+| `ENABLE_ZAI_SUBSCRIPTION_PROVIDER` | `ZAI_SUBSCRIPTION_API_KEY` | Z.AI GLM Coding Plan usage on both OpenAI- and Anthropic-compatible endpoints. See the [Z.AI subscription guide](/zai-subscription). |
+| `ENABLE_ZAI_WEB_PROVIDER` | `ZAI_WEB_BASE_URL`, `ZAI_WEB_API_KEY` | Bridges the Z.AI web chat through a local GLM-Free-API sidecar holding your logged-in chat.z.ai session; models auto-sync from the sidecar catalog. `ZAI_WEB_API_KEY` is the sidecar's `AUTH_TOKEN`, not a Z.AI key. See the [Z.AI web guide](/zai-web). |
+| `ENABLE_EXPERIMENTAL_PERSONAL_TOKENS` | — | Opt-in experimental personal token store. Off by default. |
+
+## Credential persistence
+
+Credentials set through the runtime API (`PUT /v1/ai/credentials/:provider`) or the `MiawAI` library can persist to an encrypted SQLite database:
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `MIAW_CREDENTIALS_DB_PATH` | `~/.miaw-token/credentials.db` | Location of the credential database file. |
+| `MIAW_CREDENTIALS_DB_PASSPHRASE` | _(unset)_ | Passphrase for AES-256-GCM encryption. **Unset means API-set credentials are kept in memory only** and disappear on restart. |
+
+Precedence for lookups is explicit: credentials set through the library/API win over environment variables, which win over OS-level sources (keychain, Claude Code login).
+
+## Checking what the gateway sees
+
+With the gateway running, the masked credentials API shows which providers are configured without exposing secret values, and the provider catalog lists every provider with its enable flag and auth methods. Both are documented in the [REST API reference](http://127.0.0.1:3000/docs/api) — look for the `Credentials & OAuth` and `Unified AI` tags.

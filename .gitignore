@@ -2,6 +2,8 @@ node_modules/
 dist/
 coverage/
 docs/api/
+docs/.vitepress/cache/
+docs/.vitepress/dist/
 .env
 .env.*
 !.env.example

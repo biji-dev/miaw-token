@@ -1,0 +1,89 @@
+import { defineConfig } from 'vitepress';
+
+// The site is served by the gateway itself at /docs/ (static output of
+// `npm run docs:site`), so asset URLs must be prefixed with the mount path.
+// Nav/sidebar links get the base prepended automatically, so links that must
+// stay on the gateway origin use absolute URLs — they only resolve while the
+// gateway runs, which is the documented context everywhere else too.
+export default defineConfig({
+  base: '/docs/',
+  title: 'miaw-token',
+  description: 'Local-first OpenAI- and Anthropic-compatible AI endpoint aggregator — developer guides.',
+
+  // Internal design notes stay out of the published site.
+  srcExclude: ['**/requirements.md', '**/research.md', '**/ZAI-WEB-CHAT-RESEARCH.md'],
+
+  // Files keep their GitHub-friendly names on disk; the site serves them at
+  // clean lowercase URLs. Cross links between pages follow the rewrites.
+  rewrites: {
+    'AI-API.md': 'ai-api.md',
+    'THIRD-PARTY-CLIENTS.md': 'clients.md',
+    'CLAUDE-OAUTH-GUIDE.md': 'claude-oauth.md',
+    'CODEX-SUBSCRIPTION-GUIDE.md': 'codex-subscription.md',
+    'OPENAI-CHATGPT-SUBSCRIPTION-GUIDE.md': 'openai-chatgpt-subscription.md',
+    'ZAI-SUBSCRIPTION-GUIDE.md': 'zai-subscription.md',
+    'ZAI-WEB-GUIDE.md': 'zai-web.md'
+  },
+
+  head: [['link', { rel: 'icon', type: 'image/svg+xml', href: '/docs/favicon.svg' }]],
+
+  themeConfig: {
+    search: {
+      provider: 'local'
+    },
+
+    nav: [
+      { text: 'Guides', link: '/' },
+      { text: 'API Reference', link: 'http://127.0.0.1:3000/docs/api' },
+      { text: 'Library Reference', link: 'http://127.0.0.1:3000/docs/lib/' },
+      {
+        text: 'Package',
+        items: [
+          { text: '@miaw-token/ai on npm', link: 'https://www.npmjs.com/package/@miaw-token/ai' },
+          { text: 'GitHub', link: 'https://github.com/mdedirudianto/miaw-token' }
+        ]
+      }
+    ],
+
+    sidebar: [
+      {
+        text: 'Introduction',
+        items: [
+          { text: 'What is miaw-token?', link: '/' },
+          { text: 'Architecture', link: '/architecture' },
+          { text: 'Configuration', link: '/configuration' }
+        ]
+      },
+      {
+        text: 'Getting Started',
+        items: [
+          { text: 'Setup & Testing', link: '/setup-and-testing' },
+          { text: 'Third-Party Clients', link: '/clients' }
+        ]
+      },
+      {
+        text: 'Unified AI',
+        items: [{ text: 'Unified AI API', link: '/ai-api' }]
+      },
+      {
+        text: 'Providers',
+        items: [
+          { text: 'Claude OAuth', link: '/claude-oauth' },
+          { text: 'ChatGPT Subscription', link: '/openai-chatgpt-subscription' },
+          { text: 'Codex CLI Subscription', link: '/codex-subscription' },
+          { text: 'Z.AI GLM Coding Plan', link: '/zai-subscription' },
+          { text: 'Z.AI Web Chat Bridge', link: '/zai-web' }
+        ]
+      }
+    ],
+
+    outline: { level: [2, 3] },
+
+    socialLinks: [{ icon: 'github', link: 'https://github.com/mdedirudianto/miaw-token' }],
+
+    footer: {
+      message: 'Local-first by design — subscription credentials are intended for single-user local use.',
+      copyright: 'miaw-token'
+    }
+  }
+});

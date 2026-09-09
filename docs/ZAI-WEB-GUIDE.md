@@ -9,7 +9,7 @@ requires.
 
 For why a sidecar is needed at all (the protocol, the verified request
 signature, and the mandatory single-use captcha), read
-[ZAI-WEB-CHAT-RESEARCH.md](./ZAI-WEB-CHAT-RESEARCH.md).
+[ZAI-WEB-CHAT-RESEARCH.md](https://github.com/mdedirudianto/miaw-token/blob/main/docs/ZAI-WEB-CHAT-RESEARCH.md).
 
 > **Scope & caveats**
 >

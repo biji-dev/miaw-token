@@ -13,9 +13,11 @@
   "scripts": {
     "build": "tsc -b packages/core packages/ai packages/client packages/server",
     "auth:openai-subscription": "npm --workspace @miaw-token/server run auth:openai-subscription",
-    "clean": "rm -rf packages/*/dist coverage",
+    "clean": "rm -rf packages/*/dist coverage docs/.vitepress/dist docs/.vitepress/cache",
     "dev": "npm --workspace @miaw-token/server run dev",
     "docs:ai": "typedoc --options packages/ai/typedoc.json",
+    "docs:site": "vitepress build docs",
+    "docs:site:dev": "vitepress dev docs",
     "start": "npm --workspace @miaw-token/server start",
     "test": "vitest run",
     "test:watch": "vitest",
@@ -26,6 +28,7 @@
     "tsx": "^4.16.2",
     "typedoc": "^0.28.20",
     "typescript": "^5.5.4",
+    "vitepress": "^1.6.4",
     "vitest": "^4.1.9"
   }
 }
