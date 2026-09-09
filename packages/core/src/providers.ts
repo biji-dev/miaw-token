@@ -231,9 +231,13 @@ export function createDefaultProviders(
   }
 
   if (options.enableZaiWebProvider) {
-    providers[ZAI_WEB_PROVIDER_ID] = new OpenAIProvider({
+    const zaiWeb = new OpenAIProvider({
       baseUrl: options.zaiWebBaseUrl ?? ZAI_WEB_DEFAULT_BASE_URL
     });
+    // The GLM-Free-API sidecar serves chat completions only; hiding
+    // `responses` makes the aggregator emulate /v1/responses through chat.
+    (zaiWeb as Partial<Pick<OpenAIProvider, 'responses'>>).responses = undefined;
+    providers[ZAI_WEB_PROVIDER_ID] = zaiWeb;
   }
 
   return providers;

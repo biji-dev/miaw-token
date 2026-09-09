@@ -382,15 +382,30 @@ export class Aggregator {
     }
 
     const response = await this.createAnthropicMessage(request);
+
+    // Full Anthropic stream lifecycle; clients like Claude Code expect the
+    // complete event sequence, not just the content delta.
+    yield { type: 'message_start', data: { message: response } };
+    yield {
+      type: 'content_block_start',
+      data: { index: 0, content_block: { type: 'text', text: '' } }
+    };
     yield {
       type: 'content_block_delta',
       data: {
-        delta: {
-          type: 'text_delta',
-          text: response.content[0]?.text ?? ''
-        }
+        index: 0,
+        delta: { type: 'text_delta', text: response.content[0]?.text ?? '' }
       }
     };
+    yield { type: 'content_block_stop', data: { index: 0 } };
+    yield {
+      type: 'message_delta',
+      data: {
+        delta: { stop_reason: response.stop_reason, stop_sequence: response.stop_sequence },
+        usage: { output_tokens: response.usage.output_tokens }
+      }
+    };
+    yield { type: 'message_stop', data: { type: 'message_stop' } };
   }
 
   async assertAuthenticated(authToken?: string): Promise<void> {

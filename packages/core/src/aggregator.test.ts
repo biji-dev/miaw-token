@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   Aggregator,
   AuthError,
@@ -360,8 +360,68 @@ describe('Aggregator', () => {
     }
 
     expect(events).toEqual([
-      { type: 'content_block_delta', data: { delta: { type: 'text_delta', text: 'emulated stream' } } }
+      {
+        type: 'message_start',
+        data: {
+          message: {
+            id: 'chatcmpl_e',
+            type: 'message',
+            role: 'assistant',
+            model: 'glm-e',
+            content: [{ type: 'text', text: 'emulated stream' }],
+            stop_reason: 'end_turn',
+            stop_sequence: null,
+            usage: { input_tokens: 0, output_tokens: 0 }
+          }
+        }
+      },
+      { type: 'content_block_start', data: { index: 0, content_block: { type: 'text', text: '' } } },
+      {
+        type: 'content_block_delta',
+        data: { index: 0, delta: { type: 'text_delta', text: 'emulated stream' } }
+      },
+      { type: 'content_block_stop', data: { index: 0 } },
+      {
+        type: 'message_delta',
+        data: { delta: { stop_reason: 'end_turn', stop_sequence: null }, usage: { output_tokens: 0 } }
+      },
+      { type: 'message_stop', data: { type: 'message_stop' } }
     ]);
+  });
+
+  it('emulates responses for the sidecar provider through chat completions', async () => {
+    const fetchMock = vi.fn(async () => {
+      return new Response(
+        JSON.stringify({
+          id: 'chatcmpl_sidecar',
+          model: 'glm-5.2',
+          choices: [{ message: { content: 'pong' } }]
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const aggregator = new Aggregator({
+      registry: [{ id: 'zai-web/glm-5.2', provider: 'zai-web', providerModel: 'glm-5.2' }],
+      gatewayApiKeys: ['local-key'],
+      enableZaiWebProvider: true,
+      zaiWebBaseUrl: 'http://127.0.0.1:9099/v1',
+      dynamicModelProviders: []
+    });
+
+    const response = await aggregator.createResponse({
+      authToken: 'local-key',
+      body: { model: 'zai-web/glm-5.2', input: 'Reply with the single word: pong' }
+    });
+
+    expect(response).toEqual(
+      expect.objectContaining({ object: 'response', model: 'glm-5.2', output_text: 'pong' })
+    );
+    expect(fetchMock).toHaveBeenCalledWith(
+      'http://127.0.0.1:9099/v1/chat/completions',
+      expect.objectContaining({ method: 'POST' })
+    );
+    vi.unstubAllGlobals();
   });
 
   it('rejects Anthropic messages when the provider supports neither protocol', async () => {

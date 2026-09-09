@@ -211,6 +211,10 @@ describe('createDefaultProviders zai-web registration', () => {
     const providers = createDefaultProviders({ enableZaiWebProvider: true });
     const provider = providers['zai-web'];
     expect(provider).toBeDefined();
+    // The sidecar has no /v1/responses; the capability stays hidden so the
+    // aggregator emulates Responses requests through chat completions.
+    expect(provider!.responses).toBeUndefined();
+    expect(provider!.chatCompletion).toBeDefined();
 
     const response = await provider!.chatCompletion!({
       model: 'zai-web/glm-5.2',

@@ -542,10 +542,10 @@ describe('server compatibility endpoints', () => {
 
     expect(response.statusCode).toBe(401);
     expect(response.json()).toEqual({
+      type: 'error',
       error: {
         message: 'Missing or invalid gateway API key',
-        type: 'authentication_error',
-        code: 'invalid_api_key'
+        type: 'authentication_error'
       }
     });
   });
@@ -801,6 +801,68 @@ describe('server zai-web sidecar provider', () => {
         { role: 'user', content: 'hello' }
       ],
       stream: false
+    });
+  });
+
+  it('emulates /v1/responses for zai-web models through the sidecar chat endpoint', async () => {
+    const fetchMock = stubSidecarFetch();
+    vi.stubGlobal('fetch', fetchMock);
+    const app = buildZaiWebServer();
+
+    const response = await app.inject({
+      method: 'POST',
+      url: '/v1/responses',
+      headers: { authorization: 'Bearer local-key' },
+      payload: { model: 'zai-web/glm-5.2', input: 'Reply with the single word: pong' }
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual(
+      expect.objectContaining({
+        object: 'response',
+        model: 'glm-5.2',
+        output_text: 'pong from sidecar'
+      })
+    );
+    expect(fetchMock).toHaveBeenCalledWith(
+      'http://127.0.0.1:9099/v1/chat/completions',
+      expect.objectContaining({ method: 'POST' })
+    );
+  });
+
+  it('returns Anthropic-shaped errors on /v1/messages', async () => {
+    const app = buildServer({ gatewayApiKeys: ['local-key'] });
+
+    const unauthorized = await app.inject({
+      method: 'POST',
+      url: '/v1/messages',
+      headers: { 'x-api-key': 'wrong-key' },
+      payload: {
+        model: 'zai-web/glm-5.2',
+        max_tokens: 8,
+        messages: [{ role: 'user', content: 'x' }]
+      }
+    });
+    expect(unauthorized.statusCode).toBe(401);
+    expect(unauthorized.json()).toEqual({
+      type: 'error',
+      error: expect.objectContaining({ type: 'authentication_error' })
+    });
+
+    const notFound = await app.inject({
+      method: 'POST',
+      url: '/v1/messages',
+      headers: { 'x-api-key': 'local-key' },
+      payload: {
+        model: 'nope/nope',
+        max_tokens: 8,
+        messages: [{ role: 'user', content: 'x' }]
+      }
+    });
+    expect(notFound.statusCode).toBe(404);
+    expect(notFound.json()).toEqual({
+      type: 'error',
+      error: expect.objectContaining({ type: 'not_found_error', message: 'Model not found: nope/nope' })
     });
   });
 

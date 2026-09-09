@@ -176,12 +176,31 @@ export function buildServer(options: ServerOptions = {}): FastifyInstance {
     }
   );
 
-  app.setErrorHandler((error, _, reply) => {
+  app.setErrorHandler((error, request, reply) => {
+    const wantsAnthropicShape = (request.url ?? '').startsWith('/v1/messages');
+
     if (error instanceof AggregatorError) {
+      if (wantsAnthropicShape) {
+        return reply.code(error.statusCode).send({
+          type: 'error',
+          error: {
+            type: toAnthropicErrorType(error),
+            message: error.message
+          }
+        });
+      }
+
       return reply.code(error.statusCode).send(toOpenAIError(error));
     }
 
     const message = error instanceof Error ? error.message : 'Internal server error';
+
+    if (wantsAnthropicShape) {
+      return reply.code(500).send({
+        type: 'error',
+        error: { type: 'api_error', message }
+      });
+    }
 
     return reply.code(500).send({
       error: {
@@ -243,6 +262,19 @@ function toOpenAIError(error: AggregatorError) {
       code: error.code
     }
   };
+}
+
+function toAnthropicErrorType(error: AggregatorError): string {
+  if (error.statusCode === 401) {
+    return 'authentication_error';
+  }
+  if (error.statusCode === 404) {
+    return 'not_found_error';
+  }
+  if (error.statusCode === 400) {
+    return 'invalid_request_error';
+  }
+  return 'api_error';
 }
 
 function splitCsv(value: string | undefined): string[] {
