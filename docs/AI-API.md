@@ -128,6 +128,12 @@ nothing at all.
 
 Model listing with `provider`, upstream `providerModel`, and `aliases`.
 
+Dynamic catalogs: when the zai-web provider is enabled, its model list is
+auto-synced from the sidecar's live `/v1/models` (60 s TTL, refreshed lazily
+on read) and merged into `/v1/models`, `/v1/ai/models`, `/v1/ai/providers`,
+and the schema document. Any `zai-web/<id>` also resolves immediately without
+waiting for a sync, so brand-new upstream models work right away.
+
 ### Credentials API
 
 ```bash
@@ -171,6 +177,7 @@ Each provider uses its best available auth:
 | `anthropic` | OAuth (Claude) | Sign in with Claude Code (miaw-token reuses its Keychain/file credentials, auto-refreshed) or set `ANTHROPIC_AUTH_TOKEN`; `ANTHROPIC_API_KEY` as fallback. No third-party browser login exists. |
 | `openai-subscription` | OAuth (PKCE browser flow) | `ai.login(...)`, the login endpoint, or `npm run auth:openai-subscription`. Tokens auto-refresh. |
 | `zai-subscription` | API key | `ZAI_SUBSCRIPTION_API_KEY`, library `credentials`, or the credentials API. |
+| `zai-web` | API key | Run the GLM-Free-API sidecar with your chat.z.ai session token, then set `ZAI_WEB_API_KEY` to the sidecar's `AUTH_TOKEN` (`ENABLE_ZAI_WEB_PROVIDER=true`; see [ZAI-WEB-GUIDE.md](./ZAI-WEB-GUIDE.md)). Serves both OpenAI- and Anthropic-compatible endpoints; models auto-sync from the sidecar. |
 | `openai` | API key | `OPENAI_API_KEY`, library `credentials`, or the credentials API. |
 | `codex` | external | `codex login` (credentials stay in the Codex CLI). |
 

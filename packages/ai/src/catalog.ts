@@ -15,7 +15,7 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
       preferred: 'api-key',
       envVars: ['OPENAI_API_KEY']
     },
-    capabilities: ['chat', 'stream', 'responses', 'image-generation', 'image-edit'],
+    capabilities: ['chat', 'stream', 'responses', 'image-generation', 'image-edit', 'messages'],
     defaultEnabled: true
   },
   {
@@ -48,7 +48,7 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
         note: 'Run `codex login` to authenticate; credentials stay inside the Codex CLI.'
       }
     },
-    capabilities: ['chat', 'stream'],
+    capabilities: ['chat', 'stream', 'messages'],
     defaultEnabled: false,
     enableEnvVar: 'ENABLE_CODEX_PROVIDER'
   },
@@ -65,7 +65,7 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
         note: 'Start the browser sign-in via the login flow; tokens refresh automatically.'
       }
     },
-    capabilities: ['chat', 'stream', 'responses', 'image-generation', 'image-edit'],
+    capabilities: ['chat', 'stream', 'responses', 'image-generation', 'image-edit', 'messages'],
     defaultEnabled: false,
     enableEnvVar: 'ENABLE_OPENAI_SUBSCRIPTION_PROVIDER'
   },
@@ -81,6 +81,22 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
     capabilities: ['chat', 'stream', 'messages'],
     defaultEnabled: false,
     enableEnvVar: 'ENABLE_ZAI_SUBSCRIPTION_PROVIDER'
+  },
+  {
+    id: 'zai-web',
+    displayName: 'Z.AI Web Chat (sidecar)',
+    description:
+      'GLM models through the chat.z.ai web session via a local GLM-Free-API sidecar. ' +
+      'Set ZAI_WEB_API_KEY to the sidecar AUTH_TOKEN and ZAI_WEB_BASE_URL when the sidecar ' +
+      'is not on http://127.0.0.1:3001/v1. See docs/ZAI-WEB-GUIDE.md.',
+    auth: {
+      methods: ['api-key'],
+      preferred: 'api-key',
+      envVars: ['ZAI_WEB_API_KEY']
+    },
+    capabilities: ['chat', 'stream', 'messages'],
+    defaultEnabled: false,
+    enableEnvVar: 'ENABLE_ZAI_WEB_PROVIDER'
   }
 ];
 
@@ -95,6 +111,7 @@ export function isProviderEnabled(
     enableOpenAISubscriptionProvider?: boolean;
     enableOpenAISubscriptionImageProvider?: boolean;
     enableZaiSubscriptionProvider?: boolean;
+    enableZaiWebProvider?: boolean;
   } = {}
 ): boolean {
   if (descriptor.defaultEnabled) {
@@ -111,6 +128,8 @@ export function isProviderEnabled(
       );
     case 'zai-subscription':
       return options.enableZaiSubscriptionProvider === true;
+    case 'zai-web':
+      return options.enableZaiWebProvider === true;
     default:
       return false;
   }

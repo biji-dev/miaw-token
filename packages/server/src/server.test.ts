@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -183,6 +183,22 @@ describe('server compatibility endpoints', () => {
       expect.objectContaining({
         gatewayApiKeys: ['local-key'],
         enableZaiSubscriptionProvider: true
+      })
+    );
+  });
+
+  it('reads ENABLE_ZAI_WEB_PROVIDER and ZAI_WEB_BASE_URL from environment options', () => {
+    expect(
+      readServerOptionsFromEnv({
+        AGGREGATOR_API_KEYS: 'local-key',
+        ENABLE_ZAI_WEB_PROVIDER: 'true',
+        ZAI_WEB_BASE_URL: 'http://127.0.0.1:9099/v1'
+      })
+    ).toEqual(
+      expect.objectContaining({
+        gatewayApiKeys: ['local-key'],
+        enableZaiWebProvider: true,
+        zaiWebBaseUrl: 'http://127.0.0.1:9099/v1'
       })
     );
   });
@@ -526,10 +542,10 @@ describe('server compatibility endpoints', () => {
 
     expect(response.statusCode).toBe(401);
     expect(response.json()).toEqual({
+      type: 'error',
       error: {
         message: 'Missing or invalid gateway API key',
-        type: 'authentication_error',
-        code: 'invalid_api_key'
+        type: 'authentication_error'
       }
     });
   });
@@ -602,6 +618,282 @@ describe('server compatibility endpoints', () => {
     expect(response.headers['content-type']).toContain('text/event-stream');
     expect(response.body).toContain('event: content_block_delta');
     expect(response.body).toContain('data: {"delta":{"type":"text_delta","text":"hello"}}');
+  });
+});
+
+describe('server zai-web sidecar provider', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  function stubSidecarFetch() {
+    return vi.fn(async () => {
+      return new Response(
+        JSON.stringify({
+          id: 'chatcmpl_sidecar',
+          object: 'chat.completion',
+          created: 1_700_000_000,
+          model: 'glm-5.2',
+          choices: [
+            { index: 0, message: { role: 'assistant', content: 'pong from sidecar' }, finish_reason: 'stop' }
+          ]
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
+    });
+  }
+
+  function buildZaiWebServer() {
+    return buildServer({
+      gatewayApiKeys: ['local-key'],
+      enableZaiWebProvider: true,
+      zaiWebBaseUrl: 'http://127.0.0.1:9099/v1',
+      dynamicModelProviders: [],
+      credentials: {
+        'zai-web': { provider: 'zai-web', type: 'api-key', value: 'sidecar-key' }
+      }
+    });
+  }
+
+  it('auto-syncs available sidecar models into the model listing', async () => {
+    const fetchMock = vi.fn(async (input: unknown) => {
+      const url = String(input);
+      if (url.endsWith('/models')) {
+        return new Response(
+          JSON.stringify({ data: [{ id: 'glm-4.7' }, { id: 'GLM-5-Turbo' }] }),
+          { status: 200, headers: { 'content-type': 'application/json' } }
+        );
+      }
+      throw new Error('unexpected fetch: ' + url);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const app = buildServer({
+      gatewayApiKeys: ['local-key'],
+      enableZaiWebProvider: true,
+      zaiWebBaseUrl: 'http://127.0.0.1:9099/v1',
+      credentials: {
+        'zai-web': { provider: 'zai-web', type: 'api-key', value: 'sidecar-key' }
+      }
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+
+    const response = await app.inject({
+      method: 'GET',
+      url: '/v1/models',
+      headers: { authorization: 'Bearer local-key' }
+    });
+
+    expect(response.statusCode).toBe(200);
+    const ids = response.json().data.map((model: { id: string }) => model.id);
+    expect(ids).toEqual(
+      expect.arrayContaining(['zai-web/glm-5.3', 'zai-web/glm-4.7', 'zai-web/GLM-5-Turbo'])
+    );
+    expect(ids.filter((id: string) => id === 'zai-web/glm-5.2')).toHaveLength(1);
+    expect(fetchMock).toHaveBeenCalledWith(
+      'http://127.0.0.1:9099/v1/models',
+      expect.objectContaining({
+        headers: expect.objectContaining({ authorization: 'Bearer sidecar-key' })
+      })
+    );
+  });
+
+  it('serves chat completions for zai-web models through the sidecar', async () => {
+    const fetchMock = stubSidecarFetch();
+    vi.stubGlobal('fetch', fetchMock);
+    const app = buildZaiWebServer();
+
+    const response = await app.inject({
+      method: 'POST',
+      url: '/v1/chat/completions',
+      headers: { authorization: 'Bearer local-key' },
+      payload: {
+        model: 'zai-web/glm-5.2',
+        messages: [{ role: 'user', content: 'Reply with the single word: pong' }]
+      }
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual(
+      expect.objectContaining({
+        model: 'glm-5.2',
+        choices: [{ index: 0, message: { role: 'assistant', content: 'pong from sidecar' }, finish_reason: 'stop' }]
+      })
+    );
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledWith(
+      'http://127.0.0.1:9099/v1/chat/completions',
+      expect.objectContaining({
+        method: 'POST',
+        headers: expect.objectContaining({
+          authorization: 'Bearer sidecar-key',
+          'content-type': 'application/json'
+        })
+      })
+    );
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(String(init.body))).toEqual(
+      expect.objectContaining({ model: 'glm-5.2' })
+    );
+  });
+
+  it('streams zai-web chat completions as SSE through the buffered fallback', async () => {
+    vi.stubGlobal('fetch', stubSidecarFetch());
+    const app = buildZaiWebServer();
+
+    const response = await app.inject({
+      method: 'POST',
+      url: '/v1/chat/completions',
+      headers: { authorization: 'Bearer local-key' },
+      payload: {
+        model: 'zai-web/glm-5.2',
+        stream: true,
+        messages: [{ role: 'user', content: 'Reply with the single word: pong' }]
+      }
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.headers['content-type']).toContain('text/event-stream');
+    expect(response.body).toContain('pong from sidecar');
+    expect(response.body).toContain('data: [DONE]');
+  });
+
+  it('serves Anthropic-compatible messages for zai-web models through the sidecar', async () => {
+    const fetchMock = stubSidecarFetch();
+    vi.stubGlobal('fetch', fetchMock);
+    const app = buildZaiWebServer();
+
+    const response = await app.inject({
+      method: 'POST',
+      url: '/v1/messages',
+      headers: { authorization: 'Bearer local-key', 'anthropic-version': '2023-06-01' },
+      payload: {
+        model: 'zai-web/glm-5.2',
+        max_tokens: 64,
+        system: 'Be terse.',
+        messages: [{ role: 'user', content: 'hello' }]
+      }
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual(
+      expect.objectContaining({
+        type: 'message',
+        role: 'assistant',
+        content: [{ type: 'text', text: 'pong from sidecar' }],
+        stop_reason: 'end_turn'
+      })
+    );
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledWith(
+      'http://127.0.0.1:9099/v1/chat/completions',
+      expect.objectContaining({
+        method: 'POST',
+        headers: expect.objectContaining({ authorization: 'Bearer sidecar-key' })
+      })
+    );
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(String(init.body))).toEqual({
+      model: 'glm-5.2',
+      max_tokens: 64,
+      messages: [
+        { role: 'system', content: 'Be terse.' },
+        { role: 'user', content: 'hello' }
+      ],
+      stream: false
+    });
+  });
+
+  it('emulates /v1/responses for zai-web models through the sidecar chat endpoint', async () => {
+    const fetchMock = stubSidecarFetch();
+    vi.stubGlobal('fetch', fetchMock);
+    const app = buildZaiWebServer();
+
+    const response = await app.inject({
+      method: 'POST',
+      url: '/v1/responses',
+      headers: { authorization: 'Bearer local-key' },
+      payload: { model: 'zai-web/glm-5.2', input: 'Reply with the single word: pong' }
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual(
+      expect.objectContaining({
+        object: 'response',
+        model: 'glm-5.2',
+        output_text: 'pong from sidecar'
+      })
+    );
+    expect(fetchMock).toHaveBeenCalledWith(
+      'http://127.0.0.1:9099/v1/chat/completions',
+      expect.objectContaining({ method: 'POST' })
+    );
+  });
+
+  it('returns Anthropic-shaped errors on /v1/messages', async () => {
+    const app = buildServer({ gatewayApiKeys: ['local-key'] });
+
+    const unauthorized = await app.inject({
+      method: 'POST',
+      url: '/v1/messages',
+      headers: { 'x-api-key': 'wrong-key' },
+      payload: {
+        model: 'zai-web/glm-5.2',
+        max_tokens: 8,
+        messages: [{ role: 'user', content: 'x' }]
+      }
+    });
+    expect(unauthorized.statusCode).toBe(401);
+    expect(unauthorized.json()).toEqual({
+      type: 'error',
+      error: expect.objectContaining({ type: 'authentication_error' })
+    });
+
+    const notFound = await app.inject({
+      method: 'POST',
+      url: '/v1/messages',
+      headers: { 'x-api-key': 'local-key' },
+      payload: {
+        model: 'nope/nope',
+        max_tokens: 8,
+        messages: [{ role: 'user', content: 'x' }]
+      }
+    });
+    expect(notFound.statusCode).toBe(404);
+    expect(notFound.json()).toEqual({
+      type: 'error',
+      error: expect.objectContaining({ type: 'not_found_error', message: 'Model not found: nope/nope' })
+    });
+  });
+
+  it('lists zai-web in the unified provider catalog when enabled', async () => {
+    const app = buildZaiWebServer();
+
+    const enabled = await app.inject({
+      method: 'GET',
+      url: '/v1/ai/providers',
+      headers: { authorization: 'Bearer local-key' }
+    });
+
+    expect(enabled.statusCode).toBe(200);
+    const enabledById = Object.fromEntries(
+      enabled.json().providers.map((provider: { id: string }) => [provider.id, provider])
+    );
+    expect(enabledById['zai-web'].enabled).toBe(true);
+    expect(enabledById['zai-web'].auth).toMatchObject({ preferred: 'api-key' });
+    expect(
+      enabledById['zai-web'].models.map((model: { id: string }) => model.id)
+    ).toEqual(expect.arrayContaining(['zai-web/glm-5.3', 'zai-web/glm-5.2']));
+
+    const disabled = await buildServer({ gatewayApiKeys: ['local-key'] }).inject({
+      method: 'GET',
+      url: '/v1/ai/providers',
+      headers: { authorization: 'Bearer local-key' }
+    });
+    const disabledById = Object.fromEntries(
+      disabled.json().providers.map((provider: { id: string }) => [provider.id, provider])
+    );
+    expect(disabledById['zai-web'].enabled).toBe(false);
   });
 });
 

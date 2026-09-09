@@ -2,10 +2,11 @@ import {
   ProviderAdapter,
   ProviderAnthropicMessageRequest,
   ProviderChatCompletionRequest,
-  ProviderResponseRequest,
-  ProviderCredential,
   ProviderImageEditRequest,
   ProviderImageGenerationRequest,
+  ProviderModelListRequest,
+  ProviderResponseRequest,
+  ProviderCredential,
   ProviderTextResult
 } from './types.js';
 import { CodexCliProvider } from './codex-provider.js';
@@ -36,7 +37,8 @@ export class OpenAIProvider implements ProviderAdapter {
         model: request.providerModel,
         messages: request.messages,
         temperature: request.temperature,
-        max_tokens: request.maxTokens
+        max_tokens: request.maxTokens,
+        stream: false
       })
     });
 
@@ -137,6 +139,21 @@ export class OpenAIProvider implements ProviderAdapter {
 
     return normalizeOpenAIImagesResponse(await response.json());
   }
+
+  async listModels(request: ProviderModelListRequest): Promise<string[]> {
+    const response = await fetch(`${this.baseUrl}/models`, {
+      headers: createOpenAIHeaders(request.credential)
+    });
+
+    if (!response.ok) {
+      throw await readProviderError(response);
+    }
+
+    const data = (await response.json()) as { data?: Array<{ id?: unknown }> };
+    return (data.data ?? [])
+      .map((model) => model.id)
+      .filter((id): id is string => typeof id === 'string' && id.length > 0);
+  }
 }
 
 export class AnthropicProvider implements ProviderAdapter {
@@ -183,12 +200,17 @@ export class AnthropicProvider implements ProviderAdapter {
   }
 }
 
+export const ZAI_WEB_PROVIDER_ID = 'zai-web';
+export const ZAI_WEB_DEFAULT_BASE_URL = 'http://127.0.0.1:3001/v1';
+
 export function createDefaultProviders(
   options: {
     enableCodexProvider?: boolean;
     enableOpenAISubscriptionProvider?: boolean;
     enableOpenAISubscriptionImageProvider?: boolean;
     enableZaiSubscriptionProvider?: boolean;
+    enableZaiWebProvider?: boolean;
+    zaiWebBaseUrl?: string;
   } = {}
 ): Partial<Record<string, ProviderAdapter>> {
   const providers: Partial<Record<string, ProviderAdapter>> = {
@@ -206,6 +228,16 @@ export function createDefaultProviders(
 
   if (options.enableZaiSubscriptionProvider) {
     providers['zai-subscription'] = new ZaiSubscriptionProvider();
+  }
+
+  if (options.enableZaiWebProvider) {
+    const zaiWeb = new OpenAIProvider({
+      baseUrl: options.zaiWebBaseUrl ?? ZAI_WEB_DEFAULT_BASE_URL
+    });
+    // The GLM-Free-API sidecar serves chat completions only; hiding
+    // `responses` makes the aggregator emulate /v1/responses through chat.
+    (zaiWeb as Partial<Pick<OpenAIProvider, 'responses'>>).responses = undefined;
+    providers[ZAI_WEB_PROVIDER_ID] = zaiWeb;
   }
 
   return providers;

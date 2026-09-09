@@ -2,12 +2,14 @@ import { AuthError, ModelNotFoundError, ProviderUnavailableError, UnsupportedOpe
 import { LocalApiKeyAuthenticator } from './auth.js';
 import { EnvCredentialStore } from './credentials.js';
 import { createDefaultModelRegistry, StaticModelRegistry } from './models.js';
-import { createDefaultProviders } from './providers.js';
+import { ZAI_WEB_PROVIDER_ID, createDefaultProviders } from './providers.js';
 import type {
   AggregatorOptions,
   AnthropicMessageRequest,
   AnthropicMessageResponse,
+  AnthropicSystemPrompt,
   AuthenticatedRequest,
+  ChatMessage,
   CredentialStore,
   ModelDefinition,
   ModelRegistry,
@@ -20,17 +22,27 @@ import type {
   OpenAIResponseObject,
   OpenAIResponseRequest,
   ProviderAdapter,
+  ProviderCredential,
+  ProviderId,
+  ProviderTextResult,
   GatewayAuthenticator,
   ProviderStreamEvent
 } from './types.js';
 
 const DEFAULT_OPENAI_IMAGE_MODEL = 'openai/gpt-image-1-mini';
 
+export const DYNAMIC_MODEL_TTL_MS = 60_000;
+
 export class Aggregator {
   private readonly registry: ModelRegistry;
   private readonly providers: Partial<Record<string, ProviderAdapter>>;
   private readonly credentialStore: CredentialStore;
   private readonly gatewayAuthenticator: GatewayAuthenticator;
+  private readonly dynamicModelProviders: ProviderId[];
+  private readonly dynamicModelsNow: () => number;
+  private dynamicModels: ModelDefinition[] = [];
+  private dynamicModelsFetchedAt = 0;
+  private dynamicModelsRefresh?: Promise<void>;
 
   constructor(options: AggregatorOptions = {}) {
     this.registry = Array.isArray(options.registry)
@@ -40,7 +52,8 @@ export class Aggregator {
           enableCodexProvider: options.enableCodexProvider,
           enableOpenAISubscriptionProvider: options.enableOpenAISubscriptionProvider,
           enableOpenAISubscriptionImageProvider: options.enableOpenAISubscriptionImageProvider,
-          enableZaiSubscriptionProvider: options.enableZaiSubscriptionProvider
+          enableZaiSubscriptionProvider: options.enableZaiSubscriptionProvider,
+          enableZaiWebProvider: options.enableZaiWebProvider
         }));
     this.gatewayAuthenticator =
       options.gatewayAuthenticator ?? new LocalApiKeyAuthenticator(options.gatewayApiKeys);
@@ -49,19 +62,86 @@ export class Aggregator {
         enableCodexProvider: options.enableCodexProvider,
         enableOpenAISubscriptionProvider: options.enableOpenAISubscriptionProvider,
         enableOpenAISubscriptionImageProvider: options.enableOpenAISubscriptionImageProvider,
-        enableZaiSubscriptionProvider: options.enableZaiSubscriptionProvider
+        enableZaiSubscriptionProvider: options.enableZaiSubscriptionProvider,
+        enableZaiWebProvider: options.enableZaiWebProvider,
+        zaiWebBaseUrl: options.zaiWebBaseUrl
       }),
       ...options.providers
     };
     this.credentialStore = options.credentialStore ?? new EnvCredentialStore();
+    this.dynamicModelProviders = options.dynamicModelProviders ??
+      (options.enableZaiWebProvider ? [ZAI_WEB_PROVIDER_ID] : []);
+    this.dynamicModelsNow = options.now ?? Date.now;
+
+    if (this.dynamicModelProviders.length > 0) {
+      void this.refreshDynamicModels().catch(() => {});
+    }
   }
 
   listModels(): ModelDefinition[] {
-    return this.registry.list();
+    if (this.dynamicModelProviders.length > 0) {
+      void this.refreshDynamicModels().catch(() => {});
+    }
+
+    const registryModels = this.registry.list();
+    const extras = this.dynamicModels.filter(
+      (entry) => !overlapsCuratedModel(registryModels, entry)
+    );
+
+    return [...registryModels, ...extras];
   }
 
   findModel(model: string): ModelDefinition | undefined {
-    return this.registry.resolve(model);
+    return this.registry.resolve(model) ?? this.resolveDynamicModel(model);
+  }
+
+  /**
+   * Re-fetches the model catalogs of dynamic providers (e.g. the GLM-Free-API
+   * sidecar's live list). Failures keep the previous snapshot; the static
+   * registry is always served regardless.
+   */
+  async refreshDynamicModels(): Promise<void> {
+    if (this.dynamicModelsRefresh) {
+      return this.dynamicModelsRefresh;
+    }
+
+    if (this.dynamicModelsNow() - this.dynamicModelsFetchedAt < DYNAMIC_MODEL_TTL_MS) {
+      return;
+    }
+
+    this.dynamicModelsRefresh = (async () => {
+      const entries: ModelDefinition[] = [];
+
+      for (const providerId of this.dynamicModelProviders) {
+        const provider = this.providers[providerId];
+
+        if (!provider?.listModels) {
+          continue;
+        }
+
+        try {
+          const credential = await this.getProviderCredential(providerId);
+          const providerModels = await provider.listModels({ credential });
+
+          for (const providerModel of providerModels) {
+            entries.push({
+              id: `${providerId}/${providerModel}`,
+              provider: providerId,
+              providerModel
+            });
+          }
+        } catch {
+          // Dynamic catalog is best-effort; keep serving the static registry.
+        }
+      }
+
+      this.dynamicModels = entries;
+      this.dynamicModelsFetchedAt = this.dynamicModelsNow();
+    })().finally(() => {
+      this.dynamicModelsRefresh = undefined;
+    });
+
+    return this.dynamicModelsRefresh;
   }
 
   getProvider(id: string): ProviderAdapter | undefined {
@@ -250,19 +330,18 @@ export class Aggregator {
     await this.assertAuthenticated(request.authToken);
     const model = this.resolveModel(request.body.model);
     const provider = this.resolveProvider(model);
+    const credential = await this.getProviderCredential(model.provider);
 
-    if (!provider.messages) {
-      throw new UnsupportedOperationError('messages');
-    }
-
-    const result = await provider.messages({
-      model: model.providerModel,
-      providerModel: model.providerModel,
-      credential: await this.getProviderCredential(model.provider),
-      maxTokens: request.body.max_tokens,
-      messages: request.body.messages,
-      system: request.body.system
-    });
+    const result = provider.messages
+      ? await provider.messages({
+          model: model.providerModel,
+          providerModel: model.providerModel,
+          credential,
+          maxTokens: request.body.max_tokens,
+          messages: request.body.messages,
+          system: request.body.system
+        })
+      : await this.createAnthropicMessageViaChat(model, provider, request.body, credential);
 
     return {
       id: result.id,
@@ -298,20 +377,35 @@ export class Aggregator {
       return;
     }
 
-    if (!provider.messages) {
+    if (!provider.messages && !provider.chatCompletion) {
       throw new UnsupportedOperationError('messages.stream');
     }
 
     const response = await this.createAnthropicMessage(request);
+
+    // Full Anthropic stream lifecycle; clients like Claude Code expect the
+    // complete event sequence, not just the content delta.
+    yield { type: 'message_start', data: { message: response } };
+    yield {
+      type: 'content_block_start',
+      data: { index: 0, content_block: { type: 'text', text: '' } }
+    };
     yield {
       type: 'content_block_delta',
       data: {
-        delta: {
-          type: 'text_delta',
-          text: response.content[0]?.text ?? ''
-        }
+        index: 0,
+        delta: { type: 'text_delta', text: response.content[0]?.text ?? '' }
       }
     };
+    yield { type: 'content_block_stop', data: { index: 0 } };
+    yield {
+      type: 'message_delta',
+      data: {
+        delta: { stop_reason: response.stop_reason, stop_sequence: response.stop_sequence },
+        usage: { output_tokens: response.usage.output_tokens }
+      }
+    };
+    yield { type: 'message_stop', data: { type: 'message_stop' } };
   }
 
   async assertAuthenticated(authToken?: string): Promise<void> {
@@ -321,13 +415,35 @@ export class Aggregator {
   }
 
   private resolveModel(model: string): ModelDefinition {
-    const definition = this.registry.resolve(model);
+    const definition = this.registry.resolve(model) ?? this.resolveDynamicModel(model);
 
     if (!definition) {
       throw new ModelNotFoundError(model);
     }
 
     return definition;
+  }
+
+  private resolveDynamicModel(model: string): ModelDefinition | undefined {
+    const dynamic = this.dynamicModels.find(
+      (entry) => entry.id === model || entry.target === model
+    );
+
+    if (dynamic) {
+      return dynamic;
+    }
+
+    // Prefix fallback: any <dynamic-provider>/<upstream-id> resolves on the
+    // spot, so brand-new upstream models work before a sync even runs.
+    for (const providerId of this.dynamicModelProviders) {
+      const prefix = `${providerId}/`;
+
+      if (model.startsWith(prefix) && this.providers[providerId]) {
+        return { id: model, provider: providerId, providerModel: model.slice(prefix.length) };
+      }
+    }
+
+    return undefined;
   }
 
   private resolveProvider(model: ModelDefinition): ProviderAdapter {
@@ -360,7 +476,54 @@ export class Aggregator {
     });
   }
 
+  private async createAnthropicMessageViaChat(
+    model: ModelDefinition,
+    provider: ProviderAdapter,
+    request: AnthropicMessageRequest,
+    credential: ProviderCredential | undefined
+  ): Promise<ProviderTextResult> {
+    if (!provider.chatCompletion) {
+      throw new UnsupportedOperationError('messages');
+    }
+
+    const system = flattenAnthropicSystem(request.system);
+    const messages: ChatMessage[] = system
+      ? [{ role: 'system', content: system }, ...request.messages]
+      : [...request.messages];
+
+    return provider.chatCompletion({
+      model: model.providerModel,
+      providerModel: model.providerModel,
+      credential,
+      maxTokens: request.max_tokens,
+      messages
+    });
+  }
+
   private async getProviderCredential(provider: string) {
     return await Promise.resolve(this.credentialStore.getCredential(provider));
   }
+}
+
+function flattenAnthropicSystem(system: AnthropicSystemPrompt | undefined): string {
+  if (system === undefined || system === null) {
+    return '';
+  }
+
+  if (typeof system === 'string') {
+    return system;
+  }
+
+  return system
+    .map((block) => block.text.trim())
+    .filter(Boolean)
+    .join('\n\n');
+}
+
+function overlapsCuratedModel(curated: ModelDefinition[], entry: ModelDefinition): boolean {
+  return curated.some(
+    (model) =>
+      model.id === entry.id ||
+      (model.provider === entry.provider && model.providerModel === entry.providerModel)
+  );
 }

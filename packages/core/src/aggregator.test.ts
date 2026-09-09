@@ -1,10 +1,12 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   Aggregator,
   AuthError,
+  DYNAMIC_MODEL_TTL_MS,
   EnvCredentialStore,
   EncryptedSqliteCredentialStore,
   ModelNotFoundError,
+  UnsupportedOperationError,
   createDefaultModelRegistry
 } from './index.js';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
@@ -219,6 +221,338 @@ describe('Aggregator', () => {
 
     expect(response.model).toBe('glm-5.3');
     expect(response.choices[0]?.message.content).toBe('zai:zai-key:hello');
+  });
+
+  it('routes zai-web chat completions with the env credential when enabled', async () => {
+    const aggregator = new Aggregator({
+      registry: createDefaultModelRegistry({ enableZaiWebProvider: true }),
+      gatewayApiKeys: ['local-key'],
+      credentialStore: new EnvCredentialStore({ ZAI_WEB_API_KEY: 'sidecar-key' }),
+      providers: {
+        'zai-web': {
+          id: 'zai-web',
+          async chatCompletion(request) {
+            return {
+              id: 'chatcmpl_zai_web',
+              model: request.model,
+              content: `zai-web:${request.credential?.value}:${request.messages[0]?.content}`
+            };
+          }
+        }
+      }
+    });
+
+    const response = await aggregator.createChatCompletion({
+      authToken: 'local-key',
+      body: {
+        model: 'zai-web/glm-5.2',
+        messages: [{ role: 'user', content: 'hello' }]
+      }
+    });
+
+    expect(response.model).toBe('glm-5.2');
+    expect(response.choices[0]?.message.content).toBe('zai-web:sidecar-key:hello');
+  });
+
+  it('serves Anthropic messages through chatCompletion-only providers', async () => {
+    const requests: unknown[] = [];
+    const aggregator = new Aggregator({
+      registry: [{ id: 'zai-web/glm-e', provider: 'zai-web', providerModel: 'glm-e' }],
+      gatewayApiKeys: ['local-key'],
+      providers: {
+        'zai-web': {
+          id: 'zai-web',
+          async chatCompletion(request) {
+            requests.push(request);
+            return { id: 'chatcmpl_e', model: request.model, content: 'emulated reply' };
+          }
+        }
+      }
+    });
+
+    const response = await aggregator.createAnthropicMessage({
+      authToken: 'local-key',
+      body: {
+        model: 'zai-web/glm-e',
+        max_tokens: 128,
+        system: 'Be terse.',
+        messages: [{ role: 'user', content: 'hello' }]
+      }
+    });
+
+    expect(response).toEqual({
+      id: 'chatcmpl_e',
+      type: 'message',
+      role: 'assistant',
+      model: 'glm-e',
+      content: [{ type: 'text', text: 'emulated reply' }],
+      stop_reason: 'end_turn',
+      stop_sequence: null,
+      usage: { input_tokens: 0, output_tokens: 0 }
+    });
+    expect(requests[0]).toMatchObject({
+      providerModel: 'glm-e',
+      maxTokens: 128,
+      messages: [
+        { role: 'system', content: 'Be terse.' },
+        { role: 'user', content: 'hello' }
+      ]
+    });
+  });
+
+  it('flattens Anthropic system blocks into one system message for emulation', async () => {
+    const requests: unknown[] = [];
+    const aggregator = new Aggregator({
+      registry: [{ id: 'zai-web/glm-e', provider: 'zai-web', providerModel: 'glm-e' }],
+      gatewayApiKeys: ['local-key'],
+      providers: {
+        'zai-web': {
+          id: 'zai-web',
+          async chatCompletion(request) {
+            requests.push(request);
+            return { id: 'chatcmpl_e', model: request.model, content: 'ok' };
+          }
+        }
+      }
+    });
+
+    await aggregator.createAnthropicMessage({
+      authToken: 'local-key',
+      body: {
+        model: 'zai-web/glm-e',
+        max_tokens: 32,
+        system: [
+          { type: 'text', text: 'First rule.' },
+          { type: 'text', text: 'Second rule.' }
+        ],
+        messages: [{ role: 'user', content: 'hello' }]
+      }
+    });
+
+    expect(requests[0]).toMatchObject({
+      messages: [
+        { role: 'system', content: 'First rule.\n\nSecond rule.' },
+        { role: 'user', content: 'hello' }
+      ]
+    });
+  });
+
+  it('streams Anthropic messages through chatCompletion-only providers', async () => {
+    const aggregator = new Aggregator({
+      registry: [{ id: 'zai-web/glm-e', provider: 'zai-web', providerModel: 'glm-e' }],
+      gatewayApiKeys: ['local-key'],
+      providers: {
+        'zai-web': {
+          id: 'zai-web',
+          async chatCompletion(request) {
+            return { id: 'chatcmpl_e', model: request.model, content: 'emulated stream' };
+          }
+        }
+      }
+    });
+
+    const events = [];
+    for await (const event of aggregator.streamAnthropicMessage({
+      authToken: 'local-key',
+      body: { model: 'zai-web/glm-e', max_tokens: 64, messages: [{ role: 'user', content: 'hi' }] }
+    })) {
+      events.push(event);
+    }
+
+    expect(events).toEqual([
+      {
+        type: 'message_start',
+        data: {
+          message: {
+            id: 'chatcmpl_e',
+            type: 'message',
+            role: 'assistant',
+            model: 'glm-e',
+            content: [{ type: 'text', text: 'emulated stream' }],
+            stop_reason: 'end_turn',
+            stop_sequence: null,
+            usage: { input_tokens: 0, output_tokens: 0 }
+          }
+        }
+      },
+      { type: 'content_block_start', data: { index: 0, content_block: { type: 'text', text: '' } } },
+      {
+        type: 'content_block_delta',
+        data: { index: 0, delta: { type: 'text_delta', text: 'emulated stream' } }
+      },
+      { type: 'content_block_stop', data: { index: 0 } },
+      {
+        type: 'message_delta',
+        data: { delta: { stop_reason: 'end_turn', stop_sequence: null }, usage: { output_tokens: 0 } }
+      },
+      { type: 'message_stop', data: { type: 'message_stop' } }
+    ]);
+  });
+
+  it('emulates responses for the sidecar provider through chat completions', async () => {
+    const fetchMock = vi.fn(async () => {
+      return new Response(
+        JSON.stringify({
+          id: 'chatcmpl_sidecar',
+          model: 'glm-5.2',
+          choices: [{ message: { content: 'pong' } }]
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const aggregator = new Aggregator({
+      registry: [{ id: 'zai-web/glm-5.2', provider: 'zai-web', providerModel: 'glm-5.2' }],
+      gatewayApiKeys: ['local-key'],
+      enableZaiWebProvider: true,
+      zaiWebBaseUrl: 'http://127.0.0.1:9099/v1',
+      dynamicModelProviders: []
+    });
+
+    const response = await aggregator.createResponse({
+      authToken: 'local-key',
+      body: { model: 'zai-web/glm-5.2', input: 'Reply with the single word: pong' }
+    });
+
+    expect(response).toEqual(
+      expect.objectContaining({ object: 'response', model: 'glm-5.2', output_text: 'pong' })
+    );
+    expect(fetchMock).toHaveBeenCalledWith(
+      'http://127.0.0.1:9099/v1/chat/completions',
+      expect.objectContaining({ method: 'POST' })
+    );
+    vi.unstubAllGlobals();
+  });
+
+  it('rejects Anthropic messages when the provider supports neither protocol', async () => {
+    const aggregator = new Aggregator({
+      registry: [{ id: 'stub/only', provider: 'stub', providerModel: 'only' }],
+      gatewayApiKeys: ['local-key'],
+      providers: { stub: { id: 'stub' } }
+    });
+
+    await expect(
+      aggregator.createAnthropicMessage({
+        authToken: 'local-key',
+        body: { model: 'stub/only', max_tokens: 8, messages: [{ role: 'user', content: 'x' }] }
+      })
+    ).rejects.toBeInstanceOf(UnsupportedOperationError);
+
+    await expect(async () => {
+      for await (const _event of aggregator.streamAnthropicMessage({
+        authToken: 'local-key',
+        body: { model: 'stub/only', max_tokens: 8, messages: [{ role: 'user', content: 'x' }] }
+      })) {
+        void _event;
+      }
+    }).rejects.toBeInstanceOf(UnsupportedOperationError);
+  });
+
+  it('merges synced provider models into the catalog without duplicating curated entries', async () => {
+    const aggregator = new Aggregator({
+      registry: [
+        { id: 'zai-web/glm-5.2', provider: 'zai-web', providerModel: 'glm-5.2' },
+        { id: 'zai-web/glm-5.3-flash', provider: 'zai-web', providerModel: 'x-preview-l' }
+      ],
+      dynamicModelProviders: ['zai-web'],
+      providers: {
+        'zai-web': {
+          id: 'zai-web',
+          async chatCompletion(request) {
+            return { id: 'chatcmpl_x', model: request.model, content: 'ok' };
+          },
+          async listModels() {
+            return ['glm-5.2', 'x-preview-l', 'glm-4.7', 'GLM-5-Turbo'];
+          }
+        }
+      }
+    });
+
+    await aggregator.refreshDynamicModels();
+    const models = aggregator.listModels();
+
+    expect(models.map((model) => model.id)).toEqual(
+      expect.arrayContaining([
+        'zai-web/glm-5.2',
+        'zai-web/glm-5.3-flash',
+        'zai-web/glm-4.7',
+        'zai-web/GLM-5-Turbo'
+      ])
+    );
+    expect(models.filter((model) => model.providerModel === 'glm-5.2')).toHaveLength(1);
+    expect(models.filter((model) => model.providerModel === 'x-preview-l')).toHaveLength(1);
+  });
+
+  it('refreshes dynamic models at most once per TTL window', async () => {
+    let clock = 1_000_000;
+    let fetches = 0;
+    const aggregator = new Aggregator({
+      registry: [],
+      dynamicModelProviders: ['zai-web'],
+      now: () => clock,
+      providers: {
+        'zai-web': {
+          id: 'zai-web',
+          async listModels() {
+            fetches += 1;
+            return ['glm-4.7'];
+          }
+        }
+      }
+    });
+
+    await aggregator.refreshDynamicModels();
+    clock += 10_000;
+    await aggregator.refreshDynamicModels();
+    expect(fetches).toBe(1);
+
+    clock += DYNAMIC_MODEL_TTL_MS;
+    await aggregator.refreshDynamicModels();
+    expect(fetches).toBe(2);
+  });
+
+  it('resolves provider-prefixed models before any sync completes', async () => {
+    const requests: unknown[] = [];
+    const aggregator = new Aggregator({
+      registry: [],
+      gatewayApiKeys: ['local-key'],
+      dynamicModelProviders: ['zai-web'],
+      providers: {
+        'zai-web': {
+          id: 'zai-web',
+          async chatCompletion(request) {
+            requests.push(request);
+            return { id: 'chatcmpl_x', model: request.model, content: 'ok' };
+          }
+        }
+      }
+    });
+
+    const response = await aggregator.createChatCompletion({
+      authToken: 'local-key',
+      body: { model: 'zai-web/glm-6', messages: [{ role: 'user', content: 'hi' }] }
+    });
+
+    expect(response.model).toBe('glm-6');
+    expect(requests[0]).toMatchObject({ providerModel: 'glm-6' });
+  });
+
+  it('keeps the static catalog when the dynamic fetch fails', async () => {
+    const aggregator = new Aggregator({
+      registry: [{ id: 'zai-web/glm-5.2', provider: 'zai-web', providerModel: 'glm-5.2' }],
+      dynamicModelProviders: ['zai-web'],
+      providers: {
+        'zai-web': {
+          id: 'zai-web',
+          async listModels() {
+            throw new Error('sidecar down');
+          }
+        }
+      }
+    });
+
+    await expect(aggregator.refreshDynamicModels()).resolves.toBeUndefined();
+    expect(aggregator.listModels().map((model) => model.id)).toEqual(['zai-web/glm-5.2']);
   });
 
   it('streams OpenAI chat completion events from provider adapters', async () => {

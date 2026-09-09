@@ -1,4 +1,4 @@
-export { Aggregator } from './aggregator.js';
+export { Aggregator, DYNAMIC_MODEL_TTL_MS } from './aggregator.js';
 export { JwtGatewayAuthenticator, LocalApiKeyAuthenticator } from './auth.js';
 export {
   AggregatorError,
@@ -30,7 +30,13 @@ export {
 } from './codex-provider.js';
 export type { CodexCommandRequest, CodexCommandRunner, CodexCliProviderOptions } from './codex-provider.js';
 export { StaticModelRegistry, createDefaultModelRegistry } from './models.js';
-export { AnthropicProvider, OpenAIProvider, createDefaultProviders } from './providers.js';
+export {
+  AnthropicProvider,
+  OpenAIProvider,
+  ZAI_WEB_DEFAULT_BASE_URL,
+  ZAI_WEB_PROVIDER_ID,
+  createDefaultProviders
+} from './providers.js';
 export {
   OpenAIChatGPTSubscriptionProvider,
   createOAuthState,

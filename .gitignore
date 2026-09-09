@@ -11,3 +11,4 @@ data/
 .worktrees/
 worktrees/
 .zcode/
+__pycache__/

@@ -22,6 +22,7 @@ export function createDefaultModelRegistry(
     enableOpenAISubscriptionProvider?: boolean;
     enableOpenAISubscriptionImageProvider?: boolean;
     enableZaiSubscriptionProvider?: boolean;
+    enableZaiWebProvider?: boolean;
   } = {}
 ): ModelRegistry {
   const models: ModelDefinition[] = [
@@ -167,6 +168,29 @@ export function createDefaultModelRegistry(
         provider: 'zai-subscription',
         providerModel: 'glm-4.7',
         displayName: 'GLM 4.7 via Z.AI Coding Plan (routed to GLM 5.3 Flash)'
+      }
+    );
+  }
+
+  if (options.enableZaiWebProvider) {
+    models.push(
+      {
+        id: 'zai-web/glm-5.3',
+        provider: 'zai-web',
+        providerModel: 'glm-5.3',
+        displayName: 'GLM 5.3 via Z.AI Web Chat'
+      },
+      {
+        id: 'zai-web/glm-5.3-flash',
+        provider: 'zai-web',
+        providerModel: 'x-preview-l',
+        displayName: 'GLM 5.3 Flash via Z.AI Web Chat'
+      },
+      {
+        id: 'zai-web/glm-5.2',
+        provider: 'zai-web',
+        providerModel: 'glm-5.2',
+        displayName: 'GLM 5.2 via Z.AI Web Chat'
       }
     );
   }
