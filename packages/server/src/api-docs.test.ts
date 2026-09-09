@@ -190,4 +190,24 @@ describe('scalar api reference', () => {
 
     await app.close();
   });
+
+  it('serves the @miaw-token/ai library reference at /docs/ai', async () => {
+    const app = buildServer({ gatewayApiKeys: ['local-key'] });
+
+    const entry = await app.inject({ method: 'GET', url: '/docs/ai' });
+
+    if (entry.statusCode === 302) {
+      expect(entry.headers.location).toBe('/docs/ai/');
+      const page = await app.inject({ method: 'GET', url: '/docs/ai/' });
+      expect(page.statusCode).toBe(200);
+      expect(page.headers['content-type']).toContain('text/html');
+      expect(page.body).toContain('@miaw-token/ai');
+    } else {
+      expect(entry.statusCode).toBe(200);
+      expect(entry.headers['content-type']).toContain('text/html');
+      expect(entry.body).toContain('npm run docs:ai');
+    }
+
+    await app.close();
+  });
 });

@@ -22,6 +22,7 @@
   },
   "dependencies": {
     "@fastify/cors": "^11.2.0",
+    "@fastify/static": "^10.1.3",
     "@fastify/swagger": "^9.8.1",
     "@miaw-token/ai": "file:../ai",
     "@miaw-token/core": "file:../core",

@@ -1,5 +1,8 @@
 import swagger from '@fastify/swagger';
 import apiReference from '@scalar/fastify-api-reference';
+import fastifyStatic from '@fastify/static';
+import { existsSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import type { FastifyInstance } from 'fastify';
 import { MIW_AI_VERSION } from '@miaw-token/ai';
 
@@ -487,7 +490,9 @@ export async function registerOpenApi(app: FastifyInstance): Promise<void> {
           'Anthropic-compatible routes for existing clients. A machine-readable self-description ' +
           'is also available at `GET /v1/ai/schema`.\n\n' +
           '**Auth:** most endpoints require a gateway key via `Authorization: Bearer <key>` or the ' +
-          '`x-api-key` header. With no `AGGREGATOR_API_KEYS` configured the gateway allows all requests.'
+          '`x-api-key` header. With no `AGGREGATOR_API_KEYS` configured the gateway allows all requests.\n\n' +
+          '**Library reference:** the `@miaw-token/ai` TypeScript API reference (`MiawAI`) is served at ' +
+          '[/docs/ai](/docs/ai) — generate it first with `npm run docs:ai` if it is missing.'
       },
       tags: [
         { name: 'System', description: 'Health and infrastructure endpoints.' },
@@ -967,9 +972,11 @@ export function getDecoratedSpec(app: FastifyInstance): SpecObject {
 }
 
 /**
- * Serves the runnable Scalar API reference at `/docs`. The page loads the
- * OpenAPI document from `/openapi.json`, so try-it-out requests run against
- * this gateway instance; the auth sidebar persists a gateway key once entered.
+ * Serves the runnable Scalar API reference at `/docs` and the TypeDoc
+ * reference of the @miaw-token/ai library at `/docs/ai`. The Scalar page loads
+ * the OpenAPI document from `/openapi.json`, so try-it-out requests run
+ * against this gateway instance; the auth sidebar persists a gateway key once
+ * entered.
  */
 export async function registerApiReference(app: FastifyInstance): Promise<void> {
   await app.register(apiReference, {
@@ -979,4 +986,45 @@ export async function registerApiReference(app: FastifyInstance): Promise<void> 
       hideClientButton: true
     }
   });
+
+  if (libraryDocsDir) {
+    await app.register(fastifyStatic, {
+      root: libraryDocsDir,
+      prefix: '/docs/ai/',
+      decorateReply: false
+    });
+  }
+
+  app.get('/docs/ai', { schema: { hide: true } }, async (_request, reply) => {
+    if (!libraryDocsDir) {
+      return reply.type('text/html; charset=utf-8').send(libraryDocsMissingPage);
+    }
+    return reply.redirect('/docs/ai/');
+  });
 }
+
+// TypeDoc output is generated on demand (`npm run docs:ai`) into
+// <repo-root>/docs/api/ai; the server package sits at <repo-root>/packages/server.
+const typedocOutputDir = fileURLToPath(new URL('../../../docs/api/ai', import.meta.url));
+const libraryDocsDir: string | null = existsSync(typedocOutputDir) ? typedocOutputDir : null;
+
+const libraryDocsMissingPage = `<!doctype html>
+<html>
+  <head>
+    <title>miaw-token &mdash; library reference not generated</title>
+    <style>
+      body { font-family: ui-sans-serif, system-ui, sans-serif; max-width: 40rem; margin: 4rem auto; padding: 0 1.5rem; color: #1a1a1a; }
+      code { background: #f3f4f6; padding: 0.15rem 0.4rem; border-radius: 0.25rem; }
+    </style>
+  </head>
+  <body>
+    <h1>Library reference not generated yet</h1>
+    <p>
+      The <code>@miaw-token/ai</code> TypeScript API reference is generated with
+      TypeDoc and is not committed to the repository.
+    </p>
+    <p>Generate it from the repository root, then reload this page:</p>
+    <pre><code>npm run docs:ai</code></pre>
+  </body>
+</html>
+`;
