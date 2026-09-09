@@ -1,5 +1,5 @@
 import cors from '@fastify/cors';
-import Fastify, { type FastifyInstance } from 'fastify';
+import Fastify, { type FastifyError, type FastifyInstance } from 'fastify';
 import { MiawAI, type AiGenerateRequest, type MiawAIOptions } from '@miaw-token/ai';
 import {
   AggregatorError,
@@ -10,6 +10,7 @@ import {
   type OpenAIImageGenerationRequest,
   type OpenAIResponseRequest
 } from '@miaw-token/core';
+import { getDecoratedSpec, registerApiReference, registerOpenApi } from './openapi.js';
 
 export interface ServerOptions extends MiawAIOptions {
   logger?: boolean;
@@ -28,153 +29,417 @@ export function buildServer(options: ServerOptions = {}): FastifyInstance {
 
   void app.register(cors, { origin: true });
 
-  app.get('/healthz', async () => ({ ok: true }));
+  // Routes live in a child scope so @fastify/swagger boots (and attaches its
+  // onRoute hook) before they are registered; the OpenAPI document and its
+  // route schemas are maintained alongside the handlers this way.
+  void app.register(async (gateway) => {
+    await registerOpenApi(gateway);
 
-  app.get('/v1/models', async (request) => {
-    await aggregator.assertAuthenticated(extractGatewayToken(request.headers));
-    return aggregator.listOpenAIModels();
-  });
+    gateway.get(
+      '/healthz',
+      {
+        schema: {
+          tags: ['System'],
+          summary: 'Liveness probe.',
+          response: {
+            200: {
+              type: 'object',
+              required: ['ok'],
+              properties: { ok: { type: 'boolean', enum: [true] } }
+            }
+          }
+        }
+      },
+      async () => ({ ok: true })
+    );
 
-  app.post<{ Body: OpenAIChatCompletionRequest }>('/v1/chat/completions', async (request, reply) => {
-    const authToken = extractGatewayToken(request.headers);
-    if (request.body.stream) {
-      const stream = aggregator.streamChatCompletion({ authToken, body: request.body });
-      return reply
-        .header('content-type', 'text/event-stream; charset=utf-8')
-        .header('cache-control', 'no-cache')
-        .send(await encodeSse(stream));
-    }
-
-    const body = await aggregator.createChatCompletion({ authToken, body: request.body });
-    return reply.send(body);
-  });
-
-  app.post<{ Body: OpenAIResponseRequest }>('/v1/responses', async (request, reply) => {
-    const authToken = extractGatewayToken(request.headers);
-    const body = await aggregator.createResponse({ authToken, body: request.body });
-    return reply.send(body);
-  });
-
-  app.post<{ Body: OpenAIImageGenerationRequest }>('/v1/images/generations', async (request, reply) => {
-    const authToken = extractGatewayToken(request.headers);
-    const body = await aggregator.createImageGeneration({ authToken, body: request.body });
-    return reply.send(body);
-  });
-
-  app.post<{ Body: OpenAIImageEditRequest }>('/v1/images/edits', async (request, reply) => {
-    const authToken = extractGatewayToken(request.headers);
-    const body = await aggregator.createImageEdit({ authToken, body: request.body });
-    return reply.send(body);
-  });
-
-  app.post<{ Body: AnthropicMessageRequest }>('/v1/messages', async (request, reply) => {
-    const authToken = extractGatewayToken(request.headers);
-    if (request.body.stream) {
-      const stream = aggregator.streamAnthropicMessage({ authToken, body: request.body });
-      return reply
-        .header('content-type', 'text/event-stream; charset=utf-8')
-        .header('cache-control', 'no-cache')
-        .send(await encodeSse(stream, { includeEventName: true }));
-    }
-
-    const body = await aggregator.createAnthropicMessage({ authToken, body: request.body });
-    return reply.send(body);
-  });
-
-  app.post('/v1/messages/count_tokens', async (_, reply) =>
-    reply.code(501).send({
-      type: 'error',
-      error: {
-        type: 'not_implemented_error',
-        message: 'Token counting is not implemented in the MVP'
+    gateway.get(
+      '/v1/models',
+      {
+        schema: {
+          tags: ['OpenAI-compatible'],
+          summary: 'List models.',
+          description:
+            'OpenAI-compatible model listing. `owned_by` is the provider that serves each model; model ids and aliases can be used interchangeably on every generation endpoint.',
+          response: { 200: { $ref: 'OpenAIModelList#' } }
+        }
+      },
+      async (request) => {
+        await aggregator.assertAuthenticated(extractGatewayToken(request.headers));
+        return aggregator.listOpenAIModels();
       }
-    })
-  );
+    );
 
-  app.get('/v1/ai/schema', async (request) => {
-    await aggregator.assertAuthenticated(extractGatewayToken(request.headers));
-    return ai.getSchema();
-  });
+    gateway.post<{ Body: OpenAIChatCompletionRequest }>(
+      '/v1/chat/completions',
+      {
+        schema: {
+          tags: ['OpenAI-compatible'],
+          summary: 'Create a chat completion.',
+          description:
+            'OpenAI-compatible chat completion. Set `stream` to true for an SSE response of `chat.completion.chunk` events. Works with any model id or alias from `GET /v1/models`.',
+          body: { $ref: 'OpenAIChatCompletionRequest#' }
+        }
+      },
+      async (request, reply) => {
+        const authToken = extractGatewayToken(request.headers);
+        if (request.body.stream) {
+          const stream = aggregator.streamChatCompletion({ authToken, body: request.body });
+          return reply
+            .header('content-type', 'text/event-stream; charset=utf-8')
+            .header('cache-control', 'no-cache')
+            .send(await encodeSse(stream));
+        }
 
-  app.get('/v1/ai/providers', async (request) => {
-    await aggregator.assertAuthenticated(extractGatewayToken(request.headers));
-    return { providers: await ai.listProviders() };
-  });
-
-  app.get<{ Querystring: { provider?: string } }>('/v1/ai/models', async (request) => {
-    await aggregator.assertAuthenticated(extractGatewayToken(request.headers));
-    return { models: ai.listModels({ provider: request.query.provider }) };
-  });
-
-  app.post<{ Body: AiGenerateRequest }>('/v1/ai/generate', async (request, reply) => {
-    const authToken = extractGatewayToken(request.headers);
-    if (request.body.stream) {
-      const stream = ai.stream(request.body, { authToken });
-      return reply
-        .header('content-type', 'text/event-stream; charset=utf-8')
-        .header('cache-control', 'no-cache')
-        .send(await encodeUnifiedSse(stream));
-    }
-
-    return reply.send(await ai.generate(request.body, { authToken }));
-  });
-
-  app.get('/v1/ai/credentials', async (request) => {
-    await aggregator.assertAuthenticated(extractGatewayToken(request.headers));
-    return { credentials: await ai.listCredentials() };
-  });
-
-  app.put<{ Params: { provider: string }; Body: AiCredentialSetBody }>(
-    '/v1/ai/credentials/:provider',
-    async (request) => {
-      await aggregator.assertAuthenticated(extractGatewayToken(request.headers));
-      const body = request.body ?? {};
-
-      if (body.type !== 'api-key' && body.type !== 'oauth') {
-        throw new InvalidRequestError('Credential type must be "api-key" or "oauth".');
+        const body = await aggregator.createChatCompletion({ authToken, body: request.body });
+        return reply.send(body);
       }
-      if (typeof body.value !== 'string' || body.value.length === 0) {
-        throw new InvalidRequestError('Credential value must be a non-empty string.');
+    );
+
+    gateway.post<{ Body: OpenAIResponseRequest }>(
+      '/v1/responses',
+      {
+        schema: {
+          tags: ['OpenAI-compatible'],
+          summary: 'Create a response.',
+          description:
+            'OpenAI-compatible Responses API. Served natively by providers that support it and emulated through chat completions otherwise.',
+          body: { $ref: 'OpenAIResponseRequest#' },
+          response: { 200: { $ref: 'OpenAIResponseObject#' } }
+        }
+      },
+      async (request, reply) => {
+        const authToken = extractGatewayToken(request.headers);
+        const body = await aggregator.createResponse({ authToken, body: request.body });
+        return reply.send(body);
       }
+    );
 
-      return ai.setCredential(request.params.provider, {
-        type: body.type,
-        value: body.value,
-        metadata: body.metadata
-      });
-    }
-  );
-
-  app.delete<{ Params: { provider: string } }>('/v1/ai/credentials/:provider', async (request, reply) => {
-    await aggregator.assertAuthenticated(extractGatewayToken(request.headers));
-    await ai.deleteCredential(request.params.provider);
-    return reply.code(204).send();
-  });
-
-  app.post<{ Params: { provider: string } }>('/v1/ai/providers/:provider/login', async (request) => {
-    await aggregator.assertAuthenticated(extractGatewayToken(request.headers));
-    const redirectUri = `${request.protocol}://${request.headers.host}/v1/ai/auth/callback`;
-    return ai.startLogin(request.params.provider, redirectUri);
-  });
-
-  app.get<{ Querystring: { code?: string; state?: string; error?: string } }>(
-    '/v1/ai/auth/callback',
-    async (request, reply) => {
-      try {
-        const result = await ai.completeLogin(request.query);
-        const label = result.email ? ` as ${result.email}` : '';
-        return reply
-          .type('text/plain; charset=utf-8')
-          .send(`Miaw Token sign-in complete${label}. You can close this tab.`);
-      } catch (error) {
-        const message = error instanceof Error ? error.message : 'Sign-in failed.';
-        return reply
-          .code(400)
-          .type('text/plain; charset=utf-8')
-          .send(`Sign-in failed: ${message}`);
+    gateway.post<{ Body: OpenAIImageGenerationRequest }>(
+      '/v1/images/generations',
+      {
+        schema: {
+          tags: ['OpenAI-compatible'],
+          summary: 'Generate images.',
+          description: 'OpenAI-compatible image generation. Defaults to `openai/gpt-image-1-mini` when no model is given.',
+          body: { $ref: 'OpenAIImageGenerationRequest#' },
+          response: { 200: { $ref: 'OpenAIImagesResponse#' } }
+        }
+      },
+      async (request, reply) => {
+        const authToken = extractGatewayToken(request.headers);
+        const body = await aggregator.createImageGeneration({ authToken, body: request.body });
+        return reply.send(body);
       }
-    }
-  );
+    );
+
+    gateway.post<{ Body: OpenAIImageEditRequest }>(
+      '/v1/images/edits',
+      {
+        schema: {
+          tags: ['OpenAI-compatible'],
+          summary: 'Edit images.',
+          description: 'OpenAI-compatible image editing with base64 image(s) and an optional mask.',
+          body: { $ref: 'OpenAIImageEditRequest#' },
+          response: { 200: { $ref: 'OpenAIImagesResponse#' } }
+        }
+      },
+      async (request, reply) => {
+        const authToken = extractGatewayToken(request.headers);
+        const body = await aggregator.createImageEdit({ authToken, body: request.body });
+        return reply.send(body);
+      }
+    );
+
+    gateway.post<{ Body: AnthropicMessageRequest }>(
+      '/v1/messages',
+      {
+        schema: {
+          tags: ['Anthropic-compatible'],
+          summary: 'Create a message.',
+          description:
+            'Anthropic-compatible Messages API. Set `stream` to true for an SSE response with named events (`message_start`, `content_block_delta`, `message_stop`, …). Error responses use the Anthropic envelope.',
+          body: { $ref: 'AnthropicMessageRequest#' }
+        }
+      },
+      async (request, reply) => {
+        const authToken = extractGatewayToken(request.headers);
+        if (request.body.stream) {
+          const stream = aggregator.streamAnthropicMessage({ authToken, body: request.body });
+          return reply
+            .header('content-type', 'text/event-stream; charset=utf-8')
+            .header('cache-control', 'no-cache')
+            .send(await encodeSse(stream, { includeEventName: true }));
+        }
+
+        const body = await aggregator.createAnthropicMessage({ authToken, body: request.body });
+        return reply.send(body);
+      }
+    );
+
+    gateway.post(
+      '/v1/messages/count_tokens',
+      {
+        schema: {
+          tags: ['Anthropic-compatible'],
+          summary: 'Count tokens (not implemented).',
+          description: 'Permanently returns 501 — token counting is not implemented in the MVP.'
+        }
+      },
+      async (_, reply) =>
+        reply.code(501).send({
+          type: 'error',
+          error: {
+            type: 'not_implemented_error',
+            message: 'Token counting is not implemented in the MVP'
+          }
+        })
+    );
+
+    gateway.get(
+      '/v1/ai/schema',
+      {
+        schema: {
+          tags: ['Unified AI'],
+          summary: 'Get the self-describing schema document.',
+          description:
+            'Machine-readable description of the unified API: providers, models, and endpoints with their JSON Schemas.'
+        }
+      },
+      async (request) => {
+        await aggregator.assertAuthenticated(extractGatewayToken(request.headers));
+        return ai.getSchema();
+      }
+    );
+
+    gateway.get(
+      '/v1/ai/providers',
+      {
+        schema: {
+          tags: ['Unified AI'],
+          summary: 'List providers.',
+          description:
+            'Provider catalog with auth methods, capabilities, credential status, and models. Reflects the live configuration (enable flags, credentials).',
+          response: {
+            200: {
+              type: 'object',
+              required: ['providers'],
+              properties: { providers: { type: 'array', items: { $ref: 'ProviderInfo#' } } }
+            }
+          }
+        }
+      },
+      async (request) => {
+        await aggregator.assertAuthenticated(extractGatewayToken(request.headers));
+        return { providers: await ai.listProviders() };
+      }
+    );
+
+    gateway.get<{ Querystring: { provider?: string } }>(
+      '/v1/ai/models',
+      {
+        schema: {
+          tags: ['Unified AI'],
+          summary: 'List models.',
+          description: 'Unified model listing across providers, including aliases.',
+          querystring: {
+            type: 'object',
+            properties: {
+              provider: { type: 'string', description: 'Filter by provider id, e.g. "openai".' }
+            }
+          },
+          response: {
+            200: {
+              type: 'object',
+              required: ['models'],
+              properties: { models: { type: 'array', items: { $ref: 'ModelInfo#' } } }
+            }
+          }
+        }
+      },
+      async (request) => {
+        await aggregator.assertAuthenticated(extractGatewayToken(request.headers));
+        return { models: ai.listModels({ provider: request.query.provider }) };
+      }
+    );
+
+    gateway.post<{ Body: AiGenerateRequest }>(
+      '/v1/ai/generate',
+      {
+        schema: {
+          tags: ['Unified AI'],
+          summary: 'Generate a completion.',
+          description:
+            'Unified generation endpoint: pick any model id or alias (e.g. `zai/glm-5.3` or `coding-fast`) — routing, protocol, and credentials follow from the provider. Set `stream` to true for a unified SSE stream (`delta`/`done` events).',
+          body: { $ref: 'AiGenerateRequest#' }
+        }
+      },
+      async (request, reply) => {
+        const authToken = extractGatewayToken(request.headers);
+        if (request.body.stream) {
+          const stream = ai.stream(request.body, { authToken });
+          return reply
+            .header('content-type', 'text/event-stream; charset=utf-8')
+            .header('cache-control', 'no-cache')
+            .send(await encodeUnifiedSse(stream));
+        }
+
+        return reply.send(await ai.generate(request.body, { authToken }));
+      }
+    );
+
+    gateway.get(
+      '/v1/ai/credentials',
+      {
+        schema: {
+          tags: ['Credentials & OAuth'],
+          summary: 'List credential status.',
+          description: 'Masked credential status per provider (`***last4` hints and their source). Never returns credential values.',
+          response: {
+            200: {
+              type: 'object',
+              required: ['credentials'],
+              properties: { credentials: { type: 'array', items: { $ref: 'CredentialInfo#' } } }
+            }
+          }
+        }
+      },
+      async (request) => {
+        await aggregator.assertAuthenticated(extractGatewayToken(request.headers));
+        return { credentials: await ai.listCredentials() };
+      }
+    );
+
+    gateway.put<{ Params: { provider: string }; Body: AiCredentialSetBody }>(
+      '/v1/ai/credentials/:provider',
+      {
+        schema: {
+          tags: ['Credentials & OAuth'],
+          summary: 'Set a provider credential.',
+          description:
+            'Sets a runtime credential for a provider. Persisted encrypted when `MIAW_CREDENTIALS_DB_PASSPHRASE` is configured, memory-only otherwise.',
+          params: {
+            type: 'object',
+            required: ['provider'],
+            properties: {
+              provider: { type: 'string', description: 'Provider id, e.g. "openai-subscription".' }
+            }
+          },
+          body: { $ref: 'CredentialSetRequest#' },
+          response: { 200: { $ref: 'CredentialInfo#' } }
+        }
+      },
+      async (request) => {
+        await aggregator.assertAuthenticated(extractGatewayToken(request.headers));
+        const body = request.body ?? {};
+
+        if (body.type !== 'api-key' && body.type !== 'oauth') {
+          throw new InvalidRequestError('Credential type must be "api-key" or "oauth".');
+        }
+        if (typeof body.value !== 'string' || body.value.length === 0) {
+          throw new InvalidRequestError('Credential value must be a non-empty string.');
+        }
+
+        return ai.setCredential(request.params.provider, {
+          type: body.type,
+          value: body.value,
+          metadata: body.metadata
+        });
+      }
+    );
+
+    gateway.delete<{ Params: { provider: string } }>(
+      '/v1/ai/credentials/:provider',
+      {
+        schema: {
+          tags: ['Credentials & OAuth'],
+          summary: 'Delete a runtime credential.',
+          description:
+            'Deletes a runtime-set credential. Library- and environment-sourced credentials are untouched. Returns 204 on success.',
+          params: {
+            type: 'object',
+            required: ['provider'],
+            properties: {
+              provider: { type: 'string', description: 'Provider id.' }
+            }
+          }
+        }
+      },
+      async (request, reply) => {
+        await aggregator.assertAuthenticated(extractGatewayToken(request.headers));
+        await ai.deleteCredential(request.params.provider);
+        return reply.code(204).send();
+      }
+    );
+
+    gateway.post<{ Params: { provider: string } }>(
+      '/v1/ai/providers/:provider/login',
+      {
+        schema: {
+          tags: ['Credentials & OAuth'],
+          summary: 'Start an OAuth login.',
+          description:
+            'Starts an OAuth browser sign-in for OAuth-capable providers (e.g. `openai-subscription`). Open the returned `loginUrl` in a browser; the flow completes at `GET /v1/ai/auth/callback`.',
+          params: {
+            type: 'object',
+            required: ['provider'],
+            properties: {
+              provider: { type: 'string', description: 'Provider id, e.g. "openai-subscription".' }
+            }
+          },
+          response: { 200: { $ref: 'LoginResponse#' } }
+        }
+      },
+      async (request) => {
+        await aggregator.assertAuthenticated(extractGatewayToken(request.headers));
+        const redirectUri = `${request.protocol}://${request.headers.host}/v1/ai/auth/callback`;
+        return ai.startLogin(request.params.provider, redirectUri);
+      }
+    );
+
+    gateway.get<{ Querystring: { code?: string; state?: string; error?: string } }>(
+      '/v1/ai/auth/callback',
+      {
+        schema: {
+          tags: ['Credentials & OAuth'],
+          summary: 'OAuth redirect target.',
+          description:
+            'OAuth redirect target that completes a login started via the login endpoint. Intended for browsers, not API clients.',
+          querystring: {
+            type: 'object',
+            properties: {
+              code: { type: 'string', description: 'Authorization code from the provider.' },
+              state: { type: 'string', description: 'Login state token.' },
+              error: { type: 'string', description: 'Error when the provider rejected the login.' }
+            }
+          }
+        }
+      },
+      async (request, reply) => {
+        try {
+          const result = await ai.completeLogin(request.query);
+          const label = result.email ? ` as ${result.email}` : '';
+          return reply
+            .type('text/plain; charset=utf-8')
+            .send(`Miaw Token sign-in complete${label}. You can close this tab.`);
+        } catch (error) {
+          const message = error instanceof Error ? error.message : 'Sign-in failed.';
+          return reply
+            .code(400)
+            .type('text/plain; charset=utf-8')
+            .send(`Sign-in failed: ${message}`);
+        }
+      }
+    );
+
+    gateway.get(
+      '/openapi.json',
+      { schema: { hide: true } },
+      async () => getDecoratedSpec(gateway)
+    );
+
+    await registerApiReference(gateway);
+  });
 
   app.setErrorHandler((error, request, reply) => {
     const wantsAnthropicShape = (request.url ?? '').startsWith('/v1/messages');
@@ -191,6 +456,25 @@ export function buildServer(options: ServerOptions = {}): FastifyInstance {
       }
 
       return reply.code(error.statusCode).send(toOpenAIError(error));
+    }
+
+    const validationError = (error as FastifyError).validation ? (error as FastifyError) : undefined;
+    if (validationError) {
+      const message = validationError.message || 'Invalid request.';
+      if (wantsAnthropicShape) {
+        return reply.code(400).send({
+          type: 'error',
+          error: { type: 'invalid_request_error', message }
+        });
+      }
+
+      return reply.code(400).send({
+        error: {
+          message,
+          type: 'invalid_request_error',
+          code: 'invalid_request'
+        }
+      });
     }
 
     const message = error instanceof Error ? error.message : 'Internal server error';
@@ -310,6 +594,6 @@ async function encodeUnifiedSse(stream: AsyncIterable<unknown>): Promise<string>
     chunks.push(`data: ${JSON.stringify(event)}\n\n`);
   }
 
-  chunks.push('data: [DONE]\n\n');
+  chunks.push(`data: [DONE]\n\n`);
   return chunks.join('');
 }

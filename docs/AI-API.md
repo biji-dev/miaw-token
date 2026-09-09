@@ -10,6 +10,12 @@ It is available in two equivalent forms:
 - **As a library** — `import { MiawAI } from '@miaw-token/ai'` (in-process, no HTTP).
 - **As an API** — the `/v1/ai/*` routes on the gateway server.
 
+Reference documentation:
+
+- **Runnable REST reference** — Scalar at `http://127.0.0.1:3000/docs` while the gateway runs (try-it-out client included); the OpenAPI document is served at `/openapi.json`.
+- **Library reference** — TypeDoc for `@miaw-token/ai`: run `npm run docs:ai`, then open `docs/api/ai/index.html` or the served copy at `/docs/ai` on the gateway.
+- **Machine-readable self-description** — `GET /v1/ai/schema` on the running gateway.
+
 The design follows the patterns used by Vercel AI SDK (provider registry +
 string model ids), LiteLLM (`provider/model` strings + credential management
 API), and OpenRouter (one endpoint + model catalog).

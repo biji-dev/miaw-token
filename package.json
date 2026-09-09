@@ -15,6 +15,7 @@
     "auth:openai-subscription": "npm --workspace @miaw-token/server run auth:openai-subscription",
     "clean": "rm -rf packages/*/dist coverage",
     "dev": "npm --workspace @miaw-token/server run dev",
+    "docs:ai": "typedoc --options packages/ai/typedoc.json",
     "start": "npm --workspace @miaw-token/server start",
     "test": "vitest run",
     "test:watch": "vitest",
@@ -23,6 +24,7 @@
   "devDependencies": {
     "@types/node": "^20.14.15",
     "tsx": "^4.16.2",
+    "typedoc": "^0.28.20",
     "typescript": "^5.5.4",
     "vitest": "^4.1.9"
   }

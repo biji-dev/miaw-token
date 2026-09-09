@@ -25,6 +25,16 @@ Default local auth accepts keys from `AGGREGATOR_API_KEYS`. Provider keys can be
 
 For the full setup and manual testing walkthrough, see [docs/setup-and-testing.md](docs/setup-and-testing.md). For third-party client setup, see [docs/THIRD-PARTY-CLIENTS.md](docs/THIRD-PARTY-CLIENTS.md).
 
+## API Documentation
+
+With the gateway running (`npm run dev`), interactive docs are served by [Scalar](https://github.com/scalar/scalar):
+
+- **Runnable API reference:** `http://127.0.0.1:3000/docs` — browse every REST endpoint and execute real requests from the built-in API client (paste a gateway key from `AGGREGATOR_API_KEYS` into the auth sidebar once).
+- **OpenAPI document:** `http://127.0.0.1:3000/openapi.json` — generated live from the Fastify route schemas, so it always matches the running server.
+- **Library API reference:** `npm run docs:ai` generates the TypeDoc reference for `@miaw-token/ai`; once generated it is also served at `http://127.0.0.1:3000/docs/ai` and linked from the Scalar introduction.
+
+The unified `/v1/ai` surface is additionally self-describing at `GET /v1/ai/schema`; the prose guide lives in [docs/AI-API.md](docs/AI-API.md).
+
 ## Implemented Capabilities
 
 - Unified AI API: `GET /v1/ai/schema`, `GET /v1/ai/providers`, `GET /v1/ai/models`, `POST /v1/ai/generate` (with SSE streaming), a masked credentials API, and OAuth login endpoints — all mirrored by the `@miaw-token/ai` library. See [docs/AI-API.md](docs/AI-API.md).

@@ -1,0 +1,1030 @@
+import swagger from '@fastify/swagger';
+import apiReference from '@scalar/fastify-api-reference';
+import fastifyStatic from '@fastify/static';
+import { existsSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import type { FastifyInstance } from 'fastify';
+import { MIW_AI_VERSION } from '@miaw-token/ai';
+
+/**
+ * OpenAPI document generation for the gateway.
+ *
+ * @fastify/swagger derives the document from the route schemas registered in
+ * `index.ts`; the shared schemas below are the single source of truth for both
+ * runtime validation and the served spec. Two rules keep runtime behavior
+ * unchanged when docs are added:
+ *
+ * 1. Request schemas stay permissive (no `required`, no `oneOf`) so the
+ *    aggregator keeps producing its own error envelopes. The stricter
+ *    `required`/`oneOf` facts are documentation-only and get merged in by
+ *    `decorateOpenApiSpec` after generation.
+ * 2. Response schemas are attached only to routes with a single stable JSON
+ *    shape. Routes that can return `text/event-stream` get their responses
+ *    documented exclusively in the decoration step, because Fastify response
+ *    schemas also drive serialization.
+ */
+
+interface SharedSchema {
+  $id: string;
+  description?: string;
+  [key: string]: unknown;
+}
+
+const chatMessageSchema: SharedSchema = {
+  $id: 'ChatMessage',
+  type: 'object',
+  required: ['role', 'content'],
+  properties: {
+    role: { type: 'string' },
+    content: { type: 'string' }
+  }
+};
+
+const openAiChatCompletionRequestSchema: SharedSchema = {
+  $id: 'OpenAIChatCompletionRequest',
+  type: 'object',
+  description: 'OpenAI-compatible chat completion request.',
+  properties: {
+    model: { type: 'string', description: 'Model id or alias, e.g. "openai/gpt-5.5" or "coding-fast".' },
+    messages: { type: 'array', items: { $ref: 'ChatMessage#' } },
+    temperature: { type: 'number' },
+    max_tokens: { type: 'integer', minimum: 1 },
+    stream: { type: 'boolean', description: 'When true, respond with an SSE stream of chat.completion.chunk events.' }
+  }
+};
+
+const openAiChatCompletionResponseSchema: SharedSchema = {
+  $id: 'OpenAIChatCompletionResponse',
+  type: 'object',
+  required: ['id', 'object', 'created', 'model', 'choices'],
+  properties: {
+    id: { type: 'string' },
+    object: { type: 'string', enum: ['chat.completion'] },
+    created: { type: 'integer', description: 'Unix timestamp in seconds.' },
+    model: { type: 'string' },
+    choices: {
+      type: 'array',
+      items: {
+        type: 'object',
+        required: ['index', 'message', 'finish_reason'],
+        properties: {
+          index: { type: 'integer' },
+          message: {
+            type: 'object',
+            required: ['role', 'content'],
+            properties: {
+              role: { type: 'string', enum: ['assistant'] },
+              content: { type: 'string' }
+            }
+          },
+          finish_reason: { type: ['string', 'null'], enum: ['stop', 'length', 'tool_calls', null] }
+        }
+      }
+    },
+    usage: {
+      type: 'object',
+      properties: {
+        prompt_tokens: { type: 'integer' },
+        completion_tokens: { type: 'integer' }
+      }
+    }
+  }
+};
+
+const openAiModelObjectSchema: SharedSchema = {
+  $id: 'OpenAIModelObject',
+  type: 'object',
+  required: ['id', 'object', 'created', 'owned_by'],
+  properties: {
+    id: { type: 'string' },
+    object: { type: 'string', enum: ['model'] },
+    created: { type: 'integer' },
+    owned_by: { type: 'string', description: 'Provider that serves the model.' }
+  }
+};
+
+const openAiModelListSchema: SharedSchema = {
+  $id: 'OpenAIModelList',
+  type: 'object',
+  required: ['object', 'data'],
+  properties: {
+    object: { type: 'string', enum: ['list'] },
+    data: { type: 'array', items: { $ref: 'OpenAIModelObject#' } }
+  }
+};
+
+const openAiResponseRequestSchema: SharedSchema = {
+  $id: 'OpenAIResponseRequest',
+  type: 'object',
+  description: 'OpenAI-compatible Responses API request. Served natively or emulated through chat completions.',
+  properties: {
+    model: { type: 'string' },
+    input: {
+      anyOf: [{ type: 'string' }, { type: 'array', items: { $ref: 'ChatMessage#' } }],
+      description: 'Prompt text or conversation messages.'
+    },
+    stream: { type: 'boolean' },
+    max_output_tokens: { type: 'integer', minimum: 1 }
+  }
+};
+
+const openAiResponseObjectSchema: SharedSchema = {
+  $id: 'OpenAIResponseObject',
+  type: 'object',
+  required: ['id', 'object', 'created_at', 'model', 'output_text', 'status'],
+  properties: {
+    id: { type: 'string' },
+    object: { type: 'string', enum: ['response'] },
+    created_at: { type: 'integer' },
+    model: { type: 'string' },
+    output_text: { type: 'string' },
+    status: { type: 'string', enum: ['completed'] }
+  }
+};
+
+const openAiImageGenerationRequestSchema: SharedSchema = {
+  $id: 'OpenAIImageGenerationRequest',
+  type: 'object',
+  properties: {
+    model: { type: 'string', default: 'openai/gpt-image-1-mini' },
+    prompt: { type: 'string' },
+    n: { type: 'integer', minimum: 1 },
+    size: { type: 'string', description: 'e.g. "1024x1024".' },
+    quality: { type: 'string' },
+    response_format: { type: 'string' },
+    output_format: { type: 'string' }
+  }
+};
+
+const openAiImageEditRequestSchema: SharedSchema = {
+  $id: 'OpenAIImageEditRequest',
+  type: 'object',
+  description: 'Image edit request; `image` (and optional `mask`) are base64-encoded images.',
+  properties: {
+    model: { type: 'string' },
+    prompt: { type: 'string' },
+    image: {
+      anyOf: [{ type: 'string' }, { type: 'array', items: { type: 'string' } }],
+      description: 'Base64 image, or an array of base64 images.'
+    },
+    mask: { type: 'string', description: 'Optional base64 mask; transparent areas are edited.' },
+    n: { type: 'integer', minimum: 1 },
+    size: { type: 'string' },
+    quality: { type: 'string' },
+    response_format: { type: 'string' },
+    output_format: { type: 'string' }
+  }
+};
+
+const openAiImagesResponseSchema: SharedSchema = {
+  $id: 'OpenAIImagesResponse',
+  type: 'object',
+  required: ['created', 'data'],
+  properties: {
+    created: { type: 'integer' },
+    data: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          url: { type: 'string' },
+          b64_json: { type: 'string' },
+          revised_prompt: { type: 'string' }
+        }
+      }
+    }
+  }
+};
+
+const anthropicMessageRequestSchema: SharedSchema = {
+  $id: 'AnthropicMessageRequest',
+  type: 'object',
+  description: 'Anthropic-compatible Messages API request.',
+  properties: {
+    model: { type: 'string', description: 'Model id or alias, e.g. "anthropic/claude-sonnet-4-6".' },
+    max_tokens: { type: 'integer', minimum: 1 },
+    messages: {
+      type: 'array',
+      items: {
+        type: 'object',
+        required: ['role', 'content'],
+        properties: {
+          role: { type: 'string' },
+          content: { type: 'string' }
+        }
+      }
+    },
+    system: {
+      anyOf: [
+        { type: 'string' },
+        {
+          type: 'array',
+          items: {
+            type: 'object',
+            required: ['type', 'text'],
+            properties: {
+              type: { type: 'string', enum: ['text'] },
+              text: { type: 'string' },
+              cache_control: {
+                type: 'object',
+                properties: {
+                  type: { type: 'string', enum: ['ephemeral'] },
+                  ttl: { type: 'string' }
+                }
+              }
+            }
+          }
+        }
+      ],
+      description: 'System prompt as plain text or as an array of text blocks.'
+    },
+    stream: { type: 'boolean', description: 'When true, respond with an SSE stream of named Anthropic events.' }
+  }
+};
+
+const anthropicMessageResponseSchema: SharedSchema = {
+  $id: 'AnthropicMessageResponse',
+  type: 'object',
+  required: ['id', 'type', 'role', 'model', 'content', 'stop_reason', 'stop_sequence', 'usage'],
+  properties: {
+    id: { type: 'string' },
+    type: { type: 'string', enum: ['message'] },
+    role: { type: 'string', enum: ['assistant'] },
+    model: { type: 'string' },
+    content: {
+      type: 'array',
+      items: {
+        type: 'object',
+        required: ['type', 'text'],
+        properties: {
+          type: { type: 'string', enum: ['text'] },
+          text: { type: 'string' }
+        }
+      }
+    },
+    stop_reason: { type: ['string', 'null'], enum: ['end_turn', 'max_tokens', 'stop_sequence', null] },
+    stop_sequence: { type: ['string', 'null'] },
+    usage: {
+      type: 'object',
+      required: ['input_tokens', 'output_tokens'],
+      properties: {
+        input_tokens: { type: 'integer' },
+        output_tokens: { type: 'integer' }
+      }
+    }
+  }
+};
+
+const aiGenerateRequestSchema: SharedSchema = {
+  $id: 'AiGenerateRequest',
+  type: 'object',
+  description: 'Unified generation request: any model id or alias works, routing follows the provider.',
+  properties: {
+    model: { type: 'string', description: 'Model id or alias, e.g. "zai/glm-5.3" or "coding-fast".' },
+    provider: { type: 'string', description: 'Optional provider id; must match the model\'s provider when given.' },
+    prompt: { type: 'string', description: 'Single-turn prompt. Exactly one of prompt or messages is required.' },
+    messages: { type: 'array', items: { $ref: 'ChatMessage#' }, description: 'Multi-turn conversation.' },
+    system: { type: 'string' },
+    temperature: { type: 'number' },
+    maxTokens: { type: 'integer', minimum: 1 },
+    stream: { type: 'boolean', description: 'When true, respond with a unified SSE stream (delta/done events).' }
+  }
+};
+
+const aiGenerateResultSchema: SharedSchema = {
+  $id: 'AiGenerateResult',
+  type: 'object',
+  required: ['id', 'object', 'created', 'model', 'provider', 'content', 'finishReason'],
+  properties: {
+    id: { type: 'string' },
+    object: { type: 'string', enum: ['ai.generation'] },
+    created: { type: 'integer', description: 'Unix timestamp in seconds.' },
+    model: { type: 'string', description: 'Resolved model id.' },
+    provider: { type: 'string', description: 'Provider that served the request.' },
+    content: { type: 'string' },
+    usage: {
+      type: 'object',
+      properties: {
+        inputTokens: { type: 'integer' },
+        outputTokens: { type: 'integer' }
+      }
+    },
+    finishReason: { type: ['string', 'null'], enum: ['stop', 'length', 'tool_calls', null] }
+  }
+};
+
+const modelInfoSchema: SharedSchema = {
+  $id: 'ModelInfo',
+  type: 'object',
+  required: ['id', 'provider', 'providerModel', 'aliases'],
+  properties: {
+    id: { type: 'string' },
+    provider: { type: 'string' },
+    providerModel: { type: 'string', description: 'Upstream model name at the provider.' },
+    displayName: { type: 'string' },
+    aliases: { type: 'array', items: { type: 'string' } }
+  }
+};
+
+const providerInfoSchema: SharedSchema = {
+  $id: 'ProviderInfo',
+  type: 'object',
+  required: ['id', 'displayName', 'description', 'enabled', 'auth', 'capabilities', 'credentialConfigured', 'models'],
+  properties: {
+    id: { type: 'string' },
+    displayName: { type: 'string' },
+    description: { type: 'string' },
+    enabled: { type: 'boolean' },
+    auth: {
+      type: 'object',
+      required: ['methods', 'preferred'],
+      properties: {
+        methods: { type: 'array', items: { type: 'string', enum: ['oauth', 'api-key', 'external'] } },
+        preferred: { type: 'string', enum: ['oauth', 'api-key', 'external'] },
+        envVars: { type: 'array', items: { type: 'string' } },
+        oauth: {
+          type: 'object',
+          properties: {
+            flow: { type: 'string', enum: ['authorization-code-pkce', 'external'] },
+            note: { type: 'string' }
+          }
+        }
+      }
+    },
+    capabilities: {
+      type: 'array',
+      items: { type: 'string', enum: ['chat', 'stream', 'messages', 'responses', 'image-generation', 'image-edit'] }
+    },
+    credentialConfigured: { type: 'boolean' },
+    models: { type: 'array', items: { $ref: 'ModelInfo#' } }
+  }
+};
+
+const credentialInfoSchema: SharedSchema = {
+  $id: 'CredentialInfo',
+  type: 'object',
+  required: ['provider', 'configured'],
+  properties: {
+    provider: { type: 'string' },
+    configured: { type: 'boolean' },
+    type: { type: 'string', enum: ['api-key', 'oauth', 'experimental-personal-token'] },
+    hint: { type: 'string', description: 'Masked hint such as "***last4". Never the full value.' },
+    source: { type: 'string', enum: ['lib', 'api', 'env'] }
+  }
+};
+
+const credentialSetRequestSchema: SharedSchema = {
+  $id: 'CredentialSetRequest',
+  type: 'object',
+  description: 'Runtime credential. Persisted encrypted when MIAW_CREDENTIALS_DB_PASSPHRASE is configured, memory-only otherwise.',
+  properties: {
+    type: { type: 'string' },
+    value: { type: 'string' },
+    metadata: {
+      type: 'object',
+      description: 'Optional credential metadata (e.g. accountId for OAuth credentials).',
+      properties: {
+        accountId: { type: 'string' },
+        email: { type: 'string' }
+      }
+    }
+  }
+};
+
+const loginResponseSchema: SharedSchema = {
+  $id: 'LoginResponse',
+  type: 'object',
+  required: ['loginUrl', 'redirectUri'],
+  properties: {
+    loginUrl: { type: 'string', description: 'Open this URL in a browser to sign in.' },
+    redirectUri: { type: 'string', description: 'The OAuth redirect target that completes the login.' }
+  }
+};
+
+const openAiErrorSchema: SharedSchema = {
+  $id: 'OpenAIError',
+  type: 'object',
+  description: 'Error envelope used on OpenAI-compatible and unified routes.',
+  required: ['error'],
+  properties: {
+    error: {
+      type: 'object',
+      required: ['message', 'type', 'code'],
+      properties: {
+        message: { type: 'string' },
+        type: { type: 'string' },
+        code: { type: 'string' }
+      }
+    }
+  }
+};
+
+const anthropicErrorSchema: SharedSchema = {
+  $id: 'AnthropicError',
+  type: 'object',
+  description: 'Error envelope used on Anthropic-compatible routes.',
+  required: ['type', 'error'],
+  properties: {
+    type: { type: 'string', enum: ['error'] },
+    error: {
+      type: 'object',
+      required: ['type', 'message'],
+      properties: {
+        type: { type: 'string' },
+        message: { type: 'string' }
+      }
+    }
+  }
+};
+
+const sharedSchemas: SharedSchema[] = [
+  chatMessageSchema,
+  openAiChatCompletionRequestSchema,
+  openAiChatCompletionResponseSchema,
+  openAiModelObjectSchema,
+  openAiModelListSchema,
+  openAiResponseRequestSchema,
+  openAiResponseObjectSchema,
+  openAiImageGenerationRequestSchema,
+  openAiImageEditRequestSchema,
+  openAiImagesResponseSchema,
+  anthropicMessageRequestSchema,
+  anthropicMessageResponseSchema,
+  aiGenerateRequestSchema,
+  aiGenerateResultSchema,
+  modelInfoSchema,
+  providerInfoSchema,
+  credentialInfoSchema,
+  credentialSetRequestSchema,
+  loginResponseSchema,
+  openAiErrorSchema,
+  anthropicErrorSchema
+];
+
+export const TAGS = ['System', 'OpenAI-compatible', 'Anthropic-compatible', 'Unified AI', 'Credentials & OAuth'] as const;
+
+/**
+ * Registers @fastify/swagger and the shared component schemas. Must run before
+ * route definitions inside the same plugin scope (see `buildServer`).
+ */
+export async function registerOpenApi(app: FastifyInstance): Promise<void> {
+  for (const schema of sharedSchemas) {
+    app.addSchema(schema as never);
+  }
+
+  await app.register(swagger, {
+    // Name shared component schemas after their $id instead of the default
+    // def-N keys, so the served document (and the decoration pass below) can
+    // reference schemas by name.
+    refResolver: {
+      buildLocalReference: (json: { $id?: string }, _baseUri: unknown, _fragment: unknown, i: number): string =>
+        json.$id ?? `def-${i}`
+    },
+    openapi: {
+      info: {
+        title: 'miaw-token gateway API',
+        version: MIW_AI_VERSION,
+        description:
+          'Local-first AI endpoint aggregator.\n\n' +
+          'Pick any surface: the unified `/v1/ai` endpoints, or the drop-in OpenAI- and ' +
+          'Anthropic-compatible routes for existing clients. A machine-readable self-description ' +
+          'is also available at `GET /v1/ai/schema`.\n\n' +
+          '**Auth:** most endpoints require a gateway key via `Authorization: Bearer <key>` or the ' +
+          '`x-api-key` header. With no `AGGREGATOR_API_KEYS` configured the gateway allows all requests.\n\n' +
+          '**Library reference:** the `@miaw-token/ai` TypeScript API reference (`MiawAI`) is served at ' +
+          '[/docs/ai](/docs/ai) — generate it first with `npm run docs:ai` if it is missing.'
+      },
+      tags: [
+        { name: 'System', description: 'Health and infrastructure endpoints.' },
+        { name: 'OpenAI-compatible', description: 'Drop-in OpenAI API routes for existing clients.' },
+        { name: 'Anthropic-compatible', description: 'Drop-in Anthropic Messages API routes for existing clients.' },
+        { name: 'Unified AI', description: 'Provider-agnostic surface of the @miaw-token/ai library.' },
+        {
+          name: 'Credentials & OAuth',
+          description: 'Runtime credential management and OAuth browser sign-in flows.'
+        }
+      ],
+      components: {
+        securitySchemes: {
+          GatewayBearerAuth: {
+            type: 'http',
+            scheme: 'bearer',
+            description: 'Gateway key sent as "Authorization: Bearer <gateway-key>".'
+          },
+          GatewayApiKeyAuth: {
+            type: 'apiKey',
+            in: 'header',
+            name: 'x-api-key',
+            description: 'Gateway key sent as the "x-api-key" header.'
+          }
+        }
+      }
+    }
+  });
+}
+
+type SpecObject = Record<string, unknown>;
+type Operation = SpecObject;
+
+function ref(name: string): SpecObject {
+  return { $ref: `#/components/schemas/${name}` };
+}
+
+function jsonResponse(schemaName: string, description: string): SpecObject {
+  return {
+    description,
+    content: { 'application/json': { schema: ref(schemaName) } }
+  };
+}
+
+function sseResponse(example: string, description: string): SpecObject {
+  return {
+    description,
+    content: {
+      'text/event-stream': {
+        schema: { type: 'string' },
+        example
+      }
+    }
+  };
+}
+
+function dualResponse(schemaName: string, sseExample: string, description: string, sseDescription: string): SpecObject {
+  return {
+    description,
+    content: {
+      'application/json': { schema: ref(schemaName) },
+      'text/event-stream': {
+        schema: { type: 'string' },
+        example: sseExample
+      }
+    },
+    ...(sseDescription ? { 'x-sse-description': sseDescription } : {})
+  };
+}
+
+const openAiSseExample =
+  'data: {"id":"chatcmpl-123","object":"chat.completion.chunk","created":1757 …,"model":"openai/gpt-5.5","choices":[{"index":0,"delta":{"role":"assistant"},"finish_reason":null}]}\n\n' +
+  'data: {"id":"chatcmpl-123","object":"chat.completion.chunk","created":1757 …,"model":"openai/gpt-5.5","choices":[{"index":0,"delta":{"content":"Hello"},"finish_reason":null}]}\n\n' +
+  'data: [DONE]\n\n';
+
+const anthropicSseExample =
+  'event: message_start\ndata: {"type":"message_start","message":{…}}\n\n' +
+  'event: content_block_delta\ndata: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Hello"}}\n\n' +
+  'event: message_stop\ndata: {"type":"message_stop"}\n\n';
+
+const unifiedSseExample =
+  'data: {"type":"delta","text":"Hel"}\n\n' +
+  'data: {"type":"delta","text":"lo!"}\n\n' +
+  'data: {"type":"done"}\n\n' +
+  'data: [DONE]\n\n';
+
+/**
+ * Documentation-only constraints merged into request component schemas after
+ * generation. The runtime schemas stay permissive so the aggregator keeps
+ * producing its own error envelopes (see the module docstring).
+ */
+const componentDecorations: Record<string, SpecObject> = {
+  ChatMessage: {
+    properties: { role: { enum: ['system', 'user', 'assistant', 'tool'] } }
+  },
+  OpenAIChatCompletionRequest: {
+    required: ['model', 'messages']
+  },
+  OpenAIResponseRequest: {
+    required: ['model', 'input']
+  },
+  OpenAIImageGenerationRequest: {
+    required: ['prompt'],
+    properties: { response_format: { enum: ['url', 'b64_json'] } }
+  },
+  OpenAIImageEditRequest: {
+    required: ['prompt', 'image'],
+    properties: { response_format: { enum: ['url', 'b64_json'] } }
+  },
+  AnthropicMessageRequest: {
+    required: ['model', 'max_tokens', 'messages'],
+    properties: {
+      messages: { items: { properties: { role: { enum: ['user', 'assistant'] } } } }
+    }
+  },
+  AiGenerateRequest: {
+    required: ['model'],
+    oneOf: [{ required: ['prompt'] }, { required: ['messages'] }]
+  },
+  CredentialSetRequest: {
+    required: ['type', 'value'],
+    properties: {
+      type: { enum: ['api-key', 'oauth'] },
+      value: { minLength: 1 }
+    }
+  }
+};
+
+interface OperationDoc {
+  security?: SpecObject[];
+  responses?: Record<string, SpecObject>;
+  requestExample?: SpecObject;
+}
+
+const PUBLIC_OPERATIONS = new Set(['GET /healthz', 'GET /v1/ai/auth/callback']);
+
+const generationErrors = (anthropic: boolean): Record<string, SpecObject> => ({
+  ...(anthropic
+    ? {
+        401: {
+          description: 'Missing or invalid gateway API key.',
+          content: { 'application/json': { schema: ref('AnthropicError') } }
+        }
+      }
+    : {
+        401: {
+          description: 'Missing or invalid gateway API key.',
+          content: { 'application/json': { schema: ref('OpenAIError') } }
+        }
+      }),
+  ...(anthropic
+    ? {}
+    : {
+        400: {
+          description: 'Invalid request body.',
+          content: { 'application/json': { schema: ref('OpenAIError') } }
+        }
+      }),
+  ...(anthropic
+    ? {}
+    : {
+        404: {
+          description: 'Model not found.',
+          content: { 'application/json': { schema: ref('OpenAIError') } }
+        },
+        503: {
+          description: 'Provider unavailable.',
+          content: { 'application/json': { schema: ref('OpenAIError') } }
+        }
+      })
+});
+
+const operationDocs: Record<string, OperationDoc> = {
+  'POST /v1/chat/completions': {
+    responses: {
+      200: dualResponse(
+        'OpenAIChatCompletionResponse',
+        openAiSseExample,
+        'Chat completion, or an SSE stream when `stream` is true.',
+        'Stream of chat.completion.chunk events terminated by `data: [DONE]`.'
+      ),
+      ...generationErrors(false)
+    },
+    requestExample: {
+      model: 'coding-fast',
+      messages: [{ role: 'user', content: 'Say hello in one sentence.' }]
+    }
+  },
+  'POST /v1/responses': {
+    responses: {
+      200: jsonResponse('OpenAIResponseObject', 'Response object.'),
+      ...generationErrors(false)
+    },
+    requestExample: {
+      model: 'openai/gpt-5.5',
+      input: 'Say hello in one sentence.'
+    }
+  },
+  'POST /v1/images/generations': {
+    responses: {
+      200: jsonResponse('OpenAIImagesResponse', 'Generated images.'),
+      400: {
+        description: 'Invalid request body.',
+        content: { 'application/json': { schema: ref('OpenAIError') } }
+      },
+      401: {
+        description: 'Missing or invalid gateway API key.',
+        content: { 'application/json': { schema: ref('OpenAIError') } }
+      },
+      503: {
+        description: 'Provider unavailable.',
+        content: { 'application/json': { schema: ref('OpenAIError') } }
+      }
+    },
+    requestExample: {
+      model: 'openai/gpt-image-1-mini',
+      prompt: 'A cat astronaut, watercolor style'
+    }
+  },
+  'POST /v1/images/edits': {
+    responses: {
+      200: jsonResponse('OpenAIImagesResponse', 'Edited images.'),
+      400: {
+        description: 'Invalid request body.',
+        content: { 'application/json': { schema: ref('OpenAIError') } }
+      },
+      401: {
+        description: 'Missing or invalid gateway API key.',
+        content: { 'application/json': { schema: ref('OpenAIError') } }
+      },
+      503: {
+        description: 'Provider unavailable.',
+        content: { 'application/json': { schema: ref('OpenAIError') } }
+      }
+    },
+    requestExample: {
+      model: 'openai/gpt-image-1-mini',
+      prompt: 'Remove the background',
+      image: '<base64 image>'
+    }
+  },
+  'POST /v1/messages': {
+    responses: {
+      200: dualResponse(
+        'AnthropicMessageResponse',
+        anthropicSseExample,
+        'Message object, or an SSE stream of named events when `stream` is true.',
+        'Named events: message_start, content_block_start, content_block_delta, content_block_stop, message_delta, message_stop.'
+      ),
+      ...generationErrors(true)
+    },
+    requestExample: {
+      model: 'anthropic/claude-sonnet-4-6',
+      max_tokens: 1024,
+      messages: [{ role: 'user', content: 'Say hello in one sentence.' }]
+    }
+  },
+  'POST /v1/messages/count_tokens': {
+    responses: {
+      501: {
+        description: 'Token counting is not implemented.',
+        content: { 'application/json': { schema: ref('AnthropicError') } }
+      }
+    }
+  },
+  'GET /v1/models': {
+    responses: {
+      401: {
+        description: 'Missing or invalid gateway API key.',
+        content: { 'application/json': { schema: ref('OpenAIError') } }
+      }
+    }
+  },
+  'GET /v1/ai/schema': {
+    responses: {
+      200: {
+        description: 'Self-describing schema document (providers, models, endpoints, JSON Schemas).',
+        content: { 'application/json': { schema: { type: 'object' } } }
+      },
+      401: {
+        description: 'Missing or invalid gateway API key.',
+        content: { 'application/json': { schema: ref('OpenAIError') } }
+      }
+    }
+  },
+  'GET /v1/ai/providers': {
+    responses: {
+      401: {
+        description: 'Missing or invalid gateway API key.',
+        content: { 'application/json': { schema: ref('OpenAIError') } }
+      }
+    }
+  },
+  'GET /v1/ai/models': {
+    responses: {
+      401: {
+        description: 'Missing or invalid gateway API key.',
+        content: { 'application/json': { schema: ref('OpenAIError') } }
+      }
+    }
+  },
+  'POST /v1/ai/generate': {
+    responses: {
+      200: dualResponse(
+        'AiGenerateResult',
+        unifiedSseExample,
+        'Generation result, or a unified SSE stream when `stream` is true.',
+        'Stream of {"type":"delta"} events, then {"type":"done"}, then [DONE].'
+      ),
+      ...generationErrors(false)
+    },
+    requestExample: {
+      model: 'coding-fast',
+      prompt: 'Say hello in one sentence.'
+    }
+  },
+  'GET /v1/ai/credentials': {
+    responses: {
+      401: {
+        description: 'Missing or invalid gateway API key.',
+        content: { 'application/json': { schema: ref('OpenAIError') } }
+      }
+    }
+  },
+  'PUT /v1/ai/credentials/{provider}': {
+    responses: {
+      401: {
+        description: 'Missing or invalid gateway API key.',
+        content: { 'application/json': { schema: ref('OpenAIError') } }
+      },
+      400: {
+        description: 'Invalid credential body.',
+        content: { 'application/json': { schema: ref('OpenAIError') } }
+      },
+      404: {
+        description: 'Unknown provider.',
+        content: { 'application/json': { schema: ref('OpenAIError') } }
+      }
+    },
+    requestExample: {
+      type: 'api-key',
+      value: 'sk-…'
+    }
+  },
+  'DELETE /v1/ai/credentials/{provider}': {
+    responses: {
+      204: { description: 'Credential deleted.' },
+      401: {
+        description: 'Missing or invalid gateway API key.',
+        content: { 'application/json': { schema: ref('OpenAIError') } }
+      },
+      404: {
+        description: 'Unknown provider.',
+        content: { 'application/json': { schema: ref('OpenAIError') } }
+      }
+    }
+  },
+  'POST /v1/ai/providers/{provider}/login': {
+    responses: {
+      401: {
+        description: 'Missing or invalid gateway API key.',
+        content: { 'application/json': { schema: ref('OpenAIError') } }
+      },
+      404: {
+        description: 'Unknown provider.',
+        content: { 'application/json': { schema: ref('OpenAIError') } }
+      }
+    }
+  },
+  'GET /v1/ai/auth/callback': {
+    responses: {
+      200: {
+        description: 'Plain-text confirmation page.',
+        content: { 'text/plain': { schema: { type: 'string' } } }
+      },
+      400: {
+        description: 'Sign-in failed.',
+        content: { 'text/plain': { schema: { type: 'string' } } }
+      }
+    }
+  }
+};
+
+function mergeDecoration(target: SpecObject, decoration: SpecObject): void {
+  for (const [key, value] of Object.entries(decoration)) {
+    const existing = target[key];
+    if (
+      existing &&
+      typeof existing === 'object' &&
+      !Array.isArray(existing) &&
+      value &&
+      typeof value === 'object' &&
+      !Array.isArray(value)
+    ) {
+      mergeDecoration(existing as SpecObject, value as SpecObject);
+    } else {
+      target[key] = value;
+    }
+  }
+}
+
+/**
+ * Enriches the generated OpenAPI document with documentation-only facts:
+ * required request fields, per-operation security, streaming/error responses,
+ * and request examples. Returns a new object; the generated spec is not mutated.
+ */
+export function decorateOpenApiSpec(spec: SpecObject): SpecObject {
+  const decorated = structuredClone(spec);
+  const components = decorated.components as SpecObject | undefined;
+  const schemas = components?.schemas as Record<string, SpecObject> | undefined;
+
+  if (schemas) {
+    for (const [name, decoration] of Object.entries(componentDecorations)) {
+      const schema = schemas[name];
+      if (schema) {
+        mergeDecoration(schema, decoration);
+      }
+    }
+  }
+
+  const paths = decorated.paths as Record<string, Record<string, Operation>> | undefined;
+  if (paths) {
+    delete paths['/openapi.json'];
+    delete paths['/docs'];
+
+    for (const [path, pathItem] of Object.entries(paths)) {
+      for (const [method, operation] of Object.entries(pathItem)) {
+        if (!['get', 'post', 'put', 'delete', 'patch'].includes(method)) {
+          continue;
+        }
+
+        const key = `${method.toUpperCase()} ${path}`;
+        const doc = operationDocs[key];
+
+        operation.security = PUBLIC_OPERATIONS.has(key)
+          ? []
+          : [{ GatewayBearerAuth: [] }, { GatewayApiKeyAuth: [] }];
+
+        if (doc?.responses) {
+          const responses = (operation.responses ?? {}) as Record<string, SpecObject>;
+          for (const [status, response] of Object.entries(doc.responses)) {
+            responses[status] = response;
+          }
+          operation.responses = responses;
+        }
+
+        if (doc?.requestExample) {
+          const requestBody = operation.requestBody as SpecObject | undefined;
+          const content = requestBody?.content as Record<string, SpecObject> | undefined;
+          const json = content?.['application/json'] as SpecObject | undefined;
+          if (json) {
+            json.example = doc.requestExample;
+          }
+        }
+      }
+    }
+  }
+
+  return decorated;
+}
+
+const decoratedSpecCache = new WeakMap<FastifyInstance, SpecObject>();
+
+/**
+ * Builds (and memoizes) the decorated OpenAPI document for an instance that
+ * has @fastify/swagger registered.
+ */
+export function getDecoratedSpec(app: FastifyInstance): SpecObject {
+  const cached = decoratedSpecCache.get(app);
+  if (cached) {
+    return cached;
+  }
+
+  const spec = decorateOpenApiSpec(app.swagger() as SpecObject);
+  decoratedSpecCache.set(app, spec);
+  return spec;
+}
+
+/**
+ * Serves the runnable Scalar API reference at `/docs` and the TypeDoc
+ * reference of the @miaw-token/ai library at `/docs/ai`. The Scalar page loads
+ * the OpenAPI document from `/openapi.json`, so try-it-out requests run
+ * against this gateway instance; the auth sidebar persists a gateway key once
+ * entered.
+ */
+export async function registerApiReference(app: FastifyInstance): Promise<void> {
+  await app.register(apiReference, {
+    routePrefix: '/docs',
+    configuration: {
+      spec: { url: '/openapi.json' },
+      hideClientButton: true
+    }
+  });
+
+  if (libraryDocsDir) {
+    await app.register(fastifyStatic, {
+      root: libraryDocsDir,
+      prefix: '/docs/ai/',
+      decorateReply: false
+    });
+  }
+
+  app.get('/docs/ai', { schema: { hide: true } }, async (_request, reply) => {
+    if (!libraryDocsDir) {
+      return reply.type('text/html; charset=utf-8').send(libraryDocsMissingPage);
+    }
+    return reply.redirect('/docs/ai/');
+  });
+}
+
+// TypeDoc output is generated on demand (`npm run docs:ai`) into
+// <repo-root>/docs/api/ai; the server package sits at <repo-root>/packages/server.
+const typedocOutputDir = fileURLToPath(new URL('../../../docs/api/ai', import.meta.url));
+const libraryDocsDir: string | null = existsSync(typedocOutputDir) ? typedocOutputDir : null;
+
+const libraryDocsMissingPage = `<!doctype html>
+<html>
+  <head>
+    <title>miaw-token &mdash; library reference not generated</title>
+    <style>
+      body { font-family: ui-sans-serif, system-ui, sans-serif; max-width: 40rem; margin: 4rem auto; padding: 0 1.5rem; color: #1a1a1a; }
+      code { background: #f3f4f6; padding: 0.15rem 0.4rem; border-radius: 0.25rem; }
+    </style>
+  </head>
+  <body>
+    <h1>Library reference not generated yet</h1>
+    <p>
+      The <code>@miaw-token/ai</code> TypeScript API reference is generated with
+      TypeDoc and is not committed to the repository.
+    </p>
+    <p>Generate it from the repository root, then reload this page:</p>
+    <pre><code>npm run docs:ai</code></pre>
+  </body>
+</html>
+`;
