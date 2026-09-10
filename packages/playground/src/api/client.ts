@@ -11,7 +11,11 @@ export interface BrowserLoginStartResult {
   status: 'started' | 'already-running';
 }
 
-/** Error carrying the gateway's HTTP status with its message already extracted. */
+/**
+ * Error carrying the gateway's HTTP status with its message already extracted.
+ * A 401 here may be a provider-side auth failure (e.g. missing Z.AI key) —
+ * only `invalid_api_key` means the gateway key itself is missing/invalid.
+ */
 export class GatewayError extends Error {
   constructor(
     readonly status: number,
@@ -105,7 +109,13 @@ export class GatewayClient {
     });
 
     if (response.status === 401) {
-      throw new GatewayUnauthorizedError();
+      const details = await extractErrorDetails(response);
+      // The gateway's own auth failures carry invalid_api_key; provider
+      // credential problems also answer 401 with their own actionable message.
+      if (details.code === 'invalid_api_key') {
+        throw new GatewayUnauthorizedError();
+      }
+      throw new GatewayError(401, details.message);
     }
     if (!response.ok) {
       throw new GatewayError(response.status, await extractErrorMessage(response));
@@ -117,15 +127,27 @@ export class GatewayClient {
   }
 }
 
-async function extractErrorMessage(response: Response): Promise<string> {
+async function extractErrorDetails(response: Response): Promise<{ message: string; code?: string }> {
   try {
-    const body = (await response.json()) as { error?: { message?: string }; message?: string };
+    const body = (await response.json()) as {
+      error?: { message?: string; code?: string };
+      message?: string;
+      code?: string;
+    };
     const message = body?.error?.message ?? body?.message;
-    if (typeof message === 'string' && message.length > 0) {
-      return message;
-    }
+    return {
+      message:
+        typeof message === 'string' && message.length > 0
+          ? message
+          : `Request failed with HTTP ${response.status}.`,
+      code: body?.error?.code ?? body?.code
+    };
   } catch {
     // Not a JSON error envelope.
+    return { message: `Request failed with HTTP ${response.status}.` };
   }
-  return `Request failed with HTTP ${response.status}.`;
+}
+
+async function extractErrorMessage(response: Response): Promise<string> {
+  return (await extractErrorDetails(response)).message;
 }
