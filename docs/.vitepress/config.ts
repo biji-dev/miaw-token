@@ -21,6 +21,7 @@ export default defineConfig({
     'CLAUDE-OAUTH-GUIDE.md': 'claude-oauth.md',
     'CODEX-SUBSCRIPTION-GUIDE.md': 'codex-subscription.md',
     'OPENAI-CHATGPT-SUBSCRIPTION-GUIDE.md': 'openai-chatgpt-subscription.md',
+    'PLAYGROUND-GUIDE.md': 'playground.md',
     'ZAI-SUBSCRIPTION-GUIDE.md': 'zai-subscription.md',
     'ZAI-WEB-GUIDE.md': 'zai-web.md'
   },
@@ -34,6 +35,7 @@ export default defineConfig({
 
     nav: [
       { text: 'Guides', link: '/' },
+      { text: 'Playground', link: 'http://127.0.0.1:3000/playground' },
       { text: 'API Reference', link: 'http://127.0.0.1:3000/docs/api' },
       { text: 'Library Reference', link: 'http://127.0.0.1:3000/docs/lib/' },
       {
@@ -59,6 +61,7 @@ export default defineConfig({
         items: [
           { text: 'Setup & Testing', link: '/setup-and-testing' },
           { text: 'Keys & Tokens', link: '/keys-and-tokens' },
+          { text: 'Playground', link: '/playground' },
           { text: 'Third-Party Clients', link: '/clients' }
         ]
       },

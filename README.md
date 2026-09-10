@@ -11,6 +11,7 @@ The MVP focuses on official provider API keys, direct local ChatGPT subscription
 - `@miaw-token/server`: Fastify HTTP gateway exposing `/v1` compatibility endpoints and the unified `/v1/ai` API.
 - `@miaw-token/client`: embeddable Node.js client around the same core aggregator.
 - `@miaw-token/cli`: interactive `npm run setup` / `setup:status` helper for gateway and provider credentials.
+- `@miaw-token/playground` (private): model comparison chat UI served by the gateway at `/playground`.
 
 ## Quick Start
 
@@ -34,6 +35,7 @@ For the full setup and manual testing walkthrough, see [docs/setup-and-testing.m
 
 With the gateway running (`npm run dev`):
 
+- **Model comparison playground:** `http://127.0.0.1:3000/playground` — one prompt broadcast to every selected model in parallel, with per-model responses, timing, and token metrics, plus a Connect panel that triggers OAuth sign-ins (Claude, ChatGPT) and key forms (OpenAI, Z.AI). Build it with `npm run playground:build` (output is not committed); `npm run playground:dev` gives a hot-reload dev server. See [docs/PLAYGROUND-GUIDE.md](docs/PLAYGROUND-GUIDE.md).
 - **Developer guides:** `http://127.0.0.1:3000/docs` — the VitePress site built from `docs/`: what miaw-token is, setup, configuration, architecture, and client guides. Generate it with `npm run docs:site` (output is not committed); use `npm run docs:site:dev` for a live preview while writing.
 - **Runnable API reference:** `http://127.0.0.1:3000/docs/api` — [Scalar](https://github.com/scalar/scalar): browse every REST endpoint and execute real requests from the built-in API client (paste a gateway key from `AGGREGATOR_API_KEYS` into the auth sidebar once).
 - **OpenAPI document:** `http://127.0.0.1:3000/openapi.json` — generated live from the Fastify route schemas, so it always matches the running server.
@@ -44,6 +46,7 @@ The unified `/v1/ai` surface is additionally self-describing at `GET /v1/ai/sche
 ## Implemented Capabilities
 
 - Unified AI API: `GET /v1/ai/schema`, `GET /v1/ai/providers`, `GET /v1/ai/models`, `POST /v1/ai/generate` (with SSE streaming), a masked credentials API, and OAuth login endpoints — all mirrored by the `@miaw-token/ai` library. See [docs/AI-API.md](docs/AI-API.md).
+- Model comparison playground at `/playground`: parallel multi-model chat with per-model timing and token metrics, no login, and in-browser credential connect flows. See [docs/PLAYGROUND-GUIDE.md](docs/PLAYGROUND-GUIDE.md).
 - OpenAI-compatible `GET /v1/models`, `POST /v1/chat/completions`, `POST /v1/responses`, `POST /v1/images/generations`, and `POST /v1/images/edits`.
 - Anthropic-compatible `POST /v1/messages`.
 - Local gateway API-key auth, plus a pluggable JWT authenticator built on `jose`.
