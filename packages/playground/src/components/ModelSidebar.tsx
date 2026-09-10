@@ -1,4 +1,5 @@
 import type { ModelInfo, ProviderInfo } from '@miaw-token/ai';
+import { providerEnableVar } from '../ui/providers';
 
 export interface ModelSidebarProps {
   providers: ProviderInfo[];
@@ -17,27 +18,15 @@ function statusDotClass(provider: ProviderInfo): string {
 
 function statusHint(provider: ProviderInfo): string {
   if (!provider.enabled) {
-    const enableVarName = enableVar(provider);
+    const enableVarName = providerEnableVar(provider.id);
     return enableVarName
-      ? `Disabled — set ${enableVarName}=true to enable`
+      ? `Disabled in .env (${enableVarName}=false) — set it to true and restart the gateway`
       : 'Disabled by the gateway configuration';
   }
   if (!provider.credentialConfigured) {
     return 'Enabled — no credential configured yet';
   }
   return 'Ready';
-}
-
-function enableVar(provider: ProviderInfo): string {
-  return provider.id === 'codex'
-    ? 'ENABLE_CODEX_PROVIDER'
-    : provider.id === 'openai-subscription'
-      ? 'ENABLE_OPENAI_SUBSCRIPTION_PROVIDER'
-      : provider.id === 'zai-subscription'
-        ? 'ENABLE_ZAI_SUBSCRIPTION_PROVIDER'
-        : provider.id === 'zai-web'
-          ? 'ENABLE_ZAI_WEB_PROVIDER'
-          : '';
 }
 
 function modelRow(model: ModelInfo, provider: ProviderInfo, checked: boolean, onToggle: () => void) {

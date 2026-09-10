@@ -34,3 +34,19 @@ export function providerDisplayName(provider: ProviderId | string): string {
       return provider;
   }
 }
+
+/** The .env flag that opts a provider out (providers are enabled by default). */
+export function providerEnableVar(provider: ProviderId | string): string {
+  switch (provider) {
+    case 'codex':
+      return 'ENABLE_CODEX_PROVIDER';
+    case 'openai-subscription':
+      return 'ENABLE_OPENAI_SUBSCRIPTION_PROVIDER';
+    case 'zai-subscription':
+      return 'ENABLE_ZAI_SUBSCRIPTION_PROVIDER';
+    case 'zai-web':
+      return 'ENABLE_ZAI_WEB_PROVIDER';
+    default:
+      return '';
+  }
+}

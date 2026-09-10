@@ -40,9 +40,9 @@ The **Connect providers** button (top right, with a badge counting enabled provi
 
 | Provider | In the panel | Detail guide |
 | --- | --- | --- |
-| **Claude / Anthropic** | **Sign in with Anthropic** — starts the gateway's OAuth (PKCE) browser flow; tokens land in `~/.miaw-token/claude-oauth.json` and refresh automatically | [CLAUDE-OAUTH-GUIDE.md](CLAUDE-OAUTH-GUIDE.md) |
+| **Claude / Anthropic** | **Sign in with Anthropic** — the gateway opens a sign-in tab with the OAuth client's registered localhost callback (`POST /v1/ai/providers/:id/browser-login`); tokens land in `~/.miaw-token/claude-oauth.json` and refresh automatically | [CLAUDE-OAUTH-GUIDE.md](CLAUDE-OAUTH-GUIDE.md) |
 | **ChatGPT subscription** | **Sign in with ChatGPT** — same mechanism against `auth.openai.com`, stored in `~/.miaw-token/openai-subscription.json` | [OPENAI-CHATGPT-SUBSCRIPTION-GUIDE.md](OPENAI-CHATGPT-SUBSCRIPTION-GUIDE.md) |
-| **Z.AI GLM Coding Plan** | Paste the key from [z.ai/manage-apikey/apikey-list](https://z.ai/manage-apikey/apikey-list) into the key form (requires `ENABLE_ZAI_SUBSCRIPTION_PROVIDER=true`) | [ZAI-SUBSCRIPTION-GUIDE.md](ZAI-SUBSCRIPTION-GUIDE.md) |
+| **Z.AI GLM Coding Plan** | Paste the key from [z.ai/manage-apikey/apikey-list](https://z.ai/manage-apikey/apikey-list) into the key form — takes effect immediately, no restart needed | [ZAI-SUBSCRIPTION-GUIDE.md](ZAI-SUBSCRIPTION-GUIDE.md) |
 | **OpenAI API** | Paste a [platform.openai.com](https://platform.openai.com/api-keys) key into the key form | [keys-and-tokens.md](keys-and-tokens.md) |
 | **Codex CLI** | No token to paste — run `codex login` in a terminal; the gateway reuses the CLI's own credentials | [CODEX-SUBSCRIPTION-GUIDE.md](CODEX-SUBSCRIPTION-GUIDE.md) |
 | **Z.AI web chat** | Needs the local GLM-Free-API sidecar plus your chat.z.ai session — `npm run setup zai-web` sets both up | [ZAI-WEB-GUIDE.md](ZAI-WEB-GUIDE.md) |
@@ -54,7 +54,7 @@ For the full credential map — including the setup CLI, which covers the same g
 ## Under the hood
 
 - `packages/playground` — a private `@miaw-token/playground` workspace: React 19 + Vite + Tailwind, built to static files and served by the gateway at `/playground` (same arrangement as the VitePress docs at `/docs`).
-- The UI talks to the existing unified API only: `GET /v1/ai/providers` and `GET /v1/ai/credentials` for status, `POST /v1/ai/generate` for runs, `POST /v1/ai/providers/:provider/login` for OAuth triggers, `PUT/DELETE /v1/ai/credentials/:provider` for keys.
+- The UI talks to the existing unified API only: `GET /v1/ai/providers` and `GET /v1/ai/credentials` for status, `POST /v1/ai/generate` for runs, `POST /v1/ai/providers/:provider/browser-login` for OAuth triggers, `PUT/DELETE /v1/ai/credentials/:provider` for keys.
 - Client-measured timing wraps each generate call; retry re-sends the same per-model thread.
 
 Next: [setup-and-testing.md](setup-and-testing.md) for the CLI-driven setup walkthrough, or [AI-API.md](AI-API.md) for the unified API the playground is built on.

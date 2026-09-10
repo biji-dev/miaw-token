@@ -7,9 +7,8 @@ import type {
   ProviderInfo
 } from '@miaw-token/ai';
 
-export interface LoginStartResult {
-  loginUrl: string;
-  redirectUri: string;
+export interface BrowserLoginStartResult {
+  status: 'started' | 'already-running';
 }
 
 /** Error carrying the gateway's HTTP status with its message already extracted. */
@@ -77,9 +76,17 @@ export class GatewayClient {
     return this.request<void>('DELETE', `/v1/ai/credentials/${provider}`);
   }
 
-  /** Starts a browser OAuth sign-in; open the returned loginUrl in a new tab. */
-  startLogin(provider: ProviderId): Promise<LoginStartResult> {
-    return this.request<LoginStartResult>('POST', `/v1/ai/providers/${provider}/login`, {});
+  /**
+   * Runs the full browser OAuth sign-in server-side (registered localhost
+   * redirect; the gateway opens the browser tab). Poll listCredentials() to
+   * detect completion.
+   */
+  startBrowserLogin(provider: ProviderId): Promise<BrowserLoginStartResult> {
+    return this.request<BrowserLoginStartResult>(
+      'POST',
+      `/v1/ai/providers/${provider}/browser-login`,
+      {}
+    );
   }
 
   private async request<T>(method: string, path: string, body?: unknown): Promise<T> {

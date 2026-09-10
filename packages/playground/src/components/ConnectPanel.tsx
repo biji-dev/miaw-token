@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { CredentialInfo, ProviderId, ProviderInfo } from '@miaw-token/ai';
 import { GatewayClient } from '../api/client';
-import { providerBadgeClass } from '../ui/providers';
+import { providerBadgeClass, providerEnableVar } from '../ui/providers';
 
 export interface ConnectPanelProps {
   client: GatewayClient;
@@ -39,13 +39,12 @@ export function ConnectPanel({ client, providers, credentials, onClose, onRefres
     setBusyProvider(provider.id);
     setError(undefined);
     try {
-      const { loginUrl } = await client.startLogin(provider.id);
-      window.open(loginUrl, '_blank', 'noopener');
+      // The gateway opens the sign-in tab itself, with the OAuth client's
+      // registered localhost redirect; poll until credentials appear.
+      await client.startBrowserLogin(provider.id);
 
-      // The sign-in completes at /v1/ai/auth/callback in the opened tab; poll
-      // the credential status until it appears (or the user gives up).
-      window.clearInterval(pollRef.current);
       let attempts = 0;
+      window.clearInterval(pollRef.current);
       pollRef.current = window.setInterval(async () => {
         attempts += 1;
         try {
@@ -201,21 +200,29 @@ function ProviderCard({
 
       {!provider.enabled && provider.id !== 'openai' && provider.id !== 'anthropic' && (
         <p className="mt-2 rounded-md bg-zinc-800/60 px-2.5 py-1.5 text-[11px] text-zinc-400">
-          Enable it with its flag in <code className="font-mono">.env</code>
-          {provider.models.length === 0 ? ' (e.g. ENABLE_ZAI_SUBSCRIPTION_PROVIDER=true), then restart the gateway.' : '.'}
+          Disabled in <code className="font-mono">.env</code> ({providerEnableVar(provider.id)}=false). Set it
+          to <code className="font-mono">true</code> (or remove the line) and restart the gateway.
         </p>
       )}
 
       <div className="mt-3 space-y-2">
         {supportsOAuth && (
-          <button
-            type="button"
-            onClick={onStartOAuth}
-            disabled={busy}
-            className="w-full rounded-lg border border-zinc-600 bg-zinc-800/70 px-3 py-1.5 text-xs font-semibold text-zinc-100 transition hover:border-zinc-400 disabled:cursor-wait disabled:opacity-50"
-          >
-            {busy ? 'Waiting for sign-in…' : `Sign in with ${provider.displayName} ↗`}
-          </button>
+          <div className="space-y-1.5">
+            <button
+              type="button"
+              onClick={onStartOAuth}
+              disabled={busy}
+              className="w-full rounded-lg border border-zinc-600 bg-zinc-800/70 px-3 py-1.5 text-xs font-semibold text-zinc-100 transition hover:border-zinc-400 disabled:cursor-wait disabled:opacity-50"
+            >
+              {busy ? 'Waiting for sign-in…' : `Sign in with ${provider.displayName} ↗`}
+            </button>
+            {busy && (
+              <p className="text-[10px] leading-relaxed text-zinc-500">
+                A sign-in tab opened in your browser. Complete it there — this page refreshes the
+                status automatically.
+              </p>
+            )}
+          </div>
         )}
 
         {supportsApiKey && (
@@ -230,7 +237,9 @@ function ProviderCard({
             className="flex gap-2"
           >
             <input
-              type="password"
+              type="text"
+              autoComplete="off"
+              spellCheck={false}
               value={keyValue}
               onChange={(event) => setKeyValue(event.target.value)}
               placeholder={
