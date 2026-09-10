@@ -12,7 +12,7 @@ import {
 import { openUrlInBrowser } from '@miaw-token/ai';
 import type { SetupTarget } from './args.js';
 import { ensureEnvFile, findEnvFile, readEnvFile, updateEnvFile } from './env-file.js';
-import type { Prompts } from './prompts.js';
+import { PromptClosedError, type Prompts } from './prompts.js';
 import type { FlowDeps } from './flows.js';
 import {
   setupChatgpt,
@@ -107,6 +107,9 @@ export async function runSetup(target: SetupTarget, options: WizardOptions): Pro
       try {
         await flow.run(deps);
       } catch (error) {
+        if (error instanceof PromptClosedError) {
+          throw error;
+        }
         log(`Setup failed: ${error instanceof Error ? error.message : String(error)}`);
         log('Continuing with the remaining providers.');
       }

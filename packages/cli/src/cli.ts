@@ -36,9 +36,12 @@ try {
 
     case 'setup': {
       loadEnv();
-      await runSetup(command.target, {
-        prompts: createPrompts({ input: process.stdin, output: process.stdout })
-      });
+      const prompts = createPrompts({ input: process.stdin, output: process.stdout });
+      try {
+        await runSetup(command.target, { prompts });
+      } finally {
+        prompts.close();
+      }
       break;
     }
   }

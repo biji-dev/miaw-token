@@ -87,4 +87,27 @@ describe('prompts', () => {
     await answer(input, 'secret-key');
     await expect(result).resolves.toBe('secret-key');
   });
+
+  it('consumes pre-buffered piped answers line by line (regression)', async () => {
+    const { input, prompts } = createStreams();
+
+    // All answers arrive before any question is asked, like `printf 'y\nhi\n' | cli`.
+    input.write('y\nhi\n');
+
+    const first = prompts.confirm('Proceed?');
+    const second = prompts.text('Name');
+    await expect(first).resolves.toBe(true);
+    await expect(second).resolves.toBe('hi');
+    prompts.close();
+  });
+
+  it('rejects pending prompts when input closes', async () => {
+    const { input, prompts } = createStreams();
+    const pending = prompts.text('Name');
+    await new Promise((resolve) => setImmediate(resolve));
+    input.end();
+
+    await expect(pending).rejects.toThrow('Standard input closed');
+    prompts.close();
+  });
 });
