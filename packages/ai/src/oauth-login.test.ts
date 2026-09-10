@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type {
   ClaudeCodeCredentialPayload,
+  ClaudeCodeCredentialSource,
   OpenAISubscriptionCredentials,
   OpenAISubscriptionCredentialSource
 } from '@miaw-token/core';
@@ -10,7 +11,9 @@ import {
   startOpenAISubscriptionLogin,
   completeOpenAISubscriptionLogin,
   startClaudeLogin,
-  completeClaudeLogin
+  completeClaudeLogin,
+  runClaudeBrowserLogin,
+  runOpenAISubscriptionBrowserLogin
 } from './oauth-login.js';
 
 function fakeIdToken(claims: Record<string, unknown>): string {
@@ -224,5 +227,79 @@ describe('MiawAI login', () => {
     await expect(ai.completeLogin({ error: 'access_denied' })).rejects.toThrow(
       'OAuth sign-in failed: access_denied'
     );
+  });
+});
+
+describe('browser login callback server', () => {
+  // These exercise the real localhost callback servers end-to-end: the
+  // openBrowser hook replays the OAuth redirect as a browser would, hitting
+  // the live server with an HTTP request. Only the token exchange is faked.
+  it('completes the ChatGPT browser login through a live callback server', async () => {
+    const { source, read } = memorySource();
+    const port = 4571;
+
+    await expect(
+      runOpenAISubscriptionBrowserLogin({
+        ports: [port],
+        openBrowser: (url) => {
+          const state = new URL(url).searchParams.get('state');
+          void fetch(`http://localhost:${port}/auth/callback?code=cb-code&state=${state}`);
+        },
+        credentialsSource: source,
+        fetch: fakeTokenFetch()
+      })
+    ).resolves.toMatchObject({ email: 'user@example.com' });
+    expect(read()).toMatchObject({ accessToken: 'access-token-value' });
+  });
+
+  it('completes the Claude browser login through a live callback server', async () => {
+    let stored: ClaudeCodeCredentialPayload | undefined;
+    const claudeCredentialsSource: ClaudeCodeCredentialSource = {
+      read: async () => stored,
+      write: async (payload) => {
+        stored = payload;
+      }
+    };
+    const port = 4573;
+    // Named tokenFetch (not fetch) so the openBrowser hook below still uses
+    // the global fetch to reach the live callback server.
+    const tokenFetch = (async () =>
+      new Response(
+        JSON.stringify({
+          access_token: 'sk-ant-oat01-livecb',
+          refresh_token: 'sk-ant-ort01-livecb',
+          expires_in: 28_800
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      )) as typeof fetch;
+
+    await expect(
+      runClaudeBrowserLogin({
+        ports: [port],
+        openBrowser: (url) => {
+          const state = new URL(url).searchParams.get('state');
+          void fetch(`http://localhost:${port}/auth/callback?code=cb-code&state=${state}`);
+        },
+        claudeCredentialsSource,
+        fetch: tokenFetch
+      })
+    ).resolves.toEqual({});
+    expect(stored).toMatchObject({
+      claudeAiOauth: { accessToken: 'sk-ant-oat01-livecb' }
+    });
+  });
+
+  it('fails the browser login when the OAuth provider reports an error', async () => {
+    const port = 4575;
+
+    await expect(
+      runClaudeBrowserLogin({
+        ports: [port],
+        openBrowser: (url) => {
+          const state = new URL(url).searchParams.get('state');
+          void fetch(`http://localhost:${port}/auth/callback?error=access_denied&state=${state}`);
+        }
+      })
+    ).rejects.toThrow('OAuth sign-in failed: access_denied');
   });
 });

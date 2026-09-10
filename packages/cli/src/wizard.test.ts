@@ -28,7 +28,8 @@ function fakePrompts(): Prompts & {
     confirm: vi.fn(async () => true),
     select: vi.fn(async () => 'skip'),
     text: vi.fn(async () => 'value'),
-    password: vi.fn(async () => 'secret')
+    password: vi.fn(async () => 'secret'),
+    close: vi.fn()
   };
 }
 
