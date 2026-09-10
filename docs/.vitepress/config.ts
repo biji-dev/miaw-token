@@ -58,6 +58,7 @@ export default defineConfig({
         text: 'Getting Started',
         items: [
           { text: 'Setup & Testing', link: '/setup-and-testing' },
+          { text: 'Keys & Tokens', link: '/keys-and-tokens' },
           { text: 'Third-Party Clients', link: '/clients' }
         ]
       },

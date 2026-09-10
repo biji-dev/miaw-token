@@ -13,7 +13,10 @@ export {
   EnvCredentialStore,
   ExperimentalPersonalTokenStore,
   EncryptedSqliteCredentialStore,
+  FileClaudeOAuthCredentialSource,
   FileOpenAISubscriptionCredentialSource,
+  createDefaultClaudeCodeCredentialSource,
+  resolveClaudeOAuthCredentialsPath,
   resolveOpenAISubscriptionCredentialsPath
 } from './credentials.js';
 export type {
@@ -50,6 +53,20 @@ export type {
   OpenAIChatGPTSubscriptionProviderOptions,
   OpenAISubscriptionCredentials
 } from './openai-subscription-provider.js';
+export {
+  CLAUDE_OAUTH_AUTHORIZE_URL,
+  CLAUDE_OAUTH_CLIENT_ID,
+  CLAUDE_OAUTH_SCOPE,
+  CLAUDE_OAUTH_TOKEN_URL,
+  claudeOAuthTokenResponseToCredentials,
+  createClaudeOAuthLoginUrl,
+  exchangeClaudeOAuthCode
+} from './claude-oauth.js';
+export type {
+  ClaudeOAuthTokenResponse,
+  CreateClaudeOAuthLoginUrlOptions,
+  ExchangeClaudeOAuthCodeOptions
+} from './claude-oauth.js';
 export {
   ZaiSubscriptionProvider,
   ZAI_SUBSCRIPTION_ANTHROPIC_BASE_URL,

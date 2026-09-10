@@ -1,0 +1,20 @@
+{
+  "name": "@miaw-token/cli",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "miaw-token": "./dist/cli.js"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "dev": "npm --workspace @miaw-token/core run build && npm --workspace @miaw-token/ai run build && tsx src/cli.ts",
+    "start": "node dist/cli.js",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@miaw-token/ai": "file:../ai",
+    "@miaw-token/core": "file:../core",
+    "dotenv": "^17.4.2"
+  }
+}

@@ -749,18 +749,20 @@ describe('Aggregator', () => {
   });
 
   it('loads provider credentials from environment variables', async () => {
+    const emptySource = {
+      async read() {
+        return undefined;
+      },
+      async write() {}
+    };
     const store = new EnvCredentialStore(
       {
         OPENAI_API_KEY: 'sk-openai',
         ANTHROPIC_API_KEY: 'sk-anthropic'
       },
       {
-        claudeCodeCredentialSource: {
-          async read() {
-            return undefined;
-          },
-          async write() {}
-        }
+        claudeCodeCredentialSource: emptySource,
+        claudeOAuthCredentialSource: emptySource
       }
     );
 

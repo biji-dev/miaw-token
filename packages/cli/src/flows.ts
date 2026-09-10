@@ -1,0 +1,320 @@
+import { join } from 'node:path';
+import {
+  resolveClaudeOAuthCredentialsPath,
+  resolveOpenAISubscriptionCredentialsPath,
+  ZAI_WEB_DEFAULT_BASE_URL,
+  type ClaudeCodeCredentialSource,
+  type OpenAISubscriptionCredentialSource
+} from '@miaw-token/core';
+import { runClaudeBrowserLogin, runOpenAISubscriptionBrowserLogin } from '@miaw-token/ai';
+import { readEnvFile, updateEnvFile } from './env-file.js';
+import type { Prompts } from './prompts.js';
+import { checkAnthropic } from './status.js';
+import { probeSidecar } from './tools.js';
+
+export const ZAI_SUBSCRIBE_URL = 'https://z.ai/subscribe';
+export const ZAI_API_KEYS_URL = 'https://z.ai/manage-apikey/apikey-list';
+export const ZAI_QUICK_START_URL = 'https://docs.z.ai/devpack/quick-start';
+export const GLM_FREE_API_URL = 'https://github.com/izaart95-jpg/GLM-Free-API';
+
+export interface FlowDeps {
+  prompts: Prompts;
+  /** Path of the .env file the flows read from and write to. */
+  envFilePath: string;
+  log: (line: string) => void;
+  openBrowser: (url: string) => void;
+  fetch?: typeof fetch;
+  now?: () => number;
+  claudeCodeSource: ClaudeCodeCredentialSource;
+  claudeOAuthSource: ClaudeCodeCredentialSource;
+  openAISubscriptionSource: OpenAISubscriptionCredentialSource;
+  runCommand: (command: string, args: string[]) => Promise<number>;
+  detect: (command: string) => Promise<boolean>;
+  /** Absolute path of scripts/extract-zai-web-token.py, when this checkout has it. */
+  extractorScriptPath?: string;
+}
+
+/** Reads the env file merged with process env (shell vars win, like dotenv). */
+async function readMergedEnv(deps: FlowDeps): Promise<Record<string, string>> {
+  const fromFile = await readEnvFile(deps.envFilePath);
+  const shell: Record<string, string> = {};
+  for (const [key, value] of Object.entries(process.env)) {
+    if (value !== undefined) {
+      shell[key] = value;
+    }
+  }
+  return { ...fromFile, ...shell };
+}
+
+function describeAnthropicStatus(masked?: string, expiresAt?: number): string {
+  const parts = [masked];
+  if (expiresAt !== undefined) {
+    parts.push(
+      Date.now() >= expiresAt ? 'token expired' : `expires ${new Date(expiresAt).toISOString().slice(0, 10)}`
+    );
+  }
+  return parts.filter(Boolean).join(', ');
+}
+
+export async function setupClaude(deps: FlowDeps): Promise<void> {
+  const env = await readMergedEnv(deps);
+  const status = await checkAnthropic({
+    env,
+    claudeCodeSource: deps.claudeCodeSource,
+    claudeOAuthSource: deps.claudeOAuthSource
+  });
+
+  if (status.configured) {
+    deps.log(`Claude is already configured via ${status.source} (${describeAnthropicStatus(status.masked, status.expiresAt)}).`);
+    if (!(await deps.prompts.confirm('Set up Claude again anyway?', { default: false }))) {
+      return;
+    }
+  } else {
+    deps.log('Claude is not configured yet. miaw-token prefers an OAuth session over an API key.');
+  }
+
+  const action = await deps.prompts.select('How do you want to sign in to Claude?', [
+    {
+      value: 'browser',
+      label: 'Browser sign-in (recommended)',
+      hint: 'Anthropic OAuth; tokens refresh automatically and are stored in ~/.miaw-token/claude-oauth.json'
+    },
+    {
+      value: 'claude-code',
+      label: 'Reuse a Claude Code login',
+      hint: 'runs the Claude Code CLI login; miaw-token reads its stored credentials'
+    },
+    {
+      value: 'paste',
+      label: 'Paste a token manually',
+      hint: 'ANTHROPIC_AUTH_TOKEN (OAuth) or ANTHROPIC_API_KEY into .env'
+    },
+    { value: 'skip', label: 'Skip Claude setup' }
+  ]);
+
+  if (action === 'skip') {
+    return;
+  }
+
+  if (action === 'browser') {
+    deps.log('Starting Anthropic OAuth sign-in. Complete it in the opened browser window.');
+    await runClaudeBrowserLogin({
+      onStatus: deps.log,
+      openBrowser: deps.openBrowser,
+      claudeCredentialsSource: deps.claudeOAuthSource,
+      fetch: deps.fetch
+    });
+    deps.log(`Saved Claude OAuth credentials to ${resolveClaudeOAuthCredentialsPath(env)}.`);
+    deps.log('Claude Code\u2019s own keychain entry is never touched; tokens refresh automatically.');
+    return;
+  }
+
+  if (action === 'claude-code') {
+    if (!(await deps.detect('claude'))) {
+      deps.log('The Claude Code CLI (`claude`) was not found on your PATH.');
+      deps.log('Install it from https://claude.com/claude-code, then run `claude auth login`, or pick another option.');
+      return;
+    }
+    deps.log('Running Claude Code login. Complete it inside the CLI; setup continues afterwards.');
+    const code = await deps.runCommand('claude', ['auth', 'login']);
+    const after = await checkAnthropic({
+      env: await readMergedEnv(deps),
+      claudeCodeSource: deps.claudeCodeSource,
+      claudeOAuthSource: deps.claudeOAuthSource
+    });
+    if (code === 0 && after.configured) {
+      deps.log(`Claude Code login detected (${after.source}).`);
+    } else {
+      deps.log('Claude Code credentials were not found afterwards. Try the browser sign-in instead.');
+    }
+    return;
+  }
+
+  const kind = await deps.prompts.select('Which credential do you have?', [
+    {
+      value: 'ANTHROPIC_AUTH_TOKEN',
+      label: 'ANTHROPIC_AUTH_TOKEN',
+      hint: 'OAuth token (sk-ant-oat01-…); expires, must be replaced manually'
+    },
+    {
+      value: 'ANTHROPIC_API_KEY',
+      label: 'ANTHROPIC_API_KEY',
+      hint: 'console API key (sk-ant-api03-…)'
+    }
+  ]);
+  const value = await deps.prompts.password(`Paste ${kind}`);
+  await updateEnvFile(deps.envFilePath, { [kind]: value });
+  deps.log(`Saved ${kind} to ${deps.envFilePath}.`);
+  deps.log('Tip: the browser sign-in refreshes tokens for you; a pasted ANTHROPIC_AUTH_TOKEN does not.');
+}
+
+export async function setupChatgpt(deps: FlowDeps): Promise<void> {
+  const env = await readMergedEnv(deps);
+  const credentials = await deps.openAISubscriptionSource.read().catch(() => undefined);
+
+  if (credentials?.accessToken) {
+    const expiry =
+      Date.now() >= credentials.expiresAtMs
+        ? 'expired'
+        : `expires ${new Date(credentials.expiresAtMs).toISOString().slice(0, 10)}`;
+    deps.log(
+      `ChatGPT subscription is already signed in${credentials.email ? ` as ${credentials.email}` : ''} (${expiry}).`
+    );
+    if (!(await deps.prompts.confirm('Sign in again anyway?', { default: false }))) {
+      if (env.ENABLE_OPENAI_SUBSCRIPTION_PROVIDER !== 'true') {
+        await updateEnvFile(deps.envFilePath, { ENABLE_OPENAI_SUBSCRIPTION_PROVIDER: 'true' });
+        deps.log('Enabled ENABLE_OPENAI_SUBSCRIPTION_PROVIDER in .env.');
+      }
+      return;
+    }
+  } else {
+    deps.log('ChatGPT subscription is not signed in yet.');
+  }
+
+  if (
+    !(await deps.prompts.confirm(
+      'Start the ChatGPT sign-in now? A browser window will open (auth.openai.com).',
+      { default: true }
+    ))
+  ) {
+    return;
+  }
+
+  await runOpenAISubscriptionBrowserLogin({
+    onStatus: deps.log,
+    openBrowser: deps.openBrowser,
+    credentialsSource: deps.openAISubscriptionSource,
+    fetch: deps.fetch
+  });
+  await updateEnvFile(deps.envFilePath, { ENABLE_OPENAI_SUBSCRIPTION_PROVIDER: 'true' });
+  deps.log(`Saved ChatGPT subscription credentials to ${resolveOpenAISubscriptionCredentialsPath(env)}.`);
+  deps.log('Enabled ENABLE_OPENAI_SUBSCRIPTION_PROVIDER=true in .env. No tokens were printed.');
+}
+
+export async function setupZaiApiKey(deps: FlowDeps): Promise<void> {
+  const env = await readMergedEnv(deps);
+
+  if (env.ZAI_SUBSCRIPTION_API_KEY) {
+    deps.log(`A Z.AI Coding Plan API key is already set (${maskKey(env.ZAI_SUBSCRIPTION_API_KEY)}).`);
+    if (!(await deps.prompts.confirm('Replace it?', { default: false }))) {
+      return;
+    }
+  }
+
+  deps.log('How to get a Z.AI GLM Coding Plan API key:');
+  deps.log(`  1. Subscribe to a GLM Coding Plan (Lite/Pro/Max) at ${ZAI_SUBSCRIBE_URL}`);
+  deps.log(`     Plans start around $18/month — ${ZAI_QUICK_START_URL}`);
+  deps.log(`  2. Create a Coding Plan API key at ${ZAI_API_KEYS_URL}`);
+  deps.log('  3. Copy the key and paste it below.');
+
+  if (await deps.prompts.confirm('Open the Z.AI API keys page in your browser now?', { default: true })) {
+    deps.openBrowser(ZAI_API_KEYS_URL);
+    deps.log(`If nothing opens, visit ${ZAI_API_KEYS_URL} manually.`);
+  }
+
+  const key = await deps.prompts.password('Paste your Coding Plan API key');
+  await updateEnvFile(deps.envFilePath, {
+    ZAI_SUBSCRIPTION_API_KEY: key,
+    ENABLE_ZAI_SUBSCRIPTION_PROVIDER: 'true'
+  });
+  deps.log(`Saved ZAI_SUBSCRIPTION_API_KEY and ENABLE_ZAI_SUBSCRIPTION_PROVIDER=true to ${deps.envFilePath}.`);
+  deps.log('Coding Plan usage is metered against your plan quota, not pay-as-you-go billing.');
+}
+
+export async function setupZaiWeb(deps: FlowDeps): Promise<void> {
+  const env = await readMergedEnv(deps);
+  const baseUrl = env.ZAI_WEB_BASE_URL ?? ZAI_WEB_DEFAULT_BASE_URL;
+  const fetch = deps.fetch ?? globalThis.fetch;
+  const reachable = await probeSidecar(baseUrl, env.ZAI_WEB_API_KEY, fetch);
+
+  deps.log(`GLM-Free-API sidecar at ${baseUrl} — ${reachable ? 'reachable' : 'not reachable'}.`);
+  if (!reachable) {
+    deps.log('The zai-web provider routes through a local GLM-Free-API sidecar. Quick start:');
+    deps.log(`  git clone ${GLM_FREE_API_URL} && cd GLM-Free-API`);
+    deps.log('  go run github.com/mxschmitt/playwright-go/cmd/playwright@v0.6201.1 install --with-deps chromium');
+    deps.log('  go run ./cmd/token-collector --tokens 12 --batch 2 --parallel 1 --no-tui');
+    deps.log('  ZAI_TOKEN=<chat.z.ai session token> AUTH_TOKEN=<sidecar key> go run .');
+    deps.log('  Full guide: docs/ZAI-WEB-GUIDE.md (or https://github.com/mdedirudianto/miaw-token/blob/main/docs/ZAI-WEB-GUIDE.md)');
+  }
+
+  if (deps.extractorScriptPath) {
+    if (await deps.detect('python3')) {
+      if (
+        await deps.prompts.confirm(
+          'Extract your chat.z.ai session token from installed browsers now? (runs scripts/extract-zai-web-token.py)',
+          { default: true }
+        )
+      ) {
+        const outputPath = join(deps.envFilePath, '..', '.zai-web-token.env');
+        const code = await deps.runCommand('python3', [deps.extractorScriptPath, '--check', '--write', outputPath]);
+        if (code === 0) {
+          deps.log(`Session token written to ${outputPath} (ZAI_TOKEN=..., masked).`);
+          deps.log('Start the sidecar with ZAI_TOKEN from that file: ZAI_TOKEN="$(sed -n \'s/^ZAI_TOKEN=//p\' .zai-web-token.env)".');
+        } else {
+          deps.log('Extraction failed. Extract the token manually: chat.z.ai → DevTools → Local Storage → `token`.');
+        }
+      }
+    } else {
+      deps.log('python3 was not found. Extract the token manually: chat.z.ai → DevTools → Local Storage → `token`.');
+    }
+  } else {
+    deps.log('Extractor script not found in this checkout. Extract the token manually per docs/ZAI-WEB-GUIDE.md.');
+  }
+
+  const sidecarKey = await deps.prompts.text('Sidecar AUTH_TOKEN (ZAI_WEB_API_KEY — the key clients present to the sidecar)', {
+    default: env.ZAI_WEB_API_KEY ?? `miaw-sidecar-${Math.random().toString(36).slice(2, 10)}`
+  });
+  const confirmedBase = await deps.prompts.text('Sidecar base URL', { default: baseUrl });
+
+  await updateEnvFile(deps.envFilePath, {
+    ZAI_WEB_API_KEY: sidecarKey,
+    ZAI_WEB_BASE_URL: confirmedBase,
+    ENABLE_ZAI_WEB_PROVIDER: 'true'
+  });
+  deps.log(`Saved ZAI_WEB_* settings and ENABLE_ZAI_WEB_PROVIDER=true to ${deps.envFilePath}.`);
+  deps.log('Start the sidecar with the same AUTH_TOKEN, then restart the gateway.');
+}
+
+export async function setupOpenAiKey(deps: FlowDeps): Promise<void> {
+  const env = await readMergedEnv(deps);
+
+  if (env.OPENAI_API_KEY) {
+    deps.log(`An OpenAI API key is already set (${maskKey(env.OPENAI_API_KEY)}).`);
+    if (!(await deps.prompts.confirm('Replace it?', { default: false }))) {
+      return;
+    }
+  } else {
+    deps.log('The official OpenAI API key is optional — the ChatGPT subscription sign-in covers chat models.');
+  }
+
+  const key = await deps.prompts.password('Paste your OpenAI API key (https://platform.openai.com/api-keys)');
+  await updateEnvFile(deps.envFilePath, { OPENAI_API_KEY: key });
+  deps.log(`Saved OPENAI_API_KEY to ${deps.envFilePath}.`);
+}
+
+export async function setupCodex(deps: FlowDeps): Promise<void> {
+  const env = await readMergedEnv(deps);
+  const installed = await deps.detect('codex');
+
+  if (!installed) {
+    deps.log('The Codex CLI (`codex`) was not found on your PATH.');
+    deps.log('Install it from https://developers.openai.com/codex/ and run `codex login`, then re-run this setup.');
+    return;
+  }
+
+  deps.log('Codex CLI detected. miaw-token shells out to `codex exec`; auth is owned by `codex login`.');
+  if (await deps.prompts.confirm('Run `codex login` now?', { default: true })) {
+    await deps.runCommand('codex', ['login']);
+  }
+  if (
+    env.ENABLE_CODEX_PROVIDER !== 'true' &&
+    (await deps.prompts.confirm('Enable the codex provider in .env?', { default: true }))
+  ) {
+    await updateEnvFile(deps.envFilePath, { ENABLE_CODEX_PROVIDER: 'true' });
+    deps.log('Enabled ENABLE_CODEX_PROVIDER=true in .env.');
+  }
+}
+
+function maskKey(value: string): string {
+  return `***${value.slice(-4)}`;
+}

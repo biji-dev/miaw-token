@@ -11,23 +11,31 @@ Miaw Token resolves Anthropic credentials in this order:
 1. `ANTHROPIC_AUTH_TOKEN`
 2. Claude Code credentials from macOS Keychain service `Claude Code-credentials`
 3. Claude Code credentials from `~/.claude/.credentials.json` on non-macOS platforms
-4. `ANTHROPIC_API_KEY`
+4. Miaw Token's own Claude OAuth session from `~/.miaw-token/claude-oauth.json`
+5. `ANTHROPIC_API_KEY`
 
 The implementation lives in:
 
 - [packages/core/src/credentials.ts](https://github.com/mdedirudianto/miaw-token/blob/main/packages/core/src/credentials.ts)
+- [packages/core/src/claude-oauth.ts](https://github.com/mdedirudianto/miaw-token/blob/main/packages/core/src/claude-oauth.ts)
 - [packages/core/src/providers.ts](https://github.com/mdedirudianto/miaw-token/blob/main/packages/core/src/providers.ts)
 - [packages/core/src/types.ts](https://github.com/mdedirudianto/miaw-token/blob/main/packages/core/src/types.ts)
 
 ## Setup
 
-The recommended setup is to let Miaw Token read Claude Code credentials directly:
+The quickest setup is the interactive helper, which offers a browser OAuth sign-in and stores the session in Miaw Token's own credential file (Claude Code's keychain entry is never touched):
+
+```bash
+npm run setup claude
+```
+
+Alternatively, let Miaw Token read Claude Code credentials directly:
 
 ```bash
 claude auth login
 ```
 
-After login, start Miaw Token normally. No OAuth token needs to be copied into `.env`.
+After either login, start Miaw Token normally. No OAuth token needs to be copied into `.env`.
 
 To connect third-party clients to Claude models through Miaw Token, see [THIRD-PARTY-CLIENTS.md](THIRD-PARTY-CLIENTS.md).
 
@@ -43,7 +51,7 @@ Do not commit `.env`, OAuth tokens, API keys, or Claude Code credential files.
 
 ## Getting A Claude OAuth Token
 
-Prefer `claude auth login` and let Miaw Token read Claude Code credentials automatically. Use the commands below only when you intentionally want to extract the current access token and set `ANTHROPIC_AUTH_TOKEN` yourself.
+Prefer the browser sign-in (`npm run setup claude`) or `claude auth login` with automatic credential reuse. Use the commands below only when you intentionally want to extract the current access token and set `ANTHROPIC_AUTH_TOKEN` yourself.
 
 1. Install Claude Code.
 2. Log in:
@@ -95,6 +103,7 @@ Miaw Token recognizes these Anthropic credential types:
 | --- | --- | --- | --- |
 | `sk-ant-oat01-...` | `ANTHROPIC_AUTH_TOKEN` | `oauth` | OAuth bearer token, preferred when present. |
 | Claude Code `claudeAiOauth.accessToken` | Keychain or `~/.claude/.credentials.json` | `oauth` | Refreshed when expired and `refreshToken` exists. |
+| Miaw Token Claude OAuth `claudeAiOauth.accessToken` | `~/.miaw-token/claude-oauth.json` | `oauth` | From the browser sign-in; refreshed the same way. |
 | `sk-ant-api03-...` | `ANTHROPIC_API_KEY` | `api-key` | Fallback pay-per-token API key. |
 
 ## Required OAuth Request Shape

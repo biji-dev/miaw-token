@@ -29,7 +29,8 @@ ENABLE_OPENAI_SUBSCRIPTION_IMAGE_PROVIDER=true
 Run the local sign-in flow:
 
 ```bash
-npm run auth:openai-subscription
+npm run setup chatgpt              # interactive helper (same sign-in, sets the enable flag)
+npm run auth:openai-subscription   # sign-in only
 ```
 
 The command:

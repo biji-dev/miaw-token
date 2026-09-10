@@ -39,6 +39,10 @@ Aliyun captcha pipeline, model mapping) lives in the sidecar.
 
 ## 1. Extract your chat.z.ai session token
 
+**Quick path:** `npm run setup zai-web` probes the sidecar, runs the extractor
+below, and writes `ZAI_WEB_API_KEY` / `ZAI_WEB_BASE_URL` / the enable flag for
+you.
+
 **Automatic (recommended):** scan your installed browsers for the session and
 write a ready-to-use env file:
 

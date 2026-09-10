@@ -10,16 +10,21 @@ The MVP focuses on official provider API keys, direct local ChatGPT subscription
 - `@miaw-token/ai`: simplified unified AI abstraction (`MiawAI`) — generate/stream on any provider by model string, provider/model catalogs, self-describing schema, runtime credentials, and OAuth login.
 - `@miaw-token/server`: Fastify HTTP gateway exposing `/v1` compatibility endpoints and the unified `/v1/ai` API.
 - `@miaw-token/client`: embeddable Node.js client around the same core aggregator.
+- `@miaw-token/cli`: interactive `npm run setup` / `setup:status` helper for gateway and provider credentials.
 
 ## Quick Start
 
 ```bash
 npm install
-cp .env.example .env
+npm run setup            # interactive: gateway key + provider credentials (see below)
 npm run build
 npm test
 npm run dev
 ```
+
+## Setup CLI
+
+`npm run setup` opens a wizard that automates every credential — it creates `.env`, generates a gateway key, and runs each provider's flow: Claude browser OAuth (or Claude Code reuse), the ChatGPT OAuth sign-in, the Z.AI Coding Plan key (explains the console steps and opens [z.ai/manage-apikey/apikey-list](https://z.ai/manage-apikey/apikey-list)), and the zai-web sidecar including chat.z.ai session-token extraction. `npm run setup:status` prints a masked report of what is configured. Per-provider: `npm run setup claude|chatgpt|zai|zai-web|openai|codex`. See [docs/keys-and-tokens.md](docs/keys-and-tokens.md) for what each flow does and where every key comes from.
 
 Default local auth accepts keys from `AGGREGATOR_API_KEYS`. Provider keys can be supplied through `OPENAI_API_KEY` and `ANTHROPIC_API_KEY`; OpenAI subscription usage can be routed directly through ChatGPT/Codex OAuth with `ENABLE_OPENAI_SUBSCRIPTION_PROVIDER=true`, or through the local Codex CLI fallback with `ENABLE_CODEX_PROVIDER=true`. Z.AI GLM Coding Plan usage can be routed with `ENABLE_ZAI_SUBSCRIPTION_PROVIDER=true` plus `ZAI_SUBSCRIPTION_API_KEY` (see [docs/ZAI-SUBSCRIPTION-GUIDE.md](docs/ZAI-SUBSCRIPTION-GUIDE.md)). The Z.AI web chat can be used with a logged-in session through a local GLM-Free-API sidecar with `ENABLE_ZAI_WEB_PROVIDER=true` plus `ZAI_WEB_API_KEY` (see [docs/ZAI-WEB-GUIDE.md](docs/ZAI-WEB-GUIDE.md)). Anthropic supports Claude OAuth via `ANTHROPIC_AUTH_TOKEN` or Claude Code login credentials.
 

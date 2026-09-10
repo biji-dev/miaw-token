@@ -1,0 +1,83 @@
+export const SETUP_TARGETS = ['all', 'claude', 'chatgpt', 'zai', 'zai-web', 'openai', 'codex'] as const;
+export type SetupTarget = (typeof SETUP_TARGETS)[number];
+
+export type CliCommand =
+  | { kind: 'setup'; target: SetupTarget }
+  | { kind: 'status' }
+  | { kind: 'help' }
+  | { kind: 'version' };
+
+export interface ParsedArgs {
+  command: CliCommand;
+  error?: string;
+}
+
+export const USAGE = `miaw-token — interactive setup helper for the miaw-token gateway
+
+Usage:
+  miaw-token setup [target]    Run the setup wizard (default target: all)
+  miaw-token status            Show what is configured and what is missing
+  miaw-token --help            Show this help
+  miaw-token --version         Show the CLI version
+
+Setup targets:
+  all          Gateway key + every provider (skippable prompts)
+  claude       Anthropic OAuth session (browser sign-in, Claude Code reuse, or paste)
+  chatgpt      ChatGPT subscription OAuth sign-in
+  zai          Z.AI GLM Coding Plan API key (opens the Z.AI console)
+  zai-web      Z.AI web-chat sidecar (session token extraction + sidecar key)
+  openai       Official OpenAI API key (paste)
+  codex        Codex CLI login + provider flag
+
+Also available from the repo root:
+  npm run setup            miaw-token setup all
+  npm run setup:status     miaw-token status`;
+
+export function parseArgs(argv: readonly string[]): ParsedArgs {
+  const [first, second, ...rest] = argv;
+
+  if (rest.length > 0) {
+    return { command: { kind: 'help' }, error: `Unexpected argument: ${rest[0]}` };
+  }
+
+  if (first === undefined || first === 'setup') {
+    const requested = second ?? 'all';
+    if (!isSetupTarget(requested)) {
+      return {
+        command: { kind: 'help' },
+        error: `Unknown setup target: ${requested}. Expected one of: ${SETUP_TARGETS.join(', ')}.`
+      };
+    }
+    return { command: { kind: 'setup', target: requested } };
+  }
+
+  if (first === 'status') {
+    if (second !== undefined) {
+      return { command: { kind: 'help' }, error: `Unexpected argument: ${second}` };
+    }
+    return { command: { kind: 'status' } };
+  }
+
+  if (first === '--help' || first === '-h') {
+    if (second !== undefined) {
+      return { command: { kind: 'help' }, error: `Unexpected argument: ${second}` };
+    }
+    return { command: { kind: 'help' } };
+  }
+
+  if (first === '--version' || first === '-v') {
+    if (second !== undefined) {
+      return { command: { kind: 'help' }, error: `Unexpected argument: ${second}` };
+    }
+    return { command: { kind: 'version' } };
+  }
+
+  return {
+    command: { kind: 'help' },
+    error: `Unknown command: ${first}. Run miaw-token --help for usage.`
+  };
+}
+
+function isSetupTarget(value: string): value is SetupTarget {
+  return (SETUP_TARGETS as readonly string[]).includes(value);
+}

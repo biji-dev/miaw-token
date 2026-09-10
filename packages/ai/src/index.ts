@@ -13,9 +13,12 @@ export type {
 export { MiawAI } from './miaw-ai.js';
 export type { MiawAIOptions } from './miaw-ai.js';
 export {
+  completeClaudeLogin,
   completeOpenAISubscriptionLogin,
   openUrlInBrowser,
+  runClaudeBrowserLogin,
   runOpenAISubscriptionBrowserLogin,
+  startClaudeLogin,
   startOpenAISubscriptionLogin
 } from './oauth-login.js';
 export type { BrowserLoginOptions, BrowserLoginResult, PendingLogin } from './oauth-login.js';

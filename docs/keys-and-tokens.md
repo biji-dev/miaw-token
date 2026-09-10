@@ -1,0 +1,129 @@
+# Keys & Tokens Setup
+
+Everything miaw-token needs to run: one gateway key for clients, plus at least one provider credential. This page is the map — for each credential you need, where to get it and the one command that sets it up.
+
+The interactive helper does most of this for you:
+
+```bash
+npm run setup              # guided wizard: gateway key + every provider (skippable)
+npm run setup:status       # non-interactive report of what is configured
+npm run setup claude       # or: chatgpt, zai, zai-web, openai, codex
+```
+
+The wizard writes credentials and enable flags into `.env` (or the provider's own credential store) and never prints token values in full.
+
+## Gateway key (required)
+
+`AGGREGATOR_API_KEYS` is the key clients present to *your* gateway — it is not a provider credential. When it is empty the gateway allows all requests, so set it for anything beyond local experimentation.
+
+- **Get it:** nothing to sign up for — it is a random string you own.
+- **CLI:** `npm run setup` generates one (`miaw-…`) and writes it to `.env` if missing.
+- **Manual:** pick any string, e.g. `AGGREGATOR_API_KEYS=dev-local-key` in `.env`. Multiple keys are comma-separated.
+
+Clients send it as `Authorization: Bearer <key>` (or `x-api-key` for Anthropic-style clients).
+
+## Claude / Anthropic
+
+miaw-token prefers a Claude OAuth session over an API key; either unlocks Claude models through `/v1/messages`.
+
+| Credential | Where it comes from |
+| --- | --- |
+| Claude OAuth session | Browser sign-in (`npm run setup claude`) or an existing Claude Code login |
+| `ANTHROPIC_AUTH_TOKEN` | A pasted OAuth token — works, but expires and must be replaced manually |
+| `ANTHROPIC_API_KEY` | [console.anthropic.com](https://console.anthropic.com) → API Keys (pay-per-token) |
+
+**Recommended — browser sign-in:**
+
+```bash
+npm run setup claude      # choose "Browser sign-in"
+```
+
+This runs an Anthropic OAuth (PKCE) flow in your browser and stores tokens in `~/.miaw-token/claude-oauth.json`, refreshed automatically. Your Claude Code keychain entry is never touched.
+
+**Already use Claude Code?** Nothing to do — miaw-token reads Claude Code's stored credentials (macOS Keychain or `~/.claude/.credentials.json`) automatically. The CLI can also run `claude auth login` for you.
+
+Resolution order and deep detail: [CLAUDE-OAUTH-GUIDE.md](CLAUDE-OAUTH-GUIDE.md).
+
+## ChatGPT subscription (Codex backend)
+
+Routes requests through your ChatGPT subscription instead of pay-per-token API billing. No API key involved — a browser OAuth sign-in:
+
+```bash
+npm run setup chatgpt     # same flow as npm run auth:openai-subscription
+```
+
+- Opens `auth.openai.com` in your browser and starts a local callback server.
+- Saves credentials to `~/.miaw-token/openai-subscription.json` (tokens never printed).
+- Sets `ENABLE_OPENAI_SUBSCRIPTION_PROVIDER=true` in `.env`.
+
+Detail: [OPENAI-CHATGPT-SUBSCRIPTION-GUIDE.md](OPENAI-CHATGPT-SUBSCRIPTION-GUIDE.md).
+
+## Z.AI GLM Coding Plan API key
+
+The Coding Plan key routes GLM model usage through your plan quota (Lite/Pro/Max) instead of pay-as-you-go billing.
+
+1. Subscribe to a GLM Coding Plan at [z.ai/subscribe](https://z.ai/subscribe) — plans and limits: [docs.z.ai/devpack/quick-start](https://docs.z.ai/devpack/quick-start).
+2. Create a **Coding Plan API key** at [z.ai/manage-apikey/apikey-list](https://z.ai/manage-apikey/apikey-list).
+3. Give it to miaw-token:
+
+```bash
+npm run setup zai         # explains the steps, opens the console, asks for the key
+```
+
+or manually in `.env`:
+
+```ini
+ZAI_SUBSCRIPTION_API_KEY=<your key>
+ENABLE_ZAI_SUBSCRIPTION_PROVIDER=true
+```
+
+Detail: [ZAI-SUBSCRIPTION-GUIDE.md](ZAI-SUBSCRIPTION-GUIDE.md).
+
+## Z.AI web chat session (sidecar)
+
+Uses your logged-in [chat.z.ai](https://chat.z.ai) session through a local [GLM-Free-API](https://github.com/izaart95-jpg/GLM-Free-API) sidecar — no Coding Plan needed. Usage counts against your chat subscription limits.
+
+Two things are required:
+
+- **Your chat.z.ai session token** (a JWT stored in the browser's Local Storage). `npm run setup zai-web` can extract it automatically from installed browsers via `scripts/extract-zai-web-token.py` (needs `python3`), writing a ready-to-use `.zai-web-token.env`. Manual route: chat.z.ai → DevTools → Application → Local Storage → copy the `token` key.
+- **The sidecar**, which holds the token and speaks the web protocol (signatures, captcha). Run it with `ZAI_TOKEN=<session token>` and an `AUTH_TOKEN` you choose; the wizard prompts for that same value and writes it as `ZAI_WEB_API_KEY` plus `ENABLE_ZAI_WEB_PROVIDER=true`.
+
+Detail: [ZAI-WEB-GUIDE.md](ZAI-WEB-GUIDE.md).
+
+## Official OpenAI API key (optional)
+
+Only needed if you want pay-per-token OpenAI billing — the ChatGPT subscription sign-in above already covers chat models.
+
+- **Get it:** [platform.openai.com/api-keys](https://platform.openai.com/api-keys).
+- **CLI:** `npm run setup openai` (masked paste).
+- **Manual:** `OPENAI_API_KEY=sk-...` in `.env`.
+
+## Codex CLI (optional)
+
+miaw-token can shell out to a local Codex CLI; authentication stays inside the CLI:
+
+```bash
+npm run setup codex       # detects the CLI, offers codex login, sets ENABLE_CODEX_PROVIDER=true
+```
+
+Detail: [CODEX-SUBSCRIPTION-GUIDE.md](CODEX-SUBSCRIPTION-GUIDE.md).
+
+## Where credentials live
+
+| Credential | Storage |
+| --- | --- |
+| Gateway key | `.env` (`AGGREGATOR_API_KEYS`) |
+| `OPENAI_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_API_KEY`, `ZAI_*` | `.env` |
+| Claude OAuth (browser sign-in) | `~/.miaw-token/claude-oauth.json` (mode 0600, auto-refreshed) |
+| Claude Code session | macOS Keychain / `~/.claude/.credentials.json` (read-only reuse) |
+| ChatGPT subscription | `~/.miaw-token/openai-subscription.json` (mode 0600, auto-refreshed) |
+| chat.z.ai session token | `.zai-web-token.env` (mode 0600) → passed to the sidecar as `ZAI_TOKEN` |
+| Runtime API-set credentials | encrypted SQLite (`MIAW_CREDENTIALS_DB_*`) when configured |
+
+## Security notes
+
+- Never commit `.env`, OAuth tokens, or credential files; all files the CLI writes are mode 0600 and masked in output.
+- OAuth subscription paths (Claude, ChatGPT, zai-web) are for local single-user use only — see each provider guide's boundary section.
+- Rotate any key you suspect leaked: regenerate at the provider console, re-run the matching `npm run setup <provider>`, and restart the gateway.
+
+Next: verify everything with `npm run setup:status`, then follow [setup-and-testing.md](setup-and-testing.md) to start the gateway and send test requests.
