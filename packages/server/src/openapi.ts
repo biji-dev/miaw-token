@@ -1028,7 +1028,7 @@ export async function registerApiReference(app: FastifyInstance): Promise<void> 
     if (!guidesDocsDir) {
       return reply
         .type('text/html; charset=utf-8')
-        .send(docsMissingPage('Developer guides site', 'The developer guides are built with VitePress and are not committed to the repository.', 'npm run docs:site'));
+        .send(staticHintPage('Developer guides site', 'The developer guides are built with VitePress and are not committed to the repository.', 'npm run docs:site'));
     }
     return reply.redirect('/docs/');
   });
@@ -1045,7 +1045,7 @@ export async function registerApiReference(app: FastifyInstance): Promise<void> 
     if (!libraryDocsDir) {
       return reply
         .type('text/html; charset=utf-8')
-        .send(docsMissingPage('Library reference', 'The <code>@miaw-token/ai</code> TypeScript API reference is generated with TypeDoc and is not committed to the repository.', 'npm run docs:ai'));
+        .send(staticHintPage('Library reference', 'The <code>@miaw-token/ai</code> TypeScript API reference is generated with TypeDoc and is not committed to the repository.', 'npm run docs:ai'));
     }
     return reply.redirect('/docs/lib/');
   });
@@ -1064,7 +1064,11 @@ const libraryDocsDir: string | null = existsSync(typedocOutputDir) ? typedocOutp
 const vitepressOutputDir = fileURLToPath(new URL('../../../docs/.vitepress/dist', import.meta.url));
 const guidesDocsDir: string | null = existsSync(vitepressOutputDir) ? vitepressOutputDir : null;
 
-function docsMissingPage(title: string, description: string, command: string): string {
+/**
+ * Inline hint page for optional generated static outputs (docs sites, the
+ * playground) that are not committed to the repository.
+ */
+export function staticHintPage(title: string, description: string, command: string): string {
   return `<!doctype html>
 <html>
   <head>

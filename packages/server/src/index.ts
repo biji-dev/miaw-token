@@ -11,6 +11,7 @@ import {
   type OpenAIResponseRequest
 } from '@miaw-token/core';
 import { getDecoratedSpec, registerApiReference, registerOpenApi } from './openapi.js';
+import { registerPlayground } from './playground.js';
 
 export interface ServerOptions extends MiawAIOptions {
   logger?: boolean;
@@ -439,6 +440,7 @@ export function buildServer(options: ServerOptions = {}): FastifyInstance {
     );
 
     await registerApiReference(gateway);
+    await registerPlayground(gateway);
   });
 
   app.setErrorHandler((error, request, reply) => {
