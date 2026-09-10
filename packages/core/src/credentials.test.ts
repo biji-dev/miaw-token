@@ -187,7 +187,7 @@ describe('EnvCredentialStore Anthropic OAuth credentials', () => {
     const source = createMemoryClaudeCredentialSource(undefined);
     const store = createEnvCredentialStore(
       { ANTHROPIC_API_KEY: 'sk-ant-api03-env' },
-      { claudeCodeCredentialSource: source }
+      { claudeCodeCredentialSource: source, claudeOAuthCredentialSource: createMemoryClaudeCredentialSource(undefined) }
     );
 
     await expect(resolveCredential(store, 'anthropic')).resolves.toEqual({
@@ -265,7 +265,10 @@ describe('EnvCredentialStore Anthropic OAuth credentials', () => {
 
   it('ignores malformed Claude Code credentials', async () => {
     const source = createMemoryClaudeCredentialSource({ claudeAiOauth: {} });
-    const store = createEnvCredentialStore({}, { claudeCodeCredentialSource: source });
+    const store = createEnvCredentialStore(
+      {},
+      { claudeCodeCredentialSource: source, claudeOAuthCredentialSource: createMemoryClaudeCredentialSource(undefined) }
+    );
 
     await expect(resolveCredential(store, 'anthropic')).resolves.toBeUndefined();
   });
