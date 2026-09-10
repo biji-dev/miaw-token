@@ -2,6 +2,7 @@ import { useCallback, useMemo, useRef, useState } from 'react';
 import { GatewayClient } from './api/client';
 import { buildThreadMessages, runComparison, runSingleModel } from './comparison/runner';
 import type { ComparisonTurn } from './comparison/runner';
+import { ConnectPanel } from './components/ConnectPanel';
 import { ModelSidebar } from './components/ModelSidebar';
 import { PromptComposer } from './components/PromptComposer';
 import { TopBar } from './components/TopBar';
@@ -35,6 +36,7 @@ export default function App() {
   const [turns, setTurns] = useState<ComparisonTurn[]>([]);
   const [running, setRunning] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [connectOpen, setConnectOpen] = useState(false);
   const turnSeq = useRef(0);
 
   const applyRun = useCallback((turnId: number, run: ComparisonTurn['runs'][number]) => {
@@ -133,6 +135,9 @@ export default function App() {
     modelId,
     provider: modelsById.get(modelId) ?? modelId.split('/')[0]
   }));
+  const unconfiguredCount = gateway.providers.filter(
+    (provider) => provider.enabled && !provider.credentialConfigured
+  ).length;
 
   return (
     <div className="flex h-screen flex-col overflow-hidden">
@@ -141,6 +146,8 @@ export default function App() {
         onToggleSidebar={() => setSidebarOpen((open) => !open)}
         selected={selectedChips}
         onRemoveModel={toggleModel}
+        onOpenConnect={() => setConnectOpen(true)}
+        unconfiguredCount={unconfiguredCount}
       />
 
       {unauthorized && (
@@ -174,7 +181,12 @@ export default function App() {
           <div className="min-h-0 flex-1 overflow-y-auto px-4 py-6">
             <div className="mx-auto max-w-[100rem] space-y-10">
               {turns.length === 0 ? (
-                <EmptyState loading={gateway.loading} hasProviders={gateway.providers.length > 0} />
+                <EmptyState
+                  loading={gateway.loading}
+                  hasProviders={gateway.providers.length > 0}
+                  unconfiguredCount={unconfiguredCount}
+                  onOpenConnect={() => setConnectOpen(true)}
+                />
               ) : (
                 turns.map((turn) => (
                   <TurnView
@@ -198,6 +210,16 @@ export default function App() {
           />
         </main>
       </div>
+
+      {connectOpen && (
+        <ConnectPanel
+          client={client}
+          providers={gateway.providers}
+          credentials={gateway.credentials}
+          onClose={() => setConnectOpen(false)}
+          onRefresh={() => gateway.refresh()}
+        />
+      )}
     </div>
   );
 }
@@ -237,7 +259,17 @@ function GatewayKeyBanner({
   );
 }
 
-function EmptyState({ loading, hasProviders }: { loading: boolean; hasProviders: boolean }) {
+function EmptyState({
+  loading,
+  hasProviders,
+  unconfiguredCount,
+  onOpenConnect
+}: {
+  loading: boolean;
+  hasProviders: boolean;
+  unconfiguredCount: number;
+  onOpenConnect: () => void;
+}) {
   return (
     <div className="flex min-h-[50vh] flex-col items-center justify-center gap-4 text-center">
       <div className="rounded-2xl border border-zinc-800 bg-zinc-900/60 px-8 py-10">
@@ -252,6 +284,15 @@ function EmptyState({ loading, hasProviders }: { loading: boolean; hasProviders:
             <li>2. Type one prompt below; it runs on every selected model in parallel.</li>
             <li>3. Compare answers, response time, and token throughput per column.</li>
           </ol>
+        )}
+        {!loading && unconfiguredCount > 0 && (
+          <button
+            type="button"
+            onClick={onOpenConnect}
+            className="mt-4 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-1.5 text-xs font-medium text-amber-200 transition hover:bg-amber-500/20"
+          >
+            Connect providers · {unconfiguredCount} missing credential{unconfiguredCount === 1 ? '' : 's'}
+          </button>
         )}
         {!hasProviders && !loading && (
           <p className="mt-4 max-w-md text-xs text-zinc-500">

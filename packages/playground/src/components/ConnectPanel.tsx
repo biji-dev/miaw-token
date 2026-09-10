@@ -1,0 +1,300 @@
+import { useEffect, useRef, useState } from 'react';
+import type { CredentialInfo, ProviderId, ProviderInfo } from '@miaw-token/ai';
+import { GatewayClient } from '../api/client';
+import { providerBadgeClass } from '../ui/providers';
+
+export interface ConnectPanelProps {
+  client: GatewayClient;
+  providers: ProviderInfo[];
+  credentials: CredentialInfo[];
+  onClose: () => void;
+  onRefresh: () => void | Promise<void>;
+}
+
+const DOCS_LINKS: Record<string, string> = {
+  openai: '/docs/keys-and-tokens',
+  anthropic: '/docs/claude-oauth',
+  codex: '/docs/codex-subscription',
+  'openai-subscription': '/docs/openai-chatgpt-subscription',
+  'zai-subscription': '/docs/zai-subscription',
+  'zai-web': '/docs/zai-web'
+};
+
+/**
+ * Provider connection panel: one card per provider with its live credential
+ * status and the fastest way to obtain a credential — a browser OAuth sign-in
+ * where the gateway supports it, an API-key form otherwise, and setup notes
+ * for external credentials (codex CLI, zai-web sidecar).
+ */
+export function ConnectPanel({ client, providers, credentials, onClose, onRefresh }: ConnectPanelProps) {
+  const [busyProvider, setBusyProvider] = useState<string>();
+  const [error, setError] = useState<string>();
+  const pollRef = useRef<number | undefined>(undefined);
+
+  useEffect(() => () => window.clearInterval(pollRef.current), []);
+
+  const credentialFor = (id: ProviderId) => credentials.find((entry) => entry.provider === id);
+
+  const startOAuth = async (provider: ProviderInfo) => {
+    setBusyProvider(provider.id);
+    setError(undefined);
+    try {
+      const { loginUrl } = await client.startLogin(provider.id);
+      window.open(loginUrl, '_blank', 'noopener');
+
+      // The sign-in completes at /v1/ai/auth/callback in the opened tab; poll
+      // the credential status until it appears (or the user gives up).
+      window.clearInterval(pollRef.current);
+      let attempts = 0;
+      pollRef.current = window.setInterval(async () => {
+        attempts += 1;
+        try {
+          const fresh = await client.listCredentials();
+          const configured = fresh.some((entry) => entry.provider === provider.id && entry.configured);
+          if (configured) {
+            window.clearInterval(pollRef.current);
+            await onRefresh();
+            setBusyProvider(undefined);
+          }
+        } catch {
+          // Transient failure — keep polling.
+        }
+        if (attempts >= 40) {
+          window.clearInterval(pollRef.current);
+          setBusyProvider(undefined);
+        }
+      }, 3000);
+    } catch (failure) {
+      setError(
+        failure instanceof Error ? failure.message : `Could not start the ${provider.displayName} sign-in.`
+      );
+      setBusyProvider(undefined);
+    }
+  };
+
+  const saveApiKey = async (provider: ProviderInfo, value: string) => {
+    setBusyProvider(provider.id);
+    setError(undefined);
+    try {
+      await client.setCredential(provider.id, value);
+      await onRefresh();
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : `Could not save the ${provider.displayName} key.`);
+    } finally {
+      setBusyProvider(undefined);
+    }
+  };
+
+  const removeApiKey = async (provider: ProviderId) => {
+    setBusyProvider(provider);
+    setError(undefined);
+    try {
+      await client.deleteCredential(provider);
+      await onRefresh();
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : 'Could not remove the credential.');
+    } finally {
+      setBusyProvider(undefined);
+    }
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-40 flex justify-end bg-black/60"
+      role="dialog"
+      aria-label="Connect providers"
+      onClick={onClose}
+    >
+      <div
+        className="h-full w-full max-w-md overflow-y-auto border-l border-zinc-800 bg-zinc-950 shadow-2xl"
+        onClick={(event) => event.stopPropagation()}
+      >
+        <div className="sticky top-0 z-10 flex items-center justify-between border-b border-zinc-800 bg-zinc-950/95 px-4 py-3 backdrop-blur">
+          <div>
+            <h2 className="text-sm font-semibold tracking-tight">Connect providers</h2>
+            <p className="text-[11px] text-zinc-500">
+              Sign in or paste keys — then run comparisons across every provider.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close connect panel"
+            className="rounded-md p-1.5 text-zinc-400 transition hover:bg-zinc-800 hover:text-zinc-100"
+          >
+            <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+              <path strokeLinecap="round" d="M6 6l12 12M18 6L6 18" />
+            </svg>
+          </button>
+        </div>
+
+        {error && (
+          <p className="mx-4 mt-3 rounded-md bg-red-500/10 px-3 py-2 text-xs text-red-300">{error}</p>
+        )}
+
+        <div className="space-y-3 p-4">
+          {providers.map((provider) => (
+            <ProviderCard
+              key={provider.id}
+              provider={provider}
+              credential={credentialFor(provider.id)}
+              busy={busyProvider === provider.id}
+              onStartOAuth={() => void startOAuth(provider)}
+              onSaveKey={(value) => void saveApiKey(provider, value)}
+              onRemoveKey={() => void removeApiKey(provider.id)}
+            />
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+interface ProviderCardProps {
+  provider: ProviderInfo;
+  credential: CredentialInfo | undefined;
+  busy: boolean;
+  onStartOAuth: () => void;
+  onSaveKey: (value: string) => void;
+  onRemoveKey: () => void;
+}
+
+function ProviderCard({
+  provider,
+  credential,
+  busy,
+  onStartOAuth,
+  onSaveKey,
+  onRemoveKey
+}: ProviderCardProps) {
+  const [keyValue, setKeyValue] = useState('');
+  const supportsOAuth = provider.auth.oauth?.flow === 'authorization-code-pkce';
+  const supportsApiKey = provider.auth.methods.includes('api-key');
+  const runtimeCredential = credential?.source === 'api';
+  const docsLink = DOCS_LINKS[provider.id];
+
+  return (
+    <section className="rounded-xl border border-zinc-800 bg-zinc-900/60 p-3.5">
+      <header className="flex items-center gap-2">
+        <span className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${providerBadgeClass(provider.id)}`}>
+          {provider.displayName}
+        </span>
+        {!provider.enabled ? (
+          <span className="ml-auto rounded-full bg-zinc-800 px-2 py-0.5 text-[10px] text-zinc-400">
+            disabled
+          </span>
+        ) : credential?.configured ? (
+          <span className="ml-auto flex items-center gap-1 text-[10px] text-emerald-400">
+            <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+            {credential.hint ?? 'configured'}
+            {credential.source && <span className="text-zinc-500">· {credential.source}</span>}
+          </span>
+        ) : (
+          <span className="ml-auto flex items-center gap-1 text-[10px] text-amber-400">
+            <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
+            no credential
+          </span>
+        )}
+      </header>
+
+      <p className="mt-2 text-xs leading-relaxed text-zinc-400">{provider.description}</p>
+
+      {!provider.enabled && provider.id !== 'openai' && provider.id !== 'anthropic' && (
+        <p className="mt-2 rounded-md bg-zinc-800/60 px-2.5 py-1.5 text-[11px] text-zinc-400">
+          Enable it with its flag in <code className="font-mono">.env</code>
+          {provider.models.length === 0 ? ' (e.g. ENABLE_ZAI_SUBSCRIPTION_PROVIDER=true), then restart the gateway.' : '.'}
+        </p>
+      )}
+
+      <div className="mt-3 space-y-2">
+        {supportsOAuth && (
+          <button
+            type="button"
+            onClick={onStartOAuth}
+            disabled={busy}
+            className="w-full rounded-lg border border-zinc-600 bg-zinc-800/70 px-3 py-1.5 text-xs font-semibold text-zinc-100 transition hover:border-zinc-400 disabled:cursor-wait disabled:opacity-50"
+          >
+            {busy ? 'Waiting for sign-in…' : `Sign in with ${provider.displayName} ↗`}
+          </button>
+        )}
+
+        {supportsApiKey && (
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (keyValue.trim()) {
+                onSaveKey(keyValue.trim());
+                setKeyValue('');
+              }
+            }}
+            className="flex gap-2"
+          >
+            <input
+              type="password"
+              value={keyValue}
+              onChange={(event) => setKeyValue(event.target.value)}
+              placeholder={
+                provider.auth.envVars?.length
+                  ? `${provider.auth.envVars[0]} value`
+                  : 'API key'
+              }
+              className="min-w-0 flex-1 rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 font-mono text-xs text-zinc-200 placeholder:text-zinc-600 focus:border-zinc-600 focus:outline-none"
+            />
+            <button
+              type="submit"
+              disabled={busy || keyValue.trim().length === 0}
+              className="shrink-0 rounded-lg bg-zinc-100 px-2.5 py-1.5 text-xs font-semibold text-zinc-900 transition hover:bg-white disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              Save
+            </button>
+          </form>
+        )}
+
+        {supportsApiKey && (
+          <div className="flex items-center justify-between text-[10px] leading-relaxed text-zinc-500">
+            <span>
+              {runtimeCredential
+                ? 'Runtime credential — remove to fall back to env/OS sources.'
+                : 'Env alternative: ' + (provider.auth.envVars?.join(', ') ?? '—') + '.'}
+            </span>
+            {runtimeCredential && (
+              <button
+                type="button"
+                onClick={onRemoveKey}
+                disabled={busy}
+                className="shrink-0 rounded px-1.5 py-0.5 text-zinc-400 underline-offset-2 transition hover:text-red-300 hover:underline"
+              >
+                remove
+              </button>
+            )}
+          </div>
+        )}
+
+        {provider.id === 'codex' && (
+          <p className="rounded-md bg-zinc-800/60 px-2.5 py-1.5 text-[11px] leading-relaxed text-zinc-400">
+            Authentication lives inside the Codex CLI — run <code className="font-mono">codex login</code> in a
+            terminal; miaw-token picks it up automatically.
+          </p>
+        )}
+
+        {provider.id === 'zai-web' && (
+          <p className="rounded-md bg-zinc-800/60 px-2.5 py-1.5 text-[11px] leading-relaxed text-zinc-400">
+            Needs the local GLM-Free-API sidecar plus your chat.z.ai session — the setup wizard (
+            <code className="font-mono">npm run setup zai-web</code>) configures both.
+          </p>
+        )}
+      </div>
+
+      {docsLink && (
+        <a
+          href={docsLink}
+          target="_blank"
+          rel="noreferrer"
+          className="mt-2.5 inline-block text-[11px] text-zinc-500 underline-offset-2 transition hover:text-zinc-300 hover:underline"
+        >
+          Setup guide ↗
+        </a>
+      )}
+    </section>
+  );
+}

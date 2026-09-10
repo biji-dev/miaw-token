@@ -5,9 +5,18 @@ export interface TopBarProps {
   onToggleSidebar: () => void;
   selected: { modelId: string; provider: string }[];
   onRemoveModel: (modelId: string) => void;
+  onOpenConnect: () => void;
+  unconfiguredCount: number;
 }
 
-export function TopBar({ sidebarOpen, onToggleSidebar, selected, onRemoveModel }: TopBarProps) {
+export function TopBar({
+  sidebarOpen,
+  onToggleSidebar,
+  selected,
+  onRemoveModel,
+  onOpenConnect,
+  unconfiguredCount
+}: TopBarProps) {
   return (
     <header className="flex h-14 shrink-0 items-center gap-3 border-b border-zinc-800 bg-zinc-900/60 px-4 backdrop-blur">
       <button
@@ -51,11 +60,21 @@ export function TopBar({ sidebarOpen, onToggleSidebar, selected, onRemoveModel }
         )}
       </div>
 
+      <button
+        type="button"
+        onClick={onOpenConnect}
+        className={`rounded-md px-2.5 py-1.5 text-xs font-medium transition hover:bg-zinc-800 ${
+          unconfiguredCount > 0 ? 'text-amber-300' : 'text-zinc-400 hover:text-zinc-100'
+        }`}
+      >
+        Connect providers{unconfiguredCount > 0 ? ` · ${unconfiguredCount}` : ''}
+      </button>
+
       <a
         href="/docs/"
         target="_blank"
         rel="noreferrer"
-        className="ml-auto rounded-md px-2.5 py-1.5 text-xs text-zinc-400 transition hover:bg-zinc-800 hover:text-zinc-100"
+        className="rounded-md px-2.5 py-1.5 text-xs text-zinc-400 transition hover:bg-zinc-800 hover:text-zinc-100"
       >
         Guides ↗
       </a>
