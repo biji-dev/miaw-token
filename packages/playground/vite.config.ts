@@ -8,6 +8,12 @@ import { defineConfig } from 'vite';
 export default defineConfig({
   base: '/playground/',
   plugins: [react(), tailwindcss()],
+  resolve: {
+    // The root node_modules hoists react@18 for VitePress's docsearch while
+    // this package nests react@19; dedupe forces every importer (react-markdown
+    // included) onto this package's copy so only one React ships in the bundle.
+    dedupe: ['react', 'react-dom']
+  },
   server: {
     port: 5173,
     // Dev server proxy: the gateway API stays same-origin during development,

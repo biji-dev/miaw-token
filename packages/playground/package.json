@@ -17,6 +17,7 @@
   },
   "devDependencies": {
     "@miaw-token/ai": "file:../ai",
+    "@tailwindcss/typography": "^0.5.20",
     "@tailwindcss/vite": "^4.1.0",
     "@types/react": "^19.1.0",
     "@types/react-dom": "^19.1.0",

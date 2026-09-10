@@ -1,4 +1,5 @@
 @import 'tailwindcss';
+@plugin '@tailwindcss/typography';
 
 @theme {
   --font-sans: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
@@ -17,4 +18,23 @@ body {
 * {
   scrollbar-width: thin;
   scrollbar-color: var(--color-zinc-700) transparent;
+}
+
+/* One equal-width column per selected model: stacked on small screens, side
+   by side from md up, horizontal scroll when there are too many to fit. */
+.comparison-grid {
+  display: grid;
+  gap: 0.75rem;
+  grid-template-columns: 1fr;
+}
+
+@media (min-width: 768px) {
+  .comparison-grid {
+    grid-template-columns: repeat(var(--columns), minmax(17rem, 1fr));
+  }
+}
+
+.comparison-grid-scroll {
+  overflow-x: auto;
+  padding-bottom: 0.25rem;
 }
