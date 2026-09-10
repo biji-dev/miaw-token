@@ -51,11 +51,13 @@ It fronts official OpenAI and Anthropic API keys, direct ChatGPT/Codex subscript
 
 ```bash
 npm install
-cp .env.example .env     # set AGGREGATOR_API_KEYS and provider keys
+npm run setup            # interactive: gateway key + provider credentials
 npm run build
 npm test
 npm run dev              # gateway on http://127.0.0.1:3000
 ```
+
+`npm run setup` walks you through every credential ([keys & tokens guide](/keys-and-tokens)); `cp .env.example .env` and manual editing work too.
 
 Then open [the docs you are reading](http://127.0.0.1:3000/docs/) on the running gateway, grab a key from `AGGREGATOR_API_KEYS`, and try a request from the API reference.
 

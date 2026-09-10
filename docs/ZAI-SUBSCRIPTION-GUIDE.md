@@ -17,7 +17,13 @@ Both endpoints authenticate with `Authorization: Bearer <ZAI_SUBSCRIPTION_API_KE
 
 ## Setup
 
-Subscribe to a GLM Coding Plan (Lite, Pro, or Max) at [z.ai/subscribe](https://z.ai/subscribe), then create a Coding Plan API key in the Z.AI console under your plan overview.
+Quick path — the interactive helper explains the steps, opens the console, and writes the pasted key:
+
+```bash
+npm run setup zai
+```
+
+Manual setup: subscribe to a GLM Coding Plan (Lite, Pro, or Max) at [z.ai/subscribe](https://z.ai/subscribe), then create a Coding Plan API key at [z.ai/manage-apikey/apikey-list](https://z.ai/manage-apikey/apikey-list).
 
 Enable the provider in `.env`:
 

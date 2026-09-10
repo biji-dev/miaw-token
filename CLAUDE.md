@@ -26,6 +26,9 @@ npm run test:watch        # vitest watch mode
 npm run dev               # run the server via tsx (no build needed)
 npm start                 # run the compiled server (requires npm run build first)
 
+npm run setup             # interactive credential setup wizard (@miaw-token/cli)
+npm run setup:status      # non-interactive report of configured credentials
+
 npm run docs:ai           # generate the TypeDoc reference for @miaw-token/ai (served at /docs/lib)
 npm run docs:site         # build the VitePress developer guides site (served at /docs)
 npm run docs:site:dev     # live-preview the guides site while writing docs
@@ -42,7 +45,7 @@ Tests are colocated with source as `*.test.ts` (vitest `include: packages/**/*.t
 
 ## Architecture
 
-Four packages, with a single dependency direction: **server → ai → core**, and **client → core**.
+Five packages, with a single dependency direction: **server → ai → core**, **client → core**, and **cli → ai → core**.
 
 ### `@miaw-token/core` — the routing engine
 The only package with real logic. Everything flows through one class.
@@ -61,7 +64,7 @@ The only package with real logic. Everything flows through one class.
 - **`providers.ts`** — `OpenAIProvider` and `AnthropicProvider`, both `fetch`-based `ProviderAdapter`s. Capabilities are optional methods on the adapter (`chatCompletion`, `responses`, `messages`, `stream*`); missing capabilities surface as `UnsupportedOperationError`. The Anthropic adapter branches on `credential.type === 'oauth'`: OAuth requests use `Bearer` auth + Claude Code beta headers + a CLI user-agent, and prepend the `"You are Claude Code…"` system block (`wrapOAuthSystemPrompt`); API-key requests use the plain `x-api-key` path. Optional subscription providers live in their own files and are registered behind enable flags: `codex-provider.ts` (`codex`), `openai-subscription-provider.ts` (`openai-subscription`), and `zai-subscription-provider.ts` (`zai-subscription`, Z.AI GLM Coding Plan).
 
 - **`credentials.ts`** — `CredentialStore` implementations:
-  - `EnvCredentialStore` (default): reads `OPENAI_API_KEY`; for Anthropic prefers `ANTHROPIC_AUTH_TOKEN` (oauth) → **Claude Code login credentials** → `ANTHROPIC_API_KEY` (api-key). Claude Code creds are read from the macOS Keychain (`security`) on darwin, or `~/.claude/.credentials.json` elsewhere; expired OAuth tokens are auto-refreshed against `console.anthropic.com` and written back.
+  - `EnvCredentialStore` (default): reads `OPENAI_API_KEY`; for Anthropic prefers `ANTHROPIC_AUTH_TOKEN` (oauth) → **Claude Code login credentials** → **miaw-token's own Claude OAuth store** (`~/.miaw-token/claude-oauth.json`, written by the browser sign-in; see `claude-oauth.ts`) → `ANTHROPIC_API_KEY` (api-key). Claude Code creds are read from the macOS Keychain (`security`) on darwin, or `~/.claude/.credentials.json` elsewhere; expired OAuth tokens are auto-refreshed against `console.anthropic.com` and written back to whichever source produced them.
   - `EncryptedSqliteCredentialStore`: AES-256-GCM encrypted values in a `sql.js` SQLite file (`open()` factory, async persist on every write).
   - `ExperimentalPersonalTokenStore`: gated, off by default.
 
@@ -76,7 +79,7 @@ The only package with real logic. Everything flows through one class.
 - **`catalog.ts`** — declarative `ProviderDescriptor` registry: auth methods (OAuth preferred for Claude and ChatGPT sign-in, API keys for Z.AI and the OpenAI platform), env vars, capabilities, and enable flags per provider.
 - **`credentials.ts`** — `ChainedCredentialStore` (lib > API-set > env/OS precedence) and `RuntimeCredentialManager` (encrypted SQLite persistence behind `MIAW_CREDENTIALS_DB_PASSPHRASE`/`MIAW_CREDENTIALS_DB_PATH`, memory-only without a passphrase).
 - **`schema.ts`** — `buildSchemaDocument()`: the self-describing catalog served at `GET /v1/ai/schema` (endpoints + JSON Schemas + live provider/model lists).
-- **`oauth-login.ts`** — generalized ChatGPT PKCE browser sign-in: `runOpenAISubscriptionBrowserLogin` (interactive, used by the auth CLI), plus `start`/`completeOpenAISubscriptionLogin` for the gateway's login/callback endpoints.
+- **`oauth-login.ts`** — generalized PKCE browser sign-ins: `runOpenAISubscriptionBrowserLogin` (ChatGPT, used by the auth CLI) and `runClaudeBrowserLogin` (Anthropic OAuth, stores to miaw-token's own claude-oauth file), plus `start`/`complete…Login` pairs for the gateway's login/callback endpoints.
 
 ### `@miaw-token/server` — Fastify HTTP gateway
 - **`index.ts`** — `buildServer(options)` returns a `FastifyInstance` wrapping one `MiawAI` facade (whose `Aggregator` serves the compatibility routes). Routes: `GET /healthz`, `GET /v1/models`, `POST /v1/chat/completions`, `POST /v1/responses`, `POST /v1/messages` (Anthropic), a `501` stub for `/v1/messages/count_tokens`, plus the unified surface: `GET /v1/ai/schema`, `GET /v1/ai/providers`, `GET /v1/ai/models`, `POST /v1/ai/generate` (SSE via `encodeUnifiedSse` when `stream`), masked `GET/PUT/DELETE /v1/ai/credentials(/:provider)`, and `POST /v1/ai/providers/:provider/login` + `GET /v1/ai/auth/callback` (the gateway is its own OAuth client). Gateway tokens are extracted from `Authorization: Bearer` or, as a fallback for Anthropic-style clients, the `x-api-key` header; `stream: true` requests are collected and emitted as SSE (`encodeSse`, with `[DONE]` for OpenAI and named `event:` lines for Anthropic). `setErrorHandler` maps `AggregatorError` → OpenAI-style error JSON. `readServerOptionsFromEnv` maps env → `ServerOptions`.
@@ -85,6 +88,9 @@ The only package with real logic. Everything flows through one class.
 
 ### `@miaw-token/client` — embeddable library
 - **`MiawTokenClient`** (`index.ts`) — thin wrapper that constructs an in-process `Aggregator` and exposes `chatCompletions.create`, injecting the configured `gatewayApiKey` as the auth token. No HTTP — calls the core directly.
+
+### `@miaw-token/cli` — setup helper (private, `miaw-token` bin)
+- **`src/cli.ts`** — dispatches `setup [target]` / `status`. `src/wizard.ts` runs preflight (ensure `.env`, generate `AGGREGATOR_API_KEYS`) then per-provider flows in `src/flows.ts` (Claude browser OAuth or Claude Code reuse/paste, ChatGPT sign-in, Z.AI Coding Plan key, zai-web sidecar + token extraction, OpenAI key, codex login), ending with a masked summary. `src/status.ts` reports credential sources per provider; `src/env-file.ts` updates `.env` preserving layout; `src/prompts.ts` is the readline prompt set. All side effects (prompts, browser, commands, fetch) are injectable for tests.
 
 ## Conventions
 
@@ -118,6 +124,7 @@ MIAW_CREDENTIALS_DB_PASSPHRASE=      # unset = API-set credentials stay in memor
 The `docs/` directory doubles as the source of the VitePress developer-guides site (`npm run docs:site`, served at `/docs` on the gateway; `/docs/api` is Scalar, `/docs/lib` is the TypeDoc reference — internal design notes like `requirements.md` are excluded from the site).
 
 - `docs/setup-and-testing.md` — full setup + manual testing walkthrough
+- `docs/keys-and-tokens.md` — where every key/token comes from and how the setup CLI gets it
 - `docs/AI-API.md` — unified AI library + `/v1/ai` API reference
 - `docs/CLAUDE-OAUTH-GUIDE.md` — Claude OAuth token extraction/setup
 - `docs/requirements.md`, `docs/research.md` — design background

@@ -18,6 +18,16 @@ The current automated tests do not require live provider keys. They use test pro
 
 ## First-Time Setup
 
+Quick path — the interactive helper creates `.env`, generates a gateway key, and runs each provider's login/key flow:
+
+```bash
+npm install
+npm run setup             # or: npm run setup claude|chatgpt|zai|zai-web
+npm run setup:status      # show what is configured
+```
+
+See the [keys & tokens guide](/keys-and-tokens) for what each flow does and where every credential comes from. Manual setup works too:
+
 ```bash
 npm install
 cp .env.example .env
