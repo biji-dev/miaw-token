@@ -865,6 +865,26 @@ const operationDocs: Record<string, OperationDoc> = {
       }
     }
   },
+  'POST /v1/ai/providers/{provider}/browser-login': {
+    responses: {
+      202: {
+        description:
+          'Sign-in started in a browser tab. Poll GET /v1/ai/credentials until the provider is configured.'
+      },
+      400: {
+        description: 'Provider does not support a browser OAuth login.',
+        content: { 'application/json': { schema: ref('OpenAIError') } }
+      },
+      401: {
+        description: 'Missing or invalid gateway API key.',
+        content: { 'application/json': { schema: ref('OpenAIError') } }
+      },
+      404: {
+        description: 'Unknown provider.',
+        content: { 'application/json': { schema: ref('OpenAIError') } }
+      }
+    }
+  },
   'GET /v1/ai/auth/callback': {
     responses: {
       200: {

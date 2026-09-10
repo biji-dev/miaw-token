@@ -50,6 +50,12 @@ export interface MiawAIOptions extends AggregatorOptions {
   runtimeCredentials?: RuntimeCredentialManagerOptions;
   /** Env/OS credential source consulted last; defaults to EnvCredentialStore. */
   fallbackCredentialStore?: CredentialStore;
+  /**
+   * Defaults merged into every browser OAuth login (`login`), letting hosts
+   * inject the browser opener or credential sinks — the same seam the CLI
+   * flows use. The gateway passes these through from its own options.
+   */
+  browserLogin?: BrowserLoginOptions;
 }
 
 type EnableOptions = Pick<
@@ -72,10 +78,11 @@ export class MiawAI {
   private readonly customCredentialStore: CredentialStore | undefined;
   private readonly runtimeManager: RuntimeCredentialManager;
   private readonly enableOptions: EnableOptions;
+  private readonly defaultBrowserLogin: BrowserLoginOptions;
   private readonly pendingLogins = new Map<string, PendingLogin>();
 
   constructor(options: MiawAIOptions = {}) {
-    const { credentials, runtimeCredentials, fallbackCredentialStore, ...aggregatorOptions } =
+    const { credentials, runtimeCredentials, fallbackCredentialStore, browserLogin, ...aggregatorOptions } =
       options;
     this.enableOptions = {
       enableCodexProvider: options.enableCodexProvider,
@@ -86,6 +93,7 @@ export class MiawAI {
     };
 
     this.runtimeManager = new RuntimeCredentialManager(runtimeCredentials);
+    this.defaultBrowserLogin = browserLogin ?? {};
     this.customCredentialStore = aggregatorOptions.credentialStore ?? undefined;
     this.credentialChain = this.customCredentialStore
       ? undefined
@@ -299,18 +307,34 @@ export class MiawAI {
     options: BrowserLoginOptions = {}
   ): Promise<{ email?: string }> {
     this.assertBrowserLoginSupported(provider);
+    const merged = { ...this.defaultBrowserLogin, ...options };
 
     if (provider === 'openai-subscription') {
-      const result = await runOpenAISubscriptionBrowserLogin(options);
+      const result = await runOpenAISubscriptionBrowserLogin(merged);
       return { email: result.email };
     }
 
     if (provider === 'anthropic') {
-      await runClaudeBrowserLogin(options);
+      await runClaudeBrowserLogin(merged);
       return {};
     }
 
     throw new UnsupportedOperationError(`login:${provider}`);
+  }
+
+  /** Throws UnsupportedOperationError when `login` cannot run for a provider. */
+  assertBrowserLoginSupported(provider: ProviderId): void {
+    const descriptor = getProviderDescriptor(provider);
+    if (!descriptor) {
+      throw new InvalidRequestError(`Unknown provider: ${provider}`);
+    }
+
+    if (descriptor.auth.oauth?.flow !== 'authorization-code-pkce') {
+      const guidance =
+        descriptor.auth.oauth?.note ??
+        `Set ${descriptor.auth.envVars?.[0] ?? 'an API key'} instead.`;
+      throw new UnsupportedOperationError(`login:${provider} — ${guidance}`);
+    }
   }
 
   /**
@@ -376,20 +400,6 @@ export class MiawAI {
       { fetch: options.fetch, credentialsSource: options.credentialsSource }
     );
     return { email: credentials.email };
-  }
-
-  private assertBrowserLoginSupported(provider: ProviderId): void {
-    const descriptor = getProviderDescriptor(provider);
-    if (!descriptor) {
-      throw new InvalidRequestError(`Unknown provider: ${provider}`);
-    }
-
-    if (descriptor.auth.oauth?.flow !== 'authorization-code-pkce') {
-      const guidance =
-        descriptor.auth.oauth?.note ??
-        `Set ${descriptor.auth.envVars?.[0] ?? 'an API key'} instead.`;
-      throw new UnsupportedOperationError(`login:${provider} — ${guidance}`);
-    }
   }
 
   private async isCredentialConfigured(provider: ProviderId): Promise<boolean> {

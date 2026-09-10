@@ -145,6 +145,27 @@ describe('server compatibility endpoints', () => {
     );
   });
 
+  it('enables optional providers by default and honors explicit opt-outs', () => {
+    const defaults = readServerOptionsFromEnv({ AGGREGATOR_API_KEYS: 'local-key' });
+    expect(defaults.enableCodexProvider).toBe(true);
+    expect(defaults.enableOpenAISubscriptionProvider).toBe(true);
+    expect(defaults.enableZaiSubscriptionProvider).toBe(true);
+    expect(defaults.enableZaiWebProvider).toBe(true);
+    expect(defaults.enableOpenAISubscriptionImageProvider).toBe(false);
+
+    const optedOut = readServerOptionsFromEnv({
+      AGGREGATOR_API_KEYS: 'local-key',
+      ENABLE_CODEX_PROVIDER: 'false',
+      ENABLE_OPENAI_SUBSCRIPTION_PROVIDER: 'false',
+      ENABLE_ZAI_SUBSCRIPTION_PROVIDER: 'false',
+      ENABLE_ZAI_WEB_PROVIDER: 'false'
+    });
+    expect(optedOut.enableCodexProvider).toBe(false);
+    expect(optedOut.enableOpenAISubscriptionProvider).toBe(false);
+    expect(optedOut.enableZaiSubscriptionProvider).toBe(false);
+    expect(optedOut.enableZaiWebProvider).toBe(false);
+  });
+
   it('reads ENABLE_OPENAI_SUBSCRIPTION_PROVIDER from environment options', () => {
     expect(
       readServerOptionsFromEnv({
@@ -1107,6 +1128,53 @@ describe('server unified /v1/ai endpoints', () => {
 
     expect(response.statusCode).toBe(400);
     expect(response.json().error.message).toContain('ZAI_SUBSCRIPTION_API_KEY');
+  });
+
+  it('rejects browser login for providers without a browser OAuth flow', async () => {
+    const app = buildUnifiedServer();
+
+    const response = await app.inject({
+      method: 'POST',
+      url: '/v1/ai/providers/codex/browser-login',
+      headers: { authorization: 'Bearer local-key' }
+    });
+
+    expect(response.statusCode).toBe(400);
+    expect(response.json().error.message).toContain('codex login');
+  });
+
+  it('starts a full browser login with the registered localhost redirect', async () => {
+    const openedUrls: string[] = [];
+    const app = buildServer({
+      gatewayApiKeys: ['local-key'],
+      browserLogin: {
+        ports: [2455, 2457],
+        openBrowser: (url) => {
+          openedUrls.push(url);
+          // End the flow immediately; the route logs the failure and cleans up.
+          throw new Error('stop the flow here');
+        }
+      }
+    });
+
+    try {
+      const response = await app.inject({
+        method: 'POST',
+        url: '/v1/ai/providers/openai-subscription/browser-login',
+        headers: { authorization: 'Bearer local-key' }
+      });
+
+      expect(response.statusCode).toBe(202);
+      expect(response.json()).toEqual({ status: 'started' });
+
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      expect(openedUrls).toHaveLength(1);
+      const loginUrl = new URL(openedUrls[0]);
+      expect(loginUrl.origin).toBe('https://auth.openai.com');
+      expect(loginUrl.searchParams.get('redirect_uri')).toBe('http://localhost:2455/auth/callback');
+    } finally {
+      await app.close();
+    }
   });
 
   it('starts an OAuth login and completes it at the callback', async () => {

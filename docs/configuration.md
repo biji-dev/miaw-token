@@ -35,11 +35,11 @@ For Anthropic, resolution order is: `ANTHROPIC_AUTH_TOKEN` → Claude Code login
 
 ## Subscription providers
 
-Each optional provider is off until its flag is enabled. Subscription-backed paths rely on personal account credentials and are intended for **single-user local use** — not hosted multi-tenant deployments.
+Optional providers are **enabled by default** — set a flag to `false` to turn one off. Until a credential is configured they simply answer "no credential configured". Subscription-backed paths rely on personal account credentials and are intended for **single-user local use** — not hosted multi-tenant deployments.
 
 | Variable | Companion settings | Description |
 | --- | --- | --- |
-| `ENABLE_OPENAI_SUBSCRIPTION_PROVIDER` | `ENABLE_OPENAI_SUBSCRIPTION_IMAGE_PROVIDER` (experimental images) | Routes requests through your ChatGPT/Codex subscription using local OAuth credentials. See the [ChatGPT subscription guide](/openai-chatgpt-subscription). |
+| `ENABLE_OPENAI_SUBSCRIPTION_PROVIDER` | `ENABLE_OPENAI_SUBSCRIPTION_IMAGE_PROVIDER` (experimental images; still opt-in) | Routes requests through your ChatGPT/Codex subscription using local OAuth credentials. See the [ChatGPT subscription guide](/openai-chatgpt-subscription). |
 | `ENABLE_CODEX_PROVIDER` | — | Fallback routing through the locally installed Codex CLI, which owns auth and request execution. See the [Codex CLI guide](/codex-subscription). |
 | `ENABLE_ZAI_SUBSCRIPTION_PROVIDER` | `ZAI_SUBSCRIPTION_API_KEY` | Z.AI GLM Coding Plan usage on both OpenAI- and Anthropic-compatible endpoints. See the [Z.AI subscription guide](/zai-subscription). |
 | `ENABLE_ZAI_WEB_PROVIDER` | `ZAI_WEB_BASE_URL`, `ZAI_WEB_API_KEY` | Bridges the Z.AI web chat through a local GLM-Free-API sidecar holding your logged-in chat.z.ai session; models auto-sync from the sidecar catalog. `ZAI_WEB_API_KEY` is the sidecar's `AUTH_TOKEN`, not a Z.AI key. See the [Z.AI web guide](/zai-web). |

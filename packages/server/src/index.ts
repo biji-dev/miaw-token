@@ -27,6 +27,8 @@ export function buildServer(options: ServerOptions = {}): FastifyInstance {
   const app = Fastify({ logger: options.logger ?? false });
   const ai = new MiawAI(options);
   const aggregator = ai.getAggregator();
+  // One in-flight browser sign-in per provider (see the browser-login route).
+  const browserLogins = new Set<string>();
 
   void app.register(cors, { origin: true });
 
@@ -380,7 +382,7 @@ export function buildServer(options: ServerOptions = {}): FastifyInstance {
           tags: ['Credentials & OAuth'],
           summary: 'Start an OAuth login.',
           description:
-            'Starts an OAuth browser sign-in for OAuth-capable providers (e.g. `openai-subscription`). Open the returned `loginUrl` in a browser; the flow completes at `GET /v1/ai/auth/callback`.',
+            'Starts an OAuth sign-in for OAuth-capable providers (e.g. `openai-subscription`). Open the returned `loginUrl` in a browser; the flow completes at `GET /v1/ai/auth/callback`. Note: OAuth clients often restrict redirect URIs to their registered localhost callbacks — prefer `POST /v1/ai/providers/:provider/browser-login`, which runs the full CLI-style browser flow.',
           params: {
             type: 'object',
             required: ['provider'],
@@ -395,6 +397,56 @@ export function buildServer(options: ServerOptions = {}): FastifyInstance {
         await aggregator.assertAuthenticated(extractGatewayToken(request.headers));
         const redirectUri = `${request.protocol}://${request.headers.host}/v1/ai/auth/callback`;
         return ai.startLogin(request.params.provider, redirectUri);
+      }
+    );
+
+    gateway.post<{ Params: { provider: string } }>(
+      '/v1/ai/providers/:provider/browser-login',
+      {
+        schema: {
+          tags: ['Credentials & OAuth'],
+          summary: 'Start a full browser OAuth sign-in.',
+          description:
+            'Runs the same PKCE browser flow as `npm run setup <provider>`: the gateway opens a sign-in page with the OAuth client\u2019s registered localhost redirect, receives the callback, and stores the credentials. Fire-and-forget — returns 202 immediately; poll `GET /v1/ai/credentials` until the provider shows as configured. Applies to `openai-subscription` and `anthropic`.',
+          params: {
+            type: 'object',
+            required: ['provider'],
+            properties: {
+              provider: { type: 'string', description: 'Provider id, e.g. "openai-subscription".' }
+            }
+          },
+          response: {
+            202: {
+              type: 'object',
+              required: ['status'],
+              properties: {
+                status: { type: 'string', enum: ['started', 'already-running'] }
+              }
+            }
+          }
+        }
+      },
+      async (request, reply) => {
+        await aggregator.assertAuthenticated(extractGatewayToken(request.headers));
+        const provider = request.params.provider as Parameters<typeof ai.login>[0];
+        ai.assertBrowserLoginSupported(provider);
+
+        if (browserLogins.has(provider)) {
+          return reply.code(202).send({ status: 'already-running' });
+        }
+
+        browserLogins.add(provider);
+        void ai
+          .login(provider)
+          .catch((error) => {
+            request.log.warn(
+              { err: error },
+              `Browser sign-in for provider "${provider}" did not complete`
+            );
+          })
+          .finally(() => browserLogins.delete(provider));
+
+        return reply.code(202).send({ status: 'started' });
       }
     );
 
@@ -504,11 +556,13 @@ export function readServerOptionsFromEnv(env: NodeJS.ProcessEnv = process.env): 
   return {
     gatewayApiKeys: splitCsv(env.AGGREGATOR_API_KEYS),
     enableExperimentalPersonalTokens: env.ENABLE_EXPERIMENTAL_PERSONAL_TOKENS === 'true',
-    enableCodexProvider: env.ENABLE_CODEX_PROVIDER === 'true',
-    enableOpenAISubscriptionProvider: env.ENABLE_OPENAI_SUBSCRIPTION_PROVIDER === 'true',
+    // Optional providers are enabled unless explicitly disabled ("false") —
+    // without a credential they simply answer "no credential configured".
+    enableCodexProvider: env.ENABLE_CODEX_PROVIDER !== 'false',
+    enableOpenAISubscriptionProvider: env.ENABLE_OPENAI_SUBSCRIPTION_PROVIDER !== 'false',
     enableOpenAISubscriptionImageProvider: env.ENABLE_OPENAI_SUBSCRIPTION_IMAGE_PROVIDER === 'true',
-    enableZaiSubscriptionProvider: env.ENABLE_ZAI_SUBSCRIPTION_PROVIDER === 'true',
-    enableZaiWebProvider: env.ENABLE_ZAI_WEB_PROVIDER === 'true',
+    enableZaiSubscriptionProvider: env.ENABLE_ZAI_SUBSCRIPTION_PROVIDER !== 'false',
+    enableZaiWebProvider: env.ENABLE_ZAI_WEB_PROVIDER !== 'false',
     zaiWebBaseUrl: env.ZAI_WEB_BASE_URL
   };
 }

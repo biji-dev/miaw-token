@@ -117,10 +117,12 @@ ANTHROPIC_AUTH_TOKEN=                   # Claude OAuth bearer (preferred for Ant
 ANTHROPIC_API_KEY=                      # fallback if no OAuth
 ZAI_SUBSCRIPTION_API_KEY=               # Z.AI GLM Coding Plan key
 ENABLE_EXPERIMENTAL_PERSONAL_TOKENS=false
-ENABLE_CODEX_PROVIDER=false
-ENABLE_OPENAI_SUBSCRIPTION_PROVIDER=false
+# Optional providers default to enabled; set a flag to "false" to disable.
+ENABLE_CODEX_PROVIDER=true
+ENABLE_OPENAI_SUBSCRIPTION_PROVIDER=true
 ENABLE_OPENAI_SUBSCRIPTION_IMAGE_PROVIDER=false
-ENABLE_ZAI_SUBSCRIPTION_PROVIDER=false
+ENABLE_ZAI_SUBSCRIPTION_PROVIDER=true
+ENABLE_ZAI_WEB_PROVIDER=true
 MIAW_CREDENTIALS_DB_PATH=            # default ~/.miaw-token/credentials.db
 MIAW_CREDENTIALS_DB_PASSPHRASE=      # unset = API-set credentials stay in memory
 ```
