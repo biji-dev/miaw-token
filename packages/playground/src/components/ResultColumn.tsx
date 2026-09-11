@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { ProviderInfo } from '@miaw-token/ai';
 import { formatDuration, formatTokens, formatTokensPerSecond } from '../comparison/format';
 import type { ModelRun } from '../comparison/runner';
+import { copyText } from '../utils/clipboard';
 import { Markdown } from './Markdown';
 import { providerBadgeClass, providerDisplayName } from '../ui/providers';
 
@@ -36,12 +37,9 @@ function CopyButton({ content }: { content: string }) {
     <button
       type="button"
       onClick={async () => {
-        try {
-          await navigator.clipboard.writeText(content);
+        if (await copyText(content)) {
           setCopied(true);
           window.setTimeout(() => setCopied(false), 1500);
-        } catch {
-          // Clipboard unavailable (insecure context); ignore.
         }
       }}
       className="rounded px-1.5 py-0.5 text-[11px] text-zinc-400 transition hover:bg-zinc-800 hover:text-zinc-100"

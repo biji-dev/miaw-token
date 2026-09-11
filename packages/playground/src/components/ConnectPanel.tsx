@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { CredentialInfo, ProviderId, ProviderInfo } from '@miaw-token/ai';
 import { GatewayClient } from '../api/client';
+import { copyText } from '../utils/clipboard';
 import { providerBadgeClass, providerEnableVar } from '../ui/providers';
 
 export interface ConnectPanelProps {
@@ -18,6 +19,29 @@ const DOCS_LINKS: Record<string, string> = {
   'openai-subscription': '/docs/openai-chatgpt-subscription',
   'zai-subscription': '/docs/zai-subscription',
   'zai-web': '/docs/zai-web'
+};
+
+/** Terminal equivalents of the panel actions, for anything the browser can't finish. */
+const CLI_COMMANDS: Record<string, string> = {
+  openai: 'npm run setup openai',
+  anthropic: 'npm run setup claude',
+  'openai-subscription': 'npm run setup chatgpt',
+  'zai-subscription': 'npm run setup zai',
+  'zai-web': 'npm run setup zai-web',
+  codex: 'codex login'
+};
+
+/** Where the credential itself comes from, when it's a console or repo. */
+const SETUP_LINKS: Record<string, { label: string; url: string }> = {
+  openai: { label: 'Get an OpenAI API key', url: 'https://platform.openai.com/api-keys' },
+  'zai-subscription': {
+    label: 'Create a Coding Plan key',
+    url: 'https://z.ai/manage-apikey/apikey-list'
+  },
+  'zai-web': {
+    label: 'GLM-Free-API sidecar',
+    url: 'https://github.com/izaart95-jpg/GLM-Free-API'
+  }
 };
 
 /**
@@ -158,6 +182,31 @@ interface ProviderCardProps {
   onRemoveKey: () => void;
 }
 
+/** One-click copy chip for a terminal command. */
+function CommandChip({ command }: { command: string }) {
+  const [copied, setCopied] = useState(false);
+
+  return (
+    <button
+      type="button"
+      title={`Copy: ${command}`}
+      onClick={async () => {
+        if (await copyText(command)) {
+          setCopied(true);
+          window.setTimeout(() => setCopied(false), 1500);
+        }
+      }}
+      className="group flex w-full items-center gap-2 rounded-md border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-left transition hover:border-zinc-600"
+    >
+      <span className="select-none font-mono text-[11px] text-zinc-600">$</span>
+      <code className="min-w-0 flex-1 truncate font-mono text-[11px] text-zinc-300">{command}</code>
+      <span className="shrink-0 text-[10px] text-zinc-500 transition group-hover:text-zinc-200">
+        {copied ? 'copied ✓' : 'copy'}
+      </span>
+    </button>
+  );
+}
+
 function ProviderCard({
   provider,
   credential,
@@ -171,6 +220,8 @@ function ProviderCard({
   const supportsApiKey = provider.auth.methods.includes('api-key');
   const runtimeCredential = credential?.source === 'api';
   const docsLink = DOCS_LINKS[provider.id];
+  const cliCommand = CLI_COMMANDS[provider.id];
+  const setupLink = SETUP_LINKS[provider.id];
 
   return (
     <section className="rounded-xl border border-zinc-800 bg-zinc-900/60 p-3.5">
@@ -291,6 +342,31 @@ function ProviderCard({
             Needs the local GLM-Free-API sidecar plus your chat.z.ai session — the setup wizard (
             <code className="font-mono">npm run setup zai-web</code>) configures both.
           </p>
+        )}
+
+        {(cliCommand || setupLink) && (
+          <div className="space-y-1.5 pt-0.5">
+            {setupLink && (
+              <a
+                href={setupLink.url}
+                target="_blank"
+                rel="noreferrer"
+                className="block text-[11px] text-zinc-400 underline-offset-2 transition hover:text-zinc-200 hover:underline"
+              >
+                {setupLink.label} ↗
+              </a>
+            )}
+            {cliCommand && (
+              <>
+                <p className="text-[10px] uppercase tracking-wider text-zinc-600">
+                  {provider.id === 'zai-web' || provider.id === 'codex'
+                    ? 'set up in a terminal'
+                    : 'or set up in a terminal'}
+                </p>
+                <CommandChip command={cliCommand} />
+              </>
+            )}
+          </div>
         )}
       </div>
 
