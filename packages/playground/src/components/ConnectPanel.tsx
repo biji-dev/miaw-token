@@ -63,9 +63,12 @@ export function ConnectPanel({ client, providers, credentials, onClose, onRefres
     setBusyProvider(provider.id);
     setError(undefined);
     try {
-      // The gateway opens the sign-in tab itself, with the OAuth client's
-      // registered localhost redirect; poll until credentials appear.
-      await client.startBrowserLogin(provider.id);
+      // The sign-in tab opens from this page; the gateway runs the OAuth flow
+      // with its registered localhost redirect. Poll until configured.
+      const { loginUrl } = await client.startBrowserLogin(provider.id);
+      if (loginUrl) {
+        window.open(loginUrl, '_blank', 'noopener');
+      }
 
       let attempts = 0;
       window.clearInterval(pollRef.current);

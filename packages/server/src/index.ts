@@ -400,14 +400,14 @@ export function buildServer(options: ServerOptions = {}): FastifyInstance {
       }
     );
 
-    gateway.post<{ Params: { provider: string } }>(
+    gateway.post<{ Params: { provider: string }; Body: { open?: boolean } }>(
       '/v1/ai/providers/:provider/browser-login',
       {
         schema: {
           tags: ['Credentials & OAuth'],
           summary: 'Start a full browser OAuth sign-in.',
           description:
-            'Runs the same PKCE browser flow as `npm run setup <provider>`: the gateway opens a sign-in page with the OAuth client\u2019s registered localhost redirect, receives the callback, and stores the credentials. Fire-and-forget — returns 202 immediately; poll `GET /v1/ai/credentials` until the provider shows as configured. Applies to `openai-subscription` and `anthropic`.',
+            'Runs the same PKCE browser flow as `npm run setup <provider>`: a sign-in page opens with the OAuth client\u2019s registered localhost redirect, the gateway receives the callback, and stores the credentials. Fire-and-forget — returns 202 immediately; poll `GET /v1/ai/credentials` until the provider shows as configured. Send `{"open": false}` when the server cannot open a browser (headless/sandboxed): the response then carries `loginUrl` to open from a client. Applies to `openai-subscription` and `anthropic`.',
           params: {
             type: 'object',
             required: ['provider'],
@@ -415,12 +415,25 @@ export function buildServer(options: ServerOptions = {}): FastifyInstance {
               provider: { type: 'string', description: 'Provider id, e.g. "openai-subscription".' }
             }
           },
+          body: {
+            type: ['object', 'null'],
+            properties: {
+              open: {
+                type: 'boolean',
+                description: 'Open the sign-in page server-side (default true).'
+              }
+            }
+          },
           response: {
             202: {
               type: 'object',
               required: ['status'],
               properties: {
-                status: { type: 'string', enum: ['started', 'already-running'] }
+                status: { type: 'string', enum: ['started', 'already-running'] },
+                loginUrl: {
+                  type: 'string',
+                  description: 'Present with open=false — open this URL in a browser to sign in.'
+                }
               }
             }
           }
@@ -436,17 +449,52 @@ export function buildServer(options: ServerOptions = {}): FastifyInstance {
         }
 
         browserLogins.add(provider);
-        void ai
-          .login(provider)
-          .catch((error) => {
-            request.log.warn(
-              { err: error },
-              `Browser sign-in for provider "${provider}" did not complete`
-            );
-          })
-          .finally(() => browserLogins.delete(provider));
+        const openServerSide = request.body?.open !== false;
 
-        return reply.code(202).send({ status: 'started' });
+        if (openServerSide) {
+          void ai
+            .login(provider)
+            .catch((error) => {
+              request.log.warn(
+                { err: error },
+                `Browser sign-in for provider "${provider}" did not complete`
+              );
+            })
+            .finally(() => browserLogins.delete(provider));
+
+          return reply.code(202).send({ status: 'started' });
+        }
+
+        // Headless caller: capture the login URL instead of opening it
+        // server-side, then hand it back so a client can open a tab itself.
+        const loginUrl = await new Promise<string | undefined>((resolve) => {
+          let settled = false;
+          const capture = (url: string) => {
+            settled = true;
+            resolve(url);
+          };
+          const giveUp = setTimeout(() => {
+            if (!settled) resolve(undefined);
+          }, 2000);
+
+          void ai
+            .login(provider, { openBrowser: capture })
+            .catch((error) => {
+              request.log.warn(
+                { err: error },
+                `Browser sign-in for provider "${provider}" did not complete`
+              );
+            })
+            .finally(() => {
+              clearTimeout(giveUp);
+              browserLogins.delete(provider);
+              if (!settled) resolve(undefined);
+            });
+        });
+
+        return reply.code(202).send(
+          loginUrl ? { status: 'started', loginUrl } : { status: 'started' }
+        );
       }
     );
 

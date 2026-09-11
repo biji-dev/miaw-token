@@ -9,6 +9,8 @@ import type {
 
 export interface BrowserLoginStartResult {
   status: 'started' | 'already-running';
+  /** Present when the server cannot open a browser — open this URL client-side. */
+  loginUrl?: string;
 }
 
 /**
@@ -81,15 +83,16 @@ export class GatewayClient {
   }
 
   /**
-   * Runs the full browser OAuth sign-in server-side (registered localhost
-   * redirect; the gateway opens the browser tab). Poll listCredentials() to
-   * detect completion.
+   * Starts the full browser OAuth sign-in. The flow uses the OAuth client's
+   * registered localhost redirect; the tab opens from this page (reliable even
+   * when the gateway process cannot launch a browser). Poll listCredentials()
+   * to detect completion.
    */
   startBrowserLogin(provider: ProviderId): Promise<BrowserLoginStartResult> {
     return this.request<BrowserLoginStartResult>(
       'POST',
       `/v1/ai/providers/${provider}/browser-login`,
-      {}
+      { open: false }
     );
   }
 

@@ -1177,6 +1177,36 @@ describe('server unified /v1/ai endpoints', () => {
     }
   });
 
+  it('returns the login URL when the caller opens the browser itself', async () => {
+    const app = buildServer({
+      gatewayApiKeys: ['local-key'],
+      browserLogin: { ports: [2459, 2461], openBrowser: () => {} }
+    });
+
+    try {
+      const response = await app.inject({
+        method: 'POST',
+        url: '/v1/ai/providers/openai-subscription/browser-login',
+        headers: { authorization: 'Bearer local-key' },
+        payload: { open: false }
+      });
+
+      expect(response.statusCode).toBe(202);
+      const body = response.json();
+      expect(body.status).toBe('started');
+      expect(body.loginUrl).toContain('auth.openai.com');
+      expect(new URL(body.loginUrl).searchParams.get('redirect_uri')).toBe(
+        'http://localhost:2459/auth/callback'
+      );
+
+      // Settle the background flow (error callback) so its server closes.
+      await fetch('http://localhost:2459/auth/callback?error=access_denied').catch(() => undefined);
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    } finally {
+      await app.close();
+    }
+  });
+
   it('starts an OAuth login and completes it at the callback', async () => {
     const directory = await mkdtemp(join(tmpdir(), 'miaw-server-'));
     const previousCredentialsPath = process.env.OPENAI_SUBSCRIPTION_CREDENTIALS_PATH;
