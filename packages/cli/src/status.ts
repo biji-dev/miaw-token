@@ -72,7 +72,7 @@ export interface StatusOptions {
 }
 
 export async function collectStatus(options: StatusOptions = {}): Promise<StatusReport> {
-  const env = options.env ?? {};
+  const env = options.env ?? process.env;
   const now = options.now ?? Date.now;
   const homeDir = options.homeDir ?? homedir();
   const claudeCodeSource =
@@ -90,7 +90,9 @@ export async function collectStatus(options: StatusOptions = {}): Promise<Status
   const anthropic = await checkAnthropic({ env, claudeCodeSource, claudeOAuthSource, now });
   const subscription = await openAISubscriptionSource.read().catch(() => undefined);
   const zaiWebBase = env.ZAI_WEB_BASE_URL ?? ZAI_WEB_DEFAULT_BASE_URL;
-  const codexEnabled = env.ENABLE_CODEX_PROVIDER === 'true';
+  // Optional providers default to enabled (opt out with "false"), matching
+  // the gateway's readServerOptionsFromEnv.
+  const codexEnabled = env.ENABLE_CODEX_PROVIDER !== 'false';
 
   const providers: ProviderStatus[] = [
     {
@@ -115,7 +117,7 @@ export async function collectStatus(options: StatusOptions = {}): Promise<Status
       id: 'openai-subscription',
       displayName: 'ChatGPT Subscription',
       configured: Boolean(subscription?.accessToken),
-      enabled: env.ENABLE_OPENAI_SUBSCRIPTION_PROVIDER === 'true',
+      enabled: env.ENABLE_OPENAI_SUBSCRIPTION_PROVIDER !== 'false',
       source: subscription?.accessToken ? 'miaw-token store (~/.miaw-token/openai-subscription.json)' : undefined,
       hint: subscription?.accessToken
         ? [subscription.email, describeExpiry(subscription.expiresAtMs, now)].filter(Boolean).join(', ')
@@ -133,7 +135,7 @@ export async function collectStatus(options: StatusOptions = {}): Promise<Status
       id: 'zai-subscription',
       displayName: 'Z.AI GLM Coding Plan',
       configured: Boolean(env.ZAI_SUBSCRIPTION_API_KEY),
-      enabled: env.ENABLE_ZAI_SUBSCRIPTION_PROVIDER === 'true',
+      enabled: env.ENABLE_ZAI_SUBSCRIPTION_PROVIDER !== 'false',
       source: env.ZAI_SUBSCRIPTION_API_KEY ? 'env ZAI_SUBSCRIPTION_API_KEY' : undefined,
       hint: env.ZAI_SUBSCRIPTION_API_KEY ? maskCredentialValue(env.ZAI_SUBSCRIPTION_API_KEY) : undefined
     },
@@ -141,7 +143,7 @@ export async function collectStatus(options: StatusOptions = {}): Promise<Status
       id: 'zai-web',
       displayName: 'Z.AI Web Chat (sidecar)',
       configured: Boolean(env.ZAI_WEB_API_KEY),
-      enabled: env.ENABLE_ZAI_WEB_PROVIDER === 'true',
+      enabled: env.ENABLE_ZAI_WEB_PROVIDER !== 'false',
       source: env.ZAI_WEB_API_KEY ? 'env ZAI_WEB_API_KEY (sidecar key)' : undefined,
       hint: env.ZAI_WEB_API_KEY ? maskCredentialValue(env.ZAI_WEB_API_KEY) : undefined
     }
