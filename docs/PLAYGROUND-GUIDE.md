@@ -22,7 +22,7 @@ npm run playground:dev      # terminal 2: the playground dev server
 
 ## Using it
 
-1. **Pick models** in the sidebar — grouped by provider, with a status dot per provider (green = credential ready, amber = missing credential, grey = disabled by an enable flag). Selections are remembered across reloads.
+1. **Pick models in the sidebar** — grouped by provider with an auth/billing badge each (`OAuth · subs`, `API · metered`, `API · plan`, `CLI · subs`, `Web · session`). Providers without a credential are hidden by default ("Show unconnected" reveals them); filters narrow by transport (Real API vs Web) and by provider, and **All** selects exactly what is visible. Selections are remembered across reloads.
 2. **Type a prompt** in the composer (Enter to run, Shift+Enter for a newline) and hit **Run**. The same prompt is dispatched to every selected model at the same moment, so the timing comparison is fair.
 3. **Compare** — one column per model with markdown-rendered answers and a metrics footer: total time, output tokens, and tokens/sec (from the gateway's usage reporting), plus a per-column copy button.
 4. **Follow up** — each model keeps its own thread (its earlier answers are included as context on the next turn). **New comparison** resets everything.
@@ -47,7 +47,7 @@ The **Connect providers** button (top right, with a badge counting enabled provi
 | **Codex CLI** | No token to paste — run `codex login` in a terminal; the gateway reuses the CLI's own credentials | [CODEX-SUBSCRIPTION-GUIDE.md](CODEX-SUBSCRIPTION-GUIDE.md) |
 | **Z.AI web chat** | Needs the local GLM-Free-API sidecar plus your chat.z.ai session — `npm run setup zai-web` sets both up | [ZAI-WEB-GUIDE.md](ZAI-WEB-GUIDE.md) |
 
-Keys pasted into the panel are set through `PUT /v1/ai/credentials/:provider`. They persist encrypted on disk only when `MIAW_CREDENTIALS_DB_PASSPHRASE` is configured; otherwise they live in gateway memory until the next restart, and the env variables (`.env`) remain the durable alternative shown on each card.
+Keys pasted into the panel are set through `PUT /v1/ai/credentials/:provider`. The panel states whether they persist — encrypted on disk when `MIAW_CREDENTIALS_DB_PASSPHRASE` is configured, or memory-only until restart otherwise (the credentials API reports which). Once configured, every card carries a **Test** button that runs a real one-token generation through the gateway and reports works-plus-latency or the actual error. The env variables (`.env`) remain the durable alternative shown on each card.
 
 For the full credential map — including the setup CLI, which covers the same ground from the terminal — see [keys-and-tokens.md](keys-and-tokens.md).
 

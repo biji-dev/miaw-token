@@ -71,3 +71,8 @@ export function providerMethodLabel(provider: {
   }
   return provider.id === 'zai-subscription' ? 'API · plan' : 'API · metered';
 }
+
+/** Transport behind a provider: real API call vs web-chat bridge. */
+export function providerTransport(provider: ProviderId | string): 'api' | 'web' {
+  return provider === 'zai-web' ? 'web' : 'api';
+}

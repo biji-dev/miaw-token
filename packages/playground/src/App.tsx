@@ -122,13 +122,9 @@ export default function App() {
     [turns, running, client, applyRun]
   );
 
-  const selectAll = useCallback(() => {
-    setSelected(
-      gateway.providers
-        .filter((provider) => provider.enabled)
-        .flatMap((provider) => provider.models.map((model) => model.id))
-    );
-  }, [gateway.providers, setSelected]);
+  const selectVisible = useCallback((modelIds: string[]) => {
+    setSelected(modelIds);
+  }, [setSelected]);
 
   const unauthorized = gateway.unauthorized;
   const selectedChips = selected.map((modelId) => ({
@@ -172,7 +168,7 @@ export default function App() {
             providers={gateway.providers}
             selected={selected}
             onToggleModel={toggleModel}
-            onSelectAll={selectAll}
+            onSelectModels={selectVisible}
             onClear={() => setSelected([])}
           />
         )}
