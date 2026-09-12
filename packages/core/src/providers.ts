@@ -37,7 +37,9 @@ export class OpenAIProvider implements ProviderAdapter {
         model: request.providerModel,
         messages: request.messages,
         temperature: request.temperature,
-        max_tokens: request.maxTokens,
+        // Current OpenAI chat models (gpt-5 family and newer) reject
+        // max_tokens; the limit parameter is max_completion_tokens.
+        max_completion_tokens: request.maxTokens,
         stream: false
       })
     });

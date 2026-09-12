@@ -177,10 +177,11 @@ export function ConnectPanel({
     setTests((current) => ({ ...current, [provider.id]: { status: 'testing' } }));
     const startedAt = performance.now();
     try {
+      // No token cap: reasoning models spend the budget on reasoning first
+      // and a one-line reply is cheaper than an empty truncated answer.
       const result = await client.generate({
         model: model.id,
-        prompt: 'Reply with exactly: ok',
-        maxTokens: 8
+        prompt: 'Reply with exactly: ok'
       });
       setTests((current) => ({
         ...current,
