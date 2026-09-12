@@ -50,3 +50,24 @@ export function providerEnableVar(provider: ProviderId | string): string {
       return '';
   }
 }
+
+/**
+ * How a provider bills and talks upstream — "auth · billing":
+ * real API calls with a metered key, an OAuth/subscription quota, a Coding
+ * Plan key, the Codex CLI, or the chat.z.ai web bridge (not a real API).
+ */
+export function providerMethodLabel(provider: {
+  id: ProviderId | string;
+  auth: { preferred: 'oauth' | 'api-key' | 'external' };
+}): string {
+  if (provider.id === 'zai-web') {
+    return 'Web · session';
+  }
+  if (provider.auth.preferred === 'external') {
+    return 'CLI · subs';
+  }
+  if (provider.auth.preferred === 'oauth') {
+    return 'OAuth · subs';
+  }
+  return provider.id === 'zai-subscription' ? 'API · plan' : 'API · metered';
+}

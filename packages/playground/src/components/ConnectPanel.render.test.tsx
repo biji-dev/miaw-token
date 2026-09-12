@@ -16,7 +16,7 @@ const providers: ProviderInfo[] = [
       oauth: { flow: 'authorization-code-pkce', note: 'Sign in through the browser.' }
     },
     capabilities: ['chat'],
-    credentialConfigured: false,
+    credentialConfigured: true,
     models: []
   },
   {
@@ -73,6 +73,11 @@ describe('ConnectPanel render', () => {
 
     expect(html).toContain('Sign in with Anthropic (Claude)');
     expect(html).toContain('***abcd');
+    expect(html).toContain('OAuth · subs');
+    expect(html).toContain('Web · session');
+    expect(html).toContain('API · plan');
+    expect(html).toContain('CLI · subs');
+    expect(html).toContain('owned by CLI');
     expect(html).toContain('ZAI_SUBSCRIPTION_API_KEY value');
     expect(html).toContain('npm run setup zai-web');
     expect(html).toContain('/docs/claude-oauth');

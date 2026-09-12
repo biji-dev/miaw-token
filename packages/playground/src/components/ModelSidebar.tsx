@@ -1,5 +1,5 @@
 import type { ModelInfo, ProviderInfo } from '@miaw-token/ai';
-import { providerEnableVar } from '../ui/providers';
+import { providerEnableVar, providerMethodLabel } from '../ui/providers';
 
 export interface ModelSidebarProps {
   providers: ProviderInfo[];
@@ -91,6 +91,9 @@ export function ModelSidebar({
             <div className="flex items-center gap-2 px-2 py-1" title={statusHint(provider)}>
               <span className={`h-2 w-2 shrink-0 rounded-full ${statusDotClass(provider)}`} />
               <h3 className="text-xs font-medium text-zinc-300">{provider.displayName}</h3>
+              <span className="shrink-0 rounded border border-zinc-700/70 bg-zinc-800/60 px-1 py-px text-[9px] font-medium uppercase tracking-wide text-zinc-400">
+                {providerMethodLabel(provider)}
+              </span>
               <span className="ml-auto text-[10px] text-zinc-500">{provider.models.length}</span>
             </div>
             <div className="mt-0.5 space-y-0.5">

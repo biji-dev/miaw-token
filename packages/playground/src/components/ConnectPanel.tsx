@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { CredentialInfo, ProviderId, ProviderInfo } from '@miaw-token/ai';
 import { GatewayClient } from '../api/client';
 import { copyText } from '../utils/clipboard';
-import { providerBadgeClass, providerEnableVar } from '../ui/providers';
+import { providerBadgeClass, providerEnableVar, providerMethodLabel } from '../ui/providers';
 
 export interface ConnectPanelProps {
   client: GatewayClient;
@@ -53,6 +53,8 @@ const SETUP_LINKS: Record<string, { label: string; url: string }> = {
 export function ConnectPanel({ client, providers, credentials, onClose, onRefresh }: ConnectPanelProps) {
   const [busyProvider, setBusyProvider] = useState<string>();
   const [error, setError] = useState<string>();
+  // When the browser blocks the sign-in popup, the URL is surfaced as a link.
+  const [manualLogin, setManualLogin] = useState<{ provider: string; url: string }>();
   const pollRef = useRef<number | undefined>(undefined);
 
   useEffect(() => () => window.clearInterval(pollRef.current), []);
@@ -62,12 +64,20 @@ export function ConnectPanel({ client, providers, credentials, onClose, onRefres
   const startOAuth = async (provider: ProviderInfo) => {
     setBusyProvider(provider.id);
     setError(undefined);
+    setManualLogin(undefined);
+    // Open the tab synchronously — the user gesture expires across the
+    // upcoming await, and window.open after it is silently popup-blocked.
+    const popup = window.open('', '_blank');
     try {
-      // The sign-in tab opens from this page; the gateway runs the OAuth flow
-      // with its registered localhost redirect. Poll until configured.
       const { loginUrl } = await client.startBrowserLogin(provider.id);
       if (loginUrl) {
-        window.open(loginUrl, '_blank', 'noopener');
+        if (popup && !popup.closed) {
+          popup.location.href = loginUrl;
+        } else {
+          setManualLogin({ provider: provider.id, url: loginUrl });
+        }
+      } else if (popup && !popup.closed) {
+        popup.close();
       }
 
       let attempts = 0;
@@ -91,6 +101,9 @@ export function ConnectPanel({ client, providers, credentials, onClose, onRefres
         }
       }, 3000);
     } catch (failure) {
+      if (popup && !popup.closed) {
+        popup.close();
+      }
       setError(
         failure instanceof Error ? failure.message : `Could not start the ${provider.displayName} sign-in.`
       );
@@ -165,6 +178,7 @@ export function ConnectPanel({ client, providers, credentials, onClose, onRefres
               provider={provider}
               credential={credentialFor(provider.id)}
               busy={busyProvider === provider.id}
+              manualLogin={manualLogin?.provider === provider.id ? manualLogin.url : undefined}
               onStartOAuth={() => void startOAuth(provider)}
               onSaveKey={(value) => void saveApiKey(provider, value)}
               onRemoveKey={() => void removeApiKey(provider.id)}
@@ -180,6 +194,7 @@ interface ProviderCardProps {
   provider: ProviderInfo;
   credential: CredentialInfo | undefined;
   busy: boolean;
+  manualLogin: string | undefined;
   onStartOAuth: () => void;
   onSaveKey: (value: string) => void;
   onRemoveKey: () => void;
@@ -214,6 +229,7 @@ function ProviderCard({
   provider,
   credential,
   busy,
+  manualLogin,
   onStartOAuth,
   onSaveKey,
   onRemoveKey
@@ -232,15 +248,19 @@ function ProviderCard({
         <span className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${providerBadgeClass(provider.id)}`}>
           {provider.displayName}
         </span>
+        <span className="shrink-0 rounded border border-zinc-700/70 bg-zinc-800/60 px-1 py-px text-[9px] font-medium uppercase tracking-wide text-zinc-400">
+          {providerMethodLabel(provider)}
+        </span>
         {!provider.enabled ? (
           <span className="ml-auto rounded-full bg-zinc-800 px-2 py-0.5 text-[10px] text-zinc-400">
             disabled
           </span>
-        ) : credential?.configured ? (
+        ) : provider.credentialConfigured ? (
           <span className="ml-auto flex items-center gap-1 text-[10px] text-emerald-400">
             <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-            {credential.hint ?? 'configured'}
-            {credential.source && <span className="text-zinc-500">· {credential.source}</span>}
+            {credential?.hint ??
+              (provider.auth.preferred === 'external' ? 'owned by CLI' : 'configured')}
+            {credential?.source && <span className="text-zinc-500">· {credential.source}</span>}
           </span>
         ) : (
           <span className="ml-auto flex items-center gap-1 text-[10px] text-amber-400">
@@ -274,6 +294,19 @@ function ProviderCard({
               <p className="text-[10px] leading-relaxed text-zinc-500">
                 A sign-in tab opened in your browser. Complete it there — this page refreshes the
                 status automatically.
+              </p>
+            )}
+            {manualLogin && (
+              <p className="text-[11px] leading-relaxed text-amber-300">
+                Your browser blocked the automatic tab.{' '}
+                <a
+                  href={manualLogin}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="underline underline-offset-2"
+                >
+                  Open the {provider.displayName} sign-in page ↗
+                </a>
               </p>
             )}
           </div>
