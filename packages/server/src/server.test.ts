@@ -1088,6 +1088,7 @@ describe('server unified /v1/ai endpoints', () => {
     expect(list.json().credentials.find((entry: { provider: string }) => entry.provider === 'zai-subscription')).toMatchObject(
       { configured: true, source: 'api' }
     );
+    expect(list.json().persistence).toMatchObject({ persistent: false });
 
     const remove = await app.inject({
       method: 'DELETE',
@@ -1095,6 +1096,35 @@ describe('server unified /v1/ai endpoints', () => {
       headers: { authorization: 'Bearer local-key' }
     });
     expect(remove.statusCode).toBe(204);
+  });
+
+  it('reports encrypted runtime persistence when a passphrase is configured', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'miaw-server-'));
+    const app = buildServer({
+      gatewayApiKeys: ['local-key'],
+      runtimeCredentials: {
+        encryptionPassphrase: 'test-passphrase',
+        databasePath: join(directory, 'credentials.db'),
+        env: {}
+      }
+    });
+
+    try {
+      const response = await app.inject({
+        method: 'GET',
+        url: '/v1/ai/credentials',
+        headers: { authorization: 'Bearer local-key' }
+      });
+
+      expect(response.statusCode).toBe(200);
+      expect(response.json().persistence).toEqual({
+        persistent: true,
+        databasePath: join(directory, 'credentials.db')
+      });
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+      await app.close();
+    }
   });
 
   it('rejects invalid credential payloads', async () => {

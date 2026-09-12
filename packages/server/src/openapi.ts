@@ -375,6 +375,20 @@ const credentialInfoSchema: SharedSchema = {
   }
 };
 
+const credentialsPersistenceSchema: SharedSchema = {
+  $id: 'CredentialsPersistence',
+  type: 'object',
+  required: ['persistent'],
+  properties: {
+    persistent: {
+      type: 'boolean',
+      description:
+        'True when API-set credentials survive restarts (encrypted SQLite behind MIAW_CREDENTIALS_DB_PASSPHRASE); false means memory-only.'
+    },
+    databasePath: { type: 'string', description: 'Where the encrypted credential store lives.' }
+  }
+};
+
 const credentialSetRequestSchema: SharedSchema = {
   $id: 'CredentialSetRequest',
   type: 'object',
@@ -457,6 +471,7 @@ const sharedSchemas: SharedSchema[] = [
   modelInfoSchema,
   providerInfoSchema,
   credentialInfoSchema,
+  credentialsPersistenceSchema,
   credentialSetRequestSchema,
   loginResponseSchema,
   openAiErrorSchema,

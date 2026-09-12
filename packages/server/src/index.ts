@@ -238,6 +238,32 @@ export function buildServer(options: ServerOptions = {}): FastifyInstance {
       }
     );
 
+    gateway.get(
+      '/v1/ai/credentials',
+      {
+        schema: {
+          tags: ['Credentials & OAuth'],
+          summary: 'List credential status.',
+          description:
+            'Masked credential status per provider (`***last4` hints and their source) plus whether API-set credentials persist across restarts. Never returns credential values.',
+          response: {
+            200: {
+              type: 'object',
+              required: ['credentials', 'persistence'],
+              properties: {
+                credentials: { type: 'array', items: { $ref: 'CredentialInfo#' } },
+                persistence: { $ref: 'CredentialsPersistence#' }
+              }
+            }
+          }
+        }
+      },
+      async (request) => {
+        await aggregator.assertAuthenticated(extractGatewayToken(request.headers));
+        return { credentials: await ai.listCredentials(), persistence: ai.runtimePersistence() };
+      }
+    );
+
     gateway.get<{ Querystring: { provider?: string } }>(
       '/v1/ai/models',
       {
@@ -288,28 +314,6 @@ export function buildServer(options: ServerOptions = {}): FastifyInstance {
         }
 
         return reply.send(await ai.generate(request.body, { authToken }));
-      }
-    );
-
-    gateway.get(
-      '/v1/ai/credentials',
-      {
-        schema: {
-          tags: ['Credentials & OAuth'],
-          summary: 'List credential status.',
-          description: 'Masked credential status per provider (`***last4` hints and their source). Never returns credential values.',
-          response: {
-            200: {
-              type: 'object',
-              required: ['credentials'],
-              properties: { credentials: { type: 'array', items: { $ref: 'CredentialInfo#' } } }
-            }
-          }
-        }
-      },
-      async (request) => {
-        await aggregator.assertAuthenticated(extractGatewayToken(request.headers));
-        return { credentials: await ai.listCredentials() };
       }
     );
 

@@ -275,6 +275,17 @@ export class MiawAI {
     await this.runtimeManager.deleteCredential(provider);
   }
 
+  /**
+   * Whether credentials set through the API persist across restarts (encrypted
+   * SQLite behind MIAW_CREDENTIALS_DB_PASSPHRASE) and where the store lives.
+   */
+  runtimePersistence(): { persistent: boolean; databasePath: string } {
+    return {
+      persistent: this.runtimeManager.persistent,
+      databasePath: this.runtimeManager.databasePath
+    };
+  }
+
   /** Masked credential status per provider; never returns raw values. */
   async listCredentials(): Promise<CredentialInfo[]> {
     return Promise.all(
