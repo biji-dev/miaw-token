@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CredentialInfo, ProviderInfo } from '@miaw-token/ai';
-import { GatewayUnauthorizedError, type GatewayClient } from '../api/client';
+import { GatewayUnauthorizedError, type CredentialsPersistence, type GatewayClient } from '../api/client';
 
 const GATEWAY_KEY_STORAGE = 'miaw.playground.gatewayKey';
 
 export interface GatewayState {
   providers: ProviderInfo[];
   credentials: CredentialInfo[];
+  persistence: CredentialsPersistence;
   loading: boolean;
   /** Set when the gateway rejected requests with 401 (keys configured). */
   unauthorized: boolean;
@@ -24,6 +25,7 @@ export interface GatewayState {
 export function useGateway(client: GatewayClient): GatewayState {
   const [providers, setProviders] = useState<ProviderInfo[]>([]);
   const [credentials, setCredentials] = useState<CredentialInfo[]>([]);
+  const [persistence, setPersistence] = useState<CredentialsPersistence>({ persistent: false });
   const [loading, setLoading] = useState(true);
   const [unauthorized, setUnauthorized] = useState(false);
   const [loadError, setLoadError] = useState<string | undefined>();
@@ -48,12 +50,13 @@ export function useGateway(client: GatewayClient): GatewayState {
   const refresh = useCallback(async () => {
     setLoading(true);
     try {
-      const [nextProviders, nextCredentials] = await Promise.all([
+      const [nextProviders, report] = await Promise.all([
         clientRef.current.listProviders(),
         clientRef.current.listCredentials()
       ]);
       setProviders(nextProviders);
-      setCredentials(nextCredentials);
+      setCredentials(report.credentials);
+      setPersistence(report.persistence);
       setUnauthorized(false);
       setLoadError(undefined);
     } catch (error) {
@@ -74,6 +77,7 @@ export function useGateway(client: GatewayClient): GatewayState {
   return {
     providers,
     credentials,
+    persistence,
     loading,
     unauthorized,
     loadError,

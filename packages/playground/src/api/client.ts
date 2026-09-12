@@ -7,6 +7,16 @@ import type {
   ProviderInfo
 } from '@miaw-token/ai';
 
+export interface CredentialsPersistence {
+  persistent: boolean;
+  databasePath?: string;
+}
+
+export interface CredentialsReport {
+  credentials: CredentialInfo[];
+  persistence: CredentialsPersistence;
+}
+
 export interface BrowserLoginStartResult {
   status: 'started' | 'already-running';
   /** Present when the server cannot open a browser — open this URL client-side. */
@@ -65,10 +75,8 @@ export class GatewayClient {
     return this.request<AiGenerateResult>('POST', '/v1/ai/generate', request);
   }
 
-  listCredentials(): Promise<CredentialInfo[]> {
-    return this.request<{ credentials: CredentialInfo[] }>('GET', '/v1/ai/credentials').then(
-      (body) => body.credentials
-    );
+  listCredentials(): Promise<CredentialsReport> {
+    return this.request<CredentialsReport>('GET', '/v1/ai/credentials');
   }
 
   setCredential(provider: ProviderId, value: string): Promise<CredentialInfo> {

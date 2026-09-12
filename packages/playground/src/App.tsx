@@ -216,6 +216,7 @@ export default function App() {
           client={client}
           providers={gateway.providers}
           credentials={gateway.credentials}
+          persistence={gateway.persistence}
           onClose={() => setConnectOpen(false)}
           onRefresh={() => gateway.refresh()}
         />

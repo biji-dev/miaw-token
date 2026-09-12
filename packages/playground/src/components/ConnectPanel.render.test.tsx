@@ -17,7 +17,7 @@ const providers: ProviderInfo[] = [
     },
     capabilities: ['chat'],
     credentialConfigured: true,
-    models: []
+    models: [{ id: 'anthropic/claude-sonnet-4-6', provider: 'anthropic', providerModel: 'x', aliases: [] }]
   },
   {
     id: 'zai-subscription',
@@ -51,7 +51,7 @@ const providers: ProviderInfo[] = [
     },
     capabilities: ['chat'],
     credentialConfigured: true,
-    models: []
+    models: [{ id: 'codex/gpt-5.5', provider: 'codex', providerModel: 'x', aliases: [] }]
   }
 ];
 
@@ -59,49 +59,53 @@ const credentials: CredentialInfo[] = [
   { provider: 'anthropic', configured: true, type: 'oauth', hint: '***abcd', source: 'env' }
 ];
 
-describe('ConnectPanel render', () => {
-  it('offers browser sign-in for OAuth providers and key forms for API-key providers', () => {
-    const html = renderToString(
-      <ConnectPanel
-        client={new GatewayClient(async () => new Response('{}', { status: 200 }))}
-        providers={providers}
-        credentials={credentials}
-        onClose={() => undefined}
-        onRefresh={() => undefined}
-      />
-    );
+function client() {
+  return new GatewayClient(async () => new Response('{}', { status: 200 }));
+}
 
-    expect(html).toContain('Sign in with Anthropic (Claude)');
-    expect(html).toContain('***abcd');
+function panel(creds: CredentialInfo[], persistent: boolean) {
+  return renderToString(
+    <ConnectPanel
+      client={client()}
+      providers={providers}
+      credentials={creds}
+      persistence={{ persistent, databasePath: '/tmp/credentials.db' }}
+      onClose={() => undefined}
+      onRefresh={() => undefined}
+    />
+  );
+}
+
+describe('ConnectPanel render', () => {
+  it('shows setup paths for unconfigured providers and persistence state', () => {
+    const html = panel([], false);
+
+    // Z.AI Coding Plan: key input + console link + CLI chip.
+    expect(html).toContain('ZAI_SUBSCRIPTION_API_KEY value');
+    expect(html).toContain('npm run setup zai');
+    expect(html).toContain('https://z.ai/manage-apikey/apikey-list');
+    // The persistence warning surfaces in the header.
+    expect(html).toContain('MIAW_CREDENTIALS_DB_PASSPHRASE');
+    // Method badges.
     expect(html).toContain('OAuth · subs');
     expect(html).toContain('Web · session');
-    expect(html).toContain('API · plan');
     expect(html).toContain('CLI · subs');
-    expect(html).toContain('owned by CLI');
-    expect(html).toContain('ZAI_SUBSCRIPTION_API_KEY value');
-    expect(html).toContain('npm run setup zai-web');
-    expect(html).toContain('/docs/claude-oauth');
-    expect(html).toContain('/docs/zai-subscription');
-    expect(html).toContain('disabled');
+    // Disabled provider carries its flag hint.
+    expect(html).toContain('ENABLE_ZAI_WEB_PROVIDER');
   });
 
-  it('shows copyable terminal commands and credential links per provider', () => {
-    const html = renderToString(
-      <ConnectPanel
-        client={new GatewayClient(async () => new Response('{}', { status: 200 }))}
-        providers={providers}
-        credentials={[]}
-        onClose={() => undefined}
-        onRefresh={() => undefined}
-      />
-    );
+  it('shows the encrypted-saved note when persistence is configured', () => {
+    const html = panel([], true);
+    expect(html).toContain('saved encrypted on this machine');
+  });
 
-    expect(html).toContain('npm run setup claude');
-    expect(html).toContain('npm run setup zai');
-    expect(html).toContain('npm run setup zai-web');
+  it('offers Test and key management for configured providers', () => {
+    const html = panel(credentials, true);
+
+    expect(html).toContain('>Test</button>');
+    expect(html).toContain('sign in again');
+    expect(html).toContain('***abcd');
+    expect(html).toContain('owned by CLI');
     expect(html).toContain('codex login');
-    expect(html).toContain('https://z.ai/manage-apikey/apikey-list');
-    expect(html).toContain('https://github.com/izaart95-jpg/GLM-Free-API');
-    expect(html).toContain('set up in a terminal');
   });
 });

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { CredentialInfo, ProviderId, ProviderInfo } from '@miaw-token/ai';
-import { GatewayClient } from '../api/client';
+import { GatewayClient, type CredentialsPersistence } from '../api/client';
 import { copyText } from '../utils/clipboard';
 import { providerBadgeClass, providerEnableVar, providerMethodLabel } from '../ui/providers';
 
@@ -8,6 +8,7 @@ export interface ConnectPanelProps {
   client: GatewayClient;
   providers: ProviderInfo[];
   credentials: CredentialInfo[];
+  persistence: CredentialsPersistence;
   onClose: () => void;
   onRefresh: () => void | Promise<void>;
 }
@@ -44,17 +45,30 @@ const SETUP_LINKS: Record<string, { label: string; url: string }> = {
   }
 };
 
+interface TestState {
+  status: 'testing' | 'ok' | 'error';
+  message?: string;
+  elapsedMs?: number;
+}
+
 /**
- * Provider connection panel: one card per provider with its live credential
- * status and the fastest way to obtain a credential — a browser OAuth sign-in
- * where the gateway supports it, an API-key form otherwise, and setup notes
- * for external credentials (codex CLI, zai-web sidecar).
+ * Provider connection panel: one simple card per provider — set up (key input,
+ * OAuth sign-in, CLI command, provider page) or manage (test it, change the
+ * key) — with the local-persistence status of keys set here.
  */
-export function ConnectPanel({ client, providers, credentials, onClose, onRefresh }: ConnectPanelProps) {
+export function ConnectPanel({
+  client,
+  providers,
+  credentials,
+  persistence,
+  onClose,
+  onRefresh
+}: ConnectPanelProps) {
   const [busyProvider, setBusyProvider] = useState<string>();
   const [error, setError] = useState<string>();
   // When the browser blocks the sign-in popup, the URL is surfaced as a link.
   const [manualLogin, setManualLogin] = useState<{ provider: string; url: string }>();
+  const [tests, setTests] = useState<Record<string, TestState>>({});
   const pollRef = useRef<number | undefined>(undefined);
 
   useEffect(() => () => window.clearInterval(pollRef.current), []);
@@ -95,8 +109,10 @@ export function ConnectPanel({ client, providers, credentials, onClose, onRefres
       pollRef.current = window.setInterval(async () => {
         attempts += 1;
         try {
-          const fresh = await client.listCredentials();
-          const configured = fresh.some((entry) => entry.provider === provider.id && entry.configured);
+          const report = await client.listCredentials();
+          const configured = report.credentials.some(
+            (entry) => entry.provider === provider.id && entry.configured
+          );
           if (configured) {
             window.clearInterval(pollRef.current);
             await onRefresh();
@@ -147,6 +163,44 @@ export function ConnectPanel({ client, providers, credentials, onClose, onRefres
     }
   };
 
+  /** Runs a tiny real generation through the provider and reports the outcome. */
+  const runTest = async (provider: ProviderInfo) => {
+    const model = provider.models.find((candidate) => !candidate.id.includes('image'));
+    if (!model) {
+      setTests((current) => ({
+        ...current,
+        [provider.id]: { status: 'error', message: 'No chat model registered for this provider.' }
+      }));
+      return;
+    }
+
+    setTests((current) => ({ ...current, [provider.id]: { status: 'testing' } }));
+    const startedAt = performance.now();
+    try {
+      const result = await client.generate({
+        model: model.id,
+        prompt: 'Reply with exactly: ok',
+        maxTokens: 8
+      });
+      setTests((current) => ({
+        ...current,
+        [provider.id]: {
+          status: 'ok',
+          elapsedMs: performance.now() - startedAt,
+          message: result.content.trim().slice(0, 40) || undefined
+        }
+      }));
+    } catch (failure) {
+      setTests((current) => ({
+        ...current,
+        [provider.id]: {
+          status: 'error',
+          message: failure instanceof Error ? failure.message : String(failure)
+        }
+      }));
+    }
+  };
+
   return (
     <div
       className="fixed inset-0 z-40 flex justify-end bg-black/60"
@@ -162,7 +216,9 @@ export function ConnectPanel({ client, providers, credentials, onClose, onRefres
           <div>
             <h2 className="text-sm font-semibold tracking-tight">Connect providers</h2>
             <p className="text-[11px] text-zinc-500">
-              Sign in or paste keys — then run comparisons across every provider.
+              {persistence.persistent
+                ? 'Keys set here are saved encrypted on this machine.'
+                : 'Heads up: keys set here live in memory until MIAW_CREDENTIALS_DB_PASSPHRASE is set.'}
             </p>
           </div>
           <button
@@ -189,25 +245,17 @@ export function ConnectPanel({ client, providers, credentials, onClose, onRefres
               credential={credentialFor(provider.id)}
               busy={busyProvider === provider.id}
               manualLogin={manualLogin?.provider === provider.id ? manualLogin.url : undefined}
+              test={tests[provider.id]}
               onStartOAuth={() => void startOAuth(provider)}
               onSaveKey={(value) => void saveApiKey(provider, value)}
               onRemoveKey={() => void removeApiKey(provider.id)}
+              onTest={() => void runTest(provider)}
             />
           ))}
         </div>
       </div>
     </div>
   );
-}
-
-interface ProviderCardProps {
-  provider: ProviderInfo;
-  credential: CredentialInfo | undefined;
-  busy: boolean;
-  manualLogin: string | undefined;
-  onStartOAuth: () => void;
-  onSaveKey: (value: string) => void;
-  onRemoveKey: () => void;
 }
 
 /** One-click copy chip for a terminal command. */
@@ -235,14 +283,28 @@ function CommandChip({ command }: { command: string }) {
   );
 }
 
+interface ProviderCardProps {
+  provider: ProviderInfo;
+  credential: CredentialInfo | undefined;
+  busy: boolean;
+  manualLogin: string | undefined;
+  test: TestState | undefined;
+  onStartOAuth: () => void;
+  onSaveKey: (value: string) => void;
+  onRemoveKey: () => void;
+  onTest: () => void;
+}
+
 function ProviderCard({
   provider,
   credential,
   busy,
   manualLogin,
+  test,
   onStartOAuth,
   onSaveKey,
-  onRemoveKey
+  onRemoveKey,
+  onTest
 }: ProviderCardProps) {
   const [keyValue, setKeyValue] = useState('');
   const supportsOAuth = provider.auth.oauth?.flow === 'authorization-code-pkce';
@@ -251,6 +313,39 @@ function ProviderCard({
   const docsLink = DOCS_LINKS[provider.id];
   const cliCommand = CLI_COMMANDS[provider.id];
   const setupLink = SETUP_LINKS[provider.id];
+  // The catalog is the source of truth — external auth (Codex CLI) counts as
+  // configured even though nothing sits in the credential chain.
+  const configured = provider.credentialConfigured;
+
+  const keyForm = supportsApiKey ? (
+    <form
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (keyValue.trim()) {
+          onSaveKey(keyValue.trim());
+          setKeyValue('');
+        }
+      }}
+      className="flex gap-2"
+    >
+      <input
+        type="text"
+        autoComplete="off"
+        spellCheck={false}
+        value={keyValue}
+        onChange={(event) => setKeyValue(event.target.value)}
+        placeholder={provider.auth.envVars?.length ? `${provider.auth.envVars[0]} value` : 'API key'}
+        className="min-w-0 flex-1 rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 font-mono text-xs text-zinc-200 placeholder:text-zinc-600 focus:border-zinc-600 focus:outline-none"
+      />
+      <button
+        type="submit"
+        disabled={busy || keyValue.trim().length === 0}
+        className="shrink-0 rounded-lg bg-zinc-100 px-2.5 py-1.5 text-xs font-semibold text-zinc-900 transition hover:bg-white disabled:cursor-not-allowed disabled:opacity-40"
+      >
+        Save
+      </button>
+    </form>
+  ) : null;
 
   return (
     <section className="rounded-xl border border-zinc-800 bg-zinc-900/60 p-3.5">
@@ -263,9 +358,9 @@ function ProviderCard({
         </span>
         {!provider.enabled ? (
           <span className="ml-auto rounded-full bg-zinc-800 px-2 py-0.5 text-[10px] text-zinc-400">
-            disabled
+            disabled — {providerEnableVar(provider.id)}=false
           </span>
-        ) : provider.credentialConfigured ? (
+        ) : configured ? (
           <span className="ml-auto flex items-center gap-1 text-[10px] text-emerald-400">
             <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
             {credential?.hint ??
@@ -275,23 +370,14 @@ function ProviderCard({
         ) : (
           <span className="ml-auto flex items-center gap-1 text-[10px] text-amber-400">
             <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
-            no credential
+            no key
           </span>
         )}
       </header>
 
-      <p className="mt-2 text-xs leading-relaxed text-zinc-400">{provider.description}</p>
-
-      {!provider.enabled && provider.id !== 'openai' && provider.id !== 'anthropic' && (
-        <p className="mt-2 rounded-md bg-zinc-800/60 px-2.5 py-1.5 text-[11px] text-zinc-400">
-          Disabled in <code className="font-mono">.env</code> ({providerEnableVar(provider.id)}=false). Set it
-          to <code className="font-mono">true</code> (or remove the line) and restart the gateway.
-        </p>
-      )}
-
-      <div className="mt-3 space-y-2">
-        {supportsOAuth && (
-          <div className="space-y-1.5">
+      {!configured && (
+        <div className="mt-3 space-y-2">
+          {supportsOAuth && (
             <button
               type="button"
               onClick={onStartOAuth}
@@ -300,132 +386,99 @@ function ProviderCard({
             >
               {busy ? 'Waiting for sign-in…' : `Sign in with ${provider.displayName} ↗`}
             </button>
-            {busy && (
-              <p className="text-[10px] leading-relaxed text-zinc-500">
-                A sign-in tab opened in your browser. Complete it there — this page refreshes the
-                status automatically.
-              </p>
-            )}
-            {manualLogin && (
-              <p className="text-[11px] leading-relaxed text-amber-300">
-                Your browser blocked the automatic tab.{' '}
+          )}
+          {keyForm}
+          {cliCommand && <CommandChip command={cliCommand} />}
+          {(setupLink || docsLink) && (
+            <p className="flex flex-wrap gap-x-3 text-[11px]">
+              {setupLink && (
                 <a
-                  href={manualLogin}
+                  href={setupLink.url}
                   target="_blank"
                   rel="noreferrer"
-                  className="underline underline-offset-2"
+                  className="text-zinc-400 underline-offset-2 transition hover:text-zinc-200 hover:underline"
                 >
-                  Open the {provider.displayName} sign-in page ↗
+                  {setupLink.label} ↗
                 </a>
-              </p>
-            )}
-          </div>
-        )}
+              )}
+              {docsLink && (
+                <a
+                  href={docsLink}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-zinc-500 underline-offset-2 transition hover:text-zinc-300 hover:underline"
+                >
+                  guide ↗
+                </a>
+              )}
+            </p>
+          )}
+        </div>
+      )}
 
-        {supportsApiKey && (
-          <form
-            onSubmit={(event) => {
-              event.preventDefault();
-              if (keyValue.trim()) {
-                onSaveKey(keyValue.trim());
-                setKeyValue('');
-              }
-            }}
-            className="flex gap-2"
-          >
-            <input
-              type="text"
-              autoComplete="off"
-              spellCheck={false}
-              value={keyValue}
-              onChange={(event) => setKeyValue(event.target.value)}
-              placeholder={
-                provider.auth.envVars?.length
-                  ? `${provider.auth.envVars[0]} value`
-                  : 'API key'
-              }
-              className="min-w-0 flex-1 rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 font-mono text-xs text-zinc-200 placeholder:text-zinc-600 focus:border-zinc-600 focus:outline-none"
-            />
+      {configured && (
+        <div className="mt-3 space-y-2">
+          <div className="flex items-center gap-2">
             <button
-              type="submit"
-              disabled={busy || keyValue.trim().length === 0}
-              className="shrink-0 rounded-lg bg-zinc-100 px-2.5 py-1.5 text-xs font-semibold text-zinc-900 transition hover:bg-white disabled:cursor-not-allowed disabled:opacity-40"
+              type="button"
+              onClick={onTest}
+              disabled={test?.status === 'testing'}
+              className="rounded-lg border border-zinc-600 bg-zinc-800/70 px-3 py-1.5 text-xs font-semibold text-zinc-100 transition hover:border-zinc-400 disabled:cursor-wait disabled:opacity-50"
             >
-              Save
+              {test?.status === 'testing' ? 'Testing…' : 'Test'}
             </button>
-          </form>
-        )}
-
-        {supportsApiKey && (
-          <div className="flex items-center justify-between text-[10px] leading-relaxed text-zinc-500">
-            <span>
-              {runtimeCredential
-                ? 'Runtime credential — remove to fall back to env/OS sources.'
-                : 'Env alternative: ' + (provider.auth.envVars?.join(', ') ?? '—') + '.'}
-            </span>
-            {runtimeCredential && (
+            {supportsOAuth && (
               <button
                 type="button"
-                onClick={onRemoveKey}
+                onClick={onStartOAuth}
                 disabled={busy}
-                className="shrink-0 rounded px-1.5 py-0.5 text-zinc-400 underline-offset-2 transition hover:text-red-300 hover:underline"
+                className="rounded-lg px-2 py-1.5 text-xs text-zinc-400 underline-offset-2 transition hover:text-zinc-100 hover:underline disabled:cursor-wait disabled:opacity-50"
               >
-                remove
+                {busy ? 'Waiting for sign-in…' : 'sign in again ↗'}
               </button>
             )}
-          </div>
-        )}
-
-        {provider.id === 'codex' && (
-          <p className="rounded-md bg-zinc-800/60 px-2.5 py-1.5 text-[11px] leading-relaxed text-zinc-400">
-            Authentication lives inside the Codex CLI — run <code className="font-mono">codex login</code> in a
-            terminal; miaw-token picks it up automatically.
-          </p>
-        )}
-
-        {provider.id === 'zai-web' && (
-          <p className="rounded-md bg-zinc-800/60 px-2.5 py-1.5 text-[11px] leading-relaxed text-zinc-400">
-            Needs the local GLM-Free-API sidecar plus your chat.z.ai session — the setup wizard (
-            <code className="font-mono">npm run setup zai-web</code>) configures both.
-          </p>
-        )}
-
-        {(cliCommand || setupLink) && (
-          <div className="space-y-1.5 pt-0.5">
-            {setupLink && (
-              <a
-                href={setupLink.url}
-                target="_blank"
-                rel="noreferrer"
-                className="block text-[11px] text-zinc-400 underline-offset-2 transition hover:text-zinc-200 hover:underline"
-              >
-                {setupLink.label} ↗
-              </a>
+            {test?.status === 'ok' && (
+              <span className="text-[11px] text-emerald-400">
+                ✓ works · {elapsedText(test.elapsedMs)}
+                {test.message ? ` · "${test.message}"` : ''}
+              </span>
             )}
-            {cliCommand && (
-              <>
-                <p className="text-[10px] uppercase tracking-wider text-zinc-600">
-                  {provider.id === 'zai-web' || provider.id === 'codex'
-                    ? 'set up in a terminal'
-                    : 'or set up in a terminal'}
-                </p>
-                <CommandChip command={cliCommand} />
-              </>
+            {test?.status === 'error' && (
+              <span className="min-w-0 flex-1 truncate text-[11px] text-red-300" title={test.message}>
+                ✗ {test.message}
+              </span>
             )}
           </div>
-        )}
-      </div>
+          {keyForm}
+          {provider.auth.preferred === 'external' && cliCommand && <CommandChip command={cliCommand} />}
+          {runtimeCredential && (
+            <button
+              type="button"
+              onClick={onRemoveKey}
+              disabled={busy}
+              className="text-[11px] text-zinc-500 underline-offset-2 transition hover:text-red-300 hover:underline"
+            >
+              remove saved key
+            </button>
+          )}
+        </div>
+      )}
 
-      {docsLink && (
-        <a
-          href={docsLink}
-          target="_blank"
-          rel="noreferrer"
-          className="mt-2.5 inline-block text-[11px] text-zinc-500 underline-offset-2 transition hover:text-zinc-300 hover:underline"
-        >
-          Setup guide ↗
-        </a>
+      {manualLogin && (
+        <p className="mt-2 text-[11px] leading-relaxed text-amber-300">
+          Your browser blocked the automatic tab.{' '}
+          <a href={manualLogin} target="_blank" rel="noreferrer" className="underline underline-offset-2">
+            Open the {provider.displayName} sign-in page ↗
+          </a>
+        </p>
       )}
     </section>
   );
+}
+
+function elapsedText(ms: number | undefined): string {
+  if (ms === undefined) {
+    return '—';
+  }
+  return ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000).toFixed(1)} s`;
 }
