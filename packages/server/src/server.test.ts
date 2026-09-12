@@ -534,7 +534,7 @@ describe('server compatibility endpoints', () => {
       },
       payload: {
         model: 'zai/glm-5.3',
-        max_tokens: 64,
+        max_completion_tokens: 64,
         messages: [{ role: 'user', content: 'hello' }]
       }
     });
@@ -556,7 +556,7 @@ describe('server compatibility endpoints', () => {
       headers: { 'x-api-key': 'wrong-key' },
       payload: {
         model: 'anthropic/claude-fable-5',
-        max_tokens: 64,
+        max_completion_tokens: 64,
         messages: [{ role: 'user', content: 'hello' }]
       }
     });
@@ -597,7 +597,7 @@ describe('server compatibility endpoints', () => {
       },
       payload: {
         model: 'anthropic/claude-fable-5',
-        max_tokens: 64,
+        max_completion_tokens: 64,
         messages: [{ role: 'user', content: 'hello' }]
       }
     });
@@ -816,7 +816,7 @@ describe('server zai-web sidecar provider', () => {
     const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(JSON.parse(String(init.body))).toEqual({
       model: 'glm-5.2',
-      max_tokens: 64,
+      max_completion_tokens: 64,
       messages: [
         { role: 'system', content: 'Be terse.' },
         { role: 'user', content: 'hello' }
