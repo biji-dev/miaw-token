@@ -69,7 +69,17 @@ export function ConnectPanel({ client, providers, credentials, onClose, onRefres
     // upcoming await, and window.open after it is silently popup-blocked.
     const popup = window.open('', '_blank');
     try {
-      const { loginUrl } = await client.startBrowserLogin(provider.id);
+      const { status, loginUrl } = await client.startBrowserLogin(provider.id);
+      if (status === 'already-running') {
+        if (popup && !popup.closed) {
+          popup.close();
+        }
+        setError(
+          `A ${provider.displayName} sign-in is already in progress — finish it in its tab, or restart the gateway to start over.`
+        );
+        setBusyProvider(undefined);
+        return;
+      }
       if (loginUrl) {
         if (popup && !popup.closed) {
           popup.location.href = loginUrl;
