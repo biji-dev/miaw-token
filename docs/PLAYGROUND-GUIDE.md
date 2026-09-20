@@ -22,7 +22,7 @@ npm run playground:dev      # terminal 2: the playground dev server
 
 ## Using it
 
-1. **Pick models in the sidebar** — grouped by provider with an auth/billing badge each (`OAuth · subs`, `API · metered`, `API · plan`, `CLI · subs`, `Web · session`). Providers without a credential are hidden by default ("Show unconnected" reveals them); filters narrow by transport (Real API vs Web) and by provider, and **All** selects exactly what is visible. Selections are remembered across reloads.
+1. **Pick models in the sidebar** — grouped by collapsible provider sections, each with an auth/billing badge (`OAuth · subs`, `API · metered`, `API · plan`, `CLI · subs`, `Web · session`). The catalog refreshes from each provider that can list models when the gateway starts (and every minute after), so new upstream releases appear without code changes; the static registry remains the offline fallback. Filters narrow by kind (Chat vs Image), transport (Real API vs Web bridge), and provider, and **All** selects exactly what is visible. Providers without a credential live in the **Not connected** section with a Connect shortcut. Selections and collapsed sections are remembered across reloads.
 2. **Type a prompt** in the composer (Enter to run, Shift+Enter for a newline) and hit **Run**. The same prompt is dispatched to every selected model at the same moment, so the timing comparison is fair.
 3. **Compare** — one column per model with markdown-rendered answers and a metrics footer: total time, output tokens, and tokens/sec (from the gateway's usage reporting), plus a per-column copy button.
 4. **Follow up** — each model keeps its own thread (its earlier answers are included as context on the next turn). **New comparison** resets everything.
