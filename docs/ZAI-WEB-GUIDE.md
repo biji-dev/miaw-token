@@ -72,25 +72,26 @@ far simpler.
 The JWT has no expiry claim — it stays valid until you log out or change your
 password. Treat it like a password: it *is* your session.
 
-## 2. Run the GLM-Free-API sidecar
+## 2. The embedded sidecar
 
-With Go installed:
+The sidecar is **vendored into this repository** (`sidecar/glm-free-api`,
+upstream pinned in its `VENDOR.md`) and managed by the gateway itself: when
+the `zai-web` provider is enabled and nothing is already serving its base
+URL, the gateway spawns the sidecar as a child process — one `npm run dev`
+brings up everything, and the sidecar dies with the gateway. Its log lines
+flow into the gateway log with a `[zai-web]` prefix.
+
+One-time setup (Go toolchain + Playwright chromium for the collector):
 
 ```bash
-git clone https://github.com/izaart95-jpg/GLM-Free-API
-cd GLM-Free-API
-# seed the captcha device-token pool once (non-interactive):
-go run github.com/mxschmitt/playwright-go/cmd/playwright@v0.6201.1 install --with-deps chromium
-go run ./cmd/token-collector --tokens 12 --batch 2 --parallel 1 --no-tui
-# then start the server with your session:
-ZAI_TOKEN="$(sed -n 's/^ZAI_TOKEN=//p' /tmp/zai-web-token.env)" \
-AUTH_TOKEN='choose-a-sidecar-key' \
-go run .
-# serves http://localhost:3001/v1
+npm run sidecar:build    # builds zai-api + token-collector from the vendored source
+npm run sidecar:collect  # seeds the captcha device-token pool (non-interactive)
 ```
 
-(Docker also works; see the project's README. `AUTH_TOKEN` is what clients
-must present to the sidecar — the default is `Waguri`, change it.)
+If generations start failing with "captcha generation returned empty
+payload", the pool ran dry — re-run `npm run sidecar:collect` and restart the
+gateway. Running an **external** sidecar still works (point
+`ZAI_WEB_BASE_URL` at it; the gateway detects it and defers).
 
 The sidecar unlocks all models for a logged-in token (guests get only the
 free tier). It deletes its throwaway chats after each response, so your web

@@ -35,6 +35,9 @@ npm run docs:site:dev     # live-preview the guides site while writing docs
 
 npm run playground:build  # build the model comparison playground (served at /playground)
 npm run playground:dev    # hot-reload dev server for the playground (proxies /v1 to the gateway)
+
+npm run sidecar:build     # build the vendored Z.AI web sidecar binaries (needs Go)
+npm run sidecar:collect   # refill the sidecar's captcha device-token pool
 ```
 
 **Run a single test file or test:**
@@ -97,6 +100,9 @@ The only package with real logic. Everything flows through one class.
 
 ### `@miaw-token/playground` — model comparison UI (private)
 - A React 19 + Vite + Tailwind SPA built to `packages/playground/dist` and served statically by the gateway at `/playground` (same optional-output arrangement as the docs sites). No login: it calls the unified API (`/v1/ai/providers`, `/v1/ai/generate`, credentials and OAuth login endpoints) directly from the browser, prompting for a gateway key only on 401. `src/comparison/runner.ts` is the pure fan-out/timing core (unit-tested); components have SSR render smoke tests. Vite `resolve.dedupe` keeps the hoisted react@18 (vitepress docsearch) out of the react@19 bundle — keep it when touching the config.
+
+### `sidecar/glm-free-api` — vendored Z.AI web bridge (Go)
+- The MIT-licensed GLM-Free-API engine (upstream pinned in its `VENDOR.md`) that drives chat.z.ai behind the `zai-web` provider. Built locally via `npm run sidecar:build` (binaries and the harvested `tokens.sqlite` are gitignored); the captcha pool is refilled with `npm run sidecar:collect`. The gateway owns its lifecycle (`packages/server/src/zai-web-sidecar.ts`, wired in `cli.ts`): it spawns the binary as a child when the provider is enabled and no external sidecar answers at `ZAI_WEB_BASE_URL`, pipes its output into the log with a `[zai-web]` prefix, and kills it on shutdown.
 
 ## Conventions
 
