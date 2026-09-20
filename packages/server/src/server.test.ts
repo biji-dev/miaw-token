@@ -693,6 +693,9 @@ describe('server zai-web sidecar provider', () => {
       gatewayApiKeys: ['local-key'],
       enableZaiWebProvider: true,
       zaiWebBaseUrl: 'http://127.0.0.1:9099/v1',
+      // This test exercises the sidecar sync specifically; the default dynamic
+      // providers (which also include openai/anthropic) would race it.
+      dynamicModelProviders: ['zai-web'],
       credentials: {
         'zai-web': { provider: 'zai-web', type: 'api-key', value: 'sidecar-key' }
       }
