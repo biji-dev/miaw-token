@@ -170,6 +170,7 @@ export default function App() {
             onToggleModel={toggleModel}
             onSelectModels={selectVisible}
             onClear={() => setSelected([])}
+            onOpenConnect={() => setConnectOpen(true)}
           />
         )}
 

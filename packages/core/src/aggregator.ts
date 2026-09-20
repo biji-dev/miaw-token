@@ -2,7 +2,7 @@ import { AuthError, ModelNotFoundError, ProviderUnavailableError, UnsupportedOpe
 import { LocalApiKeyAuthenticator } from './auth.js';
 import { EnvCredentialStore } from './credentials.js';
 import { createDefaultModelRegistry, StaticModelRegistry } from './models.js';
-import { ZAI_WEB_PROVIDER_ID, createDefaultProviders } from './providers.js';
+import { ZAI_WEB_PROVIDER_ID, createDefaultProviders, isChatOrImageModelId } from './providers.js';
 import type {
   AggregatorOptions,
   AnthropicMessageRequest,
@@ -69,8 +69,11 @@ export class Aggregator {
       ...options.providers
     };
     this.credentialStore = options.credentialStore ?? new EnvCredentialStore();
-    this.dynamicModelProviders = options.dynamicModelProviders ??
-      (options.enableZaiWebProvider ? [ZAI_WEB_PROVIDER_ID] : []);
+    this.dynamicModelProviders = options.dynamicModelProviders ?? [
+      'openai',
+      'anthropic',
+      ZAI_WEB_PROVIDER_ID
+    ];
     this.dynamicModelsNow = options.now ?? Date.now;
 
     if (this.dynamicModelProviders.length > 0) {
@@ -121,7 +124,14 @@ export class Aggregator {
 
         try {
           const credential = await this.getProviderCredential(providerId);
-          const providerModels = await provider.listModels({ credential });
+          let providerModels = await provider.listModels({ credential });
+
+          // api.openai.com's /models includes everything; keep the catalog to
+          // chat + image families. Other OpenAI-protocol endpoints (the
+          // zai-web sidecar) curate their own lists.
+          if (providerId === 'openai') {
+            providerModels = providerModels.filter(isChatOrImageModelId);
+          }
 
           for (const providerModel of providerModels) {
             entries.push({

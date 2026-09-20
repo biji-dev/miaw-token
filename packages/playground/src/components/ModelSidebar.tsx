@@ -15,9 +15,27 @@ export interface ModelSidebarProps {
   /** Selects exactly the given models (the "All" quick action). */
   onSelectModels: (modelIds: string[]) => void;
   onClear: () => void;
+  onOpenConnect: () => void;
 }
 
 type TypeFilter = 'all' | 'api' | 'web';
+type KindFilter = 'all' | 'chat' | 'image';
+
+const COLLAPSED_STORAGE = 'miaw.playground.collapsedProviders';
+
+/** Chat vs image generation — dynamic ids from upstream carry the same names. */
+function modelKind(modelId: string): 'chat' | 'image' {
+  return modelId.includes('image') ? 'image' : 'chat';
+}
+
+function readCollapsed(): Set<string> {
+  try {
+    const stored = JSON.parse(localStorage.getItem(COLLAPSED_STORAGE) ?? '[]');
+    return new Set(Array.isArray(stored) ? stored.filter((id): id is string => typeof id === 'string') : []);
+  } catch {
+    return new Set();
+  }
+}
 
 function statusDotClass(provider: ProviderInfo): string {
   if (!provider.enabled) {
@@ -63,33 +81,68 @@ function FilterChip({
   );
 }
 
+function Chevron({ open }: { open: boolean }) {
+  return (
+    <svg
+      className={`h-3 w-3 shrink-0 text-zinc-500 transition-transform ${open ? '' : '-rotate-90'}`}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2.4"
+    >
+      <path strokeLinecap="round" strokeLinejoin="round" d="M6 9l6 6 6-6" />
+    </svg>
+  );
+}
+
 /**
- * Model picker grouped by provider. Unconnected providers are hidden by
- * default (discovery lives in the Connect panel); filters narrow by transport
- * (real API vs web bridge) and by provider.
+ * Model picker grouped by provider. Unconnected providers live in a "Not
+ * connected" section with a Connect shortcut; sections collapse; filters narrow
+ * by transport (real API vs web bridge), by kind (chat vs image), and by
+ * provider.
  */
 export function ModelSidebar({
   providers,
   selected,
   onToggleModel,
   onSelectModels,
-  onClear
+  onClear,
+  onOpenConnect
 }: ModelSidebarProps) {
-  const [showUnconnected, setShowUnconnected] = useState(false);
   const [typeFilter, setTypeFilter] = useState<TypeFilter>('all');
+  const [kindFilter, setKindFilter] = useState<KindFilter>('all');
   const [providerFilter, setProviderFilter] = useState<Set<string>>(new Set());
+  const [collapsed, setCollapsed] = useState<Set<string>>(readCollapsed);
 
-  const visibleProviders = providers.filter(
-    (provider) =>
-      (showUnconnected || provider.credentialConfigured) &&
-      (typeFilter === 'all' || providerTransport(provider.id) === typeFilter) &&
-      (providerFilter.size === 0 || providerFilter.has(provider.id))
+  const connected = providers.filter((provider) => provider.credentialConfigured);
+  const notConnected = providers.filter((provider) => !provider.credentialConfigured);
+  const hasImageModels = providers.some((provider) =>
+    provider.models.some((model) => modelKind(model.id) === 'image')
   );
+
+  const matchesFilters = (provider: ProviderInfo) =>
+    (typeFilter === 'all' || providerTransport(provider.id) === typeFilter) &&
+    (providerFilter.size === 0 || providerFilter.has(provider.id));
+
+  const visibleProviders = connected.filter(matchesFilters);
   const visibleModelIds = visibleProviders.flatMap((provider) =>
-    provider.models.map((model) => model.id)
+    provider.models
+      .filter((model) => kindFilter === 'all' || modelKind(model.id) === kindFilter)
+      .map((model) => model.id)
   );
-  const connectedCount = providers.filter((provider) => provider.credentialConfigured).length;
-  const hasWebProviders = providers.some((provider) => providerTransport(provider.id) === 'web');
+
+  const toggleCollapsed = (providerId: string) => {
+    setCollapsed((current) => {
+      const next = new Set(current);
+      if (next.has(providerId)) {
+        next.delete(providerId);
+      } else {
+        next.add(providerId);
+      }
+      localStorage.setItem(COLLAPSED_STORAGE, JSON.stringify([...next]));
+      return next;
+    });
+  };
 
   return (
     <aside className="flex w-72 shrink-0 flex-col border-r border-zinc-800 bg-zinc-900/40">
@@ -115,27 +168,28 @@ export function ModelSidebar({
       </div>
 
       <div className="space-y-1.5 border-b border-zinc-800/70 px-3 pb-2">
-        <label className="flex cursor-pointer items-center gap-1.5 text-[11px] text-zinc-400">
-          <input
-            type="checkbox"
-            checked={showUnconnected}
-            onChange={() => setShowUnconnected((visible) => !visible)}
-            className="h-3 w-3 accent-zinc-400"
-          />
-          Show unconnected ({providers.length - connectedCount})
-        </label>
         <div className="flex flex-wrap gap-1">
-          <FilterChip active={typeFilter === 'all'} onClick={() => setTypeFilter('all')}>
+          <FilterChip active={kindFilter === 'all'} onClick={() => setKindFilter('all')}>
             All
+          </FilterChip>
+          <FilterChip active={kindFilter === 'chat'} onClick={() => setKindFilter('chat')}>
+            Chat
+          </FilterChip>
+          {hasImageModels && (
+            <FilterChip active={kindFilter === 'image'} onClick={() => setKindFilter('image')}>
+              Image
+            </FilterChip>
+          )}
+          <span className="mx-0.5 w-px self-stretch bg-zinc-800" />
+          <FilterChip active={typeFilter === 'all'} onClick={() => setTypeFilter('all')}>
+            API+Web
           </FilterChip>
           <FilterChip active={typeFilter === 'api'} onClick={() => setTypeFilter('api')}>
             Real API
           </FilterChip>
-          {hasWebProviders && (
-            <FilterChip active={typeFilter === 'web'} onClick={() => setTypeFilter('web')}>
-              Web
-            </FilterChip>
-          )}
+          <FilterChip active={typeFilter === 'web'} onClick={() => setTypeFilter('web')}>
+            Web
+          </FilterChip>
         </div>
         {providers.length > 3 && (
           <div className="flex flex-wrap gap-1">
@@ -170,49 +224,61 @@ export function ModelSidebar({
       </div>
 
       <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-2 py-3">
-        {visibleProviders.map((provider) => (
-          <section key={provider.id}>
-            <div className="flex items-center gap-2 px-2 py-1" title={statusHint(provider)}>
-              <span className={`h-2 w-2 shrink-0 rounded-full ${statusDotClass(provider)}`} />
-              <h3 className="text-xs font-medium text-zinc-300">{provider.displayName}</h3>
-              <span className="shrink-0 rounded border border-zinc-700/70 bg-zinc-800/60 px-1 py-px text-[9px] font-medium uppercase tracking-wide text-zinc-400">
-                {providerMethodLabel(provider)}
-              </span>
-              <span className="ml-auto text-[10px] text-zinc-500">{provider.models.length}</span>
-            </div>
-            <div className="mt-0.5 space-y-0.5">
-              {provider.models.map((model) => (
-                <ModelRow
-                  key={model.id}
-                  model={model}
-                  provider={provider}
-                  checked={selected.includes(model.id)}
-                  onToggle={() => onToggleModel(model.id)}
-                />
-              ))}
-              {provider.enabled && provider.models.length === 0 && (
-                <p className="px-2 py-1 text-[11px] text-zinc-500">No models registered.</p>
-              )}
-            </div>
-          </section>
-        ))}
-        {visibleProviders.length === 0 && (
-          <div className="space-y-2 px-2 py-4 text-center">
-            <p className="text-xs text-zinc-500">
-              {providers.length === 0
-                ? 'No providers loaded yet. Start the gateway and reload.'
-                : 'No providers match the filters.'}
-            </p>
-            {providers.length > 0 && !showUnconnected && (
-              <button
-                type="button"
-                onClick={() => setShowUnconnected(true)}
-                className="text-[11px] text-zinc-400 underline underline-offset-2 transition hover:text-zinc-200"
+        {visibleProviders.map((provider) => {
+          const models = provider.models.filter(
+            (model) => kindFilter === 'all' || modelKind(model.id) === kindFilter
+          );
+          const open = !collapsed.has(provider.id);
+          return (
+            <section key={provider.id}>
+              <div
+                className="flex cursor-pointer select-none items-center gap-2 px-2 py-1"
+                title={statusHint(provider)}
+                onClick={() => toggleCollapsed(provider.id)}
               >
-                Show unconnected providers
-              </button>
-            )}
-          </div>
+                <Chevron open={open} />
+                <span className={`h-2 w-2 shrink-0 rounded-full ${statusDotClass(provider)}`} />
+                <h3 className="truncate text-xs font-medium text-zinc-300">{provider.displayName}</h3>
+                <span className="shrink-0 rounded border border-zinc-700/70 bg-zinc-800/60 px-1 py-px text-[9px] font-medium uppercase tracking-wide text-zinc-400">
+                  {providerMethodLabel(provider)}
+                </span>
+                <span className="ml-auto text-[10px] text-zinc-500">{models.length}</span>
+              </div>
+              {open && (
+                <div className="mt-0.5 space-y-0.5">
+                  {models.map((model) => (
+                    <ModelRow
+                      key={model.id}
+                      model={model}
+                      provider={provider}
+                      checked={selected.includes(model.id)}
+                      onToggle={() => onToggleModel(model.id)}
+                    />
+                  ))}
+                  {provider.enabled && models.length === 0 && (
+                    <p className="px-2 py-1 text-[11px] text-zinc-500">No models match the filter.</p>
+                  )}
+                </div>
+              )}
+            </section>
+          );
+        })}
+
+        {visibleProviders.length === 0 && (
+          <p className="px-2 py-4 text-center text-xs text-zinc-500">
+            {providers.length === 0
+              ? 'No providers loaded yet. Start the gateway and reload.'
+              : 'No connected providers match the filters.'}
+          </p>
+        )}
+
+        {notConnected.length > 0 && (
+          <NotConnectedSection
+            providers={notConnected}
+            collapsed={collapsed.has('__not_connected__')}
+            onToggle={() => toggleCollapsed('__not_connected__')}
+            onOpenConnect={onOpenConnect}
+          />
         )}
       </div>
 
@@ -224,6 +290,53 @@ export function ModelSidebar({
         <span className="mx-1 inline-block h-2 w-2 rounded-full bg-zinc-600 align-middle" /> disabled
       </p>
     </aside>
+  );
+}
+
+function NotConnectedSection({
+  providers,
+  collapsed,
+  onToggle,
+  onOpenConnect
+}: {
+  providers: ProviderInfo[];
+  collapsed: boolean;
+  onToggle: () => void;
+  onOpenConnect: () => void;
+}) {
+  return (
+    <section className="rounded-lg border border-dashed border-zinc-800 pb-1">
+      <div
+        className="flex cursor-pointer select-none items-center gap-2 px-2 py-1.5"
+        onClick={onToggle}
+      >
+        <Chevron open={!collapsed} />
+        <span className="h-2 w-2 shrink-0 rounded-full bg-amber-500" />
+        <h3 className="text-xs font-medium text-zinc-400">Not connected</h3>
+        <span className="ml-auto text-[10px] text-zinc-500">{providers.length}</span>
+      </div>
+      {!collapsed && (
+        <div className="space-y-1 px-2 pt-0.5">
+          {providers.map((provider) => (
+            <div key={provider.id} className="flex items-center gap-2 py-1">
+              <span className={`rounded-full border px-1.5 py-px text-[9px] font-semibold uppercase tracking-wide ${providerBadgeClass(provider.id)}`}>
+                {providerDisplayName(provider.id)}
+              </span>
+              <span className="shrink-0 rounded border border-zinc-700/70 bg-zinc-800/60 px-1 py-px text-[9px] font-medium uppercase tracking-wide text-zinc-400">
+                {providerMethodLabel(provider)}
+              </span>
+              <button
+                type="button"
+                onClick={onOpenConnect}
+                className="ml-auto shrink-0 rounded border border-zinc-700 px-1.5 py-0.5 text-[10px] text-zinc-300 transition hover:border-zinc-400 hover:text-zinc-100"
+              >
+                Connect →
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+    </section>
   );
 }
 
