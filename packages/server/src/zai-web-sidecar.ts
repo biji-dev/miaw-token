@@ -105,8 +105,15 @@ export async function manageZaiWebSidecar(
     stopped = true;
     child.kill('SIGTERM');
   };
-  process.once('SIGINT', stop);
-  process.once('SIGTERM', stop);
+  // Killing the child is cleanup, not a replacement for the gateway's own
+  // signal handling — re-raise after the once-listener removed itself so the
+  // default termination still runs (otherwise the gateway zombifies).
+  const stopAndReraise = (signal: NodeJS.Signals) => {
+    stop();
+    process.kill(process.pid, signal);
+  };
+  process.once('SIGINT', () => stopAndReraise('SIGINT'));
+  process.once('SIGTERM', () => stopAndReraise('SIGTERM'));
   process.once('exit', stop);
 
   return { child, stop };
