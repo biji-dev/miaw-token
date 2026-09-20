@@ -15,3 +15,9 @@ data/
 worktrees/
 .zcode/
 __pycache__/
+.zai-web-token.env
+
+# Vendored Z.AI web sidecar build artifacts and harvested state
+sidecar/glm-free-api/zai-api
+sidecar/glm-free-api/token-collector
+sidecar/glm-free-api/tokens.sqlite*

@@ -483,6 +483,31 @@ describe('Aggregator', () => {
     expect(models.filter((model) => model.providerModel === 'x-preview-l')).toHaveLength(1);
   });
 
+  it('syncs the OpenAI catalog by default, filtered to chat and image families', async () => {
+    const aggregator = new Aggregator({
+      registry: [{ id: 'openai/gpt-5.5', provider: 'openai', providerModel: 'gpt-5.5' }],
+      // Hermetic: no credentials, so the other default dynamic providers
+      // (anthropic, zai-web) skip their listing instead of hitting the network.
+      credentialStore: { getCredential: async () => undefined },
+      providers: {
+        openai: {
+          id: 'openai',
+          async listModels() {
+            return ['gpt-5.6', 'gpt-image-2', 'text-embedding-3-large', 'whisper-1'];
+          }
+        } as never
+      }
+    });
+
+    await aggregator.refreshDynamicModels();
+    const dynamicIds = aggregator
+      .listModels()
+      .map((model) => model.id)
+      .filter((id) => !['openai/gpt-5.5'].includes(id));
+
+    expect(dynamicIds).toEqual(['openai/gpt-5.6', 'openai/gpt-image-2']);
+  });
+
   it('refreshes dynamic models at most once per TTL window', async () => {
     let clock = 1_000_000;
     let fetches = 0;

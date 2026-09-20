@@ -37,7 +37,9 @@ export class OpenAIProvider implements ProviderAdapter {
         model: request.providerModel,
         messages: request.messages,
         temperature: request.temperature,
-        max_tokens: request.maxTokens,
+        // Current OpenAI chat models (gpt-5 family and newer) reject
+        // max_tokens; the limit parameter is max_completion_tokens.
+        max_completion_tokens: request.maxTokens,
         stream: false
       })
     });
@@ -141,6 +143,10 @@ export class OpenAIProvider implements ProviderAdapter {
   }
 
   async listModels(request: ProviderModelListRequest): Promise<string[]> {
+    if (!request.credential) {
+      return [];
+    }
+
     const response = await fetch(`${this.baseUrl}/models`, {
       headers: createOpenAIHeaders(request.credential)
     });
@@ -154,6 +160,41 @@ export class OpenAIProvider implements ProviderAdapter {
       .map((model) => model.id)
       .filter((id): id is string => typeof id === 'string' && id.length > 0);
   }
+}
+
+/**
+ * Narrows api.openai.com's /models firehose to ids this gateway can actually
+ * serve — chat and image generation families — dropping embeddings, audio,
+ * moderation, and legacy models. Only applied to the OpenAI platform provider
+ * (other OpenAI-protocol endpoints, like the zai-web sidecar, curate their
+ * own lists).
+ */
+export function isChatOrImageModelId(id: string): boolean {
+  const excluded = [
+    'embedding',
+    'davinci',
+    'whisper',
+    'tts',
+    'audio',
+    'transcribe',
+    'moderation',
+    'realtime',
+    'dall-e-2',
+    'gpt-3.5',
+    'search',
+    'computer-use',
+    'code-interpreter'
+  ];
+  const lower = id.toLowerCase();
+  if (excluded.some((needle) => lower.includes(needle))) {
+    return false;
+  }
+  // Dated snapshots (e.g. gpt-4.1-2025-04-14, claude dated builds) duplicate
+  // the rolling ids.
+  if (/-(\d{8}|\d{4}-\d{2}-\d{2})$/.test(id)) {
+    return false;
+  }
+  return /^(gpt|o\d|chatgpt|gpt-image|dall-e-3)/i.test(id);
 }
 
 export class AnthropicProvider implements ProviderAdapter {
@@ -197,6 +238,25 @@ export class AnthropicProvider implements ProviderAdapter {
         outputTokens: data.usage?.output_tokens
       }
     };
+  }
+
+  async listModels(request: ProviderModelListRequest): Promise<string[]> {
+    if (!request.credential) {
+      return [];
+    }
+
+    const response = await fetch(`${this.baseUrl}/models`, {
+      headers: createAnthropicHeaders(request.credential)
+    });
+
+    if (!response.ok) {
+      throw await readProviderError(response);
+    }
+
+    const data = (await response.json()) as { data?: Array<{ id?: unknown }> };
+    return (data.data ?? [])
+      .map((model) => model.id)
+      .filter((id): id is string => typeof id === 'string' && id.length > 0);
   }
 }
 

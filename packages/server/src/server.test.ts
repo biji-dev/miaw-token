@@ -145,6 +145,27 @@ describe('server compatibility endpoints', () => {
     );
   });
 
+  it('enables optional providers by default and honors explicit opt-outs', () => {
+    const defaults = readServerOptionsFromEnv({ AGGREGATOR_API_KEYS: 'local-key' });
+    expect(defaults.enableCodexProvider).toBe(true);
+    expect(defaults.enableOpenAISubscriptionProvider).toBe(true);
+    expect(defaults.enableZaiSubscriptionProvider).toBe(true);
+    expect(defaults.enableZaiWebProvider).toBe(true);
+    expect(defaults.enableOpenAISubscriptionImageProvider).toBe(false);
+
+    const optedOut = readServerOptionsFromEnv({
+      AGGREGATOR_API_KEYS: 'local-key',
+      ENABLE_CODEX_PROVIDER: 'false',
+      ENABLE_OPENAI_SUBSCRIPTION_PROVIDER: 'false',
+      ENABLE_ZAI_SUBSCRIPTION_PROVIDER: 'false',
+      ENABLE_ZAI_WEB_PROVIDER: 'false'
+    });
+    expect(optedOut.enableCodexProvider).toBe(false);
+    expect(optedOut.enableOpenAISubscriptionProvider).toBe(false);
+    expect(optedOut.enableZaiSubscriptionProvider).toBe(false);
+    expect(optedOut.enableZaiWebProvider).toBe(false);
+  });
+
   it('reads ENABLE_OPENAI_SUBSCRIPTION_PROVIDER from environment options', () => {
     expect(
       readServerOptionsFromEnv({
@@ -513,7 +534,7 @@ describe('server compatibility endpoints', () => {
       },
       payload: {
         model: 'zai/glm-5.3',
-        max_tokens: 64,
+        max_completion_tokens: 64,
         messages: [{ role: 'user', content: 'hello' }]
       }
     });
@@ -535,7 +556,7 @@ describe('server compatibility endpoints', () => {
       headers: { 'x-api-key': 'wrong-key' },
       payload: {
         model: 'anthropic/claude-fable-5',
-        max_tokens: 64,
+        max_completion_tokens: 64,
         messages: [{ role: 'user', content: 'hello' }]
       }
     });
@@ -576,7 +597,7 @@ describe('server compatibility endpoints', () => {
       },
       payload: {
         model: 'anthropic/claude-fable-5',
-        max_tokens: 64,
+        max_completion_tokens: 64,
         messages: [{ role: 'user', content: 'hello' }]
       }
     });
@@ -672,6 +693,9 @@ describe('server zai-web sidecar provider', () => {
       gatewayApiKeys: ['local-key'],
       enableZaiWebProvider: true,
       zaiWebBaseUrl: 'http://127.0.0.1:9099/v1',
+      // This test exercises the sidecar sync specifically; the default dynamic
+      // providers (which also include openai/anthropic) would race it.
+      dynamicModelProviders: ['zai-web'],
       credentials: {
         'zai-web': { provider: 'zai-web', type: 'api-key', value: 'sidecar-key' }
       }
@@ -795,7 +819,7 @@ describe('server zai-web sidecar provider', () => {
     const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(JSON.parse(String(init.body))).toEqual({
       model: 'glm-5.2',
-      max_tokens: 64,
+      max_completion_tokens: 64,
       messages: [
         { role: 'system', content: 'Be terse.' },
         { role: 'user', content: 'hello' }
@@ -1067,6 +1091,7 @@ describe('server unified /v1/ai endpoints', () => {
     expect(list.json().credentials.find((entry: { provider: string }) => entry.provider === 'zai-subscription')).toMatchObject(
       { configured: true, source: 'api' }
     );
+    expect(list.json().persistence).toMatchObject({ persistent: false });
 
     const remove = await app.inject({
       method: 'DELETE',
@@ -1074,6 +1099,35 @@ describe('server unified /v1/ai endpoints', () => {
       headers: { authorization: 'Bearer local-key' }
     });
     expect(remove.statusCode).toBe(204);
+  });
+
+  it('reports encrypted runtime persistence when a passphrase is configured', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'miaw-server-'));
+    const app = buildServer({
+      gatewayApiKeys: ['local-key'],
+      runtimeCredentials: {
+        encryptionPassphrase: 'test-passphrase',
+        databasePath: join(directory, 'credentials.db'),
+        env: {}
+      }
+    });
+
+    try {
+      const response = await app.inject({
+        method: 'GET',
+        url: '/v1/ai/credentials',
+        headers: { authorization: 'Bearer local-key' }
+      });
+
+      expect(response.statusCode).toBe(200);
+      expect(response.json().persistence).toEqual({
+        persistent: true,
+        databasePath: join(directory, 'credentials.db')
+      });
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+      await app.close();
+    }
   });
 
   it('rejects invalid credential payloads', async () => {
@@ -1107,6 +1161,83 @@ describe('server unified /v1/ai endpoints', () => {
 
     expect(response.statusCode).toBe(400);
     expect(response.json().error.message).toContain('ZAI_SUBSCRIPTION_API_KEY');
+  });
+
+  it('rejects browser login for providers without a browser OAuth flow', async () => {
+    const app = buildUnifiedServer();
+
+    const response = await app.inject({
+      method: 'POST',
+      url: '/v1/ai/providers/codex/browser-login',
+      headers: { authorization: 'Bearer local-key' }
+    });
+
+    expect(response.statusCode).toBe(400);
+    expect(response.json().error.message).toContain('codex login');
+  });
+
+  it('starts a full browser login with the registered localhost redirect', async () => {
+    const openedUrls: string[] = [];
+    const app = buildServer({
+      gatewayApiKeys: ['local-key'],
+      browserLogin: {
+        ports: [2455, 2457],
+        openBrowser: (url) => {
+          openedUrls.push(url);
+          // End the flow immediately; the route logs the failure and cleans up.
+          throw new Error('stop the flow here');
+        }
+      }
+    });
+
+    try {
+      const response = await app.inject({
+        method: 'POST',
+        url: '/v1/ai/providers/openai-subscription/browser-login',
+        headers: { authorization: 'Bearer local-key' }
+      });
+
+      expect(response.statusCode).toBe(202);
+      expect(response.json()).toEqual({ status: 'started' });
+
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      expect(openedUrls).toHaveLength(1);
+      const loginUrl = new URL(openedUrls[0]);
+      expect(loginUrl.origin).toBe('https://auth.openai.com');
+      expect(loginUrl.searchParams.get('redirect_uri')).toBe('http://localhost:2455/auth/callback');
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('returns the login URL when the caller opens the browser itself', async () => {
+    const app = buildServer({
+      gatewayApiKeys: ['local-key'],
+      browserLogin: { ports: [2459, 2461], openBrowser: () => {} }
+    });
+
+    try {
+      const response = await app.inject({
+        method: 'POST',
+        url: '/v1/ai/providers/openai-subscription/browser-login',
+        headers: { authorization: 'Bearer local-key' },
+        payload: { open: false }
+      });
+
+      expect(response.statusCode).toBe(202);
+      const body = response.json();
+      expect(body.status).toBe('started');
+      expect(body.loginUrl).toContain('auth.openai.com');
+      expect(new URL(body.loginUrl).searchParams.get('redirect_uri')).toBe(
+        'http://localhost:2459/auth/callback'
+      );
+
+      // Settle the background flow (error callback) so its server closes.
+      await fetch('http://localhost:2459/auth/callback?error=access_denied').catch(() => undefined);
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    } finally {
+      await app.close();
+    }
   });
 
   it('starts an OAuth login and completes it at the callback', async () => {

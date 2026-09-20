@@ -289,8 +289,13 @@ function assertSubscriptionCredential(credential: ProviderCredential | undefined
   );
 }
 
-function formatSubscriptionInput(input: ProviderResponseRequest['input']): string {
-  return typeof input === 'string' ? input : formatCodexResponsePrompt(input);
+// The ChatGPT Codex backend requires `input` as a list of message items —
+// plain strings are rejected with 400 "Input must be a list".
+function formatSubscriptionInput(
+  input: ProviderResponseRequest['input']
+): Array<{ role: 'user'; content: string }> {
+  const prompt = typeof input === 'string' ? input : formatCodexResponsePrompt(input);
+  return [{ role: 'user', content: prompt }];
 }
 
 function normalizeInputImages(image: string | string[]): Array<{ type: 'input_image'; image_url: string }> {
@@ -305,9 +310,15 @@ function compactObject<T extends Record<string, unknown>>(value: T): Partial<T> 
 }
 
 async function parseSubscriptionResponse(response: Response, fallbackModel: string): Promise<ProviderTextResult> {
+  // The Codex backend streams SSE without a content-type header, so sniff the
+  // body instead of trusting the header.
   const contentType = response.headers.get('content-type') ?? '';
-  if (!contentType.includes('text/event-stream')) {
-    const data = (await response.json()) as {
+  const body = await response.text();
+  const looksLikeJson =
+    contentType.includes('application/json') || body.trimStart().startsWith('{');
+
+  if (looksLikeJson) {
+    const data = (safeJson(body) ?? {}) as {
       id?: string;
       model?: string;
       output_text?: string;
@@ -318,14 +329,12 @@ async function parseSubscriptionResponse(response: Response, fallbackModel: stri
       content: data.output_text ?? ''
     };
   }
-
-  const text = await response.text();
   let id: string | undefined;
   let model: string | undefined;
   let content = '';
   let completedText: string | undefined;
 
-  for (const event of parseSseEvents(text)) {
+  for (const event of parseSseEvents(body)) {
     if (event.data === '[DONE]') {
       continue;
     }

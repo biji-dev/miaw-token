@@ -38,7 +38,8 @@ export {
   OpenAIProvider,
   ZAI_WEB_DEFAULT_BASE_URL,
   ZAI_WEB_PROVIDER_ID,
-  createDefaultProviders
+  createDefaultProviders,
+  isChatOrImageModelId
 } from './providers.js';
 export {
   OpenAIChatGPTSubscriptionProvider,

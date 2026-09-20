@@ -73,7 +73,7 @@ describe('OpenAIChatGPTSubscriptionProvider', () => {
     const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(JSON.parse(String(init.body))).toEqual({
       model: 'gpt-5.5',
-      input: 'Say hello.',
+      input: [{ role: 'user', content: 'Say hello.' }],
       store: false,
       stream: true
     });
@@ -105,7 +105,10 @@ describe('OpenAIChatGPTSubscriptionProvider', () => {
 
     expect(response.content).toBe('Hi.');
     const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-    expect(JSON.parse(String(init.body)).input).toContain('[USER]\nSay hi.');
+    const body = JSON.parse(String(init.body));
+    expect(body.input).toEqual([
+      { role: 'user', content: expect.stringContaining('[USER]\nSay hi.') }
+    ]);
   });
 
   it('throws a helpful error when subscription credentials are missing', async () => {

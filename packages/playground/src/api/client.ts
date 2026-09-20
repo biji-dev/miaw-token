@@ -1,0 +1,164 @@
+import type {
+  AiGenerateRequest,
+  AiGenerateResult,
+  CredentialInfo,
+  ModelInfo,
+  ProviderId,
+  ProviderInfo
+} from '@miaw-token/ai';
+
+export interface CredentialsPersistence {
+  persistent: boolean;
+  databasePath?: string;
+}
+
+export interface CredentialsReport {
+  credentials: CredentialInfo[];
+  persistence: CredentialsPersistence;
+}
+
+export interface BrowserLoginStartResult {
+  status: 'started' | 'already-running';
+  /** Present when the server cannot open a browser — open this URL client-side. */
+  loginUrl?: string;
+}
+
+/**
+ * Error carrying the gateway's HTTP status with its message already extracted.
+ * A 401 here may be a provider-side auth failure (e.g. missing Z.AI key) —
+ * only `invalid_api_key` means the gateway key itself is missing/invalid.
+ */
+export class GatewayError extends Error {
+  constructor(
+    readonly status: number,
+    message: string
+  ) {
+    super(message);
+    this.name = 'GatewayError';
+  }
+}
+
+/** The gateway requires a key (AGGREGATOR_API_KEYS is configured) and none/invalid was sent. */
+export class GatewayUnauthorizedError extends GatewayError {
+  constructor() {
+    super(401, 'A valid gateway key is required.');
+    this.name = 'GatewayUnauthorizedError';
+  }
+}
+
+export type GatewayFetch = (input: string, init: RequestInit) => Promise<Response>;
+
+/**
+ * Thin fetch wrapper for the gateway's unified API. The optional gateway key
+ * is attached as a bearer token once set; 401 responses surface as
+ * GatewayUnauthorizedError so the UI can prompt for the key.
+ */
+export class GatewayClient {
+  apiKey: string | undefined;
+  private readonly fetchLike: GatewayFetch;
+
+  constructor(fetchLike: GatewayFetch = (input, init) => fetch(input, init)) {
+    this.fetchLike = fetchLike;
+  }
+
+  listProviders(): Promise<ProviderInfo[]> {
+    return this.request<{ providers: ProviderInfo[] }>('GET', '/v1/ai/providers').then(
+      (body) => body.providers
+    );
+  }
+
+  listModels(): Promise<ModelInfo[]> {
+    return this.request<{ models: ModelInfo[] }>('GET', '/v1/ai/models').then((body) => body.models);
+  }
+
+  generate(request: AiGenerateRequest): Promise<AiGenerateResult> {
+    return this.request<AiGenerateResult>('POST', '/v1/ai/generate', request);
+  }
+
+  listCredentials(): Promise<CredentialsReport> {
+    return this.request<CredentialsReport>('GET', '/v1/ai/credentials');
+  }
+
+  setCredential(provider: ProviderId, value: string): Promise<CredentialInfo> {
+    return this.request<CredentialInfo>('PUT', `/v1/ai/credentials/${provider}`, {
+      type: 'api-key',
+      value
+    });
+  }
+
+  deleteCredential(provider: ProviderId): Promise<void> {
+    return this.request<void>('DELETE', `/v1/ai/credentials/${provider}`);
+  }
+
+  /**
+   * Starts the full browser OAuth sign-in. The flow uses the OAuth client's
+   * registered localhost redirect; the tab opens from this page (reliable even
+   * when the gateway process cannot launch a browser). Poll listCredentials()
+   * to detect completion.
+   */
+  startBrowserLogin(provider: ProviderId): Promise<BrowserLoginStartResult> {
+    return this.request<BrowserLoginStartResult>(
+      'POST',
+      `/v1/ai/providers/${provider}/browser-login`,
+      { open: false }
+    );
+  }
+
+  private async request<T>(method: string, path: string, body?: unknown): Promise<T> {
+    const headers: Record<string, string> = {};
+    if (body !== undefined) {
+      headers['content-type'] = 'application/json';
+    }
+    if (this.apiKey) {
+      headers.authorization = `Bearer ${this.apiKey}`;
+    }
+
+    const response = await this.fetchLike(path, {
+      method,
+      headers,
+      body: body === undefined ? undefined : JSON.stringify(body)
+    });
+
+    if (response.status === 401) {
+      const details = await extractErrorDetails(response);
+      // The gateway's own auth failures carry invalid_api_key; provider
+      // credential problems also answer 401 with their own actionable message.
+      if (details.code === 'invalid_api_key') {
+        throw new GatewayUnauthorizedError();
+      }
+      throw new GatewayError(401, details.message);
+    }
+    if (!response.ok) {
+      throw new GatewayError(response.status, await extractErrorMessage(response));
+    }
+    if (response.status === 204) {
+      return undefined as T;
+    }
+    return (await response.json()) as T;
+  }
+}
+
+async function extractErrorDetails(response: Response): Promise<{ message: string; code?: string }> {
+  try {
+    const body = (await response.json()) as {
+      error?: { message?: string; code?: string };
+      message?: string;
+      code?: string;
+    };
+    const message = body?.error?.message ?? body?.message;
+    return {
+      message:
+        typeof message === 'string' && message.length > 0
+          ? message
+          : `Request failed with HTTP ${response.status}.`,
+      code: body?.error?.code ?? body?.code
+    };
+  } catch {
+    // Not a JSON error envelope.
+    return { message: `Request failed with HTTP ${response.status}.` };
+  }
+}
+
+async function extractErrorMessage(response: Response): Promise<string> {
+  return (await extractErrorDetails(response)).message;
+}

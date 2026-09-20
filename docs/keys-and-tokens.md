@@ -12,6 +12,8 @@ npm run setup claude       # or: chatgpt, zai, zai-web, openai, codex
 
 The wizard writes credentials and enable flags into `.env` (or the provider's own credential store) and never prints token values in full.
 
+Prefer clicking to typing? The **Connect providers** panel in the [playground](PLAYGROUND-GUIDE.md) offers the same triggers in the browser: OAuth sign-in buttons for Claude and the ChatGPT subscription, key forms for OpenAI and Z.AI, and live masked status for every provider.
+
 ## Gateway key (required)
 
 `AGGREGATOR_API_KEYS` is the key clients present to *your* gateway — it is not a provider credential. When it is empty the gateway allows all requests, so set it for anything beyond local experimentation.

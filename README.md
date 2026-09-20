@@ -11,6 +11,7 @@ The MVP focuses on official provider API keys, direct local ChatGPT subscription
 - `@miaw-token/server`: Fastify HTTP gateway exposing `/v1` compatibility endpoints and the unified `/v1/ai` API.
 - `@miaw-token/client`: embeddable Node.js client around the same core aggregator.
 - `@miaw-token/cli`: interactive `npm run setup` / `setup:status` helper for gateway and provider credentials.
+- `@miaw-token/playground` (private): model comparison chat UI served by the gateway at `/playground`.
 
 ## Quick Start
 
@@ -26,7 +27,7 @@ npm run dev
 
 `npm run setup` opens a wizard that automates every credential — it creates `.env`, generates a gateway key, and runs each provider's flow: Claude browser OAuth (or Claude Code reuse), the ChatGPT OAuth sign-in, the Z.AI Coding Plan key (explains the console steps and opens [z.ai/manage-apikey/apikey-list](https://z.ai/manage-apikey/apikey-list)), and the zai-web sidecar including chat.z.ai session-token extraction. `npm run setup:status` prints a masked report of what is configured. Per-provider: `npm run setup claude|chatgpt|zai|zai-web|openai|codex`. See [docs/keys-and-tokens.md](docs/keys-and-tokens.md) for what each flow does and where every key comes from.
 
-Default local auth accepts keys from `AGGREGATOR_API_KEYS`. Provider keys can be supplied through `OPENAI_API_KEY` and `ANTHROPIC_API_KEY`; OpenAI subscription usage can be routed directly through ChatGPT/Codex OAuth with `ENABLE_OPENAI_SUBSCRIPTION_PROVIDER=true`, or through the local Codex CLI fallback with `ENABLE_CODEX_PROVIDER=true`. Z.AI GLM Coding Plan usage can be routed with `ENABLE_ZAI_SUBSCRIPTION_PROVIDER=true` plus `ZAI_SUBSCRIPTION_API_KEY` (see [docs/ZAI-SUBSCRIPTION-GUIDE.md](docs/ZAI-SUBSCRIPTION-GUIDE.md)). The Z.AI web chat can be used with a logged-in session through a local GLM-Free-API sidecar with `ENABLE_ZAI_WEB_PROVIDER=true` plus `ZAI_WEB_API_KEY` (see [docs/ZAI-WEB-GUIDE.md](docs/ZAI-WEB-GUIDE.md)). Anthropic supports Claude OAuth via `ANTHROPIC_AUTH_TOKEN` or Claude Code login credentials.
+Default local auth accepts keys from `AGGREGATOR_API_KEYS`. Provider keys can be supplied through `OPENAI_API_KEY` and `ANTHROPIC_API_KEY`; the optional providers (ChatGPT subscription, Codex CLI, Z.AI Coding Plan, Z.AI web bridge) are enabled by default and each is disabled with its `ENABLE_..._PROVIDER=false` flag. OpenAI subscription usage can be routed directly through ChatGPT/Codex OAuth, or through the local Codex CLI fallback. Z.AI GLM Coding Plan usage routes with `ZAI_SUBSCRIPTION_API_KEY` (see [docs/ZAI-SUBSCRIPTION-GUIDE.md](docs/ZAI-SUBSCRIPTION-GUIDE.md)). The Z.AI web chat can be used with a logged-in session through a local GLM-Free-API sidecar with `ZAI_WEB_API_KEY` (see [docs/ZAI-WEB-GUIDE.md](docs/ZAI-WEB-GUIDE.md)). Anthropic supports Claude OAuth via `ANTHROPIC_AUTH_TOKEN` or Claude Code login credentials.
 
 For the full setup and manual testing walkthrough, see [docs/setup-and-testing.md](docs/setup-and-testing.md). For third-party client setup, see [docs/THIRD-PARTY-CLIENTS.md](docs/THIRD-PARTY-CLIENTS.md).
 
@@ -34,6 +35,7 @@ For the full setup and manual testing walkthrough, see [docs/setup-and-testing.m
 
 With the gateway running (`npm run dev`):
 
+- **Model comparison playground:** `http://127.0.0.1:3000/playground` — one prompt broadcast to every selected model in parallel, with per-model responses, timing, and token metrics, plus a Connect panel that triggers OAuth sign-ins (Claude, ChatGPT) and key forms (OpenAI, Z.AI). Build it with `npm run playground:build` (output is not committed); `npm run playground:dev` gives a hot-reload dev server. See [docs/PLAYGROUND-GUIDE.md](docs/PLAYGROUND-GUIDE.md).
 - **Developer guides:** `http://127.0.0.1:3000/docs` — the VitePress site built from `docs/`: what miaw-token is, setup, configuration, architecture, and client guides. Generate it with `npm run docs:site` (output is not committed); use `npm run docs:site:dev` for a live preview while writing.
 - **Runnable API reference:** `http://127.0.0.1:3000/docs/api` — [Scalar](https://github.com/scalar/scalar): browse every REST endpoint and execute real requests from the built-in API client (paste a gateway key from `AGGREGATOR_API_KEYS` into the auth sidebar once).
 - **OpenAPI document:** `http://127.0.0.1:3000/openapi.json` — generated live from the Fastify route schemas, so it always matches the running server.
@@ -44,6 +46,7 @@ The unified `/v1/ai` surface is additionally self-describing at `GET /v1/ai/sche
 ## Implemented Capabilities
 
 - Unified AI API: `GET /v1/ai/schema`, `GET /v1/ai/providers`, `GET /v1/ai/models`, `POST /v1/ai/generate` (with SSE streaming), a masked credentials API, and OAuth login endpoints — all mirrored by the `@miaw-token/ai` library. See [docs/AI-API.md](docs/AI-API.md).
+- Model comparison playground at `/playground`: parallel multi-model chat with per-model timing and token metrics, no login, and in-browser credential connect flows. See [docs/PLAYGROUND-GUIDE.md](docs/PLAYGROUND-GUIDE.md).
 - OpenAI-compatible `GET /v1/models`, `POST /v1/chat/completions`, `POST /v1/responses`, `POST /v1/images/generations`, and `POST /v1/images/edits`.
 - Anthropic-compatible `POST /v1/messages`.
 - Local gateway API-key auth, plus a pluggable JWT authenticator built on `jose`.

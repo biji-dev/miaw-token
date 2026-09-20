@@ -1,0 +1,111 @@
+import { renderToString } from 'react-dom/server';
+import { describe, expect, it } from 'vitest';
+import type { CredentialInfo, ProviderInfo } from '@miaw-token/ai';
+import { GatewayClient } from '../api/client';
+import { ConnectPanel } from './ConnectPanel';
+
+const providers: ProviderInfo[] = [
+  {
+    id: 'anthropic',
+    displayName: 'Anthropic (Claude)',
+    description: 'Anthropic Messages API.',
+    enabled: true,
+    auth: {
+      methods: ['oauth', 'api-key'],
+      preferred: 'oauth',
+      oauth: { flow: 'authorization-code-pkce', note: 'Sign in through the browser.' }
+    },
+    capabilities: ['chat'],
+    credentialConfigured: true,
+    models: [{ id: 'anthropic/claude-sonnet-4-6', provider: 'anthropic', providerModel: 'x', aliases: [] }]
+  },
+  {
+    id: 'zai-subscription',
+    displayName: 'Z.AI GLM Coding Plan',
+    description: 'Z.AI GLM Coding Plan endpoints.',
+    enabled: true,
+    auth: { methods: ['api-key'], preferred: 'api-key', envVars: ['ZAI_SUBSCRIPTION_API_KEY'] },
+    capabilities: ['chat'],
+    credentialConfigured: false,
+    models: []
+  },
+  {
+    id: 'zai-web',
+    displayName: 'Z.AI Web Chat (sidecar)',
+    description: 'chat.z.ai session through the sidecar.',
+    enabled: false,
+    auth: { methods: ['api-key'], preferred: 'api-key', envVars: ['ZAI_WEB_API_KEY'] },
+    capabilities: ['chat'],
+    credentialConfigured: false,
+    models: []
+  },
+  {
+    id: 'codex',
+    displayName: 'Codex CLI',
+    description: 'Shells out to the local Codex CLI.',
+    enabled: true,
+    auth: {
+      methods: ['external'],
+      preferred: 'external',
+      oauth: { flow: 'external', note: 'Run codex login to authenticate.' }
+    },
+    capabilities: ['chat'],
+    credentialConfigured: true,
+    models: [{ id: 'codex/gpt-5.5', provider: 'codex', providerModel: 'x', aliases: [] }]
+  }
+];
+
+const credentials: CredentialInfo[] = [
+  { provider: 'anthropic', configured: true, type: 'oauth', hint: '***abcd', source: 'env' }
+];
+
+function client() {
+  return new GatewayClient(async () => new Response('{}', { status: 200 }));
+}
+
+function panel(creds: CredentialInfo[], persistent: boolean) {
+  return renderToString(
+    <ConnectPanel
+      client={client()}
+      providers={providers}
+      credentials={creds}
+      persistence={{ persistent, databasePath: '/tmp/credentials.db' }}
+      onClose={() => undefined}
+      onRefresh={() => undefined}
+    />
+  );
+}
+
+describe('ConnectPanel render', () => {
+  it('shows setup paths for unconfigured providers and persistence state', () => {
+    const html = panel([], false);
+
+    // Z.AI Coding Plan: key input + console link + CLI chip.
+    expect(html).toContain('ZAI_SUBSCRIPTION_API_KEY value');
+    expect(html).toContain('npm run setup zai');
+    expect(html).toContain('https://z.ai/manage-apikey/apikey-list');
+    // The persistence warning surfaces in the header.
+    expect(html).toContain('MIAW_CREDENTIALS_DB_PASSPHRASE');
+    // Method badges.
+    expect(html).toContain('OAuth · subs');
+    expect(html).toContain('Web · session');
+    expect(html).toContain('CLI · subs');
+    // Disabled provider carries its flag hint.
+    expect(html).toContain('ENABLE_ZAI_WEB_PROVIDER');
+  });
+
+  it('shows the encrypted-saved note when persistence is configured', () => {
+    const html = panel([], true);
+    expect(html).toContain('saved encrypted on this machine');
+  });
+
+  it('offers Test and key management for configured providers', () => {
+    const html = panel(credentials, true);
+
+    expect(html).toContain('>Test</button>');
+    expect(html).toContain('sign in again');
+    expect(html).toContain('***abcd');
+    expect(html).toContain('owned by CLI');
+    expect(html).toContain('codex login');
+  });
+});

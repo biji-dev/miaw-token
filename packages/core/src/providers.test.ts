@@ -1,5 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { AnthropicProvider, OpenAIProvider, createDefaultProviders } from './providers.js';
+import {
+  AnthropicProvider,
+  OpenAIProvider,
+  createDefaultProviders,
+  isChatOrImageModelId
+} from './providers.js';
 
 describe('OpenAIProvider', () => {
   afterEach(() => {
@@ -367,5 +372,73 @@ describe('AnthropicProvider', () => {
     );
     expect(init.headers).not.toHaveProperty('authorization');
     expect(init.headers).not.toHaveProperty('anthropic-beta');
+  });
+});
+
+describe('listModels', () => {
+  it('returns nothing from the OpenAI provider without a credential', async () => {
+    const provider = new OpenAIProvider();
+    await expect(provider.listModels({ credential: undefined })).resolves.toEqual([]);
+  });
+
+  it('maps the OpenAI models payload', async () => {
+    const fetchMock = vi.fn(async () =>
+      new Response(JSON.stringify({ data: [{ id: 'gpt-5.6' }, { id: 'gpt-image-2' }] }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' }
+      })
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const provider = new OpenAIProvider();
+    const models = await provider.listModels({
+      credential: { provider: 'openai', type: 'api-key', value: 'sk-test' }
+    });
+
+    expect(models).toEqual(['gpt-5.6', 'gpt-image-2']);
+  });
+
+  it('filters the OpenAI catalog to chat and image families', () => {
+    expect(isChatOrImageModelId('gpt-5.6')).toBe(true);
+    expect(isChatOrImageModelId('gpt-image-2')).toBe(true);
+    expect(isChatOrImageModelId('chatgpt-4o-latest')).toBe(true);
+    expect(isChatOrImageModelId('o4-mini')).toBe(true);
+
+    expect(isChatOrImageModelId('text-embedding-3-large')).toBe(false);
+    expect(isChatOrImageModelId('whisper-1')).toBe(false);
+    expect(isChatOrImageModelId('tts-1-hd')).toBe(false);
+    expect(isChatOrImageModelId('omni-moderation-latest')).toBe(false);
+    expect(isChatOrImageModelId('dall-e-2')).toBe(false);
+    expect(isChatOrImageModelId('gpt-3.5-turbo')).toBe(false);
+    expect(isChatOrImageModelId('gpt-4.1-mini-2025-04-14')).toBe(false);
+  });
+
+  it('returns nothing from the Anthropic provider without a credential', async () => {
+    const provider = new AnthropicProvider();
+    await expect(provider.listModels({ credential: undefined })).resolves.toEqual([]);
+  });
+
+  it('maps the Anthropic models payload with OAuth headers', async () => {
+    const fetchMock = vi.fn(async () =>
+      new Response(JSON.stringify({ data: [{ id: 'claude-opus-5' }, { id: 'claude-sonnet-4-7' }] }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' }
+      })
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const provider = new AnthropicProvider();
+    const models = await provider.listModels({
+      credential: { provider: 'anthropic', type: 'oauth', value: 'sk-ant-oat01-test' }
+    });
+
+    expect(models).toEqual(['claude-opus-5', 'claude-sonnet-4-7']);
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(init.headers).toEqual(
+      expect.objectContaining({
+        authorization: 'Bearer sk-ant-oat01-test',
+        'anthropic-version': '2023-06-01'
+      })
+    );
   });
 });

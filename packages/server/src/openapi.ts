@@ -375,6 +375,20 @@ const credentialInfoSchema: SharedSchema = {
   }
 };
 
+const credentialsPersistenceSchema: SharedSchema = {
+  $id: 'CredentialsPersistence',
+  type: 'object',
+  required: ['persistent'],
+  properties: {
+    persistent: {
+      type: 'boolean',
+      description:
+        'True when API-set credentials survive restarts (encrypted SQLite behind MIAW_CREDENTIALS_DB_PASSPHRASE); false means memory-only.'
+    },
+    databasePath: { type: 'string', description: 'Where the encrypted credential store lives.' }
+  }
+};
+
 const credentialSetRequestSchema: SharedSchema = {
   $id: 'CredentialSetRequest',
   type: 'object',
@@ -457,6 +471,7 @@ const sharedSchemas: SharedSchema[] = [
   modelInfoSchema,
   providerInfoSchema,
   credentialInfoSchema,
+  credentialsPersistenceSchema,
   credentialSetRequestSchema,
   loginResponseSchema,
   openAiErrorSchema,
@@ -865,6 +880,26 @@ const operationDocs: Record<string, OperationDoc> = {
       }
     }
   },
+  'POST /v1/ai/providers/{provider}/browser-login': {
+    responses: {
+      202: {
+        description:
+          'Sign-in started in a browser tab. Poll GET /v1/ai/credentials until the provider is configured.'
+      },
+      400: {
+        description: 'Provider does not support a browser OAuth login.',
+        content: { 'application/json': { schema: ref('OpenAIError') } }
+      },
+      401: {
+        description: 'Missing or invalid gateway API key.',
+        content: { 'application/json': { schema: ref('OpenAIError') } }
+      },
+      404: {
+        description: 'Unknown provider.',
+        content: { 'application/json': { schema: ref('OpenAIError') } }
+      }
+    }
+  },
   'GET /v1/ai/auth/callback': {
     responses: {
       200: {
@@ -1028,7 +1063,7 @@ export async function registerApiReference(app: FastifyInstance): Promise<void> 
     if (!guidesDocsDir) {
       return reply
         .type('text/html; charset=utf-8')
-        .send(docsMissingPage('Developer guides site', 'The developer guides are built with VitePress and are not committed to the repository.', 'npm run docs:site'));
+        .send(staticHintPage('Developer guides site', 'The developer guides are built with VitePress and are not committed to the repository.', 'npm run docs:site'));
     }
     return reply.redirect('/docs/');
   });
@@ -1045,7 +1080,7 @@ export async function registerApiReference(app: FastifyInstance): Promise<void> 
     if (!libraryDocsDir) {
       return reply
         .type('text/html; charset=utf-8')
-        .send(docsMissingPage('Library reference', 'The <code>@miaw-token/ai</code> TypeScript API reference is generated with TypeDoc and is not committed to the repository.', 'npm run docs:ai'));
+        .send(staticHintPage('Library reference', 'The <code>@miaw-token/ai</code> TypeScript API reference is generated with TypeDoc and is not committed to the repository.', 'npm run docs:ai'));
     }
     return reply.redirect('/docs/lib/');
   });
@@ -1064,7 +1099,11 @@ const libraryDocsDir: string | null = existsSync(typedocOutputDir) ? typedocOutp
 const vitepressOutputDir = fileURLToPath(new URL('../../../docs/.vitepress/dist', import.meta.url));
 const guidesDocsDir: string | null = existsSync(vitepressOutputDir) ? vitepressOutputDir : null;
 
-function docsMissingPage(title: string, description: string, command: string): string {
+/**
+ * Inline hint page for optional generated static outputs (docs sites, the
+ * playground) that are not committed to the repository.
+ */
+export function staticHintPage(title: string, description: string, command: string): string {
   return `<!doctype html>
 <html>
   <head>

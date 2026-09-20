@@ -1,0 +1,60 @@
+# Model Comparison Playground
+
+The playground is a built-in chat UI for trying the models your gateway serves: type **one prompt**, pick any number of models — across OpenAI, Claude, Z.AI, Codex, and the chat.z.ai web bridge — and every selected model answers **in parallel**, side by side, each column showing its own response, wall-clock time, output tokens, and tokens/second.
+
+It is intentionally simpler than Open WebUI: no accounts, no server-side state, one purpose — comparing what your installed models actually return.
+
+## Open it
+
+```bash
+npm run playground:build    # build the app (static output, not committed)
+npm run dev                 # start the gateway
+```
+
+Then open <http://127.0.0.1:3000/playground>. Like the docs sites, the build is optional at runtime — without it the page explains how to generate it.
+
+For UI development with hot reload (Vite dev server on port 5173, proxying API calls to the gateway on 3000):
+
+```bash
+npm run dev                 # terminal 1: the gateway
+npm run playground:dev      # terminal 2: the playground dev server
+```
+
+## Using it
+
+1. **Pick models in the sidebar** — grouped by collapsible provider sections, each with an auth/billing badge (`OAuth · subs`, `API · metered`, `API · plan`, `CLI · subs`, `Web · session`). The catalog refreshes from each provider that can list models when the gateway starts (and every minute after), so new upstream releases appear without code changes; the static registry remains the offline fallback. Filters narrow by kind (Chat vs Image), transport (Real API vs Web bridge), and provider, and **All** selects exactly what is visible. Providers without a credential live in the **Not connected** section with a Connect shortcut. Selections and collapsed sections are remembered across reloads.
+2. **Type a prompt** in the composer (Enter to run, Shift+Enter for a newline) and hit **Run**. The same prompt is dispatched to every selected model at the same moment, so the timing comparison is fair.
+3. **Compare** — one column per model with markdown-rendered answers and a metrics footer: total time, output tokens, and tokens/sec (from the gateway's usage reporting), plus a per-column copy button.
+4. **Follow up** — each model keeps its own thread (its earlier answers are included as context on the next turn). **New comparison** resets everything.
+5. **Failures are per column** — a model that errors (missing credential, revoked token, rate limit) shows its message with a retry button and never blocks the others. A summary strip under the grid names the fastest successful run.
+
+Timing is measured in the browser around `POST /v1/ai/generate`. Note that upstream streaming is currently emulated (buffered) by the gateway, so responses arrive complete; time-to-first-token is future work.
+
+## No login — unless the gateway has one
+
+The playground has no accounts. When `AGGREGATOR_API_KEYS` is empty (pure local use) everything just works. When the gateway requires a key, the playground shows a small banner asking for it once; the value is stored in the browser's localStorage and sent as `Authorization: Bearer`.
+
+## Getting credentials: the Connect panel
+
+The **Connect providers** button (top right, with a badge counting enabled providers that lack a credential) opens a panel that is the browser equivalent of `npm run setup` — one card per provider with its live, masked credential status:
+
+| Provider | In the panel | Detail guide |
+| --- | --- | --- |
+| **Claude / Anthropic** | **Sign in with Anthropic** — the gateway opens a sign-in tab with the OAuth client's registered localhost callback (`POST /v1/ai/providers/:id/browser-login`); tokens land in `~/.miaw-token/claude-oauth.json` and refresh automatically | [CLAUDE-OAUTH-GUIDE.md](CLAUDE-OAUTH-GUIDE.md) |
+| **ChatGPT subscription** | **Sign in with ChatGPT** — same mechanism against `auth.openai.com`, stored in `~/.miaw-token/openai-subscription.json` | [OPENAI-CHATGPT-SUBSCRIPTION-GUIDE.md](OPENAI-CHATGPT-SUBSCRIPTION-GUIDE.md) |
+| **Z.AI GLM Coding Plan** | Paste the key from [z.ai/manage-apikey/apikey-list](https://z.ai/manage-apikey/apikey-list) into the key form — takes effect immediately, no restart needed | [ZAI-SUBSCRIPTION-GUIDE.md](ZAI-SUBSCRIPTION-GUIDE.md) |
+| **OpenAI API** | Paste a [platform.openai.com](https://platform.openai.com/api-keys) key into the key form | [keys-and-tokens.md](keys-and-tokens.md) |
+| **Codex CLI** | No token to paste — run `codex login` in a terminal; the gateway reuses the CLI's own credentials | [CODEX-SUBSCRIPTION-GUIDE.md](CODEX-SUBSCRIPTION-GUIDE.md) |
+| **Z.AI web chat** | Needs the local GLM-Free-API sidecar plus your chat.z.ai session — `npm run setup zai-web` sets both up | [ZAI-WEB-GUIDE.md](ZAI-WEB-GUIDE.md) |
+
+Keys pasted into the panel are set through `PUT /v1/ai/credentials/:provider`. The panel states whether they persist — encrypted on disk when `MIAW_CREDENTIALS_DB_PASSPHRASE` is configured, or memory-only until restart otherwise (the credentials API reports which). Once configured, every card carries a **Test** button that runs a real one-token generation through the gateway and reports works-plus-latency or the actual error. The env variables (`.env`) remain the durable alternative shown on each card.
+
+For the full credential map — including the setup CLI, which covers the same ground from the terminal — see [keys-and-tokens.md](keys-and-tokens.md).
+
+## Under the hood
+
+- `packages/playground` — a private `@miaw-token/playground` workspace: React 19 + Vite + Tailwind, built to static files and served by the gateway at `/playground` (same arrangement as the VitePress docs at `/docs`).
+- The UI talks to the existing unified API only: `GET /v1/ai/providers` and `GET /v1/ai/credentials` for status, `POST /v1/ai/generate` for runs, `POST /v1/ai/providers/:provider/browser-login` for OAuth triggers, `PUT/DELETE /v1/ai/credentials/:provider` for keys.
+- Client-measured timing wraps each generate call; retry re-sends the same per-model thread.
+
+Next: [setup-and-testing.md](setup-and-testing.md) for the CLI-driven setup walkthrough, or [AI-API.md](AI-API.md) for the unified API the playground is built on.

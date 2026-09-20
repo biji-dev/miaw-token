@@ -14,7 +14,7 @@ import {
   type OpenAISubscriptionTokenResponse,
   tokenResponseToCredentials
 } from './openai-subscription-provider.js';
-import { CLAUDE_OAUTH_TOKEN_URL } from './claude-oauth.js';
+import { CLAUDE_OAUTH_CLIENT_ID, CLAUDE_OAUTH_TOKEN_URL } from './claude-oauth.js';
 import { ZAI_SUBSCRIPTION_PROVIDER_ID } from './zai-subscription-provider.js';
 import { ZAI_WEB_PROVIDER_ID } from './providers.js';
 
@@ -555,6 +555,7 @@ async function defaultFetchToken(refreshToken: string): Promise<Response | undef
       headers: { 'content-type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams({
         grant_type: 'refresh_token',
+        client_id: CLAUDE_OAUTH_CLIENT_ID,
         refresh_token: refreshToken
       }).toString(),
       signal: AbortSignal.timeout(15_000)

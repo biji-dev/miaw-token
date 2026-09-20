@@ -101,8 +101,9 @@ describe('collectStatus', () => {
     expect(byId.get('openai')).toMatchObject({ configured: true, enabled: true });
     expect(byId.get('anthropic')).toMatchObject({ configured: false, enabled: true });
     expect(byId.get('zai-subscription')).toMatchObject({ configured: true, enabled: true });
-    expect(byId.get('zai-web')).toMatchObject({ configured: false, enabled: false });
-    expect(byId.get('openai-subscription')).toMatchObject({ configured: false, enabled: false });
+    // Optional providers default to enabled; "false" opts out.
+    expect(byId.get('zai-web')).toMatchObject({ configured: false, enabled: true });
+    expect(byId.get('openai-subscription')).toMatchObject({ configured: false, enabled: true });
 
     expect(report.tools).toMatchObject({
       claudeCodeInstalled: false,
@@ -110,6 +111,25 @@ describe('collectStatus', () => {
       python3Installed: false
     });
     expect(report.zaiWeb.baseUrl).toBe('http://127.0.0.1:3001/v1');
+  });
+
+  it('honors explicit opt-outs for optional providers', async () => {
+    const report = await collectStatus({
+      ...baseOptions,
+      env: {
+        ...baseOptions.env,
+        ENABLE_CODEX_PROVIDER: 'false',
+        ENABLE_OPENAI_SUBSCRIPTION_PROVIDER: 'false',
+        ENABLE_ZAI_SUBSCRIPTION_PROVIDER: 'false',
+        ENABLE_ZAI_WEB_PROVIDER: 'false'
+      }
+    });
+
+    const byId = new Map(report.providers.map((provider) => [provider.id, provider]));
+    expect(byId.get('codex')).toMatchObject({ enabled: false });
+    expect(byId.get('openai-subscription')).toMatchObject({ enabled: false });
+    expect(byId.get('zai-subscription')).toMatchObject({ enabled: false });
+    expect(byId.get('zai-web')).toMatchObject({ enabled: false });
   });
 
   it('probes the sidecar when asked', async () => {

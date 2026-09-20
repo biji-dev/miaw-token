@@ -1,0 +1,93 @@
+import { renderToString } from 'react-dom/server';
+import { describe, expect, it } from 'vitest';
+import type { ModelInfo, ProviderInfo } from '@miaw-token/ai';
+import { ModelSidebar } from './ModelSidebar';
+
+function model(id: string, provider: string): ModelInfo {
+  return { id, provider: provider as never, providerModel: id.split('/').at(-1) ?? id, aliases: [] };
+}
+
+function provider(overrides: Partial<ProviderInfo> & { id: string }): ProviderInfo {
+  return {
+    displayName: overrides.id,
+    description: '',
+    enabled: true,
+    auth: { methods: ['api-key'], preferred: 'api-key' },
+    capabilities: ['chat'],
+    credentialConfigured: false,
+    models: [model(`${overrides.id}/model-a`, overrides.id)],
+    ...overrides
+  } as ProviderInfo;
+}
+
+const providers: ProviderInfo[] = [
+  provider({
+    id: 'openai',
+    credentialConfigured: true,
+    models: [model('openai/gpt-5.6', 'openai'), model('openai/gpt-image-2', 'openai')]
+  }),
+  provider({ id: 'zai-subscription' }),
+  provider({
+    id: 'zai-web',
+    credentialConfigured: true,
+    models: [model('zai-web/glm-5.3', 'zai-web')]
+  })
+];
+
+function renderSidebar(list: ProviderInfo[] = providers) {
+  return renderToString(
+    <ModelSidebar
+      providers={list}
+      selected={[]}
+      onToggleModel={() => undefined}
+      onSelectModels={() => undefined}
+      onClear={() => undefined}
+      onOpenConnect={() => undefined}
+    />
+  );
+}
+
+describe('ModelSidebar render', () => {
+  it('hides unconnected providers by default and lists them in the Not connected section', () => {
+    const html = renderSidebar();
+
+    expect(html).toContain('openai/gpt-5.6');
+    expect(html).toContain('zai-web/glm-5.3');
+    expect(html).not.toContain('zai-subscription/model-a');
+    expect(html).toContain('Not connected');
+    expect(html).toContain('Connect →');
+    expect(html).toContain('API · plan');
+  });
+
+  it('renders kind and transport filter chips', () => {
+    const html = renderSidebar();
+
+    expect(html).toContain('>Chat</button>');
+    expect(html).toContain('>Image</button>');
+    expect(html).toContain('>Real API</button>');
+    expect(html).toContain('>Web</button>');
+    expect(html).toContain('API+Web');
+  });
+
+  it('renders provider headers with collapse chevrons and method badges', () => {
+    const html = renderSidebar();
+
+    expect(html).toContain('Web · session');
+    expect(html).toContain('API · metered');
+    expect((html.match(/M6 9l6 6 6-6/g) ?? []).length).toBeGreaterThanOrEqual(
+      providers.filter((p) => p.credentialConfigured).length
+    );
+  });
+
+  it('omits the image chip when no image models exist', () => {
+    const html = renderSidebar(
+      providers.map((p) => ({
+        ...p,
+        models: p.models.filter((m) => !m.id.includes('image'))
+      }))
+    );
+
+    expect(html).not.toContain('>Image</button>');
+    expect(html).toContain('>Chat</button>');
+  });
+});

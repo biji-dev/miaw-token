@@ -32,6 +32,12 @@ npm run setup:status      # non-interactive report of configured credentials
 npm run docs:ai           # generate the TypeDoc reference for @miaw-token/ai (served at /docs/lib)
 npm run docs:site         # build the VitePress developer guides site (served at /docs)
 npm run docs:site:dev     # live-preview the guides site while writing docs
+
+npm run playground:build  # build the model comparison playground (served at /playground)
+npm run playground:dev    # hot-reload dev server for the playground (proxies /v1 to the gateway)
+
+npm run sidecar:build     # build the vendored Z.AI web sidecar binaries (needs Go)
+npm run sidecar:collect   # refill the sidecar's captcha device-token pool
 ```
 
 **Run a single test file or test:**
@@ -41,11 +47,11 @@ npx vitest run -t "resolves anthropic"                      # by test name
 npx vitest packages/server/src/server.test.ts              # watch one file
 ```
 
-Tests are colocated with source as `*.test.ts` (vitest `include: packages/**/*.test.ts`). Vitest aliases `@miaw-token/core` directly to `packages/core/src/index.ts`, so tests run against TypeScript source without a build step.
+Tests are colocated with source as `*.test.ts` / `*.test.tsx` (vitest `include: packages/**/*.test.{ts,tsx}`). Vitest aliases `@miaw-token/core` and `@miaw-token/ai` directly to TypeScript source, so tests run against source without a build step.
 
 ## Architecture
 
-Five packages, with a single dependency direction: **server → ai → core**, **client → core**, and **cli → ai → core**.
+Six packages, with a single dependency direction: **server → ai → core**, **client → core**, **cli → ai → core**, and **playground → (browser calls into the gateway's HTTP API only)**.
 
 ### `@miaw-token/core` — the routing engine
 The only package with real logic. Everything flows through one class.
@@ -92,6 +98,12 @@ The only package with real logic. Everything flows through one class.
 ### `@miaw-token/cli` — setup helper (private, `miaw-token` bin)
 - **`src/cli.ts`** — dispatches `setup [target]` / `status`. `src/wizard.ts` runs preflight (ensure `.env`, generate `AGGREGATOR_API_KEYS`) then per-provider flows in `src/flows.ts` (Claude browser OAuth or Claude Code reuse/paste, ChatGPT sign-in, Z.AI Coding Plan key, zai-web sidecar + token extraction, OpenAI key, codex login), ending with a masked summary. `src/status.ts` reports credential sources per provider; `src/env-file.ts` updates `.env` preserving layout; `src/prompts.ts` is the readline prompt set. All side effects (prompts, browser, commands, fetch) are injectable for tests.
 
+### `@miaw-token/playground` — model comparison UI (private)
+- A React 19 + Vite + Tailwind SPA built to `packages/playground/dist` and served statically by the gateway at `/playground` (same optional-output arrangement as the docs sites). No login: it calls the unified API (`/v1/ai/providers`, `/v1/ai/generate`, credentials and OAuth login endpoints) directly from the browser, prompting for a gateway key only on 401. `src/comparison/runner.ts` is the pure fan-out/timing core (unit-tested); components have SSR render smoke tests. Vite `resolve.dedupe` keeps the hoisted react@18 (vitepress docsearch) out of the react@19 bundle — keep it when touching the config.
+
+### `sidecar/glm-free-api` — vendored Z.AI web bridge (Go)
+- The MIT-licensed GLM-Free-API engine (upstream pinned in its `VENDOR.md`) that drives chat.z.ai behind the `zai-web` provider. Built locally via `npm run sidecar:build` (binaries and the harvested `tokens.sqlite` are gitignored); the captcha pool is refilled with `npm run sidecar:collect`. The gateway owns its lifecycle (`packages/server/src/zai-web-sidecar.ts`, wired in `cli.ts`): it spawns the binary as a child when the provider is enabled and no external sidecar answers at `ZAI_WEB_BASE_URL`, pipes its output into the log with a `[zai-web]` prefix, and kills it on shutdown.
+
 ## Conventions
 
 - **ESM throughout** (`"type": "module"`, `module: NodeNext`). Relative imports **must** use explicit `.js` extensions even in `.ts` source (e.g. `import { Aggregator } from './aggregator.js'`).
@@ -111,10 +123,12 @@ ANTHROPIC_AUTH_TOKEN=                   # Claude OAuth bearer (preferred for Ant
 ANTHROPIC_API_KEY=                      # fallback if no OAuth
 ZAI_SUBSCRIPTION_API_KEY=               # Z.AI GLM Coding Plan key
 ENABLE_EXPERIMENTAL_PERSONAL_TOKENS=false
-ENABLE_CODEX_PROVIDER=false
-ENABLE_OPENAI_SUBSCRIPTION_PROVIDER=false
+# Optional providers default to enabled; set a flag to "false" to disable.
+ENABLE_CODEX_PROVIDER=true
+ENABLE_OPENAI_SUBSCRIPTION_PROVIDER=true
 ENABLE_OPENAI_SUBSCRIPTION_IMAGE_PROVIDER=false
-ENABLE_ZAI_SUBSCRIPTION_PROVIDER=false
+ENABLE_ZAI_SUBSCRIPTION_PROVIDER=true
+ENABLE_ZAI_WEB_PROVIDER=true
 MIAW_CREDENTIALS_DB_PATH=            # default ~/.miaw-token/credentials.db
 MIAW_CREDENTIALS_DB_PASSPHRASE=      # unset = API-set credentials stay in memory
 ```
@@ -125,6 +139,7 @@ The `docs/` directory doubles as the source of the VitePress developer-guides si
 
 - `docs/setup-and-testing.md` — full setup + manual testing walkthrough
 - `docs/keys-and-tokens.md` — where every key/token comes from and how the setup CLI gets it
+- `docs/PLAYGROUND-GUIDE.md` — the model comparison playground at `/playground`
 - `docs/AI-API.md` — unified AI library + `/v1/ai` API reference
 - `docs/CLAUDE-OAUTH-GUIDE.md` — Claude OAuth token extraction/setup
 - `docs/requirements.md`, `docs/research.md` — design background
