@@ -189,6 +189,11 @@ export function isChatOrImageModelId(id: string): boolean {
   if (excluded.some((needle) => lower.includes(needle))) {
     return false;
   }
+  // Dated snapshots (e.g. gpt-4.1-2025-04-14, claude dated builds) duplicate
+  // the rolling ids.
+  if (/-(\d{8}|\d{4}-\d{2}-\d{2})$/.test(id)) {
+    return false;
+  }
   return /^(gpt|o\d|chatgpt|gpt-image|dall-e-3)/i.test(id);
 }
 

@@ -410,6 +410,7 @@ describe('listModels', () => {
     expect(isChatOrImageModelId('omni-moderation-latest')).toBe(false);
     expect(isChatOrImageModelId('dall-e-2')).toBe(false);
     expect(isChatOrImageModelId('gpt-3.5-turbo')).toBe(false);
+    expect(isChatOrImageModelId('gpt-4.1-mini-2025-04-14')).toBe(false);
   });
 
   it('returns nothing from the Anthropic provider without a credential', async () => {
