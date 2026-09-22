@@ -130,6 +130,11 @@ export function createChatgptWebAgent(options: ChatgptWebAgentOptions = {}) {
     );
 
     if (options.session?.sessionToken) {
+      // The recorded jar is the source of truth. Clear first: an older run
+      // may have left an anonymous session-token behind, and the site picks
+      // whichever cookie wins the header — a stale anonymous token shadows
+      // the seeded chunks.
+      await context.clearCookies().catch(() => undefined);
       await seedCookies(context, options.session, siteUrl);
     }
 
