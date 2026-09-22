@@ -115,8 +115,9 @@ export class ChatgptWebTurnstileRequiredError extends Error {
 
 interface ChatRequirementsResponse {
   token?: string;
-  proofofwork?: { required?: string; seed?: string; difficulty?: string };
-  turnstile?: { required?: string; dx?: string };
+  /** The current API answers with boolean true; older builds used "yes". */
+  proofofwork?: { required?: boolean | string; seed?: string; difficulty?: string };
+  turnstile?: { required?: boolean | string; dx?: string };
   force_login?: boolean;
 }
 
@@ -263,10 +264,10 @@ export class ChatgptWebProvider implements ProviderAdapter {
     const accessToken = await this.getAccessToken(session, forceRefresh);
     const requirements = await this.fetchChatRequirements(session, accessToken);
     const proofToken =
-      requirements.proofofwork?.required === 'yes'
+      isRequirementActive(requirements.proofofwork?.required)
         ? 'gAAAAAB' + generateChatgptProofToken({
-            seed: requirements.proofofwork.seed ?? '',
-            difficulty: requirements.proofofwork.difficulty ?? '',
+            seed: requirements.proofofwork?.seed ?? '',
+            difficulty: requirements.proofofwork?.difficulty ?? '',
             userAgent: session.userAgent,
             now: this.now(),
             random: this.random
@@ -324,6 +325,7 @@ export class ChatgptWebProvider implements ProviderAdapter {
       throw new ChatgptWebSessionExpiredError('chat-requirements reported force_login');
     }
     if (requirements.turnstile?.required === 'yes') {
+      // Legacy servers that truly demand an interactive solve.
       throw new ChatgptWebTurnstileRequiredError();
     }
     return requirements;
@@ -801,6 +803,11 @@ export function parseChatgptWebSession(value: string): ChatgptWebSession {
   };
 }
 
+/** Chat-requirements flags arrive as true or the legacy "yes". */
+function isRequirementActive(required: boolean | string | undefined): boolean {
+  return required === true || required === 'yes';
+}
+
 /** Header names a page-context fetch silently drops; the browser owns them. */
 const IN_PAGE_FORBIDDEN_HEADERS = [
   'user-agent',
@@ -926,6 +933,12 @@ function classifyChatgptHttpFailure(status: number, body: string): Error {
   if (status === 403) {
     if (/cf[-_]mitigated|cloudflare/i.test(body)) {
       return new ChatgptWebBlockedError('Cloudflare challenge (cf_mitigated)');
+    }
+    if (/unusual activity/i.test(body)) {
+      return new ChatgptWebBlockedError(
+        'sentinel rejected the proof (unusual activity). Re-run the login capture or extractor ' +
+          'for fresh cookies and retry; if it persists, the account or IP is throttled.'
+      );
     }
     return new ChatgptWebBlockedError(`HTTP ${status}`);
   }
