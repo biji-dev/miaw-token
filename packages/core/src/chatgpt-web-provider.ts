@@ -244,8 +244,13 @@ export class ChatgptWebProvider implements ProviderAdapter {
       throw new Error(`ChatGPT web model list failed (${response.status}): ${await response.text()}`);
     }
 
-    const data = (await response.json()) as Array<{ slug?: unknown; id?: unknown }>;
-    return (Array.isArray(data) ? data : [])
+    // The endpoint answers {"title": ..., "models": [{"slug": ...}]} — an
+    // object, not the bare array the shape initially suggested.
+    const data = (await response.json()) as
+      | { models?: Array<{ slug?: unknown; id?: unknown }> }
+      | Array<{ slug?: unknown; id?: unknown }>;
+    const list = Array.isArray(data) ? data : (data.models ?? []);
+    return list
       .map((model) => model.slug ?? model.id)
       .filter((slug): slug is string => typeof slug === 'string' && slug.length > 0);
   }
