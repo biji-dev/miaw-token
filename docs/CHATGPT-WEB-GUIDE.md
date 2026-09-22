@@ -49,10 +49,13 @@ conversation from your sidebar afterwards
 uses `GET /backend-api/models` — your account's slugs arrive as
 `chatgpt-web/<slug>` ids.
 
-Two more chatgpt.com quirks the bridge handles: the session cookie is bound
+Three more chatgpt.com quirks the bridge handles: the session cookie is bound
 to **companion cookies** (`__Secure-oai-is` and friends — the token alone
-authenticates as anonymous), and NextAuth **chunks oversized session cookies**
-(`.0`/`.1`) which the extractor reassembles.
+authenticates as anonymous); NextAuth **chunks oversized session cookies**
+(`.0`/`.1`) which the extractor reassembles; and the newer models (the `*-wm`
+codenames, `gpt-6-pro`, `research`) **hand the turn off to the celsius
+WebSocket** — the gateway follows the handoff transparently (subscribes to the
+turn's topic and keeps streaming), so those models work like any other.
 
 ## 1. Capture your ChatGPT web session
 
