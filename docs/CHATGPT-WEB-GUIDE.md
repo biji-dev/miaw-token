@@ -118,11 +118,15 @@ or `PUT /v1/ai/credentials/chatgpt-web` (paste the JSON blob or bare cookie).
 
 ## Models
 
-The provider registers `chatgpt-web/auto` and `chatgpt-web/gpt-5.5`
+The provider registers `chatgpt-web/auto` and `chatgpt-web/gpt-5-6`
 statically and syncs the **full account catalog** from
-`GET /backend-api/models` every 60 s. Any slug your subscription exposes
-works immediately via the `chatgpt-web/<slug>` prefix without waiting for a
-sync. Reasoning streams as `reasoning_content` deltas when the model emits
+`GET /backend-api/models` every 60 s (as of writing: 20 slugs — the
+`gpt-5-5/6` families, `-instant`, `-thinking`, `-pro`, `-mini`, the `wm`
+codenames, `gpt-6-pro`). Any slug your subscription exposes works immediately
+via the `chatgpt-web/<slug>` prefix without waiting for a sync. Two upstream
+quirks: chatgpt.com **silently aliases unknown slugs to the account default**
+(an id that "works" is not proof the slug exists), and `research` is a mode,
+not a chat model — it answers 500. Reasoning streams as `reasoning_content` deltas when the model emits
 thoughts.
 
 ## 3. Verify

@@ -227,6 +227,9 @@ export function createDefaultModelRegistry(
   }
 
   if (options.enableChatgptWebProvider) {
+    // Only verified-live slugs: chatgpt.com silently aliases unknown model
+    // strings to the account default (a dot-slug like "gpt-5.5" looks like it
+    // works but never was a real model).
     models.push(
       {
         id: 'chatgpt-web/auto',
@@ -235,10 +238,10 @@ export function createDefaultModelRegistry(
         displayName: 'ChatGPT Auto via ChatGPT Web'
       },
       {
-        id: 'chatgpt-web/gpt-5.5',
+        id: 'chatgpt-web/gpt-5-6',
         provider: 'chatgpt-web',
-        providerModel: 'gpt-5.5',
-        displayName: 'GPT 5.5 via ChatGPT Web'
+        providerModel: 'gpt-5-6',
+        displayName: 'GPT 5.6 via ChatGPT Web'
       }
     );
   }

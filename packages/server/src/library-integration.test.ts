@@ -94,7 +94,7 @@ const CASES: ProviderCase[] = [
   { id: 'zai-subscription', model: 'zai/glm-5.3-flash', maxTokens: 256, timeoutMs: 60_000 },
   { id: 'zai-web', model: 'zai-web/glm-5.3', maxTokens: 256, timeoutMs: 120_000 },
   { id: 'qwen-web', model: 'qwen-web/qwen3.7-plus', timeoutMs: 180_000 },
-  { id: 'chatgpt-web', model: 'chatgpt-web/gpt-5-6-instant', timeoutMs: 240_000 }
+  { id: 'chatgpt-web', model: 'chatgpt-web/gpt-5-6', timeoutMs: 240_000 }
 ];
 
 /** Account quota is environment state, not a code failure: skip, don't fail. */
