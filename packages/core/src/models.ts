@@ -226,5 +226,22 @@ export function createDefaultModelRegistry(
     );
   }
 
+  if (options.enableChatgptWebProvider) {
+    models.push(
+      {
+        id: 'chatgpt-web/auto',
+        provider: 'chatgpt-web',
+        providerModel: 'auto',
+        displayName: 'ChatGPT Auto via ChatGPT Web'
+      },
+      {
+        id: 'chatgpt-web/gpt-5.5',
+        provider: 'chatgpt-web',
+        providerModel: 'gpt-5.5',
+        displayName: 'GPT 5.5 via ChatGPT Web'
+      }
+    );
+  }
+
   return new StaticModelRegistry(models);
 }
