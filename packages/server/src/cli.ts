@@ -1,8 +1,10 @@
 import { buildServer, readServerOptionsFromEnv } from './index.js';
 import { loadEnv } from './env.js';
 import { manageZaiWebSidecar } from './zai-web-sidecar.js';
+import { loadQwenWebTokenFile } from './qwen-web-token-file.js';
 
 loadEnv();
+loadQwenWebTokenFile();
 
 const host = process.env.HOST ?? '127.0.0.1';
 const port = Number(process.env.PORT ?? 3000);

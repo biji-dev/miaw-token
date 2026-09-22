@@ -11,6 +11,7 @@ import {
   type OpenAIResponseRequest
 } from '@miaw-token/core';
 import { getDecoratedSpec, registerApiReference, registerOpenApi } from './openapi.js';
+import { createQwenBaxiaHarvester } from './qwen-baxia-harvester.js';
 import { registerPlayground } from './playground.js';
 
 export interface ServerOptions extends MiawAIOptions {
@@ -615,7 +616,10 @@ export function readServerOptionsFromEnv(env: NodeJS.ProcessEnv = process.env): 
     enableOpenAISubscriptionImageProvider: env.ENABLE_OPENAI_SUBSCRIPTION_IMAGE_PROVIDER === 'true',
     enableZaiSubscriptionProvider: env.ENABLE_ZAI_SUBSCRIPTION_PROVIDER !== 'false',
     enableZaiWebProvider: env.ENABLE_ZAI_WEB_PROVIDER !== 'false',
-    zaiWebBaseUrl: env.ZAI_WEB_BASE_URL
+    zaiWebBaseUrl: env.ZAI_WEB_BASE_URL,
+    enableQwenWebProvider: env.ENABLE_QWEN_WEB_PROVIDER !== 'false',
+    qwenWebBaseUrl: env.QWEN_WEB_BASE_URL,
+    qwenWebBaxiaTokenSource: createQwenBaxiaHarvester()
   };
 }
 
