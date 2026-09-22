@@ -65,6 +65,7 @@ type EnableOptions = Pick<
   | 'enableOpenAISubscriptionImageProvider'
   | 'enableZaiSubscriptionProvider'
   | 'enableZaiWebProvider'
+  | 'enableQwenWebProvider'
 >;
 
 /**
@@ -89,7 +90,8 @@ export class MiawAI {
       enableOpenAISubscriptionProvider: options.enableOpenAISubscriptionProvider,
       enableOpenAISubscriptionImageProvider: options.enableOpenAISubscriptionImageProvider,
       enableZaiSubscriptionProvider: options.enableZaiSubscriptionProvider,
-      enableZaiWebProvider: options.enableZaiWebProvider
+      enableZaiWebProvider: options.enableZaiWebProvider,
+      enableQwenWebProvider: options.enableQwenWebProvider
     };
 
     this.runtimeManager = new RuntimeCredentialManager(runtimeCredentials);

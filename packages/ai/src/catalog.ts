@@ -98,6 +98,23 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
     capabilities: ['chat', 'stream', 'messages'],
     defaultEnabled: false,
     enableEnvVar: 'ENABLE_ZAI_WEB_PROVIDER'
+  },
+  {
+    id: 'qwen-web',
+    displayName: 'Qwen Web Chat',
+    description:
+      'Qwen models through the chat.qwen.ai web session, natively bridged by the gateway ' +
+      '(no sidecar). Set QWEN_WEB_TOKEN to the session token from a logged-in browser; ' +
+      'anti-bot clearance is harvested automatically from a local headless Chromium. ' +
+      'See docs/QWEN-WEB-GUIDE.md.',
+    auth: {
+      methods: ['api-key'],
+      preferred: 'api-key',
+      envVars: ['QWEN_WEB_TOKEN']
+    },
+    capabilities: ['chat', 'stream', 'messages'],
+    defaultEnabled: false,
+    enableEnvVar: 'ENABLE_QWEN_WEB_PROVIDER'
   }
 ];
 
@@ -113,6 +130,7 @@ export function isProviderEnabled(
     enableOpenAISubscriptionImageProvider?: boolean;
     enableZaiSubscriptionProvider?: boolean;
     enableZaiWebProvider?: boolean;
+    enableQwenWebProvider?: boolean;
   } = {}
 ): boolean {
   if (descriptor.defaultEnabled) {
@@ -131,6 +149,8 @@ export function isProviderEnabled(
       return options.enableZaiSubscriptionProvider === true;
     case 'zai-web':
       return options.enableZaiWebProvider === true;
+    case 'qwen-web':
+      return options.enableQwenWebProvider === true;
     default:
       return false;
   }
