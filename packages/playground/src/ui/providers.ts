@@ -8,7 +8,8 @@ const badgeClasses: Record<string, string> = {
   'openai-subscription': 'border-teal-500/40 bg-teal-500/10 text-teal-300',
   'zai-subscription': 'border-violet-500/40 bg-violet-500/10 text-violet-300',
   'zai-web': 'border-fuchsia-500/40 bg-fuchsia-500/10 text-fuchsia-300',
-  'qwen-web': 'border-indigo-500/40 bg-indigo-500/10 text-indigo-300'
+  'qwen-web': 'border-indigo-500/40 bg-indigo-500/10 text-indigo-300',
+  'chatgpt-web': 'border-cyan-500/40 bg-cyan-500/10 text-cyan-300'
 };
 
 const fallbackBadge = 'border-zinc-500/40 bg-zinc-500/10 text-zinc-300';
@@ -31,6 +32,8 @@ export function providerDisplayName(provider: ProviderId | string): string {
       return 'Z.AI Web';
     case 'qwen-web':
       return 'Qwen Web';
+    case 'chatgpt-web':
+      return 'ChatGPT Web';
     case 'codex':
       return 'Codex';
     default:
@@ -51,6 +54,8 @@ export function providerEnableVar(provider: ProviderId | string): string {
       return 'ENABLE_ZAI_WEB_PROVIDER';
     case 'qwen-web':
       return 'ENABLE_QWEN_WEB_PROVIDER';
+    case 'chatgpt-web':
+      return 'ENABLE_CHATGPT_WEB_PROVIDER';
     default:
       return '';
   }
@@ -66,7 +71,7 @@ export function providerMethodLabel(provider: {
   id: ProviderId | string;
   auth: { preferred: 'oauth' | 'api-key' | 'external' };
 }): string {
-  if (provider.id === 'zai-web' || provider.id === 'qwen-web') {
+  if (provider.id === 'zai-web' || provider.id === 'qwen-web' || provider.id === 'chatgpt-web') {
     return 'Web · session';
   }
   if (provider.auth.preferred === 'external') {
@@ -80,5 +85,7 @@ export function providerMethodLabel(provider: {
 
 /** Transport behind a provider: real API call vs web-chat bridge. */
 export function providerTransport(provider: ProviderId | string): 'api' | 'web' {
-  return provider === 'zai-web' || provider === 'qwen-web' ? 'web' : 'api';
+  return provider === 'zai-web' || provider === 'qwen-web' || provider === 'chatgpt-web'
+    ? 'web'
+    : 'api';
 }
