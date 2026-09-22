@@ -12,7 +12,13 @@ export class StaticModelRegistry implements ModelRegistry {
   }
 
   resolve(model: string): ModelDefinition | undefined {
-    return this.models.find((definition) => definition.id === model || definition.target === model);
+    // Exact ids win over alias targets so the entry the caller named is the
+    // one resolved and echoed back (`openai/gpt-5.5` must not resolve to the
+    // `coding-fast` alias that targets it).
+    return (
+      this.models.find((definition) => definition.id === model) ??
+      this.models.find((definition) => definition.target === model)
+    );
   }
 }
 
