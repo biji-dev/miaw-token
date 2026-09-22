@@ -619,7 +619,9 @@ export function readServerOptionsFromEnv(env: NodeJS.ProcessEnv = process.env): 
     zaiWebBaseUrl: env.ZAI_WEB_BASE_URL,
     enableQwenWebProvider: env.ENABLE_QWEN_WEB_PROVIDER !== 'false',
     qwenWebBaseUrl: env.QWEN_WEB_BASE_URL,
-    qwenWebBaxiaTokenSource: createQwenBaxiaHarvester()
+    qwenWebBaxiaTokenSource: createQwenBaxiaHarvester(),
+    enableChatgptWebProvider: env.ENABLE_CHATGPT_WEB_PROVIDER !== 'false',
+    chatgptWebBaseUrl: env.CHATGPT_WEB_BASE_URL
   };
 }
 
