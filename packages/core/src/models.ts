@@ -30,6 +30,7 @@ export function createDefaultModelRegistry(
     enableZaiSubscriptionProvider?: boolean;
     enableZaiWebProvider?: boolean;
     enableQwenWebProvider?: boolean;
+    enableChatgptWebProvider?: boolean;
   } = {}
 ): ModelRegistry {
   const models: ModelDefinition[] = [

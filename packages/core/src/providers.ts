@@ -11,6 +11,7 @@ import {
   QwenBaxiaTokenSource
 } from './types.js';
 import { CodexCliProvider } from './codex-provider.js';
+import { ChatgptWebProvider, CHATGPT_WEB_PROVIDER_ID } from './chatgpt-web-provider.js';
 import { OpenAIChatGPTSubscriptionProvider } from './openai-subscription-provider.js';
 import { QwenWebProvider, QWEN_WEB_PROVIDER_ID } from './qwen-web-provider.js';
 import { ZaiSubscriptionProvider } from './zai-subscription-provider.js';
@@ -276,6 +277,8 @@ export function createDefaultProviders(
     enableQwenWebProvider?: boolean;
     qwenWebBaseUrl?: string;
     qwenWebBaxiaTokenSource?: QwenBaxiaTokenSource;
+    enableChatgptWebProvider?: boolean;
+    chatgptWebBaseUrl?: string;
   } = {}
 ): Partial<Record<string, ProviderAdapter>> {
   const providers: Partial<Record<string, ProviderAdapter>> = {
@@ -309,6 +312,12 @@ export function createDefaultProviders(
     providers[QWEN_WEB_PROVIDER_ID] = new QwenWebProvider({
       baseUrl: options.qwenWebBaseUrl,
       baxiaTokenSource: options.qwenWebBaxiaTokenSource
+    });
+  }
+
+  if (options.enableChatgptWebProvider) {
+    providers[CHATGPT_WEB_PROVIDER_ID] = new ChatgptWebProvider({
+      baseUrl: options.chatgptWebBaseUrl
     });
   }
 

@@ -257,6 +257,8 @@ export interface AggregatorOptions {
   enableQwenWebProvider?: boolean;
   qwenWebBaseUrl?: string;
   qwenWebBaxiaTokenSource?: QwenBaxiaTokenSource;
+  enableChatgptWebProvider?: boolean;
+  chatgptWebBaseUrl?: string;
   dynamicModelProviders?: ProviderId[];
   now?: () => number;
 }

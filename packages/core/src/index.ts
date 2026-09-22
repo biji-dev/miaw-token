@@ -85,6 +85,22 @@ export {
   flattenQwenMessages
 } from './qwen-web-provider.js';
 export type { QwenWebProviderOptions } from './qwen-web-provider.js';
+export {
+  ChatgptWebProvider,
+  ChatgptWebBlockedError,
+  ChatgptWebRateLimitError,
+  ChatgptWebSessionExpiredError,
+  ChatgptWebTurnstileRequiredError,
+  CHATGPT_WEB_DEFAULT_BASE_URL,
+  CHATGPT_WEB_PROVIDER_ID,
+  buildChatgptConversationMessages,
+  generateChatgptProofToken,
+  parseChatgptWebSession
+} from './chatgpt-web-provider.js';
+export type {
+  ChatgptWebProviderOptions,
+  ChatgptWebSession
+} from './chatgpt-web-provider.js';
 export type {
   AggregatorOptions,
   AnthropicMessageRequest,
