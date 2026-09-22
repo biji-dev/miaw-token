@@ -7,7 +7,8 @@ const badgeClasses: Record<string, string> = {
   codex: 'border-sky-500/40 bg-sky-500/10 text-sky-300',
   'openai-subscription': 'border-teal-500/40 bg-teal-500/10 text-teal-300',
   'zai-subscription': 'border-violet-500/40 bg-violet-500/10 text-violet-300',
-  'zai-web': 'border-fuchsia-500/40 bg-fuchsia-500/10 text-fuchsia-300'
+  'zai-web': 'border-fuchsia-500/40 bg-fuchsia-500/10 text-fuchsia-300',
+  'qwen-web': 'border-indigo-500/40 bg-indigo-500/10 text-indigo-300'
 };
 
 const fallbackBadge = 'border-zinc-500/40 bg-zinc-500/10 text-zinc-300';
@@ -28,6 +29,8 @@ export function providerDisplayName(provider: ProviderId | string): string {
       return 'Z.AI Plan';
     case 'zai-web':
       return 'Z.AI Web';
+    case 'qwen-web':
+      return 'Qwen Web';
     case 'codex':
       return 'Codex';
     default:
@@ -46,6 +49,8 @@ export function providerEnableVar(provider: ProviderId | string): string {
       return 'ENABLE_ZAI_SUBSCRIPTION_PROVIDER';
     case 'zai-web':
       return 'ENABLE_ZAI_WEB_PROVIDER';
+    case 'qwen-web':
+      return 'ENABLE_QWEN_WEB_PROVIDER';
     default:
       return '';
   }
@@ -54,13 +59,14 @@ export function providerEnableVar(provider: ProviderId | string): string {
 /**
  * How a provider bills and talks upstream — "auth · billing":
  * real API calls with a metered key, an OAuth/subscription quota, a Coding
- * Plan key, the Codex CLI, or the chat.z.ai web bridge (not a real API).
+ * Plan key, the Codex CLI, or a web-chat bridge like chat.z.ai / chat.qwen.ai
+ * (not a real API).
  */
 export function providerMethodLabel(provider: {
   id: ProviderId | string;
   auth: { preferred: 'oauth' | 'api-key' | 'external' };
 }): string {
-  if (provider.id === 'zai-web') {
+  if (provider.id === 'zai-web' || provider.id === 'qwen-web') {
     return 'Web · session';
   }
   if (provider.auth.preferred === 'external') {
@@ -74,5 +80,5 @@ export function providerMethodLabel(provider: {
 
 /** Transport behind a provider: real API call vs web-chat bridge. */
 export function providerTransport(provider: ProviderId | string): 'api' | 'web' {
-  return provider === 'zai-web' ? 'web' : 'api';
+  return provider === 'zai-web' || provider === 'qwen-web' ? 'web' : 'api';
 }

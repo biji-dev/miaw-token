@@ -19,7 +19,8 @@ const DOCS_LINKS: Record<string, string> = {
   codex: '/docs/codex-subscription',
   'openai-subscription': '/docs/openai-chatgpt-subscription',
   'zai-subscription': '/docs/zai-subscription',
-  'zai-web': '/docs/zai-web'
+  'zai-web': '/docs/zai-web',
+  'qwen-web': '/docs/qwen-web'
 };
 
 /** Terminal equivalents of the panel actions, for anything the browser can't finish. */
@@ -29,6 +30,7 @@ const CLI_COMMANDS: Record<string, string> = {
   'openai-subscription': 'npm run setup chatgpt',
   'zai-subscription': 'npm run setup zai',
   'zai-web': 'npm run setup zai-web',
+  'qwen-web': 'npm run setup qwen-web',
   codex: 'codex login'
 };
 
@@ -42,6 +44,10 @@ const SETUP_LINKS: Record<string, { label: string; url: string }> = {
   'zai-web': {
     label: 'GLM-Free-API sidecar',
     url: 'https://github.com/izaart95-jpg/GLM-Free-API'
+  },
+  'qwen-web': {
+    label: 'Log in to Qwen Chat',
+    url: 'https://chat.qwen.ai'
   }
 };
 
