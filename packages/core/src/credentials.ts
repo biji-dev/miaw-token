@@ -17,6 +17,7 @@ import {
 import { CLAUDE_OAUTH_CLIENT_ID, CLAUDE_OAUTH_TOKEN_URL } from './claude-oauth.js';
 import { ZAI_SUBSCRIPTION_PROVIDER_ID } from './zai-subscription-provider.js';
 import { ZAI_WEB_PROVIDER_ID } from './providers.js';
+import { QWEN_WEB_PROVIDER_ID } from './qwen-web-provider.js';
 
 type EnvLike = Record<string, string | undefined>;
 const execFileAsync = promisify(execFile);
@@ -141,6 +142,18 @@ export class EnvCredentialStore implements CredentialStore {
           provider,
           type: 'api-key',
           value: this.env.ZAI_WEB_API_KEY
+        };
+      }
+
+      return undefined;
+    }
+
+    if (provider === QWEN_WEB_PROVIDER_ID) {
+      if (this.env.QWEN_WEB_TOKEN) {
+        return {
+          provider,
+          type: 'api-key',
+          value: this.env.QWEN_WEB_TOKEN
         };
       }
 

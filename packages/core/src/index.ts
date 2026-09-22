@@ -77,6 +77,14 @@ export {
   createZaiSubscriptionHeaders
 } from './zai-subscription-provider.js';
 export type { ZaiSubscriptionProviderOptions } from './zai-subscription-provider.js';
+export {
+  QwenWebProvider,
+  QwenWebRiskControlError,
+  QWEN_WEB_DEFAULT_BASE_URL,
+  QWEN_WEB_PROVIDER_ID,
+  flattenQwenMessages
+} from './qwen-web-provider.js';
+export type { QwenWebProviderOptions } from './qwen-web-provider.js';
 export type {
   AggregatorOptions,
   AnthropicMessageRequest,
@@ -101,5 +109,7 @@ export type {
   ProviderImageEditRequest,
   ProviderImageGenerationRequest,
   ProviderStreamEvent,
-  ProviderTextResult
+  ProviderTextResult,
+  QwenBaxiaTokenSource,
+  QwenBaxiaTokens
 } from './types.js';

@@ -3,6 +3,7 @@ import { LocalApiKeyAuthenticator } from './auth.js';
 import { EnvCredentialStore } from './credentials.js';
 import { createDefaultModelRegistry, StaticModelRegistry } from './models.js';
 import { ZAI_WEB_PROVIDER_ID, createDefaultProviders, isChatOrImageModelId } from './providers.js';
+import { QWEN_WEB_PROVIDER_ID } from './qwen-web-provider.js';
 import type {
   AggregatorOptions,
   AnthropicMessageRequest,
@@ -53,7 +54,8 @@ export class Aggregator {
           enableOpenAISubscriptionProvider: options.enableOpenAISubscriptionProvider,
           enableOpenAISubscriptionImageProvider: options.enableOpenAISubscriptionImageProvider,
           enableZaiSubscriptionProvider: options.enableZaiSubscriptionProvider,
-          enableZaiWebProvider: options.enableZaiWebProvider
+          enableZaiWebProvider: options.enableZaiWebProvider,
+          enableQwenWebProvider: options.enableQwenWebProvider
         }));
     this.gatewayAuthenticator =
       options.gatewayAuthenticator ?? new LocalApiKeyAuthenticator(options.gatewayApiKeys);
@@ -64,7 +66,10 @@ export class Aggregator {
         enableOpenAISubscriptionImageProvider: options.enableOpenAISubscriptionImageProvider,
         enableZaiSubscriptionProvider: options.enableZaiSubscriptionProvider,
         enableZaiWebProvider: options.enableZaiWebProvider,
-        zaiWebBaseUrl: options.zaiWebBaseUrl
+        zaiWebBaseUrl: options.zaiWebBaseUrl,
+        enableQwenWebProvider: options.enableQwenWebProvider,
+        qwenWebBaseUrl: options.qwenWebBaseUrl,
+        qwenWebBaxiaTokenSource: options.qwenWebBaxiaTokenSource
       }),
       ...options.providers
     };
@@ -72,7 +77,8 @@ export class Aggregator {
     this.dynamicModelProviders = options.dynamicModelProviders ?? [
       'openai',
       'anthropic',
-      ZAI_WEB_PROVIDER_ID
+      ZAI_WEB_PROVIDER_ID,
+      QWEN_WEB_PROVIDER_ID
     ];
     this.dynamicModelsNow = options.now ?? Date.now;
 

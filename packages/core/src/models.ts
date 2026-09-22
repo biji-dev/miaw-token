@@ -29,6 +29,7 @@ export function createDefaultModelRegistry(
     enableOpenAISubscriptionImageProvider?: boolean;
     enableZaiSubscriptionProvider?: boolean;
     enableZaiWebProvider?: boolean;
+    enableQwenWebProvider?: boolean;
   } = {}
 ): ModelRegistry {
   const models: ModelDefinition[] = [
@@ -197,6 +198,29 @@ export function createDefaultModelRegistry(
         provider: 'zai-web',
         providerModel: 'glm-5.2',
         displayName: 'GLM 5.2 via Z.AI Web Chat'
+      }
+    );
+  }
+
+  if (options.enableQwenWebProvider) {
+    models.push(
+      {
+        id: 'qwen-web/qwen3.8-max',
+        provider: 'qwen-web',
+        providerModel: 'qwen3.8-max',
+        displayName: 'Qwen3.8 Max via Qwen Web Chat'
+      },
+      {
+        id: 'qwen-web/qwen3.7-max',
+        provider: 'qwen-web',
+        providerModel: 'qwen3.7-max',
+        displayName: 'Qwen3.7 Max via Qwen Web Chat'
+      },
+      {
+        id: 'qwen-web/qwen3.7-plus',
+        provider: 'qwen-web',
+        providerModel: 'qwen3.7-plus',
+        displayName: 'Qwen3.7 Plus via Qwen Web Chat'
       }
     );
   }

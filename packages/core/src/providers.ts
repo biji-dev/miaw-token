@@ -7,10 +7,12 @@ import {
   ProviderModelListRequest,
   ProviderResponseRequest,
   ProviderCredential,
-  ProviderTextResult
+  ProviderTextResult,
+  QwenBaxiaTokenSource
 } from './types.js';
 import { CodexCliProvider } from './codex-provider.js';
 import { OpenAIChatGPTSubscriptionProvider } from './openai-subscription-provider.js';
+import { QwenWebProvider, QWEN_WEB_PROVIDER_ID } from './qwen-web-provider.js';
 import { ZaiSubscriptionProvider } from './zai-subscription-provider.js';
 
 const CLAUDE_CODE_SYSTEM_PREFIX = "You are Claude Code, Anthropic's official CLI for Claude.";
@@ -271,6 +273,9 @@ export function createDefaultProviders(
     enableZaiSubscriptionProvider?: boolean;
     enableZaiWebProvider?: boolean;
     zaiWebBaseUrl?: string;
+    enableQwenWebProvider?: boolean;
+    qwenWebBaseUrl?: string;
+    qwenWebBaxiaTokenSource?: QwenBaxiaTokenSource;
   } = {}
 ): Partial<Record<string, ProviderAdapter>> {
   const providers: Partial<Record<string, ProviderAdapter>> = {
@@ -298,6 +303,13 @@ export function createDefaultProviders(
     // `responses` makes the aggregator emulate /v1/responses through chat.
     (zaiWeb as Partial<Pick<OpenAIProvider, 'responses'>>).responses = undefined;
     providers[ZAI_WEB_PROVIDER_ID] = zaiWeb;
+  }
+
+  if (options.enableQwenWebProvider) {
+    providers[QWEN_WEB_PROVIDER_ID] = new QwenWebProvider({
+      baseUrl: options.qwenWebBaseUrl,
+      baxiaTokenSource: options.qwenWebBaxiaTokenSource
+    });
   }
 
   return providers;

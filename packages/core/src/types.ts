@@ -225,6 +225,22 @@ export interface GatewayAuthenticator {
   authenticate(authToken: string | undefined): boolean | Promise<boolean>;
 }
 
+/**
+ * Fresh anti-bot clearance for chat.qwen.ai's Baxia WAF: `bx-ua` is a signed
+ * per-session fingerprint (~25 min validity) and `bxUmidToken` the persistent
+ * device token. The gateway's harvester produces these from a throwaway
+ * headless browser; no account is involved.
+ */
+export interface QwenBaxiaTokens {
+  bxUa: string;
+  bxUmidToken: string;
+}
+
+export interface QwenBaxiaTokenSource {
+  /** `force` bypasses any cache — used to recover after a WAF punish. */
+  getTokens(options?: { force?: boolean }): Promise<QwenBaxiaTokens>;
+}
+
 export interface AggregatorOptions {
   registry?: ModelRegistry | ModelDefinition[];
   gatewayApiKeys?: string[];
@@ -238,6 +254,9 @@ export interface AggregatorOptions {
   enableZaiSubscriptionProvider?: boolean;
   enableZaiWebProvider?: boolean;
   zaiWebBaseUrl?: string;
+  enableQwenWebProvider?: boolean;
+  qwenWebBaseUrl?: string;
+  qwenWebBaxiaTokenSource?: QwenBaxiaTokenSource;
   dynamicModelProviders?: ProviderId[];
   now?: () => number;
 }
