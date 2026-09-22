@@ -2,10 +2,13 @@
 
 How to route miaw-token requests through **ChatGPT web
 ([chatgpt.com](https://chatgpt.com)) using your subscription account** — no
-API key, no platform billing. Like `qwen-web`, this bridge is **native**: the
-gateway speaks the web protocol itself, with no sidecar and no extra
-dependencies. The sentinel proof-of-work is solved in-process; no browser runs
-at request time.
+API key, no platform billing. Like `qwen-web`, the bridge speaks the web
+protocol itself (sentinel proof-of-work solved in-process, delta SSE parsed
+natively) with no sidecar. One difference: **chatgpt.com's Cloudflare
+challenges any client whose TLS fingerprint is not a real Chrome's**, so the
+default transport is a resident Playwright-driven Chrome the gateway keeps
+parked on chatgpt.com — requests execute inside that page, where TLS, cookies,
+and Cloudflare clearance are genuine and self-renewing.
 
 > **Scope & caveats**
 >
@@ -26,29 +29,50 @@ at request time.
 client ──OpenAI protocol──> miaw-token (chatgpt-web provider)
                                 │  chatgpt.com backend-api protocol
                                 │  (accessToken Bearer + sentinel PoW headers)
-                                ├── session → accessToken exchange (cached ~exp−5min)
+                                ├── resident Chrome (Playwright, persistent profile)
+                                │     seeded from your extracted cookie jar
+                                │     → all requests execute in-page (real TLS)
                                 ├── chat-requirements + sha3-512 proof solver
                                 ▼
-                            chatgpt.com/backend-api/conversation (SSE)
+                            chatgpt.com/backend-api/conversation (delta SSE)
 ```
 
-Per request the provider: exchanges the session cookie for the short-lived
-`accessToken` (`GET /api/auth/session`), asks for chat requirements
-(`POST /backend-api/sentinel/chat-requirements`), solves the proof-of-work
-(seed + difficulty from the response — a sha3-512 loop over a spoofed browser
-config, exactly what the web client does), streams the conversation
-(`POST /backend-api/conversation`), translates the SSE into OpenAI chunks, and
-hides the throwaway conversation from your sidebar afterwards
+Per request the provider: exchanges the session for the short-lived
+`accessToken` (`GET /api/auth/session`, through the resident browser), asks
+for chat requirements (`POST /backend-api/sentinel/chat-requirements`), solves
+the proof-of-work (seed + difficulty from the response — a sha3-512 loop,
+exactly what the web client does), streams the conversation
+(`POST /backend-api/conversation`), translates the delta SSE
+(add/append/patch operations) into OpenAI chunks, and hides the throwaway
+conversation from your sidebar afterwards
 (`history_and_training_disabled: true`, best-effort PATCH). Model discovery
 uses `GET /backend-api/models` — your account's slugs arrive as
 `chatgpt-web/<slug>` ids.
+
+Two more chatgpt.com quirks the bridge handles: the session cookie is bound
+to **companion cookies** (`__Secure-oai-is` and friends — the token alone
+authenticates as anonymous), and NextAuth **chunks oversized session cookies**
+(`.0`/`.1`) which the extractor reassembles.
 
 ## 1. Capture your ChatGPT web session
 
 **Quick path:** `npm run setup chatgpt-web` walks you through everything and
 writes the enable flag.
 
-**Browser login capture (recommended):**
+**Extract from your logged-in browser (recommended):**
+
+```bash
+node scripts/extract-chatgpt-web-token.mjs --write
+```
+
+Reads the chatgpt.com cookies straight from your installed Chrome's cookie
+store (decrypting with the Keychain "Chrome Safe Storage" key — the first run
+may show one **Allow** prompt), records the full companion jar, and writes
+`.chatgpt-web-token.env` (mode 0600). Direct validation from Node is usually
+Cloudflare-blocked (that is expected — the gateway's browser transport
+validates at request time); `--check` validates only.
+
+**Browser login capture:**
 
 ```bash
 npm run auth:chatgpt-web

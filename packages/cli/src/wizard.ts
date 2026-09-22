@@ -28,6 +28,7 @@ import { collectStatus, renderStatusReport } from './status.js';
 import {
   defaultExtractorSearchDir,
   detectCommand,
+  findChatgptExtractorScript,
   findExtractorScript,
   findQwenExtractorScript,
   generateGatewayApiKey,
@@ -51,6 +52,7 @@ export interface WizardOptions {
   detect?: (command: string) => Promise<boolean>;
   extractorScriptPath?: string;
   qwenExtractorScriptPath?: string;
+  chatgptExtractorScriptPath?: string;
   generateKey?: () => string;
 }
 
@@ -198,6 +200,9 @@ async function createFlowDeps(options: WizardOptions, envFilePath: string): Prom
       options.extractorScriptPath ?? findExtractorScript(options.cwd ?? defaultExtractorSearchDir()),
     qwenExtractorScriptPath:
       options.qwenExtractorScriptPath ??
-      findQwenExtractorScript(options.cwd ?? defaultExtractorSearchDir())
+      findQwenExtractorScript(options.cwd ?? defaultExtractorSearchDir()),
+    chatgptExtractorScriptPath:
+      options.chatgptExtractorScriptPath ??
+      findChatgptExtractorScript(options.cwd ?? defaultExtractorSearchDir())
   };
 }

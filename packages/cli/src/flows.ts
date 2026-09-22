@@ -34,6 +34,8 @@ export interface FlowDeps {
   extractorScriptPath?: string;
   /** Absolute path of scripts/extract-qwen-web-token.py, when this checkout has it. */
   qwenExtractorScriptPath?: string;
+  /** Absolute path of scripts/extract-chatgpt-web-token.mjs, when this checkout has it. */
+  chatgptExtractorScriptPath?: string;
 }
 
 /** Reads the env file merged with process env (shell vars win, like dotenv). */
@@ -343,20 +345,48 @@ export async function setupChatgptWeb(deps: FlowDeps): Promise<void> {
 
   const action = await deps.prompts.select('How do you want to capture the ChatGPT web session?', [
     {
+      value: 'extract',
+      label: 'Extract from your logged-in browser (recommended)',
+      hint: 'reads the chatgpt.com cookies from Chrome — may show one macOS Keychain "Allow" prompt'
+    },
+    {
       value: 'browser',
-      label: 'Browser login capture (recommended)',
-      hint: 'runs npm run auth:chatgpt-web; complete the sign-in inside the opened window'
+      label: 'Browser login capture',
+      hint: 'runs npm run auth:chatgpt-web; sign in inside the opened window (fresh profile)'
     },
     {
       value: 'paste',
       label: 'Paste a session manually',
-      hint: 'CHATGPT_WEB_SESSION JSON blob (or bare session cookie) into .env'
+      hint: 'CHATGPT_WEB_SESSION JSON blob (or bare session cookie) into .chatgpt-web-token.env'
     },
     { value: 'skip', label: 'Skip chatgpt-web setup' }
   ]);
 
   if (action === 'skip') {
     return;
+  }
+
+  if (action === 'extract') {
+    if (deps.chatgptExtractorScriptPath) {
+      const outputPath = join(deps.envFilePath, '..', '.chatgpt-web-token.env');
+      const code = await deps.runCommand('node', [
+        deps.chatgptExtractorScriptPath,
+        '--write',
+        outputPath
+      ]);
+      if (code === 0) {
+        deps.log(`Session written to ${outputPath} — the gateway picks it up on start.`);
+        await updateEnvFile(deps.envFilePath, { ENABLE_CHATGPT_WEB_PROVIDER: 'true' });
+        deps.log('Enabled ENABLE_CHATGPT_WEB_PROVIDER=true.');
+        deps.log('A resident Chrome window opens on first chatgpt-web request (Cloudflare requires');
+        deps.log('a real browser; set CHATGPT_WEB_HEADLESS=true to hide it, or CHATGPT_WEB_TRANSPORT=node');
+        deps.log('to try plain Node fetch first).');
+        return;
+      }
+      deps.log('Extraction failed. Fall back to the browser login capture or paste below.');
+    } else {
+      deps.log('Extractor script not found in this checkout; use the browser capture or paste.');
+    }
   }
 
   if (action === 'browser') {

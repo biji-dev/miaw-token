@@ -61,6 +61,10 @@ export function findQwenExtractorScript(startDir: string): string | undefined {
   return findRepoScript(startDir, 'extract-qwen-web-token.py');
 }
 
+export function findChatgptExtractorScript(startDir: string): string | undefined {
+  return findRepoScript(startDir, 'extract-chatgpt-web-token.mjs');
+}
+
 function findRepoScript(startDir: string, fileName: string): string | undefined {
   let current = startDir;
 
