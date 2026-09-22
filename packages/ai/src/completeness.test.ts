@@ -1,0 +1,208 @@
+import { describe, expect, it } from 'vitest';
+import type { CredentialStore, ProviderAdapter, ProviderCredential } from '@miaw-token/core';
+import { createDefaultModelRegistry } from '@miaw-token/core';
+import { PROVIDER_CATALOG } from './catalog.js';
+import { MiawAI } from './miaw-ai.js';
+import type { MiawAIOptions } from './miaw-ai.js';
+
+const ALL_FLAGS_ON = {
+  enableCodexProvider: true,
+  enableOpenAISubscriptionProvider: true,
+  enableOpenAISubscriptionImageProvider: true,
+  enableZaiSubscriptionProvider: true,
+  enableZaiWebProvider: true,
+  enableQwenWebProvider: true
+};
+
+const emptyFallbackStore: CredentialStore = { getCredential: () => undefined };
+
+/** MiawAI with no OS/env credentials and dynamic catalogs off: fully offline. */
+function offlineAi(options: MiawAIOptions = {}): MiawAI {
+  return new MiawAI({
+    runtimeCredentials: { env: {} },
+    fallbackCredentialStore: emptyFallbackStore,
+    dynamicModelProviders: [],
+    ...options
+  });
+}
+
+interface RecordedCall {
+  providerModel: string;
+  credential?: ProviderCredential;
+  messages: Array<{ role: string; content: string }>;
+}
+
+function recordingChatAdapter(id: string): { adapter: ProviderAdapter; calls: RecordedCall[] } {
+  const calls: RecordedCall[] = [];
+  const adapter: ProviderAdapter = {
+    id,
+    chatCompletion: async (request) => {
+      calls.push({
+        providerModel: request.providerModel,
+        credential: request.credential,
+        messages: request.messages
+      });
+      return {
+        id: `${id}-resp-1`,
+        model: request.providerModel,
+        content: `${id} reply`,
+        usage: { inputTokens: 3, outputTokens: 5 }
+      };
+    }
+  };
+  return { adapter, calls };
+}
+
+/** One case per catalog provider, using its real default-registry model. */
+const PROVIDER_CASES = [
+  { id: 'openai', model: 'openai/gpt-5.5', providerModel: 'gpt-5.5', flags: {} },
+  { id: 'anthropic', model: 'anthropic/claude-sonnet-4-6', providerModel: 'claude-sonnet-4-6', flags: {} },
+  { id: 'codex', model: 'codex/gpt-5.5', providerModel: 'gpt-5.5', flags: { enableCodexProvider: true } },
+  {
+    id: 'openai-subscription',
+    model: 'chatgpt/gpt-5.5',
+    providerModel: 'gpt-5.5',
+    flags: { enableOpenAISubscriptionProvider: true }
+  },
+  {
+    id: 'zai-subscription',
+    model: 'zai/glm-5.3',
+    providerModel: 'glm-5.3',
+    flags: { enableZaiSubscriptionProvider: true }
+  },
+  { id: 'zai-web', model: 'zai-web/glm-5.3', providerModel: 'glm-5.3', flags: { enableZaiWebProvider: true } },
+  {
+    id: 'qwen-web',
+    model: 'qwen-web/qwen3.8-max',
+    providerModel: 'qwen3.8-max',
+    flags: { enableQwenWebProvider: true }
+  }
+] as const;
+
+describe('library provider/model completeness', () => {
+  it('gives every catalog provider at least one default-registry model', () => {
+    const catalogIds = PROVIDER_CATALOG.map((provider) => provider.id);
+    const models = createDefaultModelRegistry(ALL_FLAGS_ON).list();
+
+    for (const providerId of catalogIds) {
+      const providerModels = models.filter((model) => model.provider === providerId);
+      expect(providerModels.length, `models for ${providerId}`).toBeGreaterThan(0);
+    }
+
+    const known = new Set(catalogIds);
+    for (const model of models) {
+      expect(known.has(model.provider), `model ${model.id} -> unknown provider ${model.provider}`).toBe(
+        true
+      );
+    }
+  });
+
+  it('exposes every catalog provider enabled with models when all flags are on', async () => {
+    const ai = offlineAi(ALL_FLAGS_ON);
+    const providers = await ai.listProviders();
+
+    expect(providers.map((provider) => provider.id).sort()).toEqual(
+      [...PROVIDER_CATALOG.map((provider) => provider.id)].sort()
+    );
+
+    for (const provider of providers) {
+      expect(provider.enabled, `${provider.id} enabled`).toBe(true);
+      expect(provider.models.length, `${provider.id} models`).toBeGreaterThan(0);
+    }
+  });
+
+  it('ships the flagship model for every provider', () => {
+    const ids = offlineAi(ALL_FLAGS_ON)
+      .listModels()
+      .map((model) => model.id);
+
+    for (const { model } of PROVIDER_CASES) {
+      expect(ids, `flagship ${model}`).toContain(model);
+    }
+  });
+
+  it('enables only the built-in providers by default', async () => {
+    const providers = await offlineAi().listProviders();
+    const byId = Object.fromEntries(providers.map((provider) => [provider.id, provider]));
+
+    for (const descriptor of PROVIDER_CATALOG) {
+      const expected = descriptor.defaultEnabled ?? false;
+      const provider = byId[descriptor.id];
+      expect(provider.enabled, `${descriptor.id} enabled`).toBe(expected);
+      if (!expected) {
+        expect(provider.models, `${descriptor.id} exposes no models while disabled`).toEqual([]);
+      }
+    }
+
+    expect(byId.openai.models.length).toBeGreaterThan(0);
+    expect(byId.anthropic.models.length).toBeGreaterThan(0);
+  });
+});
+
+describe('library routing per provider', () => {
+  it.each(PROVIDER_CASES.filter(({ id }) => id !== 'openai' && id !== 'anthropic'))(
+    'lights %s up through its enable flag',
+    async ({ id, flags }) => {
+      const ai = offlineAi(flags);
+      await ai.setCredential(id, { type: 'api-key', value: `sk-${id}` });
+
+      const provider = (await ai.listProviders()).find((entry) => entry.id === id);
+      expect(provider?.enabled).toBe(true);
+      expect(provider?.credentialConfigured).toBe(true);
+      expect(ai.listModels({ provider: id }).length).toBeGreaterThan(0);
+    }
+  );
+
+  it.each(PROVIDER_CASES)(
+    'routes generate and stream through %s',
+    async ({ id, model, providerModel, flags }) => {
+      const { adapter, calls } = recordingChatAdapter(id);
+      const ai = offlineAi({
+        ...flags,
+        providers: { [id]: adapter },
+        credentials: { [id]: { type: 'api-key', value: `sk-${id}` } }
+      });
+
+      const result = await ai.generate({ model, prompt: 'hello' });
+      expect(result).toMatchObject({
+        object: 'ai.generation',
+        model,
+        provider: id,
+        content: `${id} reply`,
+        usage: { inputTokens: 3, outputTokens: 5 },
+        finishReason: 'stop'
+      });
+      expect(calls[0]?.providerModel).toBe(providerModel);
+      expect(calls[0]?.credential?.value).toBe(`sk-${id}`);
+      expect(calls[0]?.messages).toEqual([{ role: 'user', content: 'hello' }]);
+
+      const events = [];
+      for await (const event of ai.stream({ model, prompt: 'hello' })) {
+        events.push(event);
+      }
+      expect(events).toEqual([
+        { type: 'delta', text: `${id} reply` },
+        { type: 'done' }
+      ]);
+    }
+  );
+
+  it('echoes the requested model id, whether canonical or alias', async () => {
+    const { adapter, calls } = recordingChatAdapter('openai');
+    const ai = offlineAi({ providers: { openai: adapter } });
+
+    // Exact ids win over alias targets: requesting `openai/gpt-5.5` must not
+    // resolve to (and echo) the `coding-fast` alias that targets it.
+    const canonical = await ai.generate({ model: 'openai/gpt-5.5', prompt: 'hi' });
+    expect(canonical.model).toBe('openai/gpt-5.5');
+    expect(canonical.provider).toBe('openai');
+
+    const alias = await ai.generate({ model: 'coding-fast', prompt: 'hi' });
+    expect(alias.model).toBe('coding-fast');
+    expect(alias.provider).toBe('openai');
+
+    expect(calls.map((call) => call.providerModel)).toEqual(['gpt-5.5', 'gpt-5.5']);
+    const info = ai.listModels().find((model) => model.id === 'coding-fast');
+    expect(info?.aliases).toContain('openai/gpt-5.5');
+  });
+});

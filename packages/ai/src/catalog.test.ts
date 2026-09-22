@@ -1,18 +1,20 @@
 import { describe, expect, it } from 'vitest';
+import { createDefaultProviders } from '@miaw-token/core';
 import { PROVIDER_CATALOG, getProviderDescriptor, isProviderEnabled } from './catalog.js';
 
+const ALL_FLAGS_ON = {
+  enableCodexProvider: true,
+  enableOpenAISubscriptionProvider: true,
+  enableOpenAISubscriptionImageProvider: true,
+  enableZaiSubscriptionProvider: true,
+  enableZaiWebProvider: true,
+  enableQwenWebProvider: true
+};
+
 describe('provider catalog', () => {
-  it('covers every supported provider id', () => {
-    expect(PROVIDER_CATALOG.map((provider) => provider.id)).toEqual(
-      expect.arrayContaining([
-        'openai',
-        'anthropic',
-        'codex',
-        'openai-subscription',
-        'zai-subscription',
-        'zai-web'
-      ])
-    );
+  it('matches the provider set core can construct, in both directions', () => {
+    const coreProviderIds = Object.keys(createDefaultProviders(ALL_FLAGS_ON)).sort();
+    expect(PROVIDER_CATALOG.map((provider) => provider.id).sort()).toEqual(coreProviderIds);
   });
 
   it('uses OAuth as the preferred auth for Claude and ChatGPT sign-in providers', () => {
@@ -36,6 +38,10 @@ describe('provider catalog', () => {
       preferred: 'api-key',
       envVars: ['ZAI_WEB_API_KEY']
     });
+    expect(getProviderDescriptor('qwen-web')?.auth).toMatchObject({
+      preferred: 'api-key',
+      envVars: ['QWEN_WEB_TOKEN']
+    });
   });
 
   it('returns undefined for unknown providers', () => {
@@ -54,6 +60,10 @@ describe('provider catalog', () => {
     const zaiWeb = getProviderDescriptor('zai-web')!;
     expect(isProviderEnabled(zaiWeb)).toBe(false);
     expect(isProviderEnabled(zaiWeb, { enableZaiWebProvider: true })).toBe(true);
+
+    const qwenWeb = getProviderDescriptor('qwen-web')!;
+    expect(isProviderEnabled(qwenWeb)).toBe(false);
+    expect(isProviderEnabled(qwenWeb, { enableQwenWebProvider: true })).toBe(true);
 
     const chatgpt = getProviderDescriptor('openai-subscription')!;
     expect(isProviderEnabled(chatgpt)).toBe(false);
