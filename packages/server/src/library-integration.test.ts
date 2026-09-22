@@ -1,9 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { spawnSync } from 'node:child_process';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { MiawAI } from '@miaw-token/ai';
+import { parseChatgptWebSession } from '@miaw-token/core';
+import { createChatgptWebAgent } from './chatgpt-web-agent.js';
 import { createQwenBaxiaHarvester } from './qwen-baxia-harvester.js';
+import { loadChatgptWebTokenFile } from './chatgpt-web-token-file.js';
 import { loadQwenWebTokenFile } from './qwen-web-token-file.js';
 
 /**
@@ -87,7 +93,8 @@ const CASES: ProviderCase[] = [
   // any answer text, which reads as empty content.
   { id: 'zai-subscription', model: 'zai/glm-5.3-flash', maxTokens: 256, timeoutMs: 60_000 },
   { id: 'zai-web', model: 'zai-web/glm-5.3', maxTokens: 256, timeoutMs: 120_000 },
-  { id: 'qwen-web', model: 'qwen-web/qwen3.7-plus', timeoutMs: 180_000 }
+  { id: 'qwen-web', model: 'qwen-web/qwen3.7-plus', timeoutMs: 180_000 },
+  { id: 'chatgpt-web', model: 'chatgpt-web/gpt-5-6-instant', timeoutMs: 240_000 }
 ];
 
 /** Account quota is environment state, not a code failure: skip, don't fail. */
@@ -104,6 +111,23 @@ async function prepare(): Promise<{
 }> {
   loadDotEnv(fileURLToPath(new URL('../../../.env', import.meta.url)));
   await loadQwenWebTokenFile();
+  await loadChatgptWebTokenFile();
+
+  // chatgpt-web needs the browser transport (chatgpt.com's Cloudflare only
+  // accepts real-Chrome TLS). A throwaway seeded profile keeps this test
+  // independent of the gateway's resident browser, which owns the default
+  // profile directory.
+  const chatgptSessionValue = process.env.CHATGPT_WEB_SESSION;
+  const chatgptSession = chatgptSessionValue
+    ? parseChatgptWebSession(chatgptSessionValue)
+    : undefined;
+  const chatgptAgent = chatgptSession
+    ? createChatgptWebAgent({
+        session: chatgptSession,
+        profileDir: mkdtempSync(join(tmpdir(), 'miaw-integration-chatgpt-')),
+        log: () => {}
+      })
+    : undefined;
 
   const ai = new MiawAI({
     enableCodexProvider: true,
@@ -112,8 +136,13 @@ async function prepare(): Promise<{
     enableZaiSubscriptionProvider: true,
     enableZaiWebProvider: true,
     enableQwenWebProvider: true,
+    enableChatgptWebProvider: true,
     zaiWebBaseUrl: process.env.ZAI_WEB_BASE_URL,
     qwenWebBaxiaTokenSource: createQwenBaxiaHarvester(),
+    chatgptWebFetch: chatgptAgent?.fetch,
+    chatgptWebBrowserTransport: Boolean(chatgptAgent),
+    chatgptWebUserAgent: chatgptSession?.userAgent,
+    chatgptWebDeviceId: chatgptSession?.deviceId,
     // Read-only credential resolution: env + OS file sources via the fallback
     // store, memory-only runtime store (never opens the encrypted DB).
     runtimeCredentials: { env: {} },
@@ -131,7 +160,8 @@ async function prepare(): Promise<{
     'openai-subscription': configured.get('openai-subscription') === true,
     'zai-subscription': configured.get('zai-subscription') === true,
     'zai-web': configured.get('zai-web') === true && sidecar,
-    'qwen-web': configured.get('qwen-web') === true
+    'qwen-web': configured.get('qwen-web') === true,
+    'chatgpt-web': configured.get('chatgpt-web') === true && Boolean(chatgptAgent)
   };
 
   for (const provider of CASES) {
