@@ -400,9 +400,10 @@ export class ChatgptWebProvider implements ProviderAdapter {
     let lastThought = '';
     let sentRole = false;
     let finished = false;
-    // The message currently receiving append/patch operations; its
-    // content_type routes fragments to reasoning (thoughts) or content.
-    let current: { role: string; contentType: string; hidden: boolean } | undefined;
+    // Fragments always belong to the assistant's in-flight message — the
+    // server never announces it with an add for short answers, so the routing
+    // signal is only "is the current message the thoughts stream".
+    let streamingThoughts = false;
 
     const chunk = (delta: Record<string, unknown>, finishReason: string | null = null, usage?: unknown) => ({
       type: 'chat.completion.chunk' as const,
@@ -414,14 +415,14 @@ export class ChatgptWebProvider implements ProviderAdapter {
     });
 
     const emitFragment = function* (fragment: string): Generator<ProviderStreamEvent> {
-      if (!current || current.hidden || current.role !== 'assistant' || !fragment) {
+      if (!fragment) {
         return;
       }
       if (!sentRole) {
         sentRole = true;
         yield chunk({ role: 'assistant', content: '' });
       }
-      if (current.contentType === 'thoughts') {
+      if (streamingThoughts) {
         lastThought += fragment;
         yield chunk({ reasoning_content: fragment });
       } else {
@@ -505,22 +506,18 @@ export class ChatgptWebProvider implements ProviderAdapter {
       if (op.o === 'add' && op.v && typeof op.v === 'object') {
         const message = (op.v as { message?: StreamMessage }).message;
         if (message?.author?.role) {
-          current = {
-            role: message.author.role,
-            contentType: message.content?.content_type ?? 'text',
-            hidden: Boolean(
-              (message.metadata as { is_visually_hidden_from_conversation?: boolean } | undefined)
-                ?.is_visually_hidden_from_conversation
-            )
-          };
-          // A message snapshot can already carry text (e.g. the echoed user
-          // turn); only assistant text emits.
-          if (message.author.role === 'assistant' && message.recipient === 'all' && !current.hidden) {
+          const isAssistant = message.author.role === 'assistant';
+          const contentType = message.content?.content_type ?? 'text';
+          // An assistant add announces which stream the following fragments
+          // belong to; anything else (user echo, hidden rebase messages)
+          // never receives fragments.
+          streamingThoughts = isAssistant && contentType === 'thoughts';
+          if (isAssistant && message.recipient === 'all') {
             const parts = (message.content?.parts ?? []).filter(
               (part): part is string => typeof part === 'string'
             );
             const text = parts.join('');
-            if (current.contentType === 'thoughts') {
+            if (contentType === 'thoughts') {
               if (text.length > lastThought.length) {
                 yield* emitFragment(text.slice(lastThought.length));
               }
