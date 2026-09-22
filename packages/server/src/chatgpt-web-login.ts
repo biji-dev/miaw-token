@@ -17,7 +17,7 @@ import { findChromiumExecutable } from './qwen-baxia-harvester.js';
  * agent it is bound to as CHATGPT_WEB_SESSION JSON (mode 0600).
  */
 
-const DEFAULT_LOGIN_TIMEOUT_MS = 5 * 60 * 1000;
+const DEFAULT_LOGIN_TIMEOUT_MS = 10 * 60 * 1000;
 const POLL_INTERVAL_MS = 2_000;
 
 export interface ChatgptWebLoginOptions {
@@ -72,15 +72,18 @@ export async function runChatgptWebLoginCapture(
 
   try {
     const page = context.pages()[0] ?? (await context.newPage());
-    log(`chatgpt-web: opening ${siteUrl} — sign in with your ChatGPT account.`);
+    log(`chatgpt-web: opening the ChatGPT sign-in form in THIS browser window.`);
+    log(
+      'chatgpt-web: it is a fresh profile — your saved passwords are NOT here; type them once.'
+    );
     log(
       `chatgpt-web: waiting up to ${Math.round(timeoutMs / 60_000)} minutes for the login to complete...`
     );
     log('chatgpt-web: if a Cloudflare check appears, complete it in the window.');
-    // 'commit' returns once navigation starts; the cookie poll below works
+    // 'commit' returns once navigation starts; the session poll below works
     // no matter how long the page itself takes to finish loading.
     await page
-      .goto(siteUrl, { waitUntil: 'commit', timeout: 45_000 })
+      .goto(`${siteUrl}/auth/login`, { waitUntil: 'commit', timeout: 45_000 })
       .catch(() => undefined);
 
     const captured = await pollForSessionCookie(context, siteUrl, timeoutMs, log);
@@ -144,7 +147,7 @@ async function launchContext(
 }
 
 interface SessionCookieCapture {
-  cookies: Array<{ name: string; value: string }>;
+  cookies: Array<{ name: string; value: string; domain: string }>;
   email?: string;
   accountId?: string;
 }
@@ -165,31 +168,37 @@ async function pollForSessionCookie(
 
     await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS));
 
+    // The authoritative signal is the session endpoint itself, probed with
+    // the context's cookie jar — it works no matter how the cookie is named,
+    // partitioned, or scoped. The cookie check is a fast path that skips the
+    // probe until it could possibly succeed.
     const cookies = await safeCookies(context, siteUrl);
-    const sessionToken = cookies.find((cookie) => cookie.name === '__Secure-next-auth.session-token')?.value;
-
-    if (sessionToken) {
-      log('chatgpt-web: login detected.');
-      // Validate through the context's own request jar; the site does the
-      // same call on boot, so this exercises the real session.
-      const response = await context.request
-        .get(`${siteUrl}/api/auth/session`)
-        .catch(() => undefined);
-      const payload = ((await response?.json().catch(() => undefined)) ?? {}) as {
-        user?: { email?: string };
-        chatgpt_account_id?: string;
-      };
-      return {
-        cookies,
-        email: payload.user?.email,
-        accountId: payload.chatgpt_account_id
-      };
+    const host = new URL(siteUrl).hostname;
+    const sessionToken = cookies.find(
+      (cookie) =>
+        cookie.name === '__Secure-next-auth.session-token' && isSiteCookie(cookie, host)
+    )?.value;
+    if (!sessionToken) {
+      if (!announced) {
+        announced = true;
+        log('chatgpt-web: still waiting for the sign-in to finish in the capture window...');
+      }
+      continue;
     }
 
-    if (!announced) {
-      announced = true;
-      log('chatgpt-web: still waiting for a signed-in session (watching for the session cookie)...');
-    }
+    log('chatgpt-web: login detected.');
+    const response = await context.request
+      .get(`${siteUrl}/api/auth/session`)
+      .catch(() => undefined);
+    const payload = ((await response?.json().catch(() => undefined)) ?? {}) as {
+      user?: { email?: string };
+      chatgpt_account_id?: string;
+    };
+    return {
+      cookies,
+      email: payload.user?.email,
+      accountId: payload.chatgpt_account_id
+    };
   }
 
   throw new Error(
@@ -201,13 +210,17 @@ async function pollForSessionCookie(
 async function safeCookies(
   context: BrowserContext,
   siteUrl: string
-): Promise<Array<{ name: string; value: string }>> {
+): Promise<Array<{ name: string; value: string; domain: string }>> {
   try {
-    return await context.cookies(siteUrl);
+    return await context.cookies();
   } catch {
     // Mid-navigation cookie reads can fail; the next poll retries.
     return [];
   }
+}
+
+function isSiteCookie(cookie: { domain: string }, host: string): boolean {
+  return cookie.domain === host || cookie.domain.endsWith(`.${host}`);
 }
 
 async function harvestSession(
