@@ -279,6 +279,10 @@ export function createDefaultProviders(
     qwenWebBaxiaTokenSource?: QwenBaxiaTokenSource;
     enableChatgptWebProvider?: boolean;
     chatgptWebBaseUrl?: string;
+    chatgptWebFetch?: typeof fetch;
+    chatgptWebBrowserTransport?: boolean;
+    chatgptWebUserAgent?: string;
+    chatgptWebDeviceId?: string;
   } = {}
 ): Partial<Record<string, ProviderAdapter>> {
   const providers: Partial<Record<string, ProviderAdapter>> = {
@@ -317,7 +321,11 @@ export function createDefaultProviders(
 
   if (options.enableChatgptWebProvider) {
     providers[CHATGPT_WEB_PROVIDER_ID] = new ChatgptWebProvider({
-      baseUrl: options.chatgptWebBaseUrl
+      baseUrl: options.chatgptWebBaseUrl,
+      fetch: options.chatgptWebFetch,
+      browserTransport: options.chatgptWebBrowserTransport,
+      userAgent: options.chatgptWebUserAgent,
+      deviceId: options.chatgptWebDeviceId
     });
   }
 

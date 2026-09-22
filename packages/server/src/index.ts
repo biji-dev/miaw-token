@@ -4,12 +4,17 @@ import { MiawAI, type AiGenerateRequest, type MiawAIOptions } from '@miaw-token/
 import {
   AggregatorError,
   InvalidRequestError,
+  parseChatgptWebSession,
   type AnthropicMessageRequest,
+  type ChatgptWebSession,
   type OpenAIChatCompletionRequest,
   type OpenAIImageEditRequest,
   type OpenAIImageGenerationRequest,
   type OpenAIResponseRequest
 } from '@miaw-token/core';
+import { existsSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { createChatgptWebAgent } from './chatgpt-web-agent.js';
 import { getDecoratedSpec, registerApiReference, registerOpenApi } from './openapi.js';
 import { createQwenBaxiaHarvester } from './qwen-baxia-harvester.js';
 import { registerPlayground } from './playground.js';
@@ -621,8 +626,56 @@ export function readServerOptionsFromEnv(env: NodeJS.ProcessEnv = process.env): 
     qwenWebBaseUrl: env.QWEN_WEB_BASE_URL,
     qwenWebBaxiaTokenSource: createQwenBaxiaHarvester(),
     enableChatgptWebProvider: env.ENABLE_CHATGPT_WEB_PROVIDER !== 'false',
-    chatgptWebBaseUrl: env.CHATGPT_WEB_BASE_URL
+    chatgptWebBaseUrl: env.CHATGPT_WEB_BASE_URL,
+    ...readChatgptWebTransport(env)
   };
+}
+
+/**
+ * chatgpt.com's Cloudflare challenges non-Chrome TLS fingerprints, so the
+ * provider's default transport is a resident browser. The agent only mounts
+ * when chatgpt-web is actually configured (a session blob from the
+ * extractor/capture, or a logged-in profile) — otherwise unconfigured setups
+ * and tests keep the plain-Node transport and never launch a browser.
+ */
+function readChatgptWebTransport(env: NodeJS.ProcessEnv) {
+  if (env.CHATGPT_WEB_TRANSPORT === 'node') {
+    return {};
+  }
+
+  const session = parseSessionBlob(env);
+  const profileDir =
+    env.CHATGPT_WEB_PROFILE_DIR ??
+    fileURLToPath(new URL('../../../.chatgpt-web-profile', import.meta.url));
+
+  if (!session && !existsSync(profileDir)) {
+    return {};
+  }
+
+  const agent = createChatgptWebAgent({
+    session,
+    log: (message) => console.log(`[chatgpt-web] ${message}`)
+  });
+
+  return {
+    chatgptWebFetch: agent.fetch,
+    chatgptWebBrowserTransport: true,
+    chatgptWebUserAgent: session?.userAgent,
+    chatgptWebDeviceId: session?.deviceId
+  };
+}
+
+function parseSessionBlob(env: NodeJS.ProcessEnv): ChatgptWebSession | undefined {
+  const raw = env.CHATGPT_WEB_SESSION?.trim();
+  if (!raw) {
+    return undefined;
+  }
+  try {
+    return parseChatgptWebSession(raw);
+  } catch {
+    // The native transport reports invalid blobs honestly at request time.
+    return undefined;
+  }
 }
 
 function extractGatewayToken(headers: {

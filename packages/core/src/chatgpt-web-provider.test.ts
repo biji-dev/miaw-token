@@ -268,6 +268,39 @@ describe('ChatgptWebProvider', () => {
     ).rejects.toThrow(/CHATGPT_WEB_SESSION/);
   });
 
+  it('works without a credential in browser-transport mode, with in-page-safe headers', async () => {
+    const { fetchMock, calls } = createFetchRouter({
+      session: [createSessionResponse()],
+      requirements: [createRequirementsResponse()],
+      conversation: [createSseResponse(CHATGPT_SSE_FIXTURE)]
+    });
+    const provider = new ChatgptWebProvider({
+      fetch: fetchMock as unknown as typeof fetch,
+      browserTransport: true,
+      userAgent: 'AgentChrome/153',
+      deviceId: 'agent-device-1',
+      random: () => 0
+    });
+
+    const result = await provider.chatCompletion({
+      model: 'auto',
+      providerModel: 'auto',
+      messages: [{ role: 'user', content: 'hi' }]
+    });
+
+    expect(result.content).toBe('Hello world');
+    const conversation = findCall(calls, '/backend-api/conversation');
+    const headers = conversation?.init.headers as Record<string, string>;
+    expect(headers['user-agent']).toBeUndefined();
+    expect(headers.cookie).toBeUndefined();
+    expect(headers.referer).toBeUndefined();
+    expect(headers['oai-device-id']).toBe('agent-device-1');
+    expect(headers.authorization).toBe(`Bearer ${ACCESS_TOKEN}`);
+
+    const models = await provider.listModels({});
+    expect(models).toEqual(['auto', 'gpt-5.5']);
+  });
+
   it('exchanges the session cookie for a bearer access token', async () => {
     const { fetchMock, calls } = createFetchRouter({ session: [createSessionResponse()] });
     const provider = new ChatgptWebProvider({ fetch: fetchMock as unknown as typeof fetch });

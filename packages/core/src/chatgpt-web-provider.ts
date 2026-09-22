@@ -40,6 +40,19 @@ export interface ChatgptWebProviderOptions {
   now?: () => number;
   /** Injectable randomness so proof-of-work tests run deterministically. */
   random?: () => number;
+  /**
+   * Route every request through the gateway's resident browser (the injected
+   * `fetch` executes inside a logged-in chatgpt.com page). The page supplies
+   * cookies, user agent, and Cloudflare clearance — chatgpt.com's Cloudflare
+   * challenges any client whose TLS fingerprint is not a real Chrome's, so
+   * this is the default transport; the cookie header and CHATGPT_WEB_SESSION
+   * credential become optional because the page jar authenticates.
+   */
+  browserTransport?: boolean;
+  /** User agent of the resident browser, used in the proof-of-work config. */
+  userAgent?: string;
+  /** oai-did of the resident browser's profile, sent as oai-device-id. */
+  deviceId?: string;
 }
 
 /** The chatgpt.com session cookie no longer authenticates; sign in again. */
@@ -129,6 +142,9 @@ export class ChatgptWebProvider implements ProviderAdapter {
   private readonly fetchFn: typeof fetch;
   private readonly now: () => number;
   private readonly random: () => number;
+  private readonly browserTransport: boolean;
+  private readonly transportUserAgent?: string;
+  private readonly transportDeviceId?: string;
   private accessToken?: { value: string; expiresAt: number };
 
   constructor(options: ChatgptWebProviderOptions = {}) {
@@ -136,6 +152,9 @@ export class ChatgptWebProvider implements ProviderAdapter {
     this.fetchFn = options.fetch ?? fetch;
     this.now = options.now ?? Date.now;
     this.random = options.random ?? Math.random;
+    this.browserTransport = options.browserTransport ?? false;
+    this.transportUserAgent = options.userAgent;
+    this.transportDeviceId = options.deviceId;
   }
 
   async chatCompletion(request: ProviderChatCompletionRequest): Promise<ProviderTextResult> {
@@ -180,7 +199,7 @@ export class ChatgptWebProvider implements ProviderAdapter {
   async *streamChatCompletion(
     request: ProviderChatCompletionRequest
   ): AsyncIterable<ProviderStreamEvent> {
-    const session = assertChatgptWebSession(request.credential);
+    const session = this.resolveSession(request.credential);
 
     // One honest retry: a 401 mid-stream usually means the accessToken was
     // rotated server-side; a forced session refresh recovers without action.
@@ -199,11 +218,11 @@ export class ChatgptWebProvider implements ProviderAdapter {
   }
 
   async listModels(request: ProviderModelListRequest): Promise<string[]> {
-    if (!request.credential) {
+    if (!request.credential && !this.browserTransport) {
       return [];
     }
 
-    const session = parseChatgptWebSession(request.credential.value);
+    const session = this.resolveSession(request.credential);
     const accessToken = await this.getAccessToken(session, false);
     const response = await this.fetchFn(
       `${this.baseUrl}/backend-api/models?history_and_training_disabled=false`,
@@ -478,6 +497,28 @@ export class ChatgptWebProvider implements ProviderAdapter {
   }
 
   /**
+   * The session blob when the caller carries one; in browser-transport mode
+   * the resident page's cookie jar IS the session, so a synthetic session
+   * (transport user agent for the proof config) is enough.
+   */
+  private resolveSession(credential: ProviderCredential | undefined): ChatgptWebSession {
+    if (credential?.type === 'api-key' && credential.value) {
+      return parseChatgptWebSession(credential.value);
+    }
+    if (this.browserTransport) {
+      return {
+        sessionToken: '',
+        userAgent: this.transportUserAgent ?? FALLBACK_USER_AGENT
+      };
+    }
+    throw new ProviderCredentialMissingError(
+      'ChatGPT web credentials are missing. Set CHATGPT_WEB_SESSION to the session JSON ' +
+        'captured by npm run setup chatgpt-web (see docs/CHATGPT-WEB-GUIDE.md) before ' +
+        'using this provider.'
+    );
+  }
+
+  /**
    * Exchanges the session cookie for the short-lived accessToken JWT the
    * backend-api demands. The token is never persisted; it is cached until
    * five minutes before its exp claim.
@@ -532,6 +573,19 @@ export class ChatgptWebProvider implements ProviderAdapter {
     session: ChatgptWebSession,
     extra: Record<string, string> = {}
   ): Record<string, string> {
+    if (this.browserTransport) {
+      // The fetch runs inside a chatgpt.com page: the browser supplies
+      // cookies, user agent, origin, and referer (fetch silently drops those
+      // header names in-page anyway), and Cloudflare sees a real Chrome.
+      const headers: Record<string, string> = {};
+      for (const [name, value] of Object.entries(extra)) {
+        if (!IN_PAGE_FORBIDDEN_HEADERS.includes(name)) {
+          headers[name] = value;
+        }
+      }
+      return headers;
+    }
+
     return {
       'user-agent': session.userAgent,
       'accept-language': 'en-US,en;q=0.9',
@@ -550,7 +604,8 @@ export class ChatgptWebProvider implements ProviderAdapter {
       ...this.createBrowserHeaders(session, extra),
       authorization: `Bearer ${accessToken}`,
       'content-type': 'application/json',
-      'oai-device-id': session.deviceId ?? deriveDeviceId(session.sessionToken),
+      'oai-device-id':
+        this.transportDeviceId ?? session.deviceId ?? deriveDeviceId(session.sessionToken),
       'oai-language': 'en-US',
       ...(session.accountId ? { 'chatgpt-account-id': session.accountId } : {})
     };
@@ -723,6 +778,16 @@ export function parseChatgptWebSession(value: string): ChatgptWebSession {
     email: pick('email')
   };
 }
+
+/** Header names a page-context fetch silently drops; the browser owns them. */
+const IN_PAGE_FORBIDDEN_HEADERS = [
+  'user-agent',
+  'cookie',
+  'referer',
+  'origin',
+  'accept-language',
+  'host'
+];
 
 function assertChatgptWebSession(credential: ProviderCredential | undefined): ChatgptWebSession {
   if (credential?.type === 'api-key' && credential.value) {

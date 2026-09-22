@@ -1,6 +1,4 @@
-import { rmSync, mkdtempSync } from 'node:fs';
 import { chmod, mkdir, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, type BrowserContext, type Page } from 'playwright-core';
@@ -29,6 +27,11 @@ export interface ChatgptWebLoginOptions {
   timeoutMs?: number;
   /** Where to write the session blob; defaults to the repo-root .chatgpt-web-token.env. */
   tokenFilePath?: string;
+  /**
+   * Persistent profile the login lands in; defaults to the agent's
+   * .chatgpt-web-profile so the resident browser reuses this exact login.
+   */
+  profileDir?: string;
   log?: (message: string) => void;
 }
 
@@ -49,7 +52,7 @@ export async function runChatgptWebLoginCapture(
   const explicitBrowser =
     options.executablePath ?? process.env.CHATGPT_BROWSER_PATH ?? process.env.QWEN_BROWSER_PATH;
 
-  const profileDir = mkdtempSync(join(tmpdir(), 'chatgpt-web-login-'));
+  const profileDir = resolveProfileDir();
   const launchOptions = {
     headless: false,
     // A real profile experience: no first-run detours between the user and
@@ -96,13 +99,17 @@ export async function runChatgptWebLoginCapture(
     await context.close().catch(() => {
       // The user may have closed the window already.
     });
-    try {
-      // Chrome may still be flushing during close; ENOTEMPTY/EBUSY are retryable.
-      rmSync(profileDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
-    } catch {
-      // Leftover temp dirs never affect capture.
-    }
+    // The profile persists deliberately: the gateway's resident browser
+    // reuses this login, so the sign-in survives gateway restarts.
   }
+}
+
+function resolveProfileDir(): string {
+  const explicit = process.env.CHATGPT_WEB_PROFILE_DIR;
+  if (explicit) {
+    return explicit;
+  }
+  return fileURLToPath(new URL('../../../.chatgpt-web-profile', import.meta.url));
 }
 
 async function launchContext(

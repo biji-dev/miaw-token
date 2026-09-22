@@ -73,7 +73,11 @@ export class Aggregator {
         qwenWebBaseUrl: options.qwenWebBaseUrl,
         qwenWebBaxiaTokenSource: options.qwenWebBaxiaTokenSource,
         enableChatgptWebProvider: options.enableChatgptWebProvider,
-        chatgptWebBaseUrl: options.chatgptWebBaseUrl
+        chatgptWebBaseUrl: options.chatgptWebBaseUrl,
+        chatgptWebFetch: options.chatgptWebFetch,
+        chatgptWebBrowserTransport: options.chatgptWebBrowserTransport,
+        chatgptWebUserAgent: options.chatgptWebUserAgent,
+        chatgptWebDeviceId: options.chatgptWebDeviceId
       }),
       ...options.providers
     };
