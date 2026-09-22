@@ -180,8 +180,7 @@ export function createChatgptWebAgent(options: ChatgptWebAgentOptions = {}) {
     const stream = registerPending(streamId);
 
     try {
-      await page.evaluate(
-        async ({ url, method, headers, body, streamId, binding }) => {
+      await withNavigationRetry(() => page.evaluate(async ({ url, method, headers, body, streamId, binding }) => {
           const response = await fetch(url, {
             method,
             headers,
@@ -223,9 +222,7 @@ export function createChatgptWebAgent(options: ChatgptWebAgentOptions = {}) {
               emit(streamId, { type: 'error', message: String(error) });
             }
           })();
-        },
-        { url, method: init?.method ?? 'GET', headers, body, streamId, binding: CHUNK_BINDING }
-      );
+        }, { url, method: init?.method ?? 'GET', headers, body, streamId, binding: CHUNK_BINDING }));
     } catch (error) {
       releasePending(streamId, `in-page fetch failed: ${String(error)}`);
       throw new TypeError(`chatgpt-web browser transport failed: ${String(error)}`);
@@ -253,6 +250,29 @@ export function createChatgptWebAgent(options: ChatgptWebAgentOptions = {}) {
 /** One agent per gateway process; its streams are tracked here. */
 const pending = new Map<string, PendingStream>();
 let nextStreamId = 0;
+
+/**
+ * The parked page keeps settling after goto (Cloudflare interstitials, app
+ * redirects); an evaluate that lands mid-navigation dies with "Execution
+ * context was destroyed". Retry until the page holds still.
+ */
+async function withNavigationRetry<T>(call: () => Promise<T>, attempts = 4): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await call();
+    } catch (error) {
+      const message = String(error);
+      const transient =
+        message.includes('Execution context was destroyed') ||
+        message.includes('net::ERR_ABORTED') ||
+        message.includes('Target closed');
+      if (!transient || attempt >= attempts - 1) {
+        throw error;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+    }
+  }
+}
 
 type ChatgptWebAgentInstance = ReturnType<typeof createChatgptWebAgent>;
 export type { ChatgptWebAgentInstance };
