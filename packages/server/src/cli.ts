@@ -5,8 +5,10 @@ import { loadQwenWebTokenFile } from './qwen-web-token-file.js';
 import { loadChatgptWebTokenFile } from './chatgpt-web-token-file.js';
 
 loadEnv();
-loadQwenWebTokenFile();
-loadChatgptWebTokenFile();
+// Awaited: the chatgpt-web transport decision below reads the loaded session
+// synchronously, so the token files must be in the environment first.
+await loadQwenWebTokenFile();
+await loadChatgptWebTokenFile();
 
 const host = process.env.HOST ?? '127.0.0.1';
 const port = Number(process.env.PORT ?? 3000);

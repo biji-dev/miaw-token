@@ -32,6 +32,12 @@ export interface ChatgptWebSession {
   /** ChatGPT workspace account id (team plans send `chatgpt-account-id`). */
   accountId?: string;
   email?: string;
+  /**
+   * Companion cookie jar (chatgpt.com binds the session-token to cookies like
+   * __Secure-oai-is — the token alone authenticates as anonymous). Keys are
+   * original cookie names, including any chunked session-token.0/.1 forms.
+   */
+  cookies?: Record<string, string>;
 }
 
 export interface ChatgptWebProviderOptions {
@@ -768,6 +774,16 @@ export function parseChatgptWebSession(value: string): ChatgptWebSession {
     return typeof raw === 'string' && raw.trim().length > 0 ? raw.trim() : undefined;
   };
 
+  const cookiesRaw = parsed.cookies;
+  const cookies =
+    cookiesRaw && typeof cookiesRaw === 'object' && !Array.isArray(cookiesRaw)
+      ? Object.fromEntries(
+          Object.entries(cookiesRaw as Record<string, unknown>).filter(
+            ([, value]) => typeof value === 'string' && value.length > 0
+          ) as Array<[string, string]>
+        )
+      : undefined;
+
   return {
     sessionToken,
     userAgent: pick('userAgent') ?? FALLBACK_USER_AGENT,
@@ -775,7 +791,8 @@ export function parseChatgptWebSession(value: string): ChatgptWebSession {
     puid: pick('puid'),
     cfClearance: pick('cfClearance'),
     accountId: pick('accountId'),
-    email: pick('email')
+    email: pick('email'),
+    ...(cookies && Object.keys(cookies).length > 0 ? { cookies } : {})
   };
 }
 
@@ -802,6 +819,18 @@ function assertChatgptWebSession(credential: ProviderCredential | undefined): Ch
 }
 
 function buildCookieHeader(session: ChatgptWebSession): string {
+  // The full companion jar when the capture/extractor recorded it; the
+  // session-token alone authenticates as anonymous on chatgpt.com.
+  if (session.cookies && Object.keys(session.cookies).length > 0) {
+    const jar = { ...session.cookies };
+    if (!jar['__Secure-next-auth.session-token'] && session.sessionToken) {
+      jar['__Secure-next-auth.session-token'] = session.sessionToken;
+    }
+    return Object.entries(jar)
+      .map(([name, value]) => `${name}=${value}`)
+      .join('; ');
+  }
+
   const cookies = [`__Secure-next-auth.session-token=${session.sessionToken}`];
   if (session.puid) {
     cookies.push(`_puid=${session.puid}`);

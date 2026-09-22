@@ -212,6 +212,9 @@ function scanProfile(browser, root, profile, key) {
       puid: cookies['_puid'],
       deviceId: cookies['oai-did'],
       cfClearance: cookies['cf_clearance'],
+      // chatgpt.com binds the session-token to companion cookies
+      // (__Secure-oai-is and friends); the whole jar travels with the blob.
+      cookies,
       expiresAtMs
     };
   }
@@ -391,7 +394,8 @@ async function validateAndWrite(candidates, userAgent) {
     ...(best.puid ? { puid: best.puid } : {}),
     ...(best.cfClearance ? { cfClearance: best.cfClearance } : {}),
     ...(bestPayload.chatgpt_account_id ? { accountId: bestPayload.chatgpt_account_id } : {}),
-    ...(bestPayload.user?.email ? { email: bestPayload.user.email } : {})
+    ...(bestPayload.user?.email ? { email: bestPayload.user.email } : {}),
+    ...(best.cookies && Object.keys(best.cookies).length > 0 ? { cookies: best.cookies } : {})
   };
 
   const outputPath = explicitPath ?? defaultOutput;

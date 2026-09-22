@@ -365,6 +365,25 @@ async function seedCookies(
   siteUrl: string
 ) {
   const url = `${siteUrl}/`;
+
+  // Prefer the recorded companion jar verbatim (original names, including any
+  // chunked session-token.0/.1 forms): chatgpt.com binds the session-token to
+  // companions like __Secure-oai-is, and the exact browser-side form is what
+  // the site honored when the jar was captured.
+  if (session.cookies && Object.keys(session.cookies).length > 0) {
+    const recorded = Object.entries(session.cookies).map(([name, value]) => ({
+      name,
+      value,
+      url
+    }));
+    try {
+      await context.addCookies(recorded);
+      return;
+    } catch {
+      // Fall through to the derived seeding.
+    }
+  }
+
   const cookies = [
     { name: '__Secure-next-auth.session-token', value: session.sessionToken, url }
   ];

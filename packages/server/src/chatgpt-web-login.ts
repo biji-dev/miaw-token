@@ -254,6 +254,18 @@ async function harvestSession(
     throw new Error('Could not read the browser user agent during capture.');
   }
 
+  // Record the whole chatgpt.com jar: chatgpt.com binds the session-token to
+  // companion cookies (__Secure-oai-is and friends), so the token alone would
+  // authenticate as anonymous when seeded elsewhere.
+  const jar: Record<string, string> = {};
+  for (const entry of captured.cookies) {
+    if (entry.name === '__Secure-next-auth.session-token' || /^__Secure-next-auth\.session-token\.\d+$/.test(entry.name)) {
+      jar[entry.name] = entry.value;
+    } else if (!['_ga', '_ga_9SHBSK2D9J', '__stripe_mid', '_dd_s', 'g_state', 'precise_location_permission'].includes(entry.name)) {
+      jar[entry.name] = entry.value;
+    }
+  }
+
   return {
     sessionToken,
     userAgent,
@@ -261,7 +273,8 @@ async function harvestSession(
     puid: cookie('_puid'),
     cfClearance: cookie('cf_clearance'),
     accountId: captured.accountId,
-    email: captured.email
+    email: captured.email,
+    cookies: jar
   };
 }
 
