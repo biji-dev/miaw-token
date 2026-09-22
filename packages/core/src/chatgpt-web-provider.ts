@@ -128,6 +128,27 @@ interface ChatgptSseUsage {
   completion_tokens?: number;
 }
 
+/**
+ * chatgpt.com's delta protocol: JSON-patch-style operations on a message
+ * tree. `add` carries full message snapshots, `append` streams text
+ * fragments into /message/content/parts/N, and `patch` batches sub-ops.
+ */
+interface DeltaOp {
+  p?: string;
+  o?: string;
+  v?: unknown;
+  c?: number;
+}
+
+interface StreamMessage {
+  id?: string;
+  author?: { role?: string };
+  recipient?: string;
+  type?: string;
+  content?: { content_type?: string; parts?: unknown[] };
+  metadata?: unknown;
+}
+
 const PROOF_MAX_ITERATIONS = 500_000;
 /** Screen dimensions a real desktop Chrome would report in the proof config. */
 const PROOF_SCREENS = ['1920,1080', '2560,1440', '1440,900'];
@@ -377,9 +398,11 @@ export class ChatgptWebProvider implements ProviderAdapter {
     let conversationId = '';
     let lastContent = '';
     let lastThought = '';
-    let lastUsage: ChatgptSseUsage | undefined;
     let sentRole = false;
     let finished = false;
+    // The message currently receiving append/patch operations; its
+    // content_type routes fragments to reasoning (thoughts) or content.
+    let current: { role: string; contentType: string; hidden: boolean } | undefined;
 
     const chunk = (delta: Record<string, unknown>, finishReason: string | null = null, usage?: unknown) => ({
       type: 'chat.completion.chunk' as const,
@@ -389,6 +412,23 @@ export class ChatgptWebProvider implements ProviderAdapter {
         ...(usage !== undefined ? { usage } : {})
       }
     });
+
+    const emitFragment = function* (fragment: string): Generator<ProviderStreamEvent> {
+      if (!current || current.hidden || current.role !== 'assistant' || !fragment) {
+        return;
+      }
+      if (!sentRole) {
+        sentRole = true;
+        yield chunk({ role: 'assistant', content: '' });
+      }
+      if (current.contentType === 'thoughts') {
+        lastThought += fragment;
+        yield chunk({ reasoning_content: fragment });
+      } else {
+        lastContent += fragment;
+        yield chunk({ content: fragment });
+      }
+    };
 
     while (!finished) {
       const { done, value } = await reader.read();
@@ -412,87 +452,100 @@ export class ChatgptWebProvider implements ProviderAdapter {
         }
         if (payload === '[DONE]') {
           finished = true;
-          yield chunk({}, 'stop', usageSnapshot(lastUsage));
+          yield chunk({}, 'stop');
           break;
         }
 
-        let event: Record<string, unknown>;
+        let event: unknown;
         try {
-          event = JSON.parse(payload) as Record<string, unknown>;
+          event = JSON.parse(payload);
         } catch {
           continue;
         }
+        if (!event || typeof event !== 'object' || Array.isArray(event)) {
+          // Framing events like delta_encoding carry plain strings.
+          continue;
+        }
 
-        const error = findStreamError(event);
+        const record = event as Record<string, unknown>;
+        const error = findStreamError(record);
         if (error) {
           throw classifyStreamError(error);
         }
 
-        if (typeof event.conversation_id === 'string' && event.conversation_id) {
-          conversationId = event.conversation_id;
+        if (typeof record.conversation_id === 'string' && record.conversation_id) {
+          conversationId = record.conversation_id;
         }
 
-        const usageRaw = event.usage as ChatgptSseUsage | undefined;
-        if (usageRaw && (usageRaw.input_tokens !== undefined || usageRaw.prompt_tokens !== undefined)) {
-          lastUsage = usageRaw;
-        }
-
-        const message = event.message as
-          | {
-              author?: { role?: string };
-              recipient?: string;
-              type?: string;
-              status?: string;
-              end_turn?: boolean | null;
-              content?: { content_type?: string; parts?: unknown[] };
-            }
-          | undefined;
-        if (!message?.author || message.author.role !== 'assistant' || message.recipient !== 'all') {
-          continue;
-        }
-        if (message.type !== undefined && message.type !== 'next' && message.type !== 'continue') {
-          continue;
-        }
-
-        const contentType = message.content?.content_type;
-        if (contentType !== 'text' && contentType !== 'thoughts' && contentType !== 'multimodal_text') {
-          continue;
-        }
-
-        const parts = (message.content?.parts ?? [])
-          .filter((part): part is string => typeof part === 'string');
-        const text = parts.join('');
-
-        if (!sentRole) {
-          sentRole = true;
-          yield chunk({ role: 'assistant', content: '' });
-        }
-
-        if (contentType === 'thoughts') {
-          // v1 sends cumulative snapshots; only the growth is a delta.
-          if (text.length > lastThought.length) {
-            yield chunk({ reasoning_content: text.slice(lastThought.length) });
-            lastThought = text;
-          }
-        } else if (text.length > lastContent.length) {
-          yield chunk({ content: text.slice(lastContent.length) });
-          lastContent = text;
-        }
-
-        if (message.status === 'finished_successfully' && message.end_turn === true) {
+        if (record.type === 'message_stream_complete') {
           finished = true;
-          yield chunk({}, 'stop', usageSnapshot(lastUsage));
+          yield chunk({}, 'stop');
+          continue;
+        }
+
+        if (typeof record.o === 'string') {
+          yield* applyDelta(this, record as DeltaOp);
         }
       }
     }
 
     if (!finished) {
-      // Stream ended without [DONE] or end_turn; close politely with what we have.
-      yield chunk({}, 'stop', usageSnapshot(lastUsage));
+      // Stream ended without completion; close politely with what we have.
+      yield chunk({}, 'stop');
     }
 
     if (conversationId) {
       void this.hideConversation(conversationId);
+    }
+
+    function* applyDelta(
+      self: ChatgptWebProvider,
+      op: DeltaOp
+    ): Generator<ProviderStreamEvent> {
+      if (op.o === 'add' && op.v && typeof op.v === 'object') {
+        const message = (op.v as { message?: StreamMessage }).message;
+        if (message?.author?.role) {
+          current = {
+            role: message.author.role,
+            contentType: message.content?.content_type ?? 'text',
+            hidden: Boolean(
+              (message.metadata as { is_visually_hidden_from_conversation?: boolean } | undefined)
+                ?.is_visually_hidden_from_conversation
+            )
+          };
+          // A message snapshot can already carry text (e.g. the echoed user
+          // turn); only assistant text emits.
+          if (message.author.role === 'assistant' && message.recipient === 'all' && !current.hidden) {
+            const parts = (message.content?.parts ?? []).filter(
+              (part): part is string => typeof part === 'string'
+            );
+            const text = parts.join('');
+            if (current.contentType === 'thoughts') {
+              if (text.length > lastThought.length) {
+                yield* emitFragment(text.slice(lastThought.length));
+              }
+            } else if (text.length > lastContent.length) {
+              yield* emitFragment(text.slice(lastContent.length));
+            }
+          }
+        }
+        return;
+      }
+
+      if (op.o === 'append' && typeof op.v === 'string' && typeof op.p === 'string') {
+        if (op.p.startsWith('/message/content/parts')) {
+          yield* emitFragment(op.v);
+        }
+        return;
+      }
+
+      if (op.o === 'patch' && Array.isArray(op.v)) {
+        for (const sub of op.v) {
+          if (sub && typeof sub === 'object' && typeof (sub as DeltaOp).o === 'string') {
+            yield* applyDelta(self, sub as DeltaOp);
+          }
+        }
+      }
     }
   }
 

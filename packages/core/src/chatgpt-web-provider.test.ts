@@ -35,28 +35,48 @@ function makeJwt(payload: Record<string, unknown>): string {
 
 const ACCESS_TOKEN = makeJwt({ exp: Math.floor(Date.now() / 1000) + 3600 });
 
-/** SSE fixture in chatgpt.com v1 shape: cumulative parts, finished + [DONE]. */
+/** SSE fixture in chatgpt.com's delta protocol (add/append/patch ops). */
 const CHATGPT_SSE_FIXTURE = [
-  `data: {"conversation_id":"conv-1","message":{"id":"m1","author":{"role":"assistant"},"content":{"content_type":"text","parts":["Hello"]},"status":"in_progress","recipient":"all"}}`,
+  'data: "v1"',
   '',
-  `data: {"conversation_id":"conv-1","message":{"id":"m1","author":{"role":"assistant"},"content":{"content_type":"text","parts":["Hello world"]},"status":"in_progress","recipient":"all"}}`,
+  'data: {"type":"resume_conversation_token","conversation_id":"conv-1"}',
   '',
-  `data: {"conversation_id":"conv-1","message":{"id":"m1","author":{"role":"assistant"},"content":{"content_type":"text","parts":["Hello world"]},"status":"finished_successfully","end_turn":true,"recipient":"all","metadata":{"finish_details":{"type":"stop"}}}}`,
+  `data: {"p":"","o":"add","v":{"message":{"id":"m0","author":{"role":"user"},"content":{"content_type":"text","parts":["hi"]},"status":"finished_successfully","recipient":"all"}},"c":0}`,
+  '',
+  `data: {"p":"","o":"add","v":{"message":{"id":"m1","author":{"role":"assistant"},"content":{"content_type":"text","parts":[""]},"status":"in_progress","recipient":"all"}},"c":1}`,
+  '',
+  `data: {"p":"/message/content/parts/0","o":"append","v":"Hello"}`,
+  '',
+  `data: {"p":"/message/content/parts/0","o":"append","v":" world"}`,
+  '',
+  `data: {"p":"","o":"patch","v":[{"p":"/message/status","o":"replace","v":"finished_successfully"},{"p":"/message/end_turn","o":"replace","v":true}]}`,
+  '',
+  'data: {"type":"message_stream_complete","conversation_id":"conv-1"}',
   '',
   'data: [DONE]',
   '',
   ''
 ].join('\n');
 
-/** Reasoning fixture: thoughts parts stream before the visible answer. */
+/** Reasoning fixture: a thoughts message streams before the text message. */
 const CHATGPT_REASONING_SSE_FIXTURE = [
-  `data: {"conversation_id":"conv-1","message":{"id":"m1","author":{"role":"assistant"},"content":{"content_type":"thoughts","parts":["Thinking."]},"status":"in_progress","recipient":"all"}}`,
+  'data: "v1"',
   '',
-  `data: {"conversation_id":"conv-1","message":{"id":"m1","author":{"role":"assistant"},"content":{"content_type":"thoughts","parts":["Thinking. Twice."]},"status":"in_progress","recipient":"all"}}`,
+  `data: {"p":"","o":"add","v":{"message":{"id":"m1","author":{"role":"assistant"},"content":{"content_type":"thoughts","parts":[""]},"status":"in_progress","recipient":"all"}},"c":1}`,
   '',
-  `data: {"conversation_id":"conv-1","message":{"id":"m1","author":{"role":"assistant"},"content":{"content_type":"text","parts":["Answer"]},"status":"in_progress","recipient":"all"}}`,
+  `data: {"p":"/message/content/parts/0","o":"append","v":"Thinking."}`,
   '',
-  `data: {"conversation_id":"conv-1","message":{"id":"m1","author":{"role":"assistant"},"content":{"content_type":"text","parts":["Answer done."]},"status":"finished_successfully","end_turn":true,"recipient":"all"}}`,
+  `data: {"p":"/message/content/parts/0","o":"append","v":" Twice."}`,
+  '',
+  `data: {"p":"","o":"add","v":{"message":{"id":"m2","author":{"role":"assistant"},"content":{"content_type":"text","parts":[""]},"status":"in_progress","recipient":"all"}},"c":2}`,
+  '',
+  `data: {"p":"/message/content/parts/0","o":"append","v":"Answer"}`,
+  '',
+  `data: {"p":"/message/content/parts/0","o":"append","v":" done."}`,
+  '',
+  `data: {"p":"","o":"patch","v":[{"p":"/message/status","o":"replace","v":"finished_successfully"},{"p":"/message/end_turn","o":"replace","v":true}]}`,
+  '',
+  'data: {"type":"message_stream_complete","conversation_id":"conv-1"}',
   '',
   'data: [DONE]',
   '',
