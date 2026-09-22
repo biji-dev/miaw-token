@@ -54,7 +54,16 @@ export async function runChatgptWebLoginCapture(
     headless: false,
     // A real profile experience: no first-run detours between the user and
     // the sign-in form.
-    args: ['--no-first-run', '--no-default-browser-check'],
+    args: [
+      '--no-first-run',
+      '--no-default-browser-check',
+      // Cloudflare's check loops forever on automation-flagged browsers;
+      // hiding the automation markers lets a human pass it normally.
+      '--disable-blink-features=AutomationControlled'
+    ],
+    // Playwright passes --enable-automation by default; dropping it removes
+    // the "controlled by automated software" state that sites fingerprint.
+    ignoreDefaultArgs: ['--enable-automation'],
     timeout: 30_000
   };
 
@@ -67,9 +76,12 @@ export async function runChatgptWebLoginCapture(
     log(
       `chatgpt-web: waiting up to ${Math.round(timeoutMs / 60_000)} minutes for the login to complete...`
     );
+    log('chatgpt-web: if a Cloudflare check appears, complete it in the window.');
+    // 'commit' returns once navigation starts; the cookie poll below works
+    // no matter how long the page itself takes to finish loading.
     await page
-      .goto(siteUrl, { waitUntil: 'domcontentloaded', timeout: 60_000 })
-      .catch(() => context.isClosed() ? Promise.reject(new Error('The login browser window was closed.')) : undefined);
+      .goto(siteUrl, { waitUntil: 'commit', timeout: 45_000 })
+      .catch(() => undefined);
 
     const captured = await pollForSessionCookie(context, siteUrl, timeoutMs, log);
     const session = await harvestSession(context, siteUrl, captured, page);
@@ -92,7 +104,12 @@ export async function runChatgptWebLoginCapture(
 
 async function launchContext(
   profileDir: string,
-  base: { headless: boolean; args: string[]; timeout: number },
+  base: {
+    headless: boolean;
+    args: string[];
+    ignoreDefaultArgs: string[];
+    timeout: number;
+  },
   explicitBrowser: string | undefined,
   log: (message: string) => void
 ) {
