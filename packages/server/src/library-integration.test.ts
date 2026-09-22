@@ -97,10 +97,17 @@ const CASES: ProviderCase[] = [
   { id: 'chatgpt-web', model: 'chatgpt-web/gpt-5-6', timeoutMs: 240_000 }
 ];
 
-/** Account quota is environment state, not a code failure: skip, don't fail. */
+/**
+ * Account-side state the code cannot fix — quota windows, revoked OAuth
+ * tokens, upstream capacity: skip, don't fail.
+ */
 function isAccountQuotaError(error: unknown): boolean {
   const message = error instanceof Error ? error.message : String(error);
-  return /usage[ _-]?limit|usage_limit_reached/i.test(message);
+  return (
+    /usage[ _-]?limit|usage_limit_reached|limit (exhausted|reached)/i.test(message) ||
+    /token_revoked|invalidated oauth token/i.test(message) ||
+    /MODEL_CONCURRENCY_LIMIT|currently at capacity/i.test(message)
+  );
 }
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
@@ -203,9 +210,9 @@ describe.skipIf(!RUN)('library integration (real provider calls)', () => {
           );
 
           // chat.qwen.ai's WAF punishes bursts of back-to-back chats on one
-          // session; give the second call room to breathe.
+          // session; give the second call real room to breathe.
           if (id === 'qwen-web') {
-            await sleep(2500);
+            await sleep(8000);
           }
 
           const deltas: string[] = [];
