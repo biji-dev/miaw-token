@@ -16,6 +16,7 @@ import { PromptClosedError, type Prompts } from './prompts.js';
 import type { FlowDeps } from './flows.js';
 import {
   setupChatgpt,
+  setupChatgptWeb,
   setupClaude,
   setupCodex,
   setupOpenAiKey,
@@ -56,6 +57,7 @@ export interface WizardOptions {
 const FLOW_ORDER: Array<{ target: Exclude<SetupTarget, 'all'>; title: string; run: (deps: FlowDeps) => Promise<void> }> = [
   { target: 'claude', title: 'Claude (Anthropic OAuth)', run: setupClaude },
   { target: 'chatgpt', title: 'ChatGPT subscription sign-in', run: setupChatgpt },
+  { target: 'chatgpt-web', title: 'ChatGPT web chat (native bridge)', run: setupChatgptWeb },
   { target: 'zai', title: 'Z.AI GLM Coding Plan API key', run: setupZaiApiKey },
   { target: 'zai-web', title: 'Z.AI web-chat sidecar', run: setupZaiWeb },
   { target: 'qwen-web', title: 'Qwen web chat (native bridge)', run: setupQwenWeb },
@@ -67,6 +69,7 @@ const FLOW_ORDER: Array<{ target: Exclude<SetupTarget, 'all'>; title: string; ru
 const TARGET_TO_PROVIDER: Record<Exclude<SetupTarget, 'all'>, string> = {
   claude: 'anthropic',
   chatgpt: 'openai-subscription',
+  'chatgpt-web': 'chatgpt-web',
   zai: 'zai-subscription',
   'zai-web': 'zai-web',
   'qwen-web': 'qwen-web',

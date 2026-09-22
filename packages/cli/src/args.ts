@@ -1,4 +1,4 @@
-export const SETUP_TARGETS = ['all', 'claude', 'chatgpt', 'zai', 'zai-web', 'qwen-web', 'openai', 'codex'] as const;
+export const SETUP_TARGETS = ['all', 'claude', 'chatgpt', 'chatgpt-web', 'zai', 'zai-web', 'qwen-web', 'openai', 'codex'] as const;
 export type SetupTarget = (typeof SETUP_TARGETS)[number];
 
 export type CliCommand =
@@ -24,6 +24,7 @@ Setup targets:
   all          Gateway key + every provider (skippable prompts)
   claude       Anthropic OAuth session (browser sign-in, Claude Code reuse, or paste)
   chatgpt      ChatGPT subscription OAuth sign-in
+  chatgpt-web  ChatGPT web chat, native bridge (browser login capture or paste)
   zai          Z.AI GLM Coding Plan API key (opens the Z.AI console)
   zai-web      Z.AI web-chat sidecar (session token extraction + sidecar key)
   qwen-web     Qwen web chat, native bridge (session token extraction)
