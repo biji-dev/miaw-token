@@ -1,27 +1,27 @@
-import { spawn, type ChildProcess } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { rmSync, mkdtempSync } from 'node:fs';
 import { chmod, mkdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { chromium, type BrowserContext, type Page } from 'playwright-core';
 import type { ChatgptWebSession } from '@miaw-token/core';
 import { findChromiumExecutable } from './qwen-baxia-harvester.js';
 
 /**
- * Captures a logged-in chatgpt.com session for the chatgpt-web provider: a
- * headful Chromium over raw CDP (zero dependencies, Node >= 22) on a fresh
- * throwaway profile — Google login rejects CDP browsers carrying stale
- * session state, so the profile must start empty (same lesson as qwen-web).
- * The user signs in by hand; we poll the page's own /api/auth/session until
- * an accessToken appears, then harvest the session cookies plus the user
- * agent they are bound to, and write them as CHATGPT_WEB_SESSION JSON.
+ * Captures a logged-in chatgpt.com session for the chatgpt-web provider:
+ * a headful Chromium driven by Playwright on a fresh throwaway profile
+ * (Google login rejects browsers carrying stale session state). The user
+ * signs in by hand; we poll the context cookie jar until the next-auth
+ * session cookie appears, validate it through the context's own
+ * /api/auth/session request, and persist the cookie set plus the user
+ * agent it is bound to as CHATGPT_WEB_SESSION JSON (mode 0600).
  */
 
 const DEFAULT_LOGIN_TIMEOUT_MS = 5 * 60 * 1000;
 const POLL_INTERVAL_MS = 2_000;
 
 export interface ChatgptWebLoginOptions {
-  /** Chromium/Chrome binary; defaults to discovery (CHATGPT_BROWSER_PATH / QWEN_BROWSER_PATH, Playwright cache, system Chrome). */
+  /** Chromium/Chrome binary; defaults to system Chrome, then discovery (CHATGPT_BROWSER_PATH / QWEN_BROWSER_PATH, Playwright cache). */
   executablePath?: string;
   /** Defaults to https://chatgpt.com. */
   siteUrl?: string;
@@ -30,7 +30,6 @@ export interface ChatgptWebLoginOptions {
   /** Where to write the session blob; defaults to the repo-root .chatgpt-web-token.env. */
   tokenFilePath?: string;
   log?: (message: string) => void;
-  now?: () => number;
 }
 
 export interface ChatgptWebLoginResult {
@@ -38,23 +37,6 @@ export interface ChatgptWebLoginResult {
   email?: string;
   filePath: string;
 }
-
-interface CdpCookie {
-  name: string;
-  value: string;
-  domain: string;
-}
-
-const liveChildren = new Set<ChildProcess>();
-process.once('exit', () => {
-  for (const child of liveChildren) {
-    try {
-      child.kill('SIGKILL');
-    } catch {
-      // Already gone.
-    }
-  }
-});
 
 export async function runChatgptWebLoginCapture(
   options: ChatgptWebLoginOptions = {}
@@ -64,83 +46,186 @@ export async function runChatgptWebLoginCapture(
   const log = options.log ?? (() => {});
   const filePath = resolveTokenFilePath(options.tokenFilePath);
 
-  const executable =
-    options.executablePath ??
-    process.env.CHATGPT_BROWSER_PATH ??
-    findChromiumExecutable();
+  const explicitBrowser =
+    options.executablePath ?? process.env.CHATGPT_BROWSER_PATH ?? process.env.QWEN_BROWSER_PATH;
 
-  if (!executable) {
-    throw new Error(
-      'chatgpt-web login capture needs a Chromium/Chrome binary, but none was found. ' +
-        'Set CHATGPT_BROWSER_PATH or install one (the Playwright cache from the zai sidecar also works).'
-    );
-  }
-  if (typeof WebSocket !== 'function') {
-    throw new Error(
-      'chatgpt-web login capture requires Node >= 22 (native WebSocket for the DevTools protocol).'
-    );
-  }
+  const profileDir = mkdtempSync(join(tmpdir(), 'chatgpt-web-login-'));
+  const launchOptions = {
+    headless: false,
+    // A real profile experience: no first-run detours between the user and
+    // the sign-in form.
+    args: ['--no-first-run', '--no-default-browser-check'],
+    timeout: 30_000
+  };
 
-  const userDataDir = mkdtempSync(join(tmpdir(), 'chatgpt-web-login-'));
-  const child = spawn(
-    executable,
-    [
-      '--remote-debugging-port=0',
-      `--user-data-dir=${userDataDir}`,
-      '--no-first-run',
-      '--no-default-browser-check',
-      'about:blank'
-    ],
-    { stdio: ['ignore', 'pipe', 'pipe'] }
-  );
-  liveChildren.add(child);
+  // Prefer an explicit binary, then system Chrome (channel), then discovery.
+  const context = await launchContext(profileDir, launchOptions, explicitBrowser, log);
 
   try {
-    log('chatgpt-web: waiting for the browser...');
-    const wsBrowserUrl = await waitForDevToolsUrl(child, 15_000);
-    const httpBase = wsBrowserUrl.replace(/^ws:/, 'http:').replace(/\/devtools\/browser.*$/, '');
-    const tab = (await (await fetch(`${httpBase}/json/new`, { method: 'PUT' })).json()) as {
-      webSocketDebuggerUrl: string;
-    };
+    const page = context.pages()[0] ?? (await context.newPage());
+    log(`chatgpt-web: opening ${siteUrl} — sign in with your ChatGPT account.`);
+    log(
+      `chatgpt-web: waiting up to ${Math.round(timeoutMs / 60_000)} minutes for the login to complete...`
+    );
+    await page
+      .goto(siteUrl, { waitUntil: 'domcontentloaded', timeout: 60_000 })
+      .catch(() => context.isClosed() ? Promise.reject(new Error('The login browser window was closed.')) : undefined);
 
-    const ws = new WebSocket(tab.webSocketDebuggerUrl);
-    try {
-      await new Promise<void>((resolve, reject) => {
-        ws.onopen = () => resolve();
-        ws.onerror = () => reject(new Error('DevTools WebSocket connection failed'));
-      });
+    const captured = await pollForSessionCookie(context, siteUrl, timeoutMs, log);
+    const session = await harvestSession(context, siteUrl, captured, page);
 
-      const send = createCdpSender(ws);
-      await send('Page.enable');
-      log(`chatgpt-web: opening ${siteUrl} — sign in with your ChatGPT account.`);
-      log(
-        `chatgpt-web: waiting up to ${Math.round(timeoutMs / 60_000)} minutes for the login to complete...`
-      );
-      await send('Page.navigate', { url: siteUrl });
-
-      const auth = await pollForAuthenticatedSession(send, timeoutMs, log);
-      const session = await harvestSession(send, siteUrl, auth);
-
-      await writeTokenFile(filePath, session);
-      log(`chatgpt-web: session saved to ${filePath}`);
-      return { session, email: auth.email, filePath };
-    } finally {
-      ws.close();
-    }
+    await writeTokenFile(filePath, session);
+    log(`chatgpt-web: session saved to ${filePath}`);
+    return { session, email: captured.email, filePath };
   } finally {
+    await context.close().catch(() => {
+      // The user may have closed the window already.
+    });
     try {
-      child.kill('SIGKILL');
-    } catch {
-      // Already gone.
-    }
-    liveChildren.delete(child);
-    try {
-      // Chrome may still be flushing during kill; ENOTEMPTY/EBUSY are retryable.
-      rmSync(userDataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+      // Chrome may still be flushing during close; ENOTEMPTY/EBUSY are retryable.
+      rmSync(profileDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
     } catch {
       // Leftover temp dirs never affect capture.
     }
   }
+}
+
+async function launchContext(
+  profileDir: string,
+  base: { headless: boolean; args: string[]; timeout: number },
+  explicitBrowser: string | undefined,
+  log: (message: string) => void
+) {
+  if (explicitBrowser) {
+    return chromium.launchPersistentContext(profileDir, {
+      ...base,
+      executablePath: explicitBrowser
+    });
+  }
+
+  try {
+    // channel: 'chrome' drives the installed Google Chrome without needing
+    // a Playwright-managed download — a real Chrome for a real sign-in.
+    return await chromium.launchPersistentContext(profileDir, {
+      ...base,
+      channel: 'chrome'
+    });
+  } catch {
+    log('chatgpt-web: system Chrome unavailable, falling back to discovered Chromium.');
+    const discovered = findChromiumExecutable();
+    if (!discovered) {
+      throw new Error(
+        'chatgpt-web login capture needs a Chromium/Chrome binary, but none was found. ' +
+          'Set CHATGPT_BROWSER_PATH or install one (the Playwright cache from the zai sidecar also works).'
+      );
+    }
+    return chromium.launchPersistentContext(profileDir, {
+      ...base,
+      executablePath: discovered
+    });
+  }
+}
+
+interface SessionCookieCapture {
+  cookies: Array<{ name: string; value: string }>;
+  email?: string;
+  accountId?: string;
+}
+
+async function pollForSessionCookie(
+  context: BrowserContext,
+  siteUrl: string,
+  timeoutMs: number,
+  log: (message: string) => void
+): Promise<SessionCookieCapture> {
+  const deadline = Date.now() + timeoutMs;
+  let announced = false;
+
+  while (Date.now() < deadline) {
+    if (context.isClosed()) {
+      throw new Error('The login browser window was closed before the sign-in completed.');
+    }
+
+    await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS));
+
+    const cookies = await safeCookies(context, siteUrl);
+    const sessionToken = cookies.find((cookie) => cookie.name === '__Secure-next-auth.session-token')?.value;
+
+    if (sessionToken) {
+      log('chatgpt-web: login detected.');
+      // Validate through the context's own request jar; the site does the
+      // same call on boot, so this exercises the real session.
+      const response = await context.request
+        .get(`${siteUrl}/api/auth/session`)
+        .catch(() => undefined);
+      const payload = ((await response?.json().catch(() => undefined)) ?? {}) as {
+        user?: { email?: string };
+        chatgpt_account_id?: string;
+      };
+      return {
+        cookies,
+        email: payload.user?.email,
+        accountId: payload.chatgpt_account_id
+      };
+    }
+
+    if (!announced) {
+      announced = true;
+      log('chatgpt-web: still waiting for a signed-in session (watching for the session cookie)...');
+    }
+  }
+
+  throw new Error(
+    `No signed-in chatgpt.com session appeared within ${Math.round(timeoutMs / 60_000)} minutes. ` +
+      'Run the login capture again and complete the sign-in in the opened browser window.'
+  );
+}
+
+async function safeCookies(
+  context: BrowserContext,
+  siteUrl: string
+): Promise<Array<{ name: string; value: string }>> {
+  try {
+    return await context.cookies(siteUrl);
+  } catch {
+    // Mid-navigation cookie reads can fail; the next poll retries.
+    return [];
+  }
+}
+
+async function harvestSession(
+  context: BrowserContext,
+  siteUrl: string,
+  captured: SessionCookieCapture,
+  page: Page
+): Promise<ChatgptWebSession> {
+  const cookie = (name: string): string | undefined =>
+    captured.cookies.find((entry) => entry.name === name)?.value;
+
+  const userAgent = await page
+    .evaluate(() => navigator.userAgent)
+    .catch(() => undefined);
+
+  const sessionToken = cookie('__Secure-next-auth.session-token');
+  if (!sessionToken) {
+    throw new Error(
+      'The session was authenticated but the __Secure-next-auth.session-token cookie ' +
+        'could not be read. Retry the capture.'
+    );
+  }
+  if (!userAgent) {
+    throw new Error('Could not read the browser user agent during capture.');
+  }
+
+  return {
+    sessionToken,
+    userAgent,
+    deviceId: cookie('oai-did'),
+    puid: cookie('_puid'),
+    cfClearance: cookie('cf_clearance'),
+    accountId: captured.accountId,
+    email: captured.email
+  };
 }
 
 function resolveTokenFilePath(explicit?: string): string {
@@ -161,145 +246,4 @@ async function writeTokenFile(path: string, session: ChatgptWebSession): Promise
   await chmod(path, 0o600).catch(() => {
     // Windows and some filesystems reject chmod; the write already succeeded.
   });
-}
-
-interface AuthenticatedSession {
-  email?: string;
-  accountId?: string;
-}
-
-const SESSION_PROBE_EXPRESSION = `fetch('/api/auth/session', { credentials: 'include' })
-  .then((response) => response.json())
-  .then((payload) => ({
-    ready: !!payload.accessToken,
-    email: (payload.user && payload.user.email) || null,
-    accountId: payload.chatgpt_account_id || null
-  }))
-  .catch(() => ({ ready: false }))`;
-
-async function pollForAuthenticatedSession(
-  send: (method: string, params?: unknown) => Promise<unknown>,
-  timeoutMs: number,
-  log: (message: string) => void
-): Promise<AuthenticatedSession> {
-  const deadline = Date.now() + timeoutMs;
-  let announced = false;
-
-  while (Date.now() < deadline) {
-    await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS));
-
-    const result = (await send('Runtime.evaluate', {
-      expression: SESSION_PROBE_EXPRESSION,
-      awaitPromise: true,
-      returnByValue: true
-    })) as { result?: { value?: { ready?: boolean; email?: string | null; accountId?: string | null } } };
-
-    const value = result?.result?.value;
-    if (value?.ready) {
-      log('chatgpt-web: login detected.');
-      return {
-        email: value.email ?? undefined,
-        accountId: value.accountId ?? undefined
-      };
-    }
-    if (!announced) {
-      announced = true;
-      log('chatgpt-web: still waiting for a signed-in session (polling /api/auth/session)...');
-    }
-  }
-
-  throw new Error(
-    `No signed-in chatgpt.com session appeared within ${Math.round(timeoutMs / 60_000)} minutes. ` +
-      'Run the login capture again and complete the sign-in in the opened browser window.'
-  );
-}
-
-async function harvestSession(
-  send: (method: string, params?: unknown) => Promise<unknown>,
-  siteUrl: string,
-  auth: AuthenticatedSession
-): Promise<ChatgptWebSession> {
-  const host = new URL(siteUrl).hostname;
-  const cookiesResult = (await send('Storage.getCookies')) as { cookies?: CdpCookie[] };
-  const cookies = (cookiesResult.cookies ?? []).filter((cookie) =>
-    cookie.domain === host || cookie.domain.endsWith(`.${host}`)
-  );
-  const cookie = (name: string): string | undefined =>
-    cookies.find((entry) => entry.name === name)?.value;
-
-  const uaResult = (await send('Runtime.evaluate', {
-    expression: 'navigator.userAgent',
-    returnByValue: true
-  })) as { result?: { value?: string } };
-
-  const sessionToken = cookie('__Secure-next-auth.session-token');
-  const userAgent = uaResult.result?.value;
-
-  if (!sessionToken) {
-    throw new Error(
-      'The session was authenticated but the __Secure-next-auth.session-token cookie ' +
-        'could not be read. Sign out of any intervening proxies and retry the capture.'
-    );
-  }
-  if (!userAgent) {
-    throw new Error('Could not read the browser user agent during capture.');
-  }
-
-  return {
-    sessionToken,
-    userAgent,
-    deviceId: cookie('oai-did'),
-    puid: cookie('_puid'),
-    cfClearance: cookie('cf_clearance'),
-    accountId: auth.accountId,
-    email: auth.email
-  };
-}
-
-function waitForDevToolsUrl(child: ChildProcess, timeoutMs: number): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const chunks: string[] = [];
-    const timer = setTimeout(() => reject(new Error('Chromium did not expose its DevTools port in time')), timeoutMs);
-
-    const onData = (buffer: Buffer | string): void => {
-      chunks.push(String(buffer));
-      const match = chunks.join('').match(/DevTools listening on (ws:\/\/\S+)/);
-      if (match) {
-        clearTimeout(timer);
-        resolve(match[1]);
-      }
-    };
-
-    child.stderr?.on('data', onData);
-    child.stdout?.on('data', onData);
-    child.once('exit', () => {
-      clearTimeout(timer);
-      reject(new Error('Chromium exited before exposing its DevTools port'));
-    });
-  });
-}
-
-function createCdpSender(ws: WebSocket): (method: string, params?: unknown) => Promise<unknown> {
-  let nextId = 0;
-  const pending = new Map<number, { resolve: (value: unknown) => void; reject: (error: Error) => void }>();
-
-  ws.onmessage = (event: MessageEvent) => {
-    const message = JSON.parse(String(event.data)) as { id?: number; result?: unknown; error?: { message?: string } };
-    if (message.id !== undefined && pending.has(message.id)) {
-      const entry = pending.get(message.id)!;
-      pending.delete(message.id);
-      if (message.error) {
-        entry.reject(new Error(`CDP ${message.error.message ?? 'error'}`));
-      } else {
-        entry.resolve(message.result);
-      }
-    }
-  };
-
-  return (method: string, params: unknown = {}) =>
-    new Promise((resolve, reject) => {
-      const id = ++nextId;
-      pending.set(id, { resolve, reject });
-      ws.send(JSON.stringify({ id, method, params }));
-    });
 }
