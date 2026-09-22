@@ -32,6 +32,8 @@ export interface FlowDeps {
   detect: (command: string) => Promise<boolean>;
   /** Absolute path of scripts/extract-zai-web-token.py, when this checkout has it. */
   extractorScriptPath?: string;
+  /** Absolute path of scripts/extract-qwen-web-token.py, when this checkout has it. */
+  qwenExtractorScriptPath?: string;
 }
 
 /** Reads the env file merged with process env (shell vars win, like dotenv). */
@@ -273,6 +275,51 @@ export async function setupZaiWeb(deps: FlowDeps): Promise<void> {
   });
   deps.log(`Saved ZAI_WEB_* settings and ENABLE_ZAI_WEB_PROVIDER=true to ${deps.envFilePath}.`);
   deps.log('Start the sidecar with the same AUTH_TOKEN, then restart the gateway.');
+}
+
+export async function setupQwenWeb(deps: FlowDeps): Promise<void> {
+  const env = await readMergedEnv(deps);
+
+  deps.log('The qwen-web provider bridges chat.qwen.ai natively — no sidecar needed.');
+  deps.log('It needs your chat.qwen.ai session token (a ~30-day JWT) and a local Chromium');
+  deps.log('for automatic anti-bot clearance (the Playwright cache from the zai sidecar works).');
+
+  if (deps.qwenExtractorScriptPath && (await deps.detect('python3'))) {
+    if (
+      await deps.prompts.confirm(
+        'Extract your chat.qwen.ai session token from installed browsers now? (runs scripts/extract-qwen-web-token.py)',
+        { default: true }
+      )
+    ) {
+      const outputPath = join(deps.envFilePath, '..', '.qwen-web-token.env');
+      const code = await deps.runCommand('python3', [
+        deps.qwenExtractorScriptPath,
+        '--check',
+        '--write',
+        outputPath
+      ]);
+      if (code === 0) {
+        deps.log(`Session token written to ${outputPath} (QWEN_WEB_TOKEN=..., masked).`);
+        deps.log('The gateway picks it up from there when QWEN_WEB_TOKEN is unset.');
+      } else {
+        deps.log('Extraction failed. Log in at https://chat.qwen.ai, then DevTools → Application → Local Storage → `token`.');
+      }
+    }
+  } else {
+    deps.log('Extractor unavailable. Log in at https://chat.qwen.ai, then copy the token from');
+    deps.log('DevTools → Application → Local Storage → `token` and paste it below.');
+  }
+
+  const token = await deps.prompts.password('Paste your chat.qwen.ai session token (blank to keep the file/env value)');
+  const updates: Record<string, string> = { ENABLE_QWEN_WEB_PROVIDER: 'true' };
+
+  if (token.trim()) {
+    updates.QWEN_WEB_TOKEN = token.trim();
+  }
+
+  await updateEnvFile(deps.envFilePath, updates);
+  deps.log(`Saved ENABLE_QWEN_WEB_PROVIDER=true${token.trim() ? ' and QWEN_WEB_TOKEN' : ''} to ${deps.envFilePath}.`);
+  deps.log('Qwen web models appear as qwen-web/<model> (e.g. qwen-web/qwen3.8-max) after restart.');
 }
 
 export async function setupOpenAiKey(deps: FlowDeps): Promise<void> {

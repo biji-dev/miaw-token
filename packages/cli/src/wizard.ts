@@ -19,6 +19,7 @@ import {
   setupClaude,
   setupCodex,
   setupOpenAiKey,
+  setupQwenWeb,
   setupZaiApiKey,
   setupZaiWeb
 } from './flows.js';
@@ -27,6 +28,7 @@ import {
   defaultExtractorSearchDir,
   detectCommand,
   findExtractorScript,
+  findQwenExtractorScript,
   generateGatewayApiKey,
   runCommandInherit
 } from './tools.js';
@@ -47,6 +49,7 @@ export interface WizardOptions {
   runCommand?: (command: string, args: string[]) => Promise<number>;
   detect?: (command: string) => Promise<boolean>;
   extractorScriptPath?: string;
+  qwenExtractorScriptPath?: string;
   generateKey?: () => string;
 }
 
@@ -55,6 +58,7 @@ const FLOW_ORDER: Array<{ target: Exclude<SetupTarget, 'all'>; title: string; ru
   { target: 'chatgpt', title: 'ChatGPT subscription sign-in', run: setupChatgpt },
   { target: 'zai', title: 'Z.AI GLM Coding Plan API key', run: setupZaiApiKey },
   { target: 'zai-web', title: 'Z.AI web-chat sidecar', run: setupZaiWeb },
+  { target: 'qwen-web', title: 'Qwen web chat (native bridge)', run: setupQwenWeb },
   { target: 'openai', title: 'OpenAI API key', run: setupOpenAiKey },
   { target: 'codex', title: 'Codex CLI', run: setupCodex }
 ];
@@ -65,6 +69,7 @@ const TARGET_TO_PROVIDER: Record<Exclude<SetupTarget, 'all'>, string> = {
   chatgpt: 'openai-subscription',
   zai: 'zai-subscription',
   'zai-web': 'zai-web',
+  'qwen-web': 'qwen-web',
   openai: 'openai',
   codex: 'codex'
 };
@@ -187,6 +192,9 @@ async function createFlowDeps(options: WizardOptions, envFilePath: string): Prom
     runCommand: options.runCommand ?? runCommandInherit,
     detect: options.detect ?? ((command: string) => detectCommand(command)),
     extractorScriptPath:
-      options.extractorScriptPath ?? findExtractorScript(options.cwd ?? defaultExtractorSearchDir())
+      options.extractorScriptPath ?? findExtractorScript(options.cwd ?? defaultExtractorSearchDir()),
+    qwenExtractorScriptPath:
+      options.qwenExtractorScriptPath ??
+      findQwenExtractorScript(options.cwd ?? defaultExtractorSearchDir())
   };
 }

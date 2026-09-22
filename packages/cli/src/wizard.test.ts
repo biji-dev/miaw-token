@@ -301,6 +301,34 @@ describe('runSetup zai-web', () => {
     ]);
     expect(ws.logs.some((line) => line.includes('.zai-web-token.env'))).toBe(true);
   });
+
+  it('qwen-web: runs the extractor and enables the provider', async () => {
+    const ws = await createWorkspace();
+    const runCommand = vi.fn(async () => 0);
+    ws.prompts.confirm.mockResolvedValueOnce(true); // create .env
+    ws.prompts.confirm.mockResolvedValueOnce(true); // extract token
+    ws.prompts.password.mockResolvedValueOnce('');
+
+    await runSetup('qwen-web', {
+      ...baseOverrides(),
+      cwd: ws.dir,
+      prompts: ws.prompts,
+      runCommand,
+      detect: async (command: string) => command === 'python3',
+      qwenExtractorScriptPath: '/repo/scripts/extract-qwen-web-token.py',
+      log: (line) => ws.logs.push(line)
+    });
+
+    expect(runCommand).toHaveBeenCalledWith('python3', [
+      '/repo/scripts/extract-qwen-web-token.py',
+      '--check',
+      '--write',
+      join(ws.dir, '.qwen-web-token.env')
+    ]);
+    expect(ws.logs.some((line) => line.includes('.qwen-web-token.env'))).toBe(true);
+    const values = await readEnvFile(ws.envFilePath);
+    expect(values.ENABLE_QWEN_WEB_PROVIDER).toBe('true');
+  });
 });
 
 describe('runSetup all', () => {
@@ -320,8 +348,8 @@ describe('runSetup all', () => {
       log: (line) => ws.logs.push(line)
     });
 
-    // create .env + 6 flow confirmations
-    expect(ws.prompts.confirm.mock.calls.length).toBe(7);
+    // create .env + 7 flow confirmations
+    expect(ws.prompts.confirm.mock.calls.length).toBe(8);
     expect(ws.logs.some((line) => line.includes('Claude (Anthropic OAuth)'))).toBe(true);
     expect(ws.logs.some((line) => line.includes('Setup summary'))).toBe(true);
     expect(ws.logs.some((line) => line.includes('miaw-token status'))).toBe(true);

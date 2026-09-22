@@ -53,10 +53,19 @@ export async function probeSidecar(
 
 /** Walks up looking for the repo's chat.z.ai token extractor script. */
 export function findExtractorScript(startDir: string): string | undefined {
+  return findRepoScript(startDir, 'extract-zai-web-token.py');
+}
+
+/** Walks up looking for the repo's chat.qwen.ai token extractor script. */
+export function findQwenExtractorScript(startDir: string): string | undefined {
+  return findRepoScript(startDir, 'extract-qwen-web-token.py');
+}
+
+function findRepoScript(startDir: string, fileName: string): string | undefined {
   let current = startDir;
 
   while (true) {
-    const candidate = join(current, 'scripts', 'extract-zai-web-token.py');
+    const candidate = join(current, 'scripts', fileName);
     if (existsSync(candidate)) {
       return candidate;
     }

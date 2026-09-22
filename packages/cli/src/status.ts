@@ -14,6 +14,27 @@ import { detectCommand, findExtractorScript, probeSidecar } from './tools.js';
 
 type EnvLike = Record<string, string | undefined>;
 
+/** Reads QWEN_WEB_TOKEN from the .qwen-web-token.env sitting next to .env, if any. */
+async function readQwenTokenFile(envFilePath?: string): Promise<{ token: string } | undefined> {
+  if (!envFilePath) {
+    return undefined;
+  }
+
+  try {
+    const { readFile } = await import('node:fs/promises');
+    const { dirname, join } = await import('node:path');
+    const contents = await readFile(join(dirname(envFilePath), '.qwen-web-token.env'), 'utf8');
+    const token = /^QWEN_WEB_TOKEN=(.+)$/m.exec(contents)?.[1]?.trim();
+    return token ? { token } : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function maskQwenHint(token: string | undefined): string | undefined {
+  return token ? maskCredentialValue(token) : undefined;
+}
+
 export interface ProviderStatus {
   id: string;
   displayName: string;
@@ -90,6 +111,8 @@ export async function collectStatus(options: StatusOptions = {}): Promise<Status
   const anthropic = await checkAnthropic({ env, claudeCodeSource, claudeOAuthSource, now });
   const subscription = await openAISubscriptionSource.read().catch(() => undefined);
   const zaiWebBase = env.ZAI_WEB_BASE_URL ?? ZAI_WEB_DEFAULT_BASE_URL;
+  // The qwen-web token file lives next to .env, like .zai-web-token.env.
+  const qwenTokenFile = await readQwenTokenFile(options.envFilePath);
   // Optional providers default to enabled (opt out with "false"), matching
   // the gateway's readServerOptionsFromEnv.
   const codexEnabled = env.ENABLE_CODEX_PROVIDER !== 'false';
@@ -146,6 +169,18 @@ export async function collectStatus(options: StatusOptions = {}): Promise<Status
       enabled: env.ENABLE_ZAI_WEB_PROVIDER !== 'false',
       source: env.ZAI_WEB_API_KEY ? 'env ZAI_WEB_API_KEY (sidecar key)' : undefined,
       hint: env.ZAI_WEB_API_KEY ? maskCredentialValue(env.ZAI_WEB_API_KEY) : undefined
+    },
+    {
+      id: 'qwen-web',
+      displayName: 'Qwen Web Chat (native bridge)',
+      configured: Boolean(env.QWEN_WEB_TOKEN || qwenTokenFile?.token),
+      enabled: env.ENABLE_QWEN_WEB_PROVIDER !== 'false',
+      source: env.QWEN_WEB_TOKEN
+        ? 'env QWEN_WEB_TOKEN'
+        : qwenTokenFile?.token
+          ? '.qwen-web-token.env'
+          : undefined,
+      hint: maskQwenHint(env.QWEN_WEB_TOKEN ?? qwenTokenFile?.token)
     }
   ];
 
@@ -302,7 +337,7 @@ export function renderStatusReport(report: StatusReport): string {
   lines.push(`  ${report.zaiWeb.baseUrl} — ${sidecarState}`);
   lines.push('');
   lines.push('Next steps:');
-  lines.push('  Configure a provider: npm run setup claude|chatgpt|zai|zai-web');
+  lines.push('  Configure a provider: npm run setup claude|chatgpt|zai|zai-web|qwen-web');
   lines.push('  Start the gateway:    npm run dev');
 
   return lines.join('\n');
