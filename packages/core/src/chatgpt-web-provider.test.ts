@@ -458,6 +458,72 @@ describe('ChatgptWebProvider', () => {
     expect(finishReasons[3]).toBe('stop');
   });
 
+  it('decodes entity references, including ones split across fragments', async () => {
+    const appendLine = (text: string) =>
+      `data: ${JSON.stringify({ p: '/message/content/parts/0', o: 'append', v: text })}`;
+    const fixture = [
+      'data: "v1"',
+      '',
+      `data: ${JSON.stringify({
+        p: '',
+        o: 'add',
+        v: {
+          message: {
+            id: 'm1',
+            author: { role: 'assistant' },
+            content: { content_type: 'text', parts: [''] },
+            status: 'in_progress',
+            recipient: 'all'
+          }
+        },
+        c: 1
+      })}`,
+      '',
+      // GPT-5.x entity references arrive raw (chatgpt.com renders them from
+      // annotations) and can split across append fragments.
+      appendLine('Created by entity['),
+      '',
+      appendLine('"organization","OpenAI"]; I belong to the GPT'),
+      '',
+      appendLine(' family.'),
+      '',
+      'data: {"type":"message_stream_complete","conversation_id":"conv-1"}',
+      '',
+      'data: [DONE]',
+      '',
+      ''
+    ].join('\n');
+
+    const { fetchMock } = createFetchRouter({
+      session: [createSessionResponse()],
+      requirements: [createRequirementsResponse()],
+      conversation: [createSseResponse(fixture)]
+    });
+    const provider = new ChatgptWebProvider({
+      fetch: fetchMock as unknown as typeof fetch,
+      random: () => 0
+    });
+
+    const events: Array<Record<string, unknown>> = [];
+    for await (const event of provider.streamChatCompletion({
+      model: 'gpt-5-6',
+      providerModel: 'gpt-5-6',
+      credential: chatgptCredential,
+      messages: [{ role: 'user', content: 'who made you' }]
+    })) {
+      events.push(event.data as Record<string, unknown>);
+    }
+
+    const content = events
+      .map((data) => data.choices[0].delta as Record<string, unknown>)
+      .filter((delta) => typeof delta.content === 'string')
+      .map((delta) => delta.content)
+      .join('');
+
+    expect(content).toBe('Created by OpenAI; I belong to the GPT family.');
+    expect(JSON.stringify(events)).not.toContain('entity[');
+  });
+
   it('diffs cumulative thoughts parts into reasoning deltas', async () => {
     const { fetchMock } = createFetchRouter({
       session: [createSessionResponse()],

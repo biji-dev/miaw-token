@@ -405,6 +405,14 @@ export class ChatgptWebProvider implements ProviderAdapter {
     // signal is only "is the current message the thoughts stream".
     let streamingThoughts = false;
 
+    // GPT-5.x models emit entity references (entity["organization","OpenAI"])
+    // that chatgpt.com renders from annotations; decode them to the display
+    // name. A reference can be split across append fragments, so a trailing
+    // partial reference is held back until the next fragment completes it.
+    let pendingEntity = '';
+    const COMPLETE_ENTITY = /entity\["[^"]*","([^"]*)"\]/g;
+    const PARTIAL_ENTITY = /entity(?:\[[^\]]*)?$/;
+
     const chunk = (delta: Record<string, unknown>, finishReason: string | null = null, usage?: unknown) => ({
       type: 'chat.completion.chunk' as const,
       data: {
@@ -414,20 +422,55 @@ export class ChatgptWebProvider implements ProviderAdapter {
       }
     });
 
+    // Raw-text bookkeeping: the add path compares full-message snapshots, so
+    // the accumulators track undecoded text (decoding changes lengths).
     const emitFragment = function* (fragment: string): Generator<ProviderStreamEvent> {
       if (!fragment) {
         return;
       }
+      if (streamingThoughts) {
+        lastThought += fragment;
+      } else {
+        lastContent += fragment;
+      }
+
+      let text = pendingEntity + fragment;
+      pendingEntity = '';
+      const heldBack = PARTIAL_ENTITY.exec(text)?.[0];
+      if (heldBack !== undefined) {
+        pendingEntity = heldBack;
+        text = text.slice(0, text.length - heldBack.length);
+      }
+      if (!text) {
+        return;
+      }
+      text = text.replace(COMPLETE_ENTITY, '$1');
+
       if (!sentRole) {
         sentRole = true;
         yield chunk({ role: 'assistant', content: '' });
       }
       if (streamingThoughts) {
-        lastThought += fragment;
-        yield chunk({ reasoning_content: fragment });
+        yield chunk({ reasoning_content: text });
       } else {
-        lastContent += fragment;
-        yield chunk({ content: fragment });
+        yield chunk({ content: text });
+      }
+    };
+
+    const flushPendingEntity = function* (): Generator<ProviderStreamEvent> {
+      if (!pendingEntity) {
+        return;
+      }
+      const text = pendingEntity;
+      pendingEntity = '';
+      if (!sentRole) {
+        sentRole = true;
+        yield chunk({ role: 'assistant', content: '' });
+      }
+      if (streamingThoughts) {
+        yield chunk({ reasoning_content: text });
+      } else {
+        yield chunk({ content: text });
       }
     };
 
@@ -453,6 +496,7 @@ export class ChatgptWebProvider implements ProviderAdapter {
         }
         if (payload === '[DONE]') {
           finished = true;
+          yield* flushPendingEntity();
           yield chunk({}, 'stop');
           break;
         }
@@ -480,6 +524,7 @@ export class ChatgptWebProvider implements ProviderAdapter {
 
         if (record.type === 'message_stream_complete') {
           finished = true;
+          yield* flushPendingEntity();
           yield chunk({}, 'stop');
           continue;
         }
@@ -492,6 +537,7 @@ export class ChatgptWebProvider implements ProviderAdapter {
 
     if (!finished) {
       // Stream ended without completion; close politely with what we have.
+      yield* flushPendingEntity();
       yield chunk({}, 'stop');
     }
 

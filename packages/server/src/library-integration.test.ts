@@ -118,6 +118,54 @@ function isAccountQuotaError(error: unknown): boolean {
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
+/**
+ * Identity crosscheck: ask each model who made it and which family it belongs
+ * to, then verify (a) the response's model echo points at the requested
+ * upstream model — the anti-silent-alias guard (chatgpt.com once served the
+ * account default for any unknown slug) — and (b) the self-report names the
+ * expected family. Self-reports are only asserted for models that state their
+ * identity reliably; deepseek-v4-pro hallucinates its maker (Claude/Gemini
+ * across runs — a distillation artifact), so only its echo is checked.
+ * Prompt and budgets validated live 2026-09-23.
+ */
+const IDENTITY_PROMPT =
+  'Which company or lab created you, and what model family do you belong to? Answer in one short line.';
+
+interface IdentityCase {
+  id: string;
+  provider: string;
+  providerModel: string;
+  family: RegExp;
+  selfReportUnreliable?: boolean;
+  maxTokens: number;
+  /** Anthropic speaks the messages protocol only; everyone else chat. */
+  api?: 'chat' | 'messages';
+}
+
+const IDENTITY_CASES: IdentityCase[] = [
+  { id: 'qwencloud/qwen3.8-max', provider: 'qwencloud', providerModel: 'qwen3.8-max', family: /qwen|tongyi|alibaba/i, maxTokens: 1024 },
+  { id: 'qwencloud/qwen3.8-flash', provider: 'qwencloud', providerModel: 'qwen3.8-flash', family: /qwen|tongyi|alibaba/i, maxTokens: 1024 },
+  { id: 'qwencloud/qwen3.7-max', provider: 'qwencloud', providerModel: 'qwen3.7-max', family: /qwen|tongyi|alibaba/i, maxTokens: 1024 },
+  { id: 'qwencloud/deepseek-v4-pro', provider: 'qwencloud', providerModel: 'deepseek-v4-pro', family: /deepseek/i, selfReportUnreliable: true, maxTokens: 1024 },
+  // deepseek flash models occasionally burn their whole budget thinking about
+  // this question; give v4.1 generous headroom and take whatever it reports.
+  { id: 'qwencloud/deepseek-v4.1-flash', provider: 'qwencloud', providerModel: 'deepseek-v4.1-flash', family: /deepseek/i, selfReportUnreliable: true, maxTokens: 4096 },
+  { id: 'qwencloud/glm-5.3', provider: 'qwencloud', providerModel: 'glm-5.3', family: /glm|zhipu|z\.ai/i, maxTokens: 1024 },
+  // The auto router picks within QwenCloud's catalog, so any member family passes.
+  { id: 'qwencloud/auto', provider: 'qwencloud', providerModel: 'auto', family: /qwen|deepseek|glm|kimi|tongyi|alibaba/i, maxTokens: 1024 },
+  { id: 'qwencloud-web/qwen3.8-max', provider: 'qwencloud-web', providerModel: 'qwen3.8-max', family: /qwen|tongyi|alibaba/i, maxTokens: 0 },
+  { id: 'qwencloud-web/qwen3.8-flash', provider: 'qwencloud-web', providerModel: 'qwen3.8-flash', family: /qwen|tongyi|alibaba/i, maxTokens: 0 },
+  { id: 'qwencloud-web/qwen3.7-plus', provider: 'qwencloud-web', providerModel: 'qwen3.7-plus', family: /qwen|tongyi|alibaba/i, maxTokens: 0 },
+  { id: 'openai/gpt-5.5', provider: 'openai', providerModel: 'gpt-5.5', family: /gpt|openai/i, maxTokens: 256 },
+  { id: 'anthropic/claude-haiku-4-5', provider: 'anthropic', providerModel: 'claude-haiku-4-5', family: /claude|anthropic/i, maxTokens: 256, api: 'messages' },
+  { id: 'zai/glm-5.3-flash', provider: 'zai-subscription', providerModel: 'glm-5.3-flash', family: /glm|zhipu|z\.ai/i, maxTokens: 512 },
+  { id: 'qwen-web/qwen3.7-plus', provider: 'qwen-web', providerModel: 'qwen3.7-plus', family: /qwen|tongyi|alibaba/i, maxTokens: 0 },
+  // gpt-5-6 answers "who made you" with an @-mention annotation whose raw
+  // text stream is inconsistent upstream (partial words); routing is still
+  // proven by the model echo.
+  { id: 'chatgpt-web/gpt-5-6', provider: 'chatgpt-web', providerModel: 'gpt-5-6', family: /gpt|chatgpt|openai/i, maxTokens: 0, selfReportUnreliable: true }
+];
+
 async function prepare(): Promise<{
   ai: MiawAI;
   ready: Record<string, boolean>;
@@ -166,7 +214,9 @@ async function prepare(): Promise<{
     // Read-only credential resolution: env + OS file sources via the fallback
     // store, memory-only runtime store (never opens the encrypted DB).
     runtimeCredentials: { env: {} },
-    dynamicModelProviders: []
+    // qwencloud on-the-spot <provider>/<id> resolution covers dynamic-only
+    // upstream models (glm-5.3, deepseek-v4.1-flash) in the identity checks.
+    dynamicModelProviders: ['qwencloud']
   });
 
   const providers = await ai.listProviders();
@@ -249,6 +299,72 @@ describe.skipIf(!RUN)('library integration (real provider calls)', () => {
             ctx.skip(`account usage limit reached — not a code failure: ${message.slice(0, 140)}`);
           }
           throw error;
+        }
+      }
+    );
+  }
+});
+
+describe.skipIf(!RUN)('model identity crosscheck (real calls)', () => {
+  for (const { id, provider, providerModel, family, selfReportUnreliable, maxTokens, api = 'chat' } of IDENTITY_CASES) {
+    it.skipIf(!ready[provider])(
+      `routes ${id} to the right upstream model`,
+      { timeout: 240_000 },
+      async (ctx) => {
+        try {
+          // One call, two signals: the response's model echo (what the
+          // upstream says it served) and the model's own family self-report.
+          let modelEcho: string;
+          let answer: string;
+          if (api === 'messages') {
+            const response = await ai!.getAggregator().createAnthropicMessage({
+              body: {
+                model: id,
+                max_tokens: maxTokens,
+                messages: [{ role: 'user', content: IDENTITY_PROMPT }]
+              }
+            });
+            modelEcho = response.model;
+            answer = response.content[0]?.text ?? '';
+          } else {
+            const response = await ai!.getAggregator().createChatCompletion({
+              body: {
+                model: id,
+                ...(maxTokens ? { max_tokens: maxTokens } : {}),
+                messages: [{ role: 'user', content: IDENTITY_PROMPT }]
+              }
+            });
+            modelEcho = response.model;
+            answer = response.choices[0]?.message?.content ?? '';
+          }
+
+          expect(modelEcho, `${id} model echo`).toContain(providerModel);
+
+          // An identity answer can come back empty when a thinking model
+          // burns its budget on the question itself; routing is still proven
+          // by the echo above, so report it as inconclusive instead of
+          // failing.
+          if (!answer.trim() && selfReportUnreliable) {
+            ctx.skip(`${id}: routing echo verified (${modelEcho}), but the identity answer came back empty`);
+          }
+          expect(answer.trim().length, `${id} answer`).toBeGreaterThan(0);
+
+          if (!selfReportUnreliable) {
+            expect(answer, `${id} self-report`).toMatch(family);
+          }
+
+          console.log(`[identity] ${id.padEnd(32)} echo=${modelEcho} → "${answer.trim().replace(/\s+/g, ' ').slice(0, 80)}"`);
+        } catch (error) {
+          if (isAccountQuotaError(error)) {
+            const message = error instanceof Error ? error.message : String(error);
+            ctx.skip(`account usage limit reached — not a code failure: ${message.slice(0, 140)}`);
+          }
+          throw error;
+        } finally {
+          // Alibaba's WAFs punish back-to-back chats on one web session.
+          if (provider === 'qwen-web' || provider === 'qwencloud-web') {
+            await sleep(8000);
+          }
         }
       }
     );
