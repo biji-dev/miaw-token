@@ -627,7 +627,17 @@ export function readServerOptionsFromEnv(env: NodeJS.ProcessEnv = process.env): 
     qwenWebBaxiaTokenSource: createQwenBaxiaHarvester(),
     enableChatgptWebProvider: env.ENABLE_CHATGPT_WEB_PROVIDER !== 'false',
     chatgptWebBaseUrl: env.CHATGPT_WEB_BASE_URL,
-    ...readChatgptWebTransport(env)
+    ...readChatgptWebTransport(env),
+    enableQwencloudProvider: env.ENABLE_QWENCLOUD_PROVIDER !== 'false',
+    qwencloudOpenaiBaseUrl: env.QWENCLOUD_BASE_URL,
+    qwencloudAnthropicBaseUrl: env.QWENCLOUD_ANTHROPIC_BASE_URL,
+    enableQwencloudWebProvider: env.ENABLE_QWENCLOUD_WEB_PROVIDER !== 'false',
+    qwencloudWebBaseUrl: env.QWENCLOUD_WEB_BASE_URL,
+    qwencloudWebBaxiaTokenSource: createQwenBaxiaHarvester({
+      // The SDK boots on the /try-ai app, not the bare site root.
+      siteUrl: 'https://www.qwencloud.com/try-ai',
+      timeoutMs: 30_000
+    })
   };
 }
 

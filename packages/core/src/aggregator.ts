@@ -4,6 +4,8 @@ import { EnvCredentialStore } from './credentials.js';
 import { createDefaultModelRegistry, StaticModelRegistry } from './models.js';
 import { ZAI_WEB_PROVIDER_ID, createDefaultProviders, isChatOrImageModelId } from './providers.js';
 import { QWEN_WEB_PROVIDER_ID } from './qwen-web-provider.js';
+import { QWENCLOUD_PROVIDER_ID } from './qwencloud-provider.js';
+import { QWENCLOUD_WEB_PROVIDER_ID } from './qwencloud-web-provider.js';
 import { CHATGPT_WEB_PROVIDER_ID } from './chatgpt-web-provider.js';
 import type {
   AggregatorOptions,
@@ -43,6 +45,8 @@ export class Aggregator {
   private readonly dynamicModelProviders: ProviderId[];
   private readonly dynamicModelsNow: () => number;
   private dynamicModels: ModelDefinition[] = [];
+  /** Last good listing per dynamic provider; a flake keeps the previous entry set. */
+  private readonly dynamicModelSnapshots = new Map<ProviderId, ModelDefinition[]>();
   private dynamicModelsFetchedAt = 0;
   private dynamicModelsRefresh?: Promise<void>;
 
@@ -57,7 +61,9 @@ export class Aggregator {
           enableZaiSubscriptionProvider: options.enableZaiSubscriptionProvider,
           enableZaiWebProvider: options.enableZaiWebProvider,
           enableQwenWebProvider: options.enableQwenWebProvider,
-          enableChatgptWebProvider: options.enableChatgptWebProvider
+          enableChatgptWebProvider: options.enableChatgptWebProvider,
+          enableQwencloudProvider: options.enableQwencloudProvider,
+          enableQwencloudWebProvider: options.enableQwencloudWebProvider
         }));
     this.gatewayAuthenticator =
       options.gatewayAuthenticator ?? new LocalApiKeyAuthenticator(options.gatewayApiKeys);
@@ -77,7 +83,14 @@ export class Aggregator {
         chatgptWebFetch: options.chatgptWebFetch,
         chatgptWebBrowserTransport: options.chatgptWebBrowserTransport,
         chatgptWebUserAgent: options.chatgptWebUserAgent,
-        chatgptWebDeviceId: options.chatgptWebDeviceId
+        chatgptWebDeviceId: options.chatgptWebDeviceId,
+        enableQwencloudProvider: options.enableQwencloudProvider,
+        qwencloudOpenaiBaseUrl: options.qwencloudOpenaiBaseUrl,
+        qwencloudAnthropicBaseUrl: options.qwencloudAnthropicBaseUrl,
+        enableQwencloudWebProvider: options.enableQwencloudWebProvider,
+        qwencloudWebBaseUrl: options.qwencloudWebBaseUrl,
+        qwencloudWebFetch: options.qwencloudWebFetch,
+        qwencloudWebBaxiaTokenSource: options.qwencloudWebBaxiaTokenSource
       }),
       ...options.providers
     };
@@ -87,7 +100,8 @@ export class Aggregator {
       'anthropic',
       ZAI_WEB_PROVIDER_ID,
       QWEN_WEB_PROVIDER_ID,
-      CHATGPT_WEB_PROVIDER_ID
+      CHATGPT_WEB_PROVIDER_ID,
+      QWENCLOUD_PROVIDER_ID
     ];
     this.dynamicModelsNow = options.now ?? Date.now;
 
@@ -128,8 +142,6 @@ export class Aggregator {
     }
 
     this.dynamicModelsRefresh = (async () => {
-      const entries: ModelDefinition[] = [];
-
       for (const providerId of this.dynamicModelProviders) {
         const provider = this.providers[providerId];
 
@@ -147,20 +159,31 @@ export class Aggregator {
           if (providerId === 'openai') {
             providerModels = providerModels.filter(isChatOrImageModelId);
           }
+          // QwenCloud's /models mixes in image/audio/realtime playgrounds
+          // this provider cannot serve over chat completions.
+          if (providerId === QWENCLOUD_PROVIDER_ID) {
+            providerModels = providerModels.filter(
+              (id) => !/image|audio|tts|realtime|embedding|video/i.test(id)
+            );
+          }
 
-          for (const providerModel of providerModels) {
-            entries.push({
+          this.dynamicModelSnapshots.set(
+            providerId,
+            providerModels.map((providerModel) => ({
               id: `${providerId}/${providerModel}`,
               provider: providerId,
               providerModel
-            });
-          }
+            }))
+          );
         } catch {
-          // Dynamic catalog is best-effort; keep serving the static registry.
+          // Dynamic catalog is best-effort: a transient listing failure keeps
+          // this provider's last good snapshot instead of wiping its models.
         }
       }
 
-      this.dynamicModels = entries;
+      this.dynamicModels = this.dynamicModelProviders.flatMap(
+        (providerId) => this.dynamicModelSnapshots.get(providerId) ?? []
+      );
       this.dynamicModelsFetchedAt = this.dynamicModelsNow();
     })().finally(() => {
       this.dynamicModelsRefresh = undefined;

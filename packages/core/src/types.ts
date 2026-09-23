@@ -264,6 +264,14 @@ export interface AggregatorOptions {
   chatgptWebBrowserTransport?: boolean;
   chatgptWebUserAgent?: string;
   chatgptWebDeviceId?: string;
+  enableQwencloudProvider?: boolean;
+  qwencloudOpenaiBaseUrl?: string;
+  qwencloudAnthropicBaseUrl?: string;
+  enableQwencloudWebProvider?: boolean;
+  qwencloudWebBaseUrl?: string;
+  /** fetch replacement that runs inside a resident browser page (browser transport). */
+  qwencloudWebFetch?: typeof fetch;
+  qwencloudWebBaxiaTokenSource?: QwenBaxiaTokenSource;
   dynamicModelProviders?: ProviderId[];
   now?: () => number;
 }

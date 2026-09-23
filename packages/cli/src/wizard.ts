@@ -21,6 +21,8 @@ import {
   setupCodex,
   setupOpenAiKey,
   setupQwenWeb,
+  setupQwencloudApiKey,
+  setupQwencloudWeb,
   setupZaiApiKey,
   setupZaiWeb
 } from './flows.js';
@@ -63,6 +65,8 @@ const FLOW_ORDER: Array<{ target: Exclude<SetupTarget, 'all'>; title: string; ru
   { target: 'zai', title: 'Z.AI GLM Coding Plan API key', run: setupZaiApiKey },
   { target: 'zai-web', title: 'Z.AI web-chat sidecar', run: setupZaiWeb },
   { target: 'qwen-web', title: 'Qwen web chat (native bridge)', run: setupQwenWeb },
+  { target: 'qwencloud', title: 'QwenCloud API key (pay-as-you-go or Token Plan)', run: setupQwencloudApiKey },
+  { target: 'qwencloud-web', title: 'QwenCloud web chat (native bridge)', run: setupQwencloudWeb },
   { target: 'openai', title: 'OpenAI API key', run: setupOpenAiKey },
   { target: 'codex', title: 'Codex CLI', run: setupCodex }
 ];
@@ -75,6 +79,8 @@ const TARGET_TO_PROVIDER: Record<Exclude<SetupTarget, 'all'>, string> = {
   zai: 'zai-subscription',
   'zai-web': 'zai-web',
   'qwen-web': 'qwen-web',
+  qwencloud: 'qwencloud',
+  'qwencloud-web': 'qwencloud-web',
   openai: 'openai',
   codex: 'codex'
 };

@@ -9,7 +9,9 @@ const ALL_FLAGS_ON = {
   enableZaiSubscriptionProvider: true,
   enableZaiWebProvider: true,
   enableQwenWebProvider: true,
-  enableChatgptWebProvider: true
+  enableChatgptWebProvider: true,
+  enableQwencloudProvider: true,
+  enableQwencloudWebProvider: true
 };
 
 describe('provider catalog', () => {
@@ -47,6 +49,14 @@ describe('provider catalog', () => {
       preferred: 'api-key',
       envVars: ['CHATGPT_WEB_SESSION']
     });
+    expect(getProviderDescriptor('qwencloud')?.auth).toMatchObject({
+      preferred: 'api-key',
+      envVars: ['QWENCLOUD_API_KEY']
+    });
+    expect(getProviderDescriptor('qwencloud-web')?.auth).toMatchObject({
+      preferred: 'api-key',
+      envVars: ['QWENCLOUD_WEB_SESSION']
+    });
   });
 
   it('returns undefined for unknown providers', () => {
@@ -73,6 +83,14 @@ describe('provider catalog', () => {
     const chatgptWeb = getProviderDescriptor('chatgpt-web')!;
     expect(isProviderEnabled(chatgptWeb)).toBe(false);
     expect(isProviderEnabled(chatgptWeb, { enableChatgptWebProvider: true })).toBe(true);
+
+    const qwencloud = getProviderDescriptor('qwencloud')!;
+    expect(isProviderEnabled(qwencloud)).toBe(false);
+    expect(isProviderEnabled(qwencloud, { enableQwencloudProvider: true })).toBe(true);
+
+    const qwencloudWeb = getProviderDescriptor('qwencloud-web')!;
+    expect(isProviderEnabled(qwencloudWeb)).toBe(false);
+    expect(isProviderEnabled(qwencloudWeb, { enableQwencloudWebProvider: true })).toBe(true);
 
     const chatgpt = getProviderDescriptor('openai-subscription')!;
     expect(isProviderEnabled(chatgpt)).toBe(false);

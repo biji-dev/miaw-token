@@ -297,6 +297,9 @@ const PAGE_FETCH_SCRIPT = `async ({ url, method, headers, body, streamId, bindin
           if (payload && payload.type === 'conversation-turn-stream' &&
               payload.payload && payload.payload.type === 'stream-item') {
             wsItems++;
+            if (wsItems <= 3) {
+              console.log('chatgpt-web: celsius item sample: ' + String(payload.payload.encoded_item).slice(0, 160));
+            }
             emit(streamId, { type: 'chunk', text: payload.payload.encoded_item });
           }
         }

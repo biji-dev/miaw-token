@@ -48,6 +48,23 @@ async function readChatgptTokenFile(envFilePath?: string): Promise<{ session: st
   }
 }
 
+/** Reads QWENCLOUD_WEB_SESSION from the .qwencloud-web-token.env sitting next to .env, if any. */
+async function readQwencloudTokenFile(envFilePath?: string): Promise<{ session: string } | undefined> {
+  if (!envFilePath) {
+    return undefined;
+  }
+
+  try {
+    const { readFile } = await import('node:fs/promises');
+    const { dirname, join } = await import('node:path');
+    const contents = await readFile(join(dirname(envFilePath), '.qwencloud-web-token.env'), 'utf8');
+    const session = /^QWENCLOUD_WEB_SESSION=(.+)$/m.exec(contents)?.[1]?.trim();
+    return session ? { session } : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 function maskChatgptHint(session: string | undefined): string | undefined {
   if (!session) {
     return undefined;
@@ -71,6 +88,27 @@ function maskChatgptHint(session: string | undefined): string | undefined {
 
 function maskQwenHint(token: string | undefined): string | undefined {
   return token ? maskCredentialValue(token) : undefined;
+}
+
+function maskQwencloudHint(session: string | undefined): string | undefined {
+  if (!session) {
+    return undefined;
+  }
+  try {
+    const parsed = JSON.parse(session) as { email?: string; userAgent?: string };
+    const bits = [
+      parsed.email,
+      /Chrome\/(\d+)/.exec(parsed.userAgent ?? '')?.[1]
+        ? `Chrome ${/Chrome\/(\d+)/.exec(parsed.userAgent!)?.[1]}`
+        : undefined
+    ].filter(Boolean);
+    if (bits.length > 0) {
+      return bits.join(', ');
+    }
+  } catch {
+    // Bare cookie values fall through to the generic mask.
+  }
+  return maskCredentialValue(session);
 }
 
 export interface ProviderStatus {
@@ -153,6 +191,7 @@ export async function collectStatus(options: StatusOptions = {}): Promise<Status
   const qwenTokenFile = await readQwenTokenFile(options.envFilePath);
   // So does the chatgpt-web session file.
   const chatgptTokenFile = await readChatgptTokenFile(options.envFilePath);
+  const qwencloudTokenFile = await readQwencloudTokenFile(options.envFilePath);
   // Optional providers default to enabled (opt out with "false"), matching
   // the gateway's readServerOptionsFromEnv.
   const codexEnabled = env.ENABLE_CODEX_PROVIDER !== 'false';
@@ -223,6 +262,14 @@ export async function collectStatus(options: StatusOptions = {}): Promise<Status
       hint: maskQwenHint(env.QWEN_WEB_TOKEN ?? qwenTokenFile?.token)
     },
     {
+      id: 'qwencloud',
+      displayName: 'QwenCloud API (pay-as-you-go / Token Plan)',
+      configured: Boolean(env.QWENCLOUD_API_KEY),
+      enabled: env.ENABLE_QWENCLOUD_PROVIDER !== 'false',
+      source: env.QWENCLOUD_API_KEY ? 'env QWENCLOUD_API_KEY' : undefined,
+      hint: env.QWENCLOUD_API_KEY ? maskCredentialValue(env.QWENCLOUD_API_KEY) : undefined
+    },
+    {
       id: 'chatgpt-web',
       displayName: 'ChatGPT Web (native bridge)',
       configured: Boolean(env.CHATGPT_WEB_SESSION || chatgptTokenFile?.session),
@@ -233,6 +280,18 @@ export async function collectStatus(options: StatusOptions = {}): Promise<Status
           ? '.chatgpt-web-token.env'
           : undefined,
       hint: maskChatgptHint(env.CHATGPT_WEB_SESSION ?? chatgptTokenFile?.session)
+    },
+    {
+      id: 'qwencloud-web',
+      displayName: 'QwenCloud Web (native bridge)',
+      configured: Boolean(env.QWENCLOUD_WEB_SESSION || qwencloudTokenFile?.session),
+      enabled: env.ENABLE_QWENCLOUD_WEB_PROVIDER !== 'false',
+      source: env.QWENCLOUD_WEB_SESSION
+        ? 'env QWENCLOUD_WEB_SESSION'
+        : qwencloudTokenFile?.session
+          ? '.qwencloud-web-token.env'
+          : undefined,
+      hint: maskQwencloudHint(env.QWENCLOUD_WEB_SESSION ?? qwencloudTokenFile?.session)
     }
   ];
 

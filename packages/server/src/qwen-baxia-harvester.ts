@@ -66,7 +66,7 @@ export function createQwenBaxiaHarvester(options: QwenBaxiaHarvesterOptions = {}
         })
           .then((tokens) => {
             cached = { tokens, at: now() };
-            log(`qwen-web: harvested fresh Baxia clearance (bx-ua ${tokens.bxUa.length} chars)`);
+            log(`harvested fresh Baxia clearance for ${siteUrl} (bx-ua ${tokens.bxUa.length} chars)`);
             return tokens;
           })
           .finally(() => {
@@ -133,10 +133,10 @@ async function harvestBaxiaTokens(options: HarvestOptions): Promise<QwenBaxiaTok
         ws.onerror = () => reject(new Error('DevTools WebSocket connection failed'));
       });
 
-      const send = createCdpSender(ws);
-      await send('Page.enable');
-      await send('Page.navigate', { url: options.siteUrl });
-      return await pollForTokens(send, options.timeoutMs);
+          const send = createCdpSender(ws);
+          await send('Page.enable');
+          await send('Page.navigate', { url: options.siteUrl });
+          return await pollForTokens(send, options.siteUrl, options.timeoutMs);
     } finally {
       ws.close();
     }
@@ -206,7 +206,9 @@ function createCdpSender(ws: WebSocket): (method: string, params?: unknown) => P
 
 // getFYModule is a plain object on the current SDK build (not a function, as
 // older reverse-engineered projects assumed) exposing per-call tokens.
-const HARVEST_EXPRESSION = `(() => {
+// Exported for the login captures, which harvest clearance from a live,
+// logged-in page in addition to this throwaway-browser harvester.
+export const QWEN_BAXIA_HARVEST_EXPRESSION = `(() => {
   const fm = window.__baxia__ && window.__baxia__.getFYModule;
   if (!fm || typeof fm.getFYToken !== 'function') return { ready: false };
   let ua = ''; let uid = '';
@@ -217,6 +219,7 @@ const HARVEST_EXPRESSION = `(() => {
 
 async function pollForTokens(
   send: (method: string, params?: unknown) => Promise<unknown>,
+  siteUrl: string,
   timeoutMs: number
 ): Promise<QwenBaxiaTokens> {
   const deadline = Date.now() + timeoutMs;
@@ -225,7 +228,7 @@ async function pollForTokens(
     await new Promise((resolve) => setTimeout(resolve, 1000));
 
     const result = (await send('Runtime.evaluate', {
-      expression: HARVEST_EXPRESSION,
+      expression: QWEN_BAXIA_HARVEST_EXPRESSION,
       returnByValue: true
     })) as { result?: { value?: { ready?: boolean; ua?: string; uid?: string } } };
 
@@ -236,7 +239,7 @@ async function pollForTokens(
   }
 
   throw new Error(
-    `chat.qwen.ai's anti-bot SDK did not produce tokens within ${Math.round(timeoutMs / 1000)}s`
+    `The Baxia anti-bot SDK at ${siteUrl} did not produce tokens within ${Math.round(timeoutMs / 1000)}s`
   );
 }
 

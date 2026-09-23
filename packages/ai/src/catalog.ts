@@ -117,6 +117,24 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
     enableEnvVar: 'ENABLE_QWEN_WEB_PROVIDER'
   },
   {
+    id: 'qwencloud',
+    displayName: 'QwenCloud API',
+    description:
+      "Alibaba's international QwenCloud platform (qwencloud.com) through its official " +
+      'OpenAI-compatible API at maas.qwencloudapi.com — pay-as-you-go (sk-…) and Token Plan ' +
+      'subscription (sk-sp-…) keys are both supported and routed to their own base URL ' +
+      'automatically. Set QWENCLOUD_API_KEY to a key from home.qwencloud.com/api-keys. ' +
+      'See docs/QWENCLOUD-GUIDE.md.',
+    auth: {
+      methods: ['api-key'],
+      preferred: 'api-key',
+      envVars: ['QWENCLOUD_API_KEY']
+    },
+    capabilities: ['chat', 'stream', 'messages'],
+    defaultEnabled: false,
+    enableEnvVar: 'ENABLE_QWENCLOUD_PROVIDER'
+  },
+  {
     id: 'chatgpt-web',
     displayName: 'ChatGPT Web',
     description:
@@ -132,6 +150,23 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
     capabilities: ['chat', 'stream', 'messages'],
     defaultEnabled: false,
     enableEnvVar: 'ENABLE_CHATGPT_WEB_PROVIDER'
+  },
+  {
+    id: 'qwencloud-web',
+    displayName: 'QwenCloud Web',
+    description:
+      'QwenCloud models through the qwencloud.com /try-ai web session, natively bridged by ' +
+      'the gateway (no sidecar). Set QWENCLOUD_WEB_SESSION to the session JSON captured by ' +
+      'npm run auth:qwencloud-web; Baxia anti-bot clearance is harvested automatically. ' +
+      'See docs/QWENCLOUD-WEB-GUIDE.md.',
+    auth: {
+      methods: ['api-key'],
+      preferred: 'api-key',
+      envVars: ['QWENCLOUD_WEB_SESSION']
+    },
+    capabilities: ['chat', 'stream', 'messages'],
+    defaultEnabled: false,
+    enableEnvVar: 'ENABLE_QWENCLOUD_WEB_PROVIDER'
   }
 ];
 
@@ -149,6 +184,8 @@ export function isProviderEnabled(
     enableZaiWebProvider?: boolean;
     enableQwenWebProvider?: boolean;
     enableChatgptWebProvider?: boolean;
+    enableQwencloudProvider?: boolean;
+    enableQwencloudWebProvider?: boolean;
   } = {}
 ): boolean {
   if (descriptor.defaultEnabled) {
@@ -171,6 +208,10 @@ export function isProviderEnabled(
       return options.enableQwenWebProvider === true;
     case 'chatgpt-web':
       return options.enableChatgptWebProvider === true;
+    case 'qwencloud':
+      return options.enableQwencloudProvider === true;
+    case 'qwencloud-web':
+      return options.enableQwencloudWebProvider === true;
     default:
       return false;
   }

@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ChildProcess } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import { manageZaiWebSidecar } from './zai-web-sidecar.js';
@@ -104,5 +104,86 @@ describe('manageZaiWebSidecar', () => {
 
     managed.stop();
     expect(child.kill).toHaveBeenCalledWith('SIGTERM');
+  });
+
+  describe('crash recovery', () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    async function crashHarness() {
+      const logs: string[] = [];
+      const children: ChildProcess[] = [];
+      const managed = await manageZaiWebSidecar({
+        enabled: true,
+        baseUrl: 'http://127.0.0.1:3001/v1',
+        sidecarDir: '/fake/sidecar',
+        repoRoot: '/fake/root',
+        log: (message) => logs.push(message),
+        probe: async () => false,
+        exists: () => true,
+        readTokenFile: async () => 'ZAI_TOKEN=session-token\n',
+        spawnFn: (_command, _args, _options) => {
+          const child = fakeChild();
+          children.push(child);
+          return child;
+        }
+      });
+      return { logs, children, managed };
+    }
+
+    it('respawns the child after an unexpected exit', async () => {
+      vi.useFakeTimers();
+      const { logs, children, managed } = await crashHarness();
+
+      children[0].emit('exit', 1);
+      vi.advanceTimersByTime(3_000);
+
+      expect(children).toHaveLength(2);
+      expect(logs.some((line) => line.includes('restarting the embedded sidecar'))).toBe(true);
+      expect(managed.child).toBe(children[1]);
+    });
+
+    it('does not respawn after stop()', async () => {
+      vi.useFakeTimers();
+      const { children, managed } = await crashHarness();
+
+      managed.stop();
+      children[0].emit('exit', 1);
+      vi.advanceTimersByTime(3_000);
+
+      expect(children).toHaveLength(1);
+    });
+
+    it('gives up after repeated quick crashes', async () => {
+      vi.useFakeTimers();
+      const { logs, children } = await crashHarness();
+
+      // Three quick crashes: the first two respawn, the third gives up.
+      children[0].emit('exit', 1);
+      vi.advanceTimersByTime(3_000);
+      children[1].emit('exit', 1);
+      vi.advanceTimersByTime(3_000);
+      children[2].emit('exit', 1);
+      vi.advanceTimersByTime(3_000);
+
+      expect(children).toHaveLength(3);
+      expect(logs.some((line) => line.includes('supervision gave up'))).toBe(true);
+    });
+
+    it('resets the crash counter after a stable run', async () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(1_000_000);
+      const { children } = await crashHarness();
+
+      // Crash, respawn, then run "stably" past the uptime threshold.
+      children[0].emit('exit', 1);
+      vi.advanceTimersByTime(3_000);
+      vi.advanceTimersByTime(61_000);
+      children[1].emit('exit', 1);
+      vi.advanceTimersByTime(3_000);
+
+      expect(children).toHaveLength(3);
+    });
   });
 });
