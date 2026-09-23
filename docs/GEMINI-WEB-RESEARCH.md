@@ -4,6 +4,37 @@ Working notes for the `gemini-web` bridge. Not part of the published site.
 Verified against the live frontend during development; sources listed at the
 bottom. **Update this file when live verification changes any constant.**
 
+## Live-verified facts (2026-09-24, free-tier account)
+
+- Plain **Node fetch (undici) is NOT TLS-walled** by gemini.google.com —
+  the node transport works; the browser transport stays the default for
+  resilience only. (Playwright's `context.request` API context, however, IS
+  rejected connectionless — the login capture validates via the parked page,
+  never via `context.request`.)
+- **Cookie seeding into Chromium fails (DBSC)**: seeding the captured
+  `.google.com` jar into a fresh Chromium profile leaves the cookies intact
+  in the jar, but Google serves the SIGNED-OUT app variant (WIZ_global_data
+  carries cfb2h/FdrFJe but no SNlM0e; landing-page content in the shell).
+  Device Bound Session Credentials bind the browser session to the device.
+  Consequence: the resident agent never seeds — it rides the native login
+  profile; pasted sessions use the node transport.
+- Bootstrap scrape: the `/app` HTML matched `"SNlM0e"\s*[:,]\s*"…"` (accept
+  both separators; a colon-only regex failed live).
+- `otAQ7b` registry returned 3 entries on a free-tier account:
+
+  | name | display | modelId | modelNumber | capacity/field |
+  | --- | --- | --- | --- | --- |
+  | `flash-lite` | 3.5 Flash-Lite | `8c46e95b1a07cecc` | 6 | 4/12 |
+  | `flash` | 3.6 Flash | `56fdd199312815e2` | 1 | 4/12 |
+  | `pro` | 3.1 Pro | `e6fa609c3fa255c0` | 3 | 4/12 |
+
+- Named-model routing (header `x-goog-ext-525001261-jspb` + inner[79]) and
+  the `auto` no-header path both answer correctly; `pro` streamed one
+  thoughts chunk (candidate[37] parsing confirmed).
+- Temporary-chat flag inner[45]=1 caused no model restriction.
+- Multi-turn flatten ("capital of France" → Paris → "what river" → Seine)
+  preserved context correctly.
+
 ## The wire protocol (batchexecute family)
 
 Everything rides on Google's internal RPC-over-HTTP ("batchexecute")

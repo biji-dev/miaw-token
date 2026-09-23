@@ -2,37 +2,36 @@ import { execSync } from 'node:child_process';
 import { existsSync, mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { chromium, type Page } from 'playwright-core';
-import type { GeminiWebSession } from '@miaw-token/core';
 import { findChromiumExecutable } from './qwen-baxia-harvester.js';
 
 /**
  * The gemini-web provider's resident browser. Google can fingerprint-wall
  * non-Chrome clients against gemini.google.com and keeps rotating its
- * internal endpoints, so the gateway keeps a Playwright-driven Chrome on a
- * persistent profile (gitignored `.gemini-web-profile`) parked on
- * gemini.google.com/app, and the provider's requests execute inside that
- * page: real TLS, real cookies, self-renewing PSIDTS rotation. The exposed
- * fetch is a drop-in `typeof fetch` whose Response bodies stream, so the
- * provider's chunk parsing is unchanged.
+ * internal endpoints, so the gateway can keep a Playwright-driven Chrome on
+ * the persistent login profile (gitignored `.gemini-web-profile`, created by
+ * the login capture) parked on gemini.google.com/app, with the provider's
+ * requests executing inside that page: real TLS, real cookies, PSIDTS
+ * rotation handled by the page itself. The exposed fetch is a drop-in
+ * `typeof fetch` whose Response bodies stream, so the provider's chunk
+ * parsing is unchanged.
  *
- * The browser launches lazily on the first request, is seeded from the
- * GEMINI_WEB_SESSION blob (login capture output) when its profile has no
- * login yet, and dies with the gateway.
+ * The browser launches lazily on the first request and dies with the
+ * gateway. It relies on the profile's NATIVE login — Google's Device Bound
+ * Session Credentials reject sessions seeded from captured cookies (the
+ * page serves its signed-out variant, no SNlM0e), so cookie seeding is
+ * deliberately absent; pasted-session setups use the node transport.
  */
 
 const CHUNK_BINDING = '__miawGeminiChunk';
-const START_TIMEOUT_MS = 60_000;
 
 export interface GeminiWebAgentOptions {
-  /** Persistent profile directory; defaults to the repo-root .gemini-web-profile. */
+  /** Login profile directory; defaults to the repo-root .gemini-web-profile. */
   profileDir?: string;
   /** Defaults to headful (bot-check-safe); set true for servers. */
   headless?: boolean;
   executablePath?: string;
   /** Defaults to https://gemini.google.com. */
   siteUrl?: string;
-  /** Session blob used to seed the profile's cookie jar (capture output). */
-  session?: GeminiWebSession;
   log?: (message: string) => void;
   env?: NodeJS.ProcessEnv;
 }
@@ -138,13 +137,6 @@ export function createGeminiWebAgent(options: GeminiWebAgentOptions = {}) {
     await page.exposeFunction(CHUNK_BINDING, (streamId: string, event: Record<string, unknown>) =>
       handleChunk(String(streamId), event)
     );
-
-    if (options.session?.cookie || options.session?.psid || options.session?.cookies) {
-      // The recorded jar is the source of truth. Clear first: an older run
-      // may have left a stale PSIDTS behind that shadows the seeded set.
-      await context.clearCookies().catch(() => undefined);
-      await seedCookies(context, options.session);
-    }
 
     log(`gemini-web: resident browser ready — parked on ${siteUrl}/app (profile ${profileDir})`);
     await page
@@ -406,54 +398,6 @@ function releasePending(streamId: string, message: string) {
   }
   if (!entry?.started) {
     entry?.startResolve?.({ status: 502, headers: [] });
-  }
-}
-
-/**
- * Seeds the profile's cookie jar from the captured session. Google's Gemini
- * cookies are domain-wide (.google.com) and __Secure- prefixed ones must be
- * marked secure, or Playwright rejects them.
- */
-async function seedCookies(
-  context: Awaited<ReturnType<typeof chromium.launchPersistentContext>>,
-  session: GeminiWebSession
-) {
-  const jar: Record<string, string> = {};
-
-  if (session.cookies && Object.keys(session.cookies).length > 0) {
-    Object.assign(jar, session.cookies);
-  } else if (session.cookie) {
-    for (const part of session.cookie.split(';')) {
-      const eq = part.indexOf('=');
-      if (eq > 0) {
-        jar[part.slice(0, eq).trim()] = part.slice(eq + 1).trim();
-      }
-    }
-  }
-  if (session.psid) {
-    jar['__Secure-1PSID'] = session.psid;
-  }
-  if (session.psidts) {
-    jar['__Secure-1PSIDTS'] = session.psidts;
-  }
-
-  // __Host- cookies are host-only (accounts.google.com bot markers); they
-  // never travel to gemini.google.com, so they are skipped rather than
-  // re-scoped.
-  const cookies = Object.entries(jar)
-    .filter(([name]) => !name.startsWith('__Host-'))
-    .map(([name, value]) => ({
-      name,
-      value,
-      domain: '.google.com',
-      path: '/',
-      secure: true
-    }));
-
-  try {
-    await context.addCookies(cookies);
-  } catch {
-    // Seeding is best-effort; a logged-in profile works without it.
   }
 }
 

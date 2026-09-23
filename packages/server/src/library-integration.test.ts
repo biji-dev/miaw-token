@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync } from 'node:fs';
+import { existsSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { MiawAI } from '@miaw-token/ai';
-import { parseChatgptWebSession, parseGeminiWebSession } from '@miaw-token/core';
+import { parseChatgptWebSession } from '@miaw-token/core';
 import { createChatgptWebAgent } from './chatgpt-web-agent.js';
 import { createGeminiWebAgent } from './gemini-web-agent.js';
 import { createQwenBaxiaHarvester } from './qwen-baxia-harvester.js';
@@ -169,7 +169,10 @@ const IDENTITY_CASES: IdentityCase[] = [
   { id: 'chatgpt-web/gpt-5-6', provider: 'chatgpt-web', providerModel: 'gpt-5-6', family: /gpt|chatgpt|openai/i, maxTokens: 0, selfReportUnreliable: true },
   // The auto router picks within the account's Gemini registry, so any Gemini
   // member family passes; `auto` sends no model-routing header.
-  { id: 'gemini-web/auto', provider: 'gemini-web', providerModel: 'auto', family: /gemini|google/i, maxTokens: 0 }
+  { id: 'gemini-web/auto', provider: 'gemini-web', providerModel: 'auto', family: /gemini|google/i, maxTokens: 0 },
+  // Named routing goes through the otAQ7b registry header; verified live
+  // 2026-09-24 (free tier: flash-lite/flash/pro).
+  { id: 'gemini-web/pro', provider: 'gemini-web', providerModel: 'pro', family: /gemini|google/i, maxTokens: 0 }
 ];
 
 async function prepare(): Promise<{
@@ -198,17 +201,19 @@ async function prepare(): Promise<{
       })
     : undefined;
 
-  // gemini-web also runs the browser transport (real-Chrome TLS + the page's
-  // own PSIDTS rotation), on its own throwaway seeded profile.
+  // gemini-web also runs the browser transport — on the REAL login profile,
+  // never a throwaway seeded one: Google's Device Bound Session Credentials
+  // reject cookies seeded into a fresh Chromium, so only a profile that
+  // logged in natively serves the signed-in app. The gateway must be stopped
+  // while this runs (Chrome locks the user-data-dir).
   const geminiSessionValue = process.env.GEMINI_WEB_SESSION;
-  const geminiSession = geminiSessionValue ? parseGeminiWebSession(geminiSessionValue) : undefined;
-  const geminiAgent = geminiSession
-    ? createGeminiWebAgent({
-        session: geminiSession,
-        profileDir: mkdtempSync(join(tmpdir(), 'miaw-integration-gemini-')),
-        log: () => {}
-      })
-    : undefined;
+  const geminiProfileDir =
+    process.env.GEMINI_WEB_PROFILE_DIR ??
+    fileURLToPath(new URL('../../../.gemini-web-profile', import.meta.url));
+  const geminiAgent =
+    geminiSessionValue && existsSync(geminiProfileDir)
+      ? createGeminiWebAgent({ profileDir: geminiProfileDir, log: () => {} })
+      : undefined;
 
   const ai = new MiawAI({
     enableCodexProvider: true,
@@ -233,7 +238,6 @@ async function prepare(): Promise<{
     enableGeminiWebProvider: true,
     geminiWebFetch: geminiAgent?.fetch,
     geminiWebBrowserTransport: Boolean(geminiAgent),
-    geminiWebUserAgent: geminiSession?.userAgent,
     // Read-only credential resolution: env + OS file sources via the fallback
     // store, memory-only runtime store (never opens the encrypted DB).
     runtimeCredentials: { env: {} },

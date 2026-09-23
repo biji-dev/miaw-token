@@ -657,11 +657,10 @@ export function buildModelHeader(options: {
  * Scrapes the bootstrap tokens out of a WIZ_global_data-bearing page. The
  * data appears either as an object literal (`{"SNlM0e":"…"}`) or in the
  * batchexecute-serialized array form (`["SNlM0e","…"]`); both are accepted.
- */
-export function parseGeminiBootstrapPage(html: string): GeminiWebBootstrap {
-  const at = /"SNlM0e"\s*[:]\s*"([^"]+)"/.exec(html)?.[1];
-  const bl = /"cfb2h"\s*[:]\s*"([^"]+)"/.exec(html)?.[1] ?? '';
-  const fsid = /"FdrFJe"\s*[:]\s*"([^"]+)"/.exec(html)?.[1] ?? '';
+ */export function parseGeminiBootstrapPage(html: string): GeminiWebBootstrap {
+  const at = /"SNlM0e"\s*[:,]\s*"([^"]+)"/.exec(html)?.[1];
+  const bl = /"cfb2h"\s*[:,]\s*"([^"]+)"/.exec(html)?.[1] ?? '';
+  const fsid = /"FdrFJe"\s*[:,]\s*"([^"]+)"/.exec(html)?.[1] ?? '';
 
   if (!at) {
     // A signed-out /app page answers without the access token.

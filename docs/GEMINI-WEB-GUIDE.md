@@ -53,8 +53,10 @@ capture again on the fresh profile.
 
 - `gemini-web/auto` — the account's default model (no model-routing header).
 - `gemini-web/<name>` — any model from **your account's** Gemini model
-  registry, discovered dynamically (e.g. `gemini-web/gemini-3-pro`). The
-  registry answer also feeds the model-routing header
+  registry, discovered dynamically. Verified live on a free-tier account:
+  `gemini-web/pro` (Gemini 3.1 Pro), `gemini-web/flash` (3.6 Flash),
+  `gemini-web/flash-lite` (3.5 Flash-Lite) — subscription tiers add more.
+  The registry answer also feeds the model-routing header
   (`x-goog-ext-525001261-jspb`) and the numeric model selector; a name that
   is not in the registry is an honest error, never a silent fallback to the
   default model — Gemini web silently downgrades models after quota
@@ -66,17 +68,29 @@ region; `GET /v1/models` shows exactly what your account can select.
 ## Transport
 
 Like chatgpt-web, the provider speaks plain HTTP through an injectable
-`fetch`, and the gateway mounts a **resident Chrome** by default (parked on
-`gemini.google.com/app`, seeded from the captured session): real-Chrome TLS,
-real cookies, and `__Secure-1PSIDTS` rotation handled by the browser itself.
+`fetch`, and two transports exist:
+
+- **Resident Chrome (default when the login profile exists)** — a
+  Playwright-driven Chrome parked on `gemini.google.com/app`, riding the
+  **native login** from `.gemini-web-profile`: real TLS, real cookies, and
+  `__Secure-1PSIDTS` rotation handled by the page itself.
+- **Plain Node fetch (pasted sessions, or `GEMINI_WEB_TRANSPORT=node`)** —
+  the provider carries the captured cookie header itself and rotates PSIDTS
+  via `accounts.google.com/RotateCookies`. Google's edge accepts plain-Node
+  TLS (verified live), so this works fine for session-only setups.
+
+The browser **cannot** be seeded from captured cookies: Google's Device
+Bound Session Credentials reject sessions copied into a different Chromium
+profile — the page serves its signed-out variant (no SNlM0e). Only a
+profile that logged in natively serves the signed-in app.
 
 | Variable | Meaning |
 | --- | --- |
 | `GEMINI_WEB_SESSION` | session JSON (or raw `Cookie:` header) — the token file fills this |
 | `GEMINI_WEB_BASE_URL` | override `https://gemini.google.com` |
-| `GEMINI_WEB_TRANSPORT=node` | plain Node fetch (the provider rotates PSIDTS itself via `accounts.google.com/RotateCookies`) |
+| `GEMINI_WEB_TRANSPORT=node` | plain Node fetch instead of the resident browser |
 | `GEMINI_WEB_HEADLESS=true` | hide the resident browser window |
-| `GEMINI_WEB_PROFILE_DIR` | profile directory (default `.gemini-web-profile`) |
+| `GEMINI_WEB_PROFILE_DIR` | login profile directory (default `.gemini-web-profile`) |
 | `GEMINI_BROWSER_PATH` | Chrome/Chromium binary (falls back to `CHATGPT_BROWSER_PATH` → `QWEN_BROWSER_PATH` → system Chrome → Playwright cache) |
 
 ## Caveats
@@ -93,9 +107,12 @@ real cookies, and `__Secure-1PSIDTS` rotation handled by the browser itself.
   as a blocked error.
 - **Protocol churn.** Google rotates its internal endpoints (the frontend
   itself no longer calls `StreamGenerate` — see
-  `docs/GEMINI-WEB-RESEARCH.md`). The browser transport hedges this: the
-  in-page fetch works as long as the web app does, and the protocol constants
-  live in one place for quick patching.
+  `docs/GEMINI-WEB-RESEARCH.md`). The protocol constants live in one place
+  for quick patching; verified live 2026-09-24.
+- **Device-bound sessions.** Google binds browser sessions to the device
+  (DBSC): captured cookies work over plain HTTP but not when seeded into
+  another Chromium profile. Keep the `.gemini-web-profile` that captured the
+  login; pasted sessions run on the node transport.
 
 ## Troubleshooting
 

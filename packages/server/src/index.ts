@@ -5,10 +5,8 @@ import {
   AggregatorError,
   InvalidRequestError,
   parseChatgptWebSession,
-  parseGeminiWebSession,
   type AnthropicMessageRequest,
   type ChatgptWebSession,
-  type GeminiWebSession,
   type OpenAIChatCompletionRequest,
   type OpenAIImageEditRequest,
   type OpenAIImageGenerationRequest,
@@ -695,50 +693,33 @@ function parseSessionBlob(env: NodeJS.ProcessEnv): ChatgptWebSession | undefined
 }
 
 /**
- * Google can fingerprint-wall non-Chrome clients and keeps rotating its
- * internal endpoints, so the provider's default transport is a resident
- * browser. The agent only mounts when gemini-web is actually configured (a
- * session blob from the capture, or a logged-in profile) — otherwise
- * unconfigured setups and tests keep the plain-Node transport and never
- * launch a browser.
+ * The provider's default transport is a resident browser on the persistent
+ * login profile created by the capture — Google's Device Bound Session
+ * Credentials make cookie seeding useless, so the browser only makes sense
+ * on a profile that logged in natively. Session-only setups (pasted blobs)
+ * stay on the plain-Node transport, which Google's edge accepts.
  */
 function readGeminiWebTransport(env: NodeJS.ProcessEnv) {
   if (env.GEMINI_WEB_TRANSPORT === 'node') {
     return {};
   }
 
-  const session = parseGeminiSessionBlob(env);
   const profileDir =
     env.GEMINI_WEB_PROFILE_DIR ??
     fileURLToPath(new URL('../../../.gemini-web-profile', import.meta.url));
 
-  if (!session && !existsSync(profileDir)) {
+  if (!existsSync(profileDir)) {
     return {};
   }
 
   const agent = createGeminiWebAgent({
-    session,
     log: (message) => console.log(`[gemini-web] ${message}`)
   });
 
   return {
     geminiWebFetch: agent.fetch,
-    geminiWebBrowserTransport: true,
-    geminiWebUserAgent: session?.userAgent
+    geminiWebBrowserTransport: true
   };
-}
-
-function parseGeminiSessionBlob(env: NodeJS.ProcessEnv): GeminiWebSession | undefined {
-  const raw = env.GEMINI_WEB_SESSION?.trim();
-  if (!raw) {
-    return undefined;
-  }
-  try {
-    return parseGeminiWebSession(raw);
-  } catch {
-    // The native transport reports invalid blobs honestly at request time.
-    return undefined;
-  }
 }
 
 function extractGatewayToken(headers: {

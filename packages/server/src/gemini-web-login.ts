@@ -163,6 +163,9 @@ interface GeminiSessionCapture {
   email?: string;
 }
 
+/** The logged-in marker: the /app page serving the SNlM0e access token. */
+const SNL_M0E_RE = /"SNlM0e"\s*[:,]\s*"([^"]+)"/;
+
 async function pollForGeminiSession(
   context: BrowserContext,
   siteUrl: string,
@@ -172,6 +175,12 @@ async function pollForGeminiSession(
 ): Promise<GeminiSessionCapture> {
   const deadline = Date.now() + timeoutMs;
   let announced = false;
+  const announceOnce = (message: string) => {
+    if (!announced) {
+      announced = true;
+      log(`gemini-web: ${message}`);
+    }
+  };
 
   while (Date.now() < deadline) {
     if (context.isClosed()) {
@@ -183,24 +192,38 @@ async function pollForGeminiSession(
     const cookies = await safeCookies(context);
     const psid = cookies.find((cookie) => cookie.name === '__Secure-1PSID')?.value;
     if (!psid) {
-      if (!announced) {
-        announced = true;
-        log('gemini-web: still waiting for the sign-in to finish in the capture window...');
-      }
+      announceOnce('still waiting for the sign-in to finish in the capture window...');
       continue;
     }
 
     // Google sets the SID cookie family long before the login flow is done;
-    // the /app page serving SNlM0e is the authoritative logged-in signal.
-    const response = await context.request
-      .get(`${siteUrl}/app?hl=en`)
-      .catch(() => undefined);
-    const html = (await response?.text().catch(() => undefined)) ?? '';
-    if (!/"SNlM0e"\s*[:]\s*"([^"]+)"/.test(html)) {
-      if (!announced) {
-        announced = true;
-        log('gemini-web: Google session detected; waiting for the Gemini page to accept it...');
+    // the authoritative check is the Gemini app page serving SNlM0e. Read it
+    // from the parked page itself — the real browser session — and never
+    // interrupt an accounts.google.com sign-in still in progress in the tab.
+    // (Playwright's request context is no substitute: Google's edge rejects
+    // its TLS fingerprint, so the probe dies connectionless.)
+    let html = '';
+    const url = page.url();
+    try {
+      if (url.startsWith('https://accounts.google.com')) {
+        announceOnce('Google session detected; completing the sign-in flow...');
+        continue;
       }
+      html = await page.content();
+      if (!SNL_M0E_RE.test(html)) {
+        await page.goto(`${siteUrl}/app?hl=en`, {
+          waitUntil: 'domcontentloaded',
+          timeout: 45_000
+        });
+        html = await page.content();
+      }
+    } catch {
+      announceOnce('Google session detected; waiting for the Gemini page to accept it...');
+      continue;
+    }
+
+    if (!SNL_M0E_RE.test(html)) {
+      announceOnce('Google session detected; waiting for the Gemini page to accept it...');
       continue;
     }
 
