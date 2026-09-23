@@ -128,4 +128,4 @@ Expected: HTTP 200, the reply content (and `reasoning_content` deltas first when
 
 - [rsalmn/ExtremeRouter](https://github.com/rsalmn/ExtremeRouter) — the only prior reverse engineering of the /try-ai chat protocol (`open-sse/executors/qwencloud.js`); this provider follows its validated handshake and SSE reading.
 - qwencloud.com's own web client (bundle at `q.alcasset.com/code/qwen-cloud/try-ai/…`) — the zelda console RPC shapes originate there.
-- In-repo notes: [QWENCLOUD-WEB-RESEARCH.md](QWENCLOUD-WEB-RESEARCH.md).
+- In-repo notes: [QWENCLOUD-WEB-RESEARCH.md](https://github.com/mdedirudianto/miaw-token/blob/main/docs/QWENCLOUD-WEB-RESEARCH.md) (internal, not published on this site).
