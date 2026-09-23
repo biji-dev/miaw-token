@@ -264,6 +264,12 @@ export interface AggregatorOptions {
   chatgptWebBrowserTransport?: boolean;
   chatgptWebUserAgent?: string;
   chatgptWebDeviceId?: string;
+  enableGeminiWebProvider?: boolean;
+  geminiWebBaseUrl?: string;
+  /** fetch replacement that runs inside the resident browser page (browser transport). */
+  geminiWebFetch?: typeof fetch;
+  geminiWebBrowserTransport?: boolean;
+  geminiWebUserAgent?: string;
   enableQwencloudProvider?: boolean;
   qwencloudOpenaiBaseUrl?: string;
   qwencloudAnthropicBaseUrl?: string;

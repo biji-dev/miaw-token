@@ -31,6 +31,7 @@ export function createDefaultModelRegistry(
     enableZaiWebProvider?: boolean;
     enableQwenWebProvider?: boolean;
     enableChatgptWebProvider?: boolean;
+    enableGeminiWebProvider?: boolean;
     enableQwencloudProvider?: boolean;
     enableQwencloudWebProvider?: boolean;
   } = {}
@@ -246,6 +247,19 @@ export function createDefaultModelRegistry(
         displayName: 'GPT 5.6 via ChatGPT Web'
       }
     );
+  }
+
+  if (options.enableGeminiWebProvider) {
+    // `auto` routes to the account default without the model header; named
+    // models resolve through the account's dynamic model registry
+    // (rpcid otAQ7b). Curated named entries land here only after live
+    // verification, per repo policy.
+    models.push({
+      id: 'gemini-web/auto',
+      provider: 'gemini-web',
+      providerModel: 'auto',
+      displayName: 'Gemini Auto via Gemini Web'
+    });
   }
 
   if (options.enableQwencloudProvider) {

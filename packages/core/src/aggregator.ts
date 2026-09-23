@@ -7,6 +7,7 @@ import { QWEN_WEB_PROVIDER_ID } from './qwen-web-provider.js';
 import { QWENCLOUD_PROVIDER_ID } from './qwencloud-provider.js';
 import { QWENCLOUD_WEB_PROVIDER_ID } from './qwencloud-web-provider.js';
 import { CHATGPT_WEB_PROVIDER_ID } from './chatgpt-web-provider.js';
+import { GEMINI_WEB_PROVIDER_ID } from './gemini-web-provider.js';
 import type {
   AggregatorOptions,
   AnthropicMessageRequest,
@@ -62,6 +63,7 @@ export class Aggregator {
           enableZaiWebProvider: options.enableZaiWebProvider,
           enableQwenWebProvider: options.enableQwenWebProvider,
           enableChatgptWebProvider: options.enableChatgptWebProvider,
+          enableGeminiWebProvider: options.enableGeminiWebProvider,
           enableQwencloudProvider: options.enableQwencloudProvider,
           enableQwencloudWebProvider: options.enableQwencloudWebProvider
         }));
@@ -84,6 +86,11 @@ export class Aggregator {
         chatgptWebBrowserTransport: options.chatgptWebBrowserTransport,
         chatgptWebUserAgent: options.chatgptWebUserAgent,
         chatgptWebDeviceId: options.chatgptWebDeviceId,
+        enableGeminiWebProvider: options.enableGeminiWebProvider,
+        geminiWebBaseUrl: options.geminiWebBaseUrl,
+        geminiWebFetch: options.geminiWebFetch,
+        geminiWebBrowserTransport: options.geminiWebBrowserTransport,
+        geminiWebUserAgent: options.geminiWebUserAgent,
         enableQwencloudProvider: options.enableQwencloudProvider,
         qwencloudOpenaiBaseUrl: options.qwencloudOpenaiBaseUrl,
         qwencloudAnthropicBaseUrl: options.qwencloudAnthropicBaseUrl,
@@ -101,6 +108,7 @@ export class Aggregator {
       ZAI_WEB_PROVIDER_ID,
       QWEN_WEB_PROVIDER_ID,
       CHATGPT_WEB_PROVIDER_ID,
+      GEMINI_WEB_PROVIDER_ID,
       QWENCLOUD_PROVIDER_ID
     ];
     this.dynamicModelsNow = options.now ?? Date.now;

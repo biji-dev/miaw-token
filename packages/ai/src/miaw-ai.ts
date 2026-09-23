@@ -67,6 +67,7 @@ type EnableOptions = Pick<
   | 'enableZaiWebProvider'
   | 'enableQwenWebProvider'
   | 'enableChatgptWebProvider'
+  | 'enableGeminiWebProvider'
   | 'enableQwencloudProvider'
   | 'enableQwencloudWebProvider'
 >;
@@ -96,6 +97,7 @@ export class MiawAI {
       enableZaiWebProvider: options.enableZaiWebProvider,
       enableQwenWebProvider: options.enableQwenWebProvider,
       enableChatgptWebProvider: options.enableChatgptWebProvider,
+      enableGeminiWebProvider: options.enableGeminiWebProvider,
       enableQwencloudProvider: options.enableQwencloudProvider,
       enableQwencloudWebProvider: options.enableQwencloudWebProvider
     };

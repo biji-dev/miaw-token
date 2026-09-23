@@ -48,6 +48,23 @@ async function readChatgptTokenFile(envFilePath?: string): Promise<{ session: st
   }
 }
 
+/** Reads GEMINI_WEB_SESSION from the .gemini-web-token.env sitting next to .env, if any. */
+async function readGeminiTokenFile(envFilePath?: string): Promise<{ session: string } | undefined> {
+  if (!envFilePath) {
+    return undefined;
+  }
+
+  try {
+    const { readFile } = await import('node:fs/promises');
+    const { dirname, join } = await import('node:path');
+    const contents = await readFile(join(dirname(envFilePath), '.gemini-web-token.env'), 'utf8');
+    const session = /^GEMINI_WEB_SESSION=(.+)$/m.exec(contents)?.[1]?.trim();
+    return session ? { session } : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** Reads QWENCLOUD_WEB_SESSION from the .qwencloud-web-token.env sitting next to .env, if any. */
 async function readQwencloudTokenFile(envFilePath?: string): Promise<{ session: string } | undefined> {
   if (!envFilePath) {
@@ -191,6 +208,7 @@ export async function collectStatus(options: StatusOptions = {}): Promise<Status
   const qwenTokenFile = await readQwenTokenFile(options.envFilePath);
   // So does the chatgpt-web session file.
   const chatgptTokenFile = await readChatgptTokenFile(options.envFilePath);
+  const geminiTokenFile = await readGeminiTokenFile(options.envFilePath);
   const qwencloudTokenFile = await readQwencloudTokenFile(options.envFilePath);
   // Optional providers default to enabled (opt out with "false"), matching
   // the gateway's readServerOptionsFromEnv.
@@ -280,6 +298,18 @@ export async function collectStatus(options: StatusOptions = {}): Promise<Status
           ? '.chatgpt-web-token.env'
           : undefined,
       hint: maskChatgptHint(env.CHATGPT_WEB_SESSION ?? chatgptTokenFile?.session)
+    },
+    {
+      id: 'gemini-web',
+      displayName: 'Gemini Web (native bridge)',
+      configured: Boolean(env.GEMINI_WEB_SESSION || geminiTokenFile?.session),
+      enabled: env.ENABLE_GEMINI_WEB_PROVIDER !== 'false',
+      source: env.GEMINI_WEB_SESSION
+        ? 'env GEMINI_WEB_SESSION'
+        : geminiTokenFile?.session
+          ? '.gemini-web-token.env'
+          : undefined,
+      hint: maskChatgptHint(env.GEMINI_WEB_SESSION ?? geminiTokenFile?.session)
     },
     {
       id: 'qwencloud-web',
@@ -448,7 +478,7 @@ export function renderStatusReport(report: StatusReport): string {
   lines.push(`  ${report.zaiWeb.baseUrl} — ${sidecarState}`);
   lines.push('');
   lines.push('Next steps:');
-  lines.push('  Configure a provider: npm run setup claude|chatgpt|chatgpt-web|zai|zai-web|qwen-web');
+  lines.push('  Configure a provider: npm run setup claude|chatgpt|chatgpt-web|gemini-web|zai|zai-web|qwen-web');
   lines.push('  Start the gateway:    npm run dev');
 
   return lines.join('\n');

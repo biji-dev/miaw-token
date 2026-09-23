@@ -10,6 +10,7 @@ const badgeClasses: Record<string, string> = {
   'zai-web': 'border-fuchsia-500/40 bg-fuchsia-500/10 text-fuchsia-300',
   'qwen-web': 'border-indigo-500/40 bg-indigo-500/10 text-indigo-300',
   'chatgpt-web': 'border-cyan-500/40 bg-cyan-500/10 text-cyan-300',
+  'gemini-web': 'border-blue-500/40 bg-blue-500/10 text-blue-300',
   qwencloud: 'border-purple-500/40 bg-purple-500/10 text-purple-300',
   'qwencloud-web': 'border-rose-500/40 bg-rose-500/10 text-rose-300'
 };
@@ -36,6 +37,8 @@ export function providerDisplayName(provider: ProviderId | string): string {
       return 'Qwen Web';
     case 'chatgpt-web':
       return 'ChatGPT Web';
+    case 'gemini-web':
+      return 'Gemini Web';
     case 'qwencloud':
       return 'QwenCloud';
     case 'qwencloud-web':
@@ -62,6 +65,8 @@ export function providerEnableVar(provider: ProviderId | string): string {
       return 'ENABLE_QWEN_WEB_PROVIDER';
     case 'chatgpt-web':
       return 'ENABLE_CHATGPT_WEB_PROVIDER';
+    case 'gemini-web':
+      return 'ENABLE_GEMINI_WEB_PROVIDER';
     case 'qwencloud':
       return 'ENABLE_QWENCLOUD_PROVIDER';
     case 'qwencloud-web':
@@ -85,6 +90,7 @@ export function providerMethodLabel(provider: {
     provider.id === 'zai-web' ||
     provider.id === 'qwen-web' ||
     provider.id === 'chatgpt-web' ||
+    provider.id === 'gemini-web' ||
     provider.id === 'qwencloud-web'
   ) {
     return 'Web · session';
@@ -108,6 +114,7 @@ export function providerTransport(provider: ProviderId | string): 'api' | 'web' 
   return provider === 'zai-web' ||
     provider === 'qwen-web' ||
     provider === 'chatgpt-web' ||
+    provider === 'gemini-web' ||
     provider === 'qwencloud-web'
     ? 'web'
     : 'api';

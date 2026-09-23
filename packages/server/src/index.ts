@@ -5,8 +5,10 @@ import {
   AggregatorError,
   InvalidRequestError,
   parseChatgptWebSession,
+  parseGeminiWebSession,
   type AnthropicMessageRequest,
   type ChatgptWebSession,
+  type GeminiWebSession,
   type OpenAIChatCompletionRequest,
   type OpenAIImageEditRequest,
   type OpenAIImageGenerationRequest,
@@ -15,6 +17,7 @@ import {
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { createChatgptWebAgent } from './chatgpt-web-agent.js';
+import { createGeminiWebAgent } from './gemini-web-agent.js';
 import { getDecoratedSpec, registerApiReference, registerOpenApi } from './openapi.js';
 import { createQwenBaxiaHarvester } from './qwen-baxia-harvester.js';
 import { registerPlayground } from './playground.js';
@@ -628,6 +631,9 @@ export function readServerOptionsFromEnv(env: NodeJS.ProcessEnv = process.env): 
     enableChatgptWebProvider: env.ENABLE_CHATGPT_WEB_PROVIDER !== 'false',
     chatgptWebBaseUrl: env.CHATGPT_WEB_BASE_URL,
     ...readChatgptWebTransport(env),
+    enableGeminiWebProvider: env.ENABLE_GEMINI_WEB_PROVIDER !== 'false',
+    geminiWebBaseUrl: env.GEMINI_WEB_BASE_URL,
+    ...readGeminiWebTransport(env),
     enableQwencloudProvider: env.ENABLE_QWENCLOUD_PROVIDER !== 'false',
     qwencloudOpenaiBaseUrl: env.QWENCLOUD_BASE_URL,
     qwencloudAnthropicBaseUrl: env.QWENCLOUD_ANTHROPIC_BASE_URL,
@@ -682,6 +688,53 @@ function parseSessionBlob(env: NodeJS.ProcessEnv): ChatgptWebSession | undefined
   }
   try {
     return parseChatgptWebSession(raw);
+  } catch {
+    // The native transport reports invalid blobs honestly at request time.
+    return undefined;
+  }
+}
+
+/**
+ * Google can fingerprint-wall non-Chrome clients and keeps rotating its
+ * internal endpoints, so the provider's default transport is a resident
+ * browser. The agent only mounts when gemini-web is actually configured (a
+ * session blob from the capture, or a logged-in profile) — otherwise
+ * unconfigured setups and tests keep the plain-Node transport and never
+ * launch a browser.
+ */
+function readGeminiWebTransport(env: NodeJS.ProcessEnv) {
+  if (env.GEMINI_WEB_TRANSPORT === 'node') {
+    return {};
+  }
+
+  const session = parseGeminiSessionBlob(env);
+  const profileDir =
+    env.GEMINI_WEB_PROFILE_DIR ??
+    fileURLToPath(new URL('../../../.gemini-web-profile', import.meta.url));
+
+  if (!session && !existsSync(profileDir)) {
+    return {};
+  }
+
+  const agent = createGeminiWebAgent({
+    session,
+    log: (message) => console.log(`[gemini-web] ${message}`)
+  });
+
+  return {
+    geminiWebFetch: agent.fetch,
+    geminiWebBrowserTransport: true,
+    geminiWebUserAgent: session?.userAgent
+  };
+}
+
+function parseGeminiSessionBlob(env: NodeJS.ProcessEnv): GeminiWebSession | undefined {
+  const raw = env.GEMINI_WEB_SESSION?.trim();
+  if (!raw) {
+    return undefined;
+  }
+  try {
+    return parseGeminiWebSession(raw);
   } catch {
     // The native transport reports invalid blobs honestly at request time.
     return undefined;

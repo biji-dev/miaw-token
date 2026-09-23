@@ -565,6 +565,91 @@ async function pasteSession(deps: FlowDeps): Promise<void> {
   }
 }
 
+export async function setupGeminiWeb(deps: FlowDeps): Promise<void> {
+  const env = await readMergedEnv(deps);
+
+  deps.log('The gemini-web provider bridges gemini.google.com natively — no sidecar needed.');
+  deps.log('It captures a logged-in Google session: a Chrome window opens, you sign in with');
+  deps.log('your Google account by hand, and the session cookies are stored in');
+  deps.log('.gemini-web-token.env (mode 0600) next to your .env.');
+
+  if (env.GEMINI_WEB_SESSION) {
+    deps.log('A GEMINI_WEB_SESSION is already set in the environment.');
+    if (!(await deps.prompts.confirm('Capture a fresh session anyway?', { default: false }))) {
+      if (env.ENABLE_GEMINI_WEB_PROVIDER !== 'true') {
+        await updateEnvFile(deps.envFilePath, { ENABLE_GEMINI_WEB_PROVIDER: 'true' });
+        deps.log('Enabled ENABLE_GEMINI_WEB_PROVIDER=true in .env.');
+      }
+      return;
+    }
+  }
+
+  const action = await deps.prompts.select('How do you want to capture the Gemini web session?', [
+    {
+      value: 'browser',
+      label: 'Browser login capture (recommended)',
+      hint: 'runs npm run auth:gemini-web; sign in inside the opened window (persistent profile)'
+    },
+    {
+      value: 'paste',
+      label: 'Paste a session manually',
+      hint: 'GEMINI_WEB_SESSION JSON blob (or a raw Cookie header with __Secure-1PSID) into .gemini-web-token.env'
+    },
+    { value: 'skip', label: 'Skip gemini-web setup' }
+  ]);
+
+  if (action === 'skip') {
+    return;
+  }
+
+  if (action === 'browser') {
+    if (
+      await deps.prompts.confirm(
+        'Open a Chrome window and sign in to gemini.google.com now? (up to 10 minutes)',
+        { default: true }
+      )
+    ) {
+      const code = await deps.runCommand('npm', ['run', 'auth:gemini-web']);
+      if (code === 0) {
+        deps.log('Session captured into .gemini-web-token.env; the gateway picks it up on start.');
+      } else {
+        deps.log('Login capture failed. It needs Node >= 22 and a Chromium binary');
+        deps.log('(GEMINI_BROWSER_PATH helps); see docs/GEMINI-WEB-GUIDE.md, or paste below.');
+        await pasteGeminiSession(deps);
+      }
+    }
+  } else {
+    await pasteGeminiSession(deps);
+  }
+
+  await updateEnvFile(deps.envFilePath, { ENABLE_GEMINI_WEB_PROVIDER: 'true' });
+  deps.log('Enabled ENABLE_GEMINI_WEB_PROVIDER=true.');
+  deps.log('Gemini web models appear as gemini-web/<name> (e.g. gemini-web/auto) after restart.');
+}
+
+/** Pastes go to the 0600 token file rather than .env, like the chatgpt-web flow. */
+async function pasteGeminiSession(deps: FlowDeps): Promise<void> {
+  const pasted = await deps.prompts.password(
+    'Paste GEMINI_WEB_SESSION (JSON blob from the login capture, or a raw gemini.google.com Cookie header)'
+  );
+  const value = pasted.trim();
+  if (!value) {
+    return;
+  }
+
+  const { chmod, writeFile } = await import('node:fs/promises');
+  const path = join(deps.envFilePath, '..', '.gemini-web-token.env');
+  await writeFile(path, `GEMINI_WEB_SESSION=${value}\n`, { mode: 0o600 });
+  await chmod(path, 0o600).catch(() => {
+    // Windows and some filesystems reject chmod; the write already succeeded.
+  });
+  deps.log(`Saved the session to ${path} (mode 0600); the gateway picks it up on start.`);
+  if (!value.startsWith('{')) {
+    deps.log('A raw cookie header works, but the JSON blob also pins the user agent Google binds');
+    deps.log('the session to — prefer the browser capture when possible.');
+  }
+}
+
 export async function setupOpenAiKey(deps: FlowDeps): Promise<void> {
   const env = await readMergedEnv(deps);
 
