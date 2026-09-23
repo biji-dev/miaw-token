@@ -85,6 +85,7 @@ export async function runQwencloudWebLoginCapture(
     });
     const baxia = await harvestBaxiaFromPage(page, log);
     const userAgent = await page.evaluate(() => navigator.userAgent).catch(() => undefined);
+    const switchAgent = await readWorkspaceTenantId(page, log);
     const cookie = buildCookieHeader(jar);
 
     if (!cookie) {
@@ -96,6 +97,7 @@ export async function runQwencloudWebLoginCapture(
       ...(userAgent ? { userAgent } : {}),
       ...(baxia?.bxUa ? { bxUa: baxia.bxUa } : {}),
       ...(baxia?.bxUmidToken ? { bxUmidToken: baxia.bxUmidToken } : {}),
+      ...(switchAgent !== undefined ? { switchAgent } : {}),
       ...(email ? { email } : {})
     };
 
@@ -231,6 +233,43 @@ async function harvestBaxiaFromPage(
     'qwencloud-web: Baxia SDK did not produce tokens on /try-ai; ' +
       'the gateway will harvest clearance at request time instead.'
   );
+  return undefined;
+}
+
+/**
+ * The console RPCs identify the account's workspace ("business space") by its
+ * tenant id, sent as `switchAgent` in every request; without it the gateway
+ * answers BailianGateway.Workspace.NotAuthorised. The /try-ai app stores the
+ * current workspace in localStorage once the console initializes.
+ */
+async function readWorkspaceTenantId(
+  page: Page,
+  log: (message: string) => void
+): Promise<number | undefined> {
+  const tenantId = await page
+    .evaluate(`(() => {
+      for (let i = 0; i < localStorage.length; i++) {
+        const key = localStorage.key(i);
+        if (key && /:current_workspace$/.test(key)) {
+          try {
+            const workspace = JSON.parse(localStorage.getItem(key));
+            if (workspace && (typeof workspace.tenantId === 'number' || typeof workspace.tenantId === 'string')) {
+              return String(workspace.tenantId);
+            }
+          } catch {}
+        }
+      }
+      return null;
+    })()`)
+    .catch(() => null);
+
+  const parsed = typeof tenantId === 'string' ? Number(tenantId) : NaN;
+  if (Number.isFinite(parsed) && parsed > 0) {
+    log(`qwencloud-web: workspace tenant id captured (${parsed}).`);
+    return parsed;
+  }
+
+  log('qwencloud-web: no workspace found in localStorage; requests may fail until recaptured.');
   return undefined;
 }
 

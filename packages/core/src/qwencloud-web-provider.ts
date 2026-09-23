@@ -40,6 +40,12 @@ export interface QwencloudWebSession {
   /** Baxia clearance captured at login time; fallback when live harvesting fails. */
   bxUa?: string;
   bxUmidToken?: string;
+  /**
+   * Tenant id of the account's current workspace ("business space") — sent as
+   * `switchAgent` in every console RPC. Account-specific; the login capture
+   * reads it from the /try-ai page's localStorage.
+   */
+  switchAgent?: number;
   email?: string;
 }
 
@@ -61,6 +67,7 @@ export function parseQwencloudWebSession(raw: string): QwencloudWebSession {
           userAgent: firstString(parsed.userAgent, parsed['user-agent']),
           bxUa: firstString(parsed.bxUa, parsed['bx-ua']),
           bxUmidToken: firstString(parsed.bxUmidToken, parsed['bx-umidtoken']),
+          switchAgent: firstSwitchAgent(parsed.switchAgent, parsed.tenantId),
           email: firstString(parsed.email)
         };
       }
@@ -115,6 +122,18 @@ export class QwencloudWebRiskControlError extends Error {
   }
 }
 
+/** The console gateway rejected our workspace identity (missing or stale switchAgent). */
+export class QwencloudWebWorkspaceError extends Error {
+  constructor(detail = '') {
+    super(
+      `qwencloud.com rejected the console handshake: workspace not authorized` +
+        `${detail ? ` (${detail})` : ''}. The captured workspace id is missing or stale — ` +
+        'rerun npm run auth:qwencloud-web (see docs/QWENCLOUD-WEB-GUIDE.md).'
+    );
+    this.name = 'QwencloudWebWorkspaceError';
+  }
+}
+
 /** The stream endpoint rejected our access token; refresh once before blaming the cookie. */
 class QwencloudWebAccessTokenRejectedError extends Error {
   constructor() {
@@ -135,6 +154,10 @@ interface QwencloudAccumulated {
   content: string;
   reasoning: string;
   isDone: boolean;
+  usage?: {
+    inputTokens?: number;
+    outputTokens?: number;
+  };
 }
 
 export class QwencloudWebProvider implements ProviderAdapter {
@@ -157,6 +180,7 @@ export class QwencloudWebProvider implements ProviderAdapter {
   async chatCompletion(request: ProviderChatCompletionRequest): Promise<ProviderTextResult> {
     let content = '';
     let id = `chatcmpl_${crypto.randomUUID()}`;
+    let usage: { inputTokens?: number; outputTokens?: number } | undefined;
 
     for await (const event of this.streamChatCompletion(request)) {
       if (event.type !== 'chat.completion.chunk') {
@@ -166,10 +190,17 @@ export class QwencloudWebProvider implements ProviderAdapter {
       const chunk = event.data as {
         id?: string;
         choices?: Array<{ delta?: { content?: string } }>;
+        usage?: { prompt_tokens?: number; completion_tokens?: number };
       };
 
       if (chunk.id) {
         id = chunk.id;
+      }
+      if (chunk.usage) {
+        usage = {
+          inputTokens: chunk.usage.prompt_tokens,
+          outputTokens: chunk.usage.completion_tokens
+        };
       }
       const delta = chunk.choices?.[0]?.delta;
       if (delta?.content) {
@@ -180,7 +211,8 @@ export class QwencloudWebProvider implements ProviderAdapter {
     return {
       id,
       model: request.providerModel,
-      content
+      content,
+      ...(usage ? { usage } : {})
     };
   }
 
@@ -318,16 +350,11 @@ export class QwencloudWebProvider implements ProviderAdapter {
     const params = JSON.stringify({
       Api: GENERATE_ACCESS_TOKEN_API,
       Data: {
-        source: '',
-        cornerstoneParam: {
-          domain: new URL(this.baseUrl).host,
-          consoleSite: 'QWENCLOUD',
-          console: 'ONE_CONSOLE',
-          xsp_lang: 'en-US',
-          protocol: 'V2',
-          productCode: 'p_efm',
-          switchAgent: 1195760
-        }
+        accessTokenRequest: {
+          source: '',
+          scene: 'qianwen_ai'
+        },
+        cornerstoneParam: createCornerstoneParam(session, new URL(this.baseUrl).host)
       },
       V: '1.0'
     });
@@ -362,9 +389,28 @@ export class QwencloudWebProvider implements ProviderAdapter {
     }
 
     const data = (await response.json().catch(() => null)) as {
-      data?: { DataV2?: { data?: { data?: { accessToken?: unknown } } } };
+      data?: {
+        success?: boolean;
+        errorCode?: unknown;
+        errorMsg?: unknown;
+        DataV2?: { data?: { data?: { accessToken?: unknown } } };
+      };
     } | null;
-    const token = data?.data?.DataV2?.data?.data?.accessToken;
+    const envelope = data?.data;
+
+    if (envelope && envelope.success === false) {
+      const errorCode = typeof envelope.errorCode === 'string' ? envelope.errorCode : '';
+      if (errorCode.includes('NotAuthorised')) {
+        // A workspace rejection never recovers on retry — the identity in the
+        // request (switchAgent) is wrong for this account.
+        throw new QwencloudWebWorkspaceError(errorCode);
+      }
+      throw new QwencloudWebTokenRequestFailedError(
+        `console gateway answered ${errorCode || 'success=false'}: ${String(envelope.errorMsg ?? '').slice(0, 120)}`
+      );
+    }
+
+    const token = envelope?.DataV2?.data?.data?.accessToken;
     return typeof token === 'string' && token ? token : null;
   }
 
@@ -382,13 +428,6 @@ export class QwencloudWebProvider implements ProviderAdapter {
       contentList: [{ type: 'text', content: flattenQwencloudMessages(request.messages) }],
       predictConfig: {
         chatType: 't2t',
-        debug: null,
-        enableSearch: null,
-        extraParam: null,
-        featureParam: null,
-        frequencyPenalty: null,
-        gradioExtraParam: null,
-        maxLength: null,
         modelParam: {
           top_p: 0.8,
           enable_thinking: this.thinkingEnabled,
@@ -396,16 +435,7 @@ export class QwencloudWebProvider implements ProviderAdapter {
           result_format: 'message',
           thinking_budget: 4000,
           enable_search: false
-        },
-        negativePrompt: null,
-        presencePenalty: null,
-        recordParam: null,
-        recorderMap: null,
-        stop: null,
-        systemMessage: null,
-        temperature: null,
-        topK: null,
-        topP: null
+        }
       },
       reGenerate: false,
       chatLogCode: messageId,
@@ -415,8 +445,9 @@ export class QwencloudWebProvider implements ProviderAdapter {
 
     const innerJson = JSON.stringify({
       Api: PREDICT_API,
-      V: '1.0',
-      Data: { predictRequest }
+      Data: { predictRequest },
+      cornerstoneParam: createCornerstoneParam(session, new URL(this.baseUrl).host),
+      V: '1.0'
     });
 
     const response = await this.fetchFn(`${CHAT_STREAM_BASE_URL}/${encodeURIComponent(accessToken)}`, {
@@ -474,12 +505,14 @@ export class QwencloudWebProvider implements ProviderAdapter {
     let lastReasoning = '';
     let sentRole = false;
     let finished = false;
+    let lastUsage: QwencloudAccumulated['usage'];
 
-    const chunk = (delta: Record<string, unknown>, finishReason: string | null = null) => ({
+    const chunk = (delta: Record<string, unknown>, finishReason: string | null = null, usage?: unknown) => ({
       type: 'chat.completion.chunk' as const,
       data: {
         ...baseChunk,
-        choices: [{ index: 0, delta, finish_reason: finishReason }]
+        choices: [{ index: 0, delta, finish_reason: finishReason }],
+        ...(usage !== undefined ? { usage } : {})
       }
     });
 
@@ -516,7 +549,10 @@ export class QwencloudWebProvider implements ProviderAdapter {
           continue;
         }
 
-        const { content, reasoning, isDone } = extractQwencloudAccumulated(inner);
+        const { content, reasoning, isDone, usage } = extractQwencloudAccumulated(inner);
+        if (usage) {
+          lastUsage = usage;
+        }
 
         if (!sentRole && (reasoning || content)) {
           sentRole = true;
@@ -532,26 +568,39 @@ export class QwencloudWebProvider implements ProviderAdapter {
           lastContent = content;
         }
 
-        if (isDone) {
+        if (isDone && !finished) {
           finished = true;
-          yield chunk({}, 'stop');
+          yield chunk({}, 'stop', toOpenAiUsage(lastUsage));
         }
       }
     }
 
     if (!finished) {
       // Stream ended without a FINISHED status; close politely with what we have.
-      yield chunk({}, 'stop');
+      yield chunk({}, 'stop', toOpenAiUsage(lastUsage));
     }
   }
 }
 
+function toOpenAiUsage(usage: QwencloudAccumulated['usage']): { prompt_tokens?: number; completion_tokens?: number } | undefined {
+  if (!usage) {
+    return undefined;
+  }
+  return {
+    prompt_tokens: usage.inputTokens,
+    completion_tokens: usage.outputTokens
+  };
+}
+
 /**
  * qwencloud.com's SSE events carry the whole answer so far in each payload
- * (accumulated, not delta): the inner JSON's `data.messageList[].contentList`
- * holds `{jsonPath, content}` patches — `/contentList/0/type` = `DeepThink`
- * marks the current segment as reasoning, `/contentList/0/content` carries
- * its text. Mirrors the validated reading in the reference implementation.
+ * (accumulated, not delta). The inner JSON's `data.messageList[]` holds one
+ * assistant message whose `contentList` is addressed by `{jsonPath, content}`
+ * patches: `/contentList/<i>/type` names the segment ("DeepThink" = reasoning,
+ * "Text" = answer), `/contentList/<i>/content` carries its accumulated text
+ * (reasoning lives at index 0, the answer at index 1 — verified live), and
+ * `/contentList/<i>/status` is per-segment. The turn ends when the message's
+ * own `status` becomes FINISHED/COMPLETE.
  */
 export function extractQwencloudAccumulated(inner: unknown): QwencloudAccumulated {
   const data = (inner as { data?: { messageList?: unknown[] } } | null)?.data;
@@ -562,33 +611,51 @@ export function extractQwencloudAccumulated(inner: unknown): QwencloudAccumulate
   let content = '';
   let reasoning = '';
   let isDone = false;
+  let usage: QwencloudAccumulated['usage'];
 
   for (const message of messages) {
     if (message?.status === 'FINISHED' || message?.status === 'COMPLETE') {
       isDone = true;
     }
 
+    const messageUsage = message?.usage as { input_tokens?: unknown; output_tokens?: unknown } | undefined;
+    if (messageUsage && (typeof messageUsage.input_tokens === 'number' || typeof messageUsage.output_tokens === 'number')) {
+      usage = {
+        inputTokens: typeof messageUsage.input_tokens === 'number' ? messageUsage.input_tokens : undefined,
+        outputTokens: typeof messageUsage.output_tokens === 'number' ? messageUsage.output_tokens : undefined
+      };
+    }
+
     const parts = Array.isArray(message?.contentList)
       ? (message.contentList as Array<Record<string, unknown>>)
       : [];
 
+    const types = new Map<number, string>();
+    const contents = new Map<number, string>();
     for (const part of parts) {
-      if (part?.jsonPath === '/contentList/0/type' && part?.content === 'DeepThink') {
+      const match = /^\/contentList\/(\d+)\/(type|content|status)$/.exec(String(part?.jsonPath ?? ''));
+      if (!match) {
         continue;
       }
-      if (part?.jsonPath === '/contentList/0/content') {
-        const firstType = parts.find((candidate) => candidate?.jsonPath === '/contentList/0/type');
-        const text = typeof part.content === 'string' ? part.content : '';
-        if (firstType?.content === 'DeepThink') {
-          reasoning = text;
-        } else {
-          content = text;
-        }
+      const value = typeof part.content === 'string' ? part.content : '';
+      if (match[2] === 'type') {
+        types.set(Number(match[1]), value);
+      } else if (match[2] === 'content') {
+        contents.set(Number(match[1]), value);
+      }
+      // Per-segment status (e.g. thinking finished) never ends the turn.
+    }
+
+    for (const [index, text] of contents) {
+      if (types.get(index) === 'DeepThink') {
+        reasoning = text;
+      } else {
+        content = text;
       }
     }
   }
 
-  return { content, reasoning, isDone };
+  return { content, reasoning, isDone, ...(usage ? { usage } : {}) };
 }
 
 /**
@@ -629,6 +696,33 @@ function firstString(...values: unknown[]): string | undefined {
     }
   }
   return undefined;
+}
+
+function firstSwitchAgent(...values: unknown[]): number | undefined {
+  for (const value of values) {
+    const parsed = typeof value === 'number' ? value : Number(value);
+    if (Number.isFinite(parsed) && parsed > 0) {
+      return parsed;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Console identity attached to every zelda RPC. `switchAgent` is the account's
+ * workspace tenant id; without it the gateway answers
+ * BailianGateway.Workspace.NotAuthorised, so it is captured at login.
+ */
+function createCornerstoneParam(session: QwencloudWebSession, domain: string): Record<string, unknown> {
+  return {
+    domain,
+    consoleSite: 'QWENCLOUD',
+    console: 'ONE_CONSOLE',
+    xsp_lang: 'en-US',
+    protocol: 'V2',
+    productCode: 'p_efm',
+    ...(session.switchAgent !== undefined ? { switchAgent: session.switchAgent } : {})
+  };
 }
 
 function isQwencloudPunishBody(text: string): boolean {

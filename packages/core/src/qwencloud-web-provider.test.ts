@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   QwencloudWebProvider,
   QwencloudWebRiskControlError,
+  QwencloudWebWorkspaceError,
   extractQwencloudAccumulated,
   flattenQwencloudMessages,
   parseQwencloudWebSession
@@ -14,7 +15,8 @@ const sessionCredential = {
     cookie: 'login_qwencloud_ticket=ticket-123; other=v',
     userAgent: 'TestAgent/1.0',
     bxUa: 'captured-ua',
-    bxUmidToken: 'captured-umid'
+    bxUmidToken: 'captured-umid',
+    switchAgent: 1288460
   })
 };
 
@@ -41,15 +43,22 @@ function zeldaEvent(payload: unknown): string {
   return `data: ${JSON.stringify({ data: [{ type: 'JSON_TEXT', value: JSON.stringify(payload) }] })}\n\n`;
 }
 
+/**
+ * Mirrors the live stream: reasoning accumulates at contentList index 0
+ * (type DeepThink), the answer at index 1 (type Text), and the message's own
+ * status flips to FINISHED on the last event.
+ */
 function thinkingEvent(text: string): string {
   return zeldaEvent({
     data: {
       messageList: [
         {
-          status: 'GENERATING',
+          status: 'RUNNING',
+          usage: { input_tokens: 21, output_tokens: 5, total_tokens: 26 },
           contentList: [
-            { jsonPath: '/contentList/0/type', content: 'DeepThink' },
-            { jsonPath: '/contentList/0/content', content: text }
+            { jsonPath: '/contentList/0/type', content: 'DeepThink', type: 'text', empty: false },
+            { jsonPath: '/contentList/0/content', content: text, type: 'text', empty: false },
+            { jsonPath: '/contentList/0/status', content: 'RUNNING', type: 'text', empty: false }
           ]
         }
       ]
@@ -57,15 +66,19 @@ function thinkingEvent(text: string): string {
   });
 }
 
-function answerEvent(text: string, status = 'GENERATING'): string {
+function answerEvent(text: string, status = 'RUNNING'): string {
   return zeldaEvent({
     data: {
       messageList: [
         {
           status,
+          usage: { input_tokens: 21, output_tokens: 164, total_tokens: 185 },
           contentList: [
-            { jsonPath: '/contentList/0/type', content: 'Text' },
-            { jsonPath: '/contentList/0/content', content: text }
+            { jsonPath: '/contentList/0/type', content: 'DeepThink', type: 'text', empty: false },
+            { jsonPath: '/contentList/0/content', content: 'Let me think', type: 'text', empty: false },
+            { jsonPath: '/contentList/0/status', content: 'FINISHED', type: 'text', empty: false },
+            { jsonPath: '/contentList/1/type', content: 'Text', type: 'text', empty: false },
+            { jsonPath: '/contentList/1/content', content: text, type: 'text', empty: false }
           ]
         }
       ]
@@ -152,6 +165,14 @@ describe('parseQwencloudWebSession', () => {
     expect(session.userAgent).toBe('TestAgent/1.0');
     expect(session.bxUa).toBe('captured-ua');
     expect(session.bxUmidToken).toBe('captured-umid');
+    expect(session.switchAgent).toBe(1288460);
+  });
+
+  it('accepts tenantId as an alias for switchAgent', () => {
+    const session = parseQwencloudWebSession(
+      JSON.stringify({ cookie: 'login_qwencloud_ticket=t', tenantId: '4242' })
+    );
+    expect(session.switchAgent).toBe(4242);
   });
 
   it('parses an ExtremeRouter-style pasted credential', () => {
@@ -172,23 +193,24 @@ describe('parseQwencloudWebSession', () => {
 });
 
 describe('extractQwencloudAccumulated', () => {
-  it('splits reasoning from content and detects FINISHED', () => {
-    const inner = JSON.parse(
+  it('splits reasoning (index 0) from the answer (index 1) and detects FINISHED', () => {
+    const thinking = JSON.parse(
       JSON.stringify({
         data: {
           messageList: [
             {
-              status: 'GENERATING',
+              status: 'RUNNING',
               contentList: [
                 { jsonPath: '/contentList/0/type', content: 'DeepThink' },
-                { jsonPath: '/contentList/0/content', content: 'thinking hard' }
+                { jsonPath: '/contentList/0/content', content: 'thinking hard' },
+                { jsonPath: '/contentList/0/status', content: 'RUNNING' }
               ]
             }
           ]
         }
       })
     );
-    expect(extractQwencloudAccumulated(inner)).toEqual({
+    expect(extractQwencloudAccumulated(thinking)).toEqual({
       content: '',
       reasoning: 'thinking hard',
       isDone: false
@@ -200,9 +222,13 @@ describe('extractQwencloudAccumulated', () => {
           messageList: [
             {
               status: 'COMPLETE',
+              usage: { input_tokens: 13, output_tokens: 7, total_tokens: 20 },
               contentList: [
-                { jsonPath: '/contentList/0/type', content: 'Text' },
-                { jsonPath: '/contentList/0/content', content: 'the answer' }
+                { jsonPath: '/contentList/0/type', content: 'DeepThink' },
+                { jsonPath: '/contentList/0/content', content: 'thinking hard' },
+                { jsonPath: '/contentList/0/status', content: 'FINISHED' },
+                { jsonPath: '/contentList/1/type', content: 'Text' },
+                { jsonPath: '/contentList/1/content', content: 'the answer' }
               ]
             }
           ]
@@ -211,8 +237,9 @@ describe('extractQwencloudAccumulated', () => {
     );
     expect(extractQwencloudAccumulated(done)).toEqual({
       content: 'the answer',
-      reasoning: '',
-      isDone: true
+      reasoning: 'thinking hard',
+      isDone: true,
+      usage: { inputTokens: 13, outputTokens: 7 }
     });
   });
 });
@@ -242,6 +269,7 @@ describe('QwencloudWebProvider', () => {
       [{ index: 0, delta: { content: ' world' }, finish_reason: null }],
       [{ index: 0, delta: {}, finish_reason: 'stop' }]
     ]);
+    expect(chunks[5].usage).toEqual({ prompt_tokens: 21, completion_tokens: 164 });
 
     // Token request carries the cookie, sec token, and harvested Baxia clearance.
     const tokenCall = calls.find((call) => call.url.startsWith('https://cs-data.qwencloud.com'));
@@ -255,10 +283,13 @@ describe('QwencloudWebProvider', () => {
     expect(tokenBody.get('action')).toBe('IntlBroadScopeAspnGateway');
     expect(tokenBody.get('sec_token')).toBe('sec-token-1');
     expect(tokenBody.get('region')).toBe('ap-southeast-1');
-    expect(JSON.parse(tokenBody.get('params')!).Data.cornerstoneParam).toMatchObject({
+    const tokenParams = JSON.parse(tokenBody.get('params')!);
+    expect(tokenParams.Data.accessTokenRequest).toEqual({ source: '', scene: 'qianwen_ai' });
+    expect(tokenParams.Data.cornerstoneParam).toMatchObject({
       domain: 'www.qwencloud.com',
       consoleSite: 'QWENCLOUD',
-      productCode: 'p_efm'
+      productCode: 'p_efm',
+      switchAgent: 1288460
     });
 
     // Chat request carries the predict RPC with the flattened conversation.
@@ -268,11 +299,22 @@ describe('QwencloudWebProvider', () => {
     };
     const inner = JSON.parse(chatBody.data[0].value);
     expect(inner.Api).toBe('zeldaEasy.bmp.agentPredictRpcService.predict');
+    expect(inner.cornerstoneParam.switchAgent).toBe(1288460);
     expect(inner.Data.predictRequest.modelId).toBe('qwen3.7-plus');
     expect(inner.Data.predictRequest.contentList).toEqual([
       { type: 'text', content: flattenQwencloudMessages(baseRequest.messages) }
     ]);
-    expect(inner.Data.predictRequest.predictConfig.modelParam.enable_thinking).toBe(true);
+    expect(inner.Data.predictRequest.predictConfig).toEqual({
+      chatType: 't2t',
+      modelParam: {
+        top_p: 0.8,
+        enable_thinking: true,
+        temperature: 0.7,
+        result_format: 'message',
+        thinking_budget: 4000,
+        enable_search: false
+      }
+    });
     expect(chatCall?.init?.headers).toMatchObject({ accept: 'text/event-stream' });
   });
 
@@ -301,6 +343,35 @@ describe('QwencloudWebProvider', () => {
 
     expect(calls.filter((call) => call.url.startsWith('https://cs-data.qwencloud.com'))).toHaveLength(1);
     expect(calls.filter((call) => call.url.startsWith('https://cs-stream.qwencloud.com'))).toHaveLength(2);
+  });
+
+  it('reports a workspace rejection immediately, without a retry', async () => {
+    const { fetchMock, calls } = routingFetch([
+      { url: USER_INFO_URL, responses: [userInfoResponse] },
+      {
+        url: TOKEN_URL,
+        responses: [
+          () =>
+            new Response(
+              JSON.stringify({
+                code: '200',
+                data: { success: false, errorCode: 'BailianGateway.Workspace.NotAuthorised' }
+              }),
+              { status: 200, headers: { 'content-type': 'application/json' } }
+            )
+        ]
+      }
+    ]);
+    const provider = new QwencloudWebProvider({ fetch: fetchMock, baxiaTokenSource: baxiaSource() });
+
+    let thrown: unknown;
+    await collectStream(provider, baseRequest).catch((error) => {
+      thrown = error;
+    });
+    expect(thrown).toBeInstanceOf(QwencloudWebWorkspaceError);
+    expect((thrown as Error).message).toContain('auth:qwencloud-web');
+    // user info + one token attempt only: a wrong workspace id never recovers.
+    expect(calls).toHaveLength(2);
   });
 
   it('falls back to login-captured Baxia clearance when no harvester is wired', async () => {
@@ -410,6 +481,7 @@ describe('QwencloudWebProvider', () => {
 
     expect(result.content).toBe('Hello world');
     expect(result.model).toBe('qwen3.7-plus');
+    expect(result.usage).toEqual({ inputTokens: 21, outputTokens: 164 });
   });
 
   it('closes a stream that ends without a FINISHED status', async () => {

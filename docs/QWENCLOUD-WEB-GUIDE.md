@@ -13,17 +13,19 @@ This guide explains how to route miaw-token requests through the **qwencloud.com
 ```
 client ──▶ gateway
              │  1. GET home.qwencloud.com/tool/user/info.json   (cookie → secToken)
-             │  2. POST cs-data.qwencloud.com/data/api.json     (sec_token + bx-ua/bx-umidtoken → accessToken)
+             │  2. POST cs-data.qwencloud.com/data/api.json     (sec_token + workspace id + bx-ua/bx-umidtoken → accessToken)
              │  3. POST cs-stream.qwencloud.com/sse/console4Json/{accessToken}
              │        zeldaEasy.bmp.agentPredictRpcService.predict → SSE
              └─ translated to chat.completion.chunk events
-   Baxia harvester: throwaway headless Chromium boots www.qwencloud.com and
-   asks the site's own Baxia SDK for bx-ua / bx-umidtoken (~20 min cache).
+   Baxia harvester: throwaway headless Chromium boots www.qwencloud.com/try-ai
+   (the SDK only loads on the app pages, not the site root) and asks the site's
+   own Baxia SDK for bx-ua / bx-umidtoken (~20 min cache).
    Login capture: headful Playwright window; you sign in, we store the cookie
-   jar + user agent + live Baxia clearance in .qwencloud-web-token.env.
+   jar + user agent + live Baxia clearance + the account's workspace tenant id
+   in .qwencloud-web-token.env.
 ```
 
-The access token is cached ~25 minutes and transparently re-minted; a WAF punish triggers exactly one forced re-harvest retry before an honest error. The whole conversation is flattened into one text content (the /try-ai composer accepts a single prompt), with `[System]/[User]/[Assistant]` role prefixes.
+The access token is cached ~25 minutes and transparently re-minted; a rejected token or WAF punish triggers exactly one forced re-harvest retry before an honest error. Every console RPC must identify your account's workspace ("business space") by its tenant id — the capture reads it from the /try-ai page's localStorage, so pasted bare cookies without it fail with a specific workspace-not-authorized error. The whole conversation is flattened into one text content (the /try-ai composer accepts a single prompt), with `[System]/[User]/[Assistant]` role prefixes. Real token usage from the event stream is reported on the final chunk.
 
 QwenCloud is Alibaba's international model platform — **not** chat.qwen.ai (that is the separate `qwen-web` provider).
 
@@ -35,10 +37,10 @@ Recommended — a guided browser login:
 npm run auth:qwencloud-web
 ```
 
-A Chrome window opens on `home.qwencloud.com`. Sign in by hand (email + verification code; the profile starts fresh, so saved passwords are not there). The capture waits until the `login_qwencloud_ticket` cookie appears, validates the session through the console's own user-info endpoint, opens `/try-ai` to harvest live Baxia clearance, and writes `.qwencloud-web-token.env`:
+A Chrome window opens on `home.qwencloud.com`. Sign in by hand (email + verification code; the profile starts fresh, so saved passwords are not there). The capture waits until the `login_qwencloud_ticket` cookie appears, validates the session through the console's own user-info endpoint, opens `/try-ai` to harvest live Baxia clearance and your workspace tenant id, and writes `.qwencloud-web-token.env`:
 
 ```bash
-QWENCLOUD_WEB_SESSION={"cookie":"login_qwencloud_ticket=…; acw_tc=…", "userAgent":"…", "bxUa":"…", "bxUmidToken":"…"}
+QWENCLOUD_WEB_SESSION={"cookie":"login_qwencloud_ticket=…; acw_tc=…", "userAgent":"…", "bxUa":"…", "bxUmidToken":"…", "switchAgent":…}
 ```
 
 The same flow runs interactively inside `npm run setup qwencloud-web`.
@@ -109,6 +111,7 @@ Expected: HTTP 200, the reply content (and `reasoning_content` deltas first when
 | --- | --- |
 | `401 missing_provider_credentials` | No `QWENCLOUD_WEB_SESSION` and no `.qwencloud-web-token.env`. Run `npm run auth:qwencloud-web`. |
 | "web session has expired" | The login cookie went stale (days-weeks). Rerun `npm run auth:qwencloud-web`. |
+| "workspace not authorized" | The session has no workspace tenant id (a bare pasted cookie) or a stale one. Rerun `npm run auth:qwencloud-web` — the capture records it. |
 | "risk control (Baxia WAF) blocked the request" | The token handshake was rejected twice. Wait a few minutes, ensure a Chromium binary is discoverable (`QWENCLOUD_BROWSER_PATH`), or rerun the login capture to refresh captured clearance. |
 | Harvester errors about a Chromium binary | Set `QWENCLOUD_BROWSER_PATH` (or `QWEN_BROWSER_PATH`), or install Chrome; the Playwright cache from the zai sidecar also works. |
 | Stream ends mid-answer | The web session hit its own limits; retry — and prefer the `qwencloud` API provider for volume. |
