@@ -634,10 +634,9 @@ export function readServerOptionsFromEnv(env: NodeJS.ProcessEnv = process.env): 
     enableQwencloudWebProvider: env.ENABLE_QWENCLOUD_WEB_PROVIDER !== 'false',
     qwencloudWebBaseUrl: env.QWENCLOUD_WEB_BASE_URL,
     qwencloudWebBaxiaTokenSource: createQwenBaxiaHarvester({
-      siteUrl: 'https://www.qwencloud.com',
-      // Keep the failure path quick: the provider falls back to the
-      // login-captured clearance when the SDK does not boot on this site.
-      timeoutMs: 15_000
+      // The SDK boots on the /try-ai app, not the bare site root.
+      siteUrl: 'https://www.qwencloud.com/try-ai',
+      timeoutMs: 30_000
     })
   };
 }

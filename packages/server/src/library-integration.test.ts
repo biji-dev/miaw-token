@@ -154,8 +154,8 @@ async function prepare(): Promise<{
     zaiWebBaseUrl: process.env.ZAI_WEB_BASE_URL,
     qwenWebBaxiaTokenSource: createQwenBaxiaHarvester(),
     qwencloudWebBaxiaTokenSource: createQwenBaxiaHarvester({
-      siteUrl: 'https://www.qwencloud.com',
-      timeoutMs: 15_000
+      siteUrl: 'https://www.qwencloud.com/try-ai',
+      timeoutMs: 30_000
     }),
     chatgptWebFetch: chatgptAgent?.fetch,
     chatgptWebBrowserTransport: Boolean(chatgptAgent),

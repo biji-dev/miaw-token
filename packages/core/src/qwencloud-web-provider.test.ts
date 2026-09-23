@@ -351,6 +351,30 @@ describe('QwencloudWebProvider', () => {
     expect(calls.filter((call) => call.url.startsWith('https://cs-stream.qwencloud.com'))).toHaveLength(2);
   });
 
+  it('treats a 400 MESSAGE_INVALID stream answer as a rejected access token', async () => {
+    const { fetchMock } = routingFetch([
+      { url: USER_INFO_URL, responses: [userInfoResponse, userInfoResponse] },
+      { url: TOKEN_URL, responses: [accessTokenResponse, accessTokenResponse] },
+      {
+        url: CHAT_URL,
+        responses: [
+          () =>
+            new Response(JSON.stringify({ success: false, code: 'MESSAGE_INVALID' }), {
+              status: 400,
+              headers: { 'content-type': 'application/json' }
+            }),
+          () => happyChatResponse()
+        ]
+      }
+    ]);
+    const provider = new QwencloudWebProvider({ fetch: fetchMock, baxiaTokenSource: baxiaSource() });
+
+    // The retry mints a fresh token and the second attempt succeeds.
+    const events = await collectStream(provider, baseRequest);
+    const chunks = events.map((event) => event.data as { choices?: Array<{ delta?: { content?: string } }> });
+    expect(chunks.at(-1)?.choices?.[0]?.finish_reason).toBe('stop');
+  });
+
   it('forces a Baxia re-harvest and classifies persistent token failures as risk control', async () => {
     const baxia = baxiaSource();
     const { fetchMock, calls } = routingFetch([

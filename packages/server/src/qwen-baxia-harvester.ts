@@ -66,7 +66,7 @@ export function createQwenBaxiaHarvester(options: QwenBaxiaHarvesterOptions = {}
         })
           .then((tokens) => {
             cached = { tokens, at: now() };
-            log(`qwen-web: harvested fresh Baxia clearance (bx-ua ${tokens.bxUa.length} chars)`);
+            log(`harvested fresh Baxia clearance for ${siteUrl} (bx-ua ${tokens.bxUa.length} chars)`);
             return tokens;
           })
           .finally(() => {
@@ -133,10 +133,10 @@ async function harvestBaxiaTokens(options: HarvestOptions): Promise<QwenBaxiaTok
         ws.onerror = () => reject(new Error('DevTools WebSocket connection failed'));
       });
 
-      const send = createCdpSender(ws);
-      await send('Page.enable');
-      await send('Page.navigate', { url: options.siteUrl });
-      return await pollForTokens(send, options.timeoutMs);
+          const send = createCdpSender(ws);
+          await send('Page.enable');
+          await send('Page.navigate', { url: options.siteUrl });
+          return await pollForTokens(send, options.siteUrl, options.timeoutMs);
     } finally {
       ws.close();
     }
@@ -219,6 +219,7 @@ export const QWEN_BAXIA_HARVEST_EXPRESSION = `(() => {
 
 async function pollForTokens(
   send: (method: string, params?: unknown) => Promise<unknown>,
+  siteUrl: string,
   timeoutMs: number
 ): Promise<QwenBaxiaTokens> {
   const deadline = Date.now() + timeoutMs;
@@ -238,7 +239,7 @@ async function pollForTokens(
   }
 
   throw new Error(
-    `chat.qwen.ai's anti-bot SDK did not produce tokens within ${Math.round(timeoutMs / 1000)}s`
+    `The Baxia anti-bot SDK at ${siteUrl} did not produce tokens within ${Math.round(timeoutMs / 1000)}s`
   );
 }
 

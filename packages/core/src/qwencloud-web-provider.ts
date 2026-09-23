@@ -437,7 +437,14 @@ export class QwencloudWebProvider implements ProviderAdapter {
     }
 
     if (!response.ok) {
-      throw new Error(`QwenCloud web chat failed (${response.status}): ${(await response.text()).slice(0, 300)}`);
+      const errorText = await response.text();
+      // Expired access tokens also surface as 400 MESSAGE_INVALID (probed
+      // live: a bogus token gets the same answer), so treat it as a token
+      // rejection — refresh once before blaming the session.
+      if (response.status === 400 && errorText.includes('MESSAGE_INVALID')) {
+        throw new QwencloudWebAccessTokenRejectedError();
+      }
+      throw new Error(`QwenCloud web chat failed (${response.status}): ${errorText.slice(0, 300)}`);
     }
 
     const contentType = response.headers.get('content-type') ?? '';
