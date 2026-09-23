@@ -270,22 +270,16 @@ export function createDefaultModelRegistry(
         displayName: 'Qwen3.8 Flash via QwenCloud API'
       },
       {
-        id: 'qwencloud/qwen3.7-plus',
+        id: 'qwencloud/qwen3.7-max',
         provider: 'qwencloud',
-        providerModel: 'qwen3.7-plus',
-        displayName: 'Qwen3.7 Plus via QwenCloud API'
+        providerModel: 'qwen3.7-max',
+        displayName: 'Qwen3.7 Max via QwenCloud API'
       },
       {
         id: 'qwencloud/deepseek-v4-pro',
         provider: 'qwencloud',
         providerModel: 'deepseek-v4-pro',
         displayName: 'DeepSeek V4 Pro via QwenCloud API'
-      },
-      {
-        id: 'qwencloud/kimi-k3',
-        provider: 'qwencloud',
-        providerModel: 'kimi-k3',
-        displayName: 'Kimi K3 via QwenCloud API'
       }
     );
   }

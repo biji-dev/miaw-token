@@ -204,6 +204,31 @@ describe('QwencloudProvider', () => {
     );
   });
 
+  it('routes Token Plan messages through the OpenAI-compatible endpoint (anthropic host is PAYG-only)', async () => {
+    const fetchMock = vi.fn(async () => createChatCompletionResponse());
+    const provider = new QwencloudProvider({ fetch: fetchMock });
+
+    const response = await provider.messages({
+      model: 'qwencloud/qwen3.8-max',
+      providerModel: 'qwen3.8-max',
+      credential: tokenPlanCredential,
+      maxTokens: 512,
+      system: 'You are helpful.',
+      messages: [{ role: 'user', content: 'Say hello.' }]
+    });
+
+    expect(response.content).toBe('Hello from QwenCloud');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0][0]).toBe(
+      'https://token-plan.maas.qwencloudapi.com/compatible-mode/v1/chat/completions'
+    );
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(String(init.body)).messages).toEqual([
+      { role: 'system', content: 'You are helpful.' },
+      { role: 'user', content: 'Say hello.' }
+    ]);
+  });
+
   it('throws a helpful error when the API key is missing', async () => {
     const provider = new QwencloudProvider({ fetch: vi.fn() });
 

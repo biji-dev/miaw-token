@@ -1,5 +1,6 @@
 import { ProviderCredentialMissingError } from './errors.js';
 import type {
+  ChatMessage,
   ProviderAdapter,
   ProviderAnthropicMessageRequest,
   ProviderChatCompletionRequest,
@@ -50,11 +51,13 @@ export class QwencloudProvider implements ProviderAdapter {
   readonly id = QWENCLOUD_PROVIDER_ID;
   private readonly openaiBaseUrl: string | undefined;
   private readonly anthropicBaseUrl: string;
+  private readonly anthropicBaseUrlExplicit: boolean;
   private readonly fetchFn: FetchLike;
   private readonly now: () => number;
 
   constructor(options: QwencloudProviderOptions = {}) {
     this.openaiBaseUrl = options.openaiBaseUrl?.replace(/\/+$/, '');
+    this.anthropicBaseUrlExplicit = options.anthropicBaseUrl !== undefined;
     this.anthropicBaseUrl = (options.anthropicBaseUrl ?? QWENCLOUD_ANTHROPIC_BASE_URL).replace(/\/+$/, '');
     this.fetchFn = options.fetch ?? fetch;
     this.now = options.now ?? Date.now;
@@ -116,6 +119,25 @@ export class QwencloudProvider implements ProviderAdapter {
 
   async messages(request: ProviderAnthropicMessageRequest): Promise<ProviderTextResult> {
     const credential = assertQwencloudCredential(request.credential);
+
+    // The Anthropic-compatible endpoint lives on the PAYG host and rejects
+    // Token Plan keys (verified live: 401 InvalidApiKey for sk-sp-…). Route
+    // those through the OpenAI-compatible endpoint instead, folding the
+    // system prompt in — same upstream model, protocol translated locally.
+    // An explicit QWENCLOUD_ANTHROPIC_BASE_URL opts back into the native path.
+    if (credential.value.startsWith(TOKEN_PLAN_KEY_PREFIX) && !this.anthropicBaseUrlExplicit) {
+      const systemMessages: ChatMessage[] = request.system
+        ? [{ role: 'system', content: systemPromptText(request.system) }]
+        : [];
+      return this.chatCompletion({
+        model: request.model,
+        providerModel: request.providerModel,
+        credential,
+        messages: [...systemMessages, ...request.messages],
+        maxTokens: request.maxTokens
+      });
+    }
+
     const response = await this.fetchFn(`${this.anthropicBaseUrl}/v1/messages`, {
       method: 'POST',
       headers: {
@@ -315,6 +337,16 @@ function createQwencloudChatBody(
 
 function isQwenThinkingModel(providerModel: string): boolean {
   return /^qwen3[\d.-]/i.test(providerModel);
+}
+
+function systemPromptText(system: NonNullable<ProviderAnthropicMessageRequest['system']>): string {
+  if (typeof system === 'string') {
+    return system;
+  }
+  return system
+    .map((block) => block.text)
+    .filter((text) => text.trim().length > 0)
+    .join('\n\n');
 }
 
 function assertQwencloudCredential(credential: ProviderCredential | undefined): ProviderCredential {

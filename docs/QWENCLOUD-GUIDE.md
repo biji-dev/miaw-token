@@ -70,11 +70,10 @@ When `ENABLE_QWENCLOUD_PROVIDER=true`, Miaw Token adds these model IDs:
 | `qwen-fast` | `qwencloud` | Friendly alias for `qwencloud/qwen3.8-flash`. |
 | `qwencloud/qwen3.8-max` | `qwencloud` | Qwen3.8 Max flagship (thinking enabled). |
 | `qwencloud/qwen3.8-flash` | `qwencloud` | Fast tier. |
-| `qwencloud/qwen3.7-plus` | `qwencloud` | Previous generation plus tier. |
+| `qwencloud/qwen3.7-max` | `qwencloud` | Previous generation flagship. |
 | `qwencloud/deepseek-v4-pro` | `qwencloud` | DeepSeek V4 Pro. |
-| `qwencloud/kimi-k3` | `qwencloud` | Kimi K3 (Moonshot). |
 
-The provider also refreshes the live catalog from `GET /compatible-mode/v1/models` (60s TTL), so new upstream models appear as `qwencloud/<upstream-id>` automatically.
+Only verified-live models are pinned (qwen3.7-plus currently fails upstream with a serving error and kimi-k3 answers 404; both are gone from the platform's own list). The provider also refreshes the live catalog from `GET /compatible-mode/v1/models` (60s TTL, image/audio/realtime entries filtered out), so new upstream models appear as `qwencloud/<upstream-id>` automatically — `glm-5.3`, `deepseek-v4.1-flash`, and `qwencloud/auto` show up this way today.
 
 Qwen3-family requests send `enable_thinking: true` (matching the QwenCloud playground's default); reasoning arrives as `reasoning_content` deltas on the streaming surface. Thinking output counts against `max_tokens`, so give reasoning models a few hundred tokens of headroom.
 
@@ -127,7 +126,7 @@ Expected for both: HTTP 200, the reply contains the model answer, and `model` ec
 ## Tradeoffs
 
 - Rate limits are per account (RPM/TPM shared across keys and workspaces); 429 responses surface the upstream `Throttling.*` code verbatim.
-- The Anthropic-compatible endpoint is documented on the PAYG host; Token Plan keys may not serve it — use the OpenAI-compatible surface for Token Plan keys if `/v1/messages` rejects the key.
+- The Anthropic-compatible endpoint only accepts pay-as-you-go keys — Token Plan `sk-sp-…` keys get 401 `InvalidApiKey` there. miaw-token translates `/v1/messages` through the OpenAI-compatible endpoint for Token Plan keys automatically, so the surface works either way (verified live).
 - Tool calls and other advanced fields are not forwarded; only messages, system, temperature, and token limits.
 
 ## Common Failures

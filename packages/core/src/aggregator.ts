@@ -159,6 +159,13 @@ export class Aggregator {
           if (providerId === 'openai') {
             providerModels = providerModels.filter(isChatOrImageModelId);
           }
+          // QwenCloud's /models mixes in image/audio/realtime playgrounds
+          // this provider cannot serve over chat completions.
+          if (providerId === QWENCLOUD_PROVIDER_ID) {
+            providerModels = providerModels.filter(
+              (id) => !/image|audio|tts|realtime|embedding|video/i.test(id)
+            );
+          }
 
           for (const providerModel of providerModels) {
             entries.push({

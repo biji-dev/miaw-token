@@ -222,9 +222,9 @@ describe.skipIf(!RUN)('library integration (real provider calls)', () => {
               (result.usage ? ` (in=${result.usage.inputTokens} out=${result.usage.outputTokens})` : '')
           );
 
-          // chat.qwen.ai's WAF punishes bursts of back-to-back chats on one
-          // session; give the second call real room to breathe.
-          if (id === 'qwen-web') {
+          // The Alibaba WAFs (chat.qwen.ai and qwencloud.com) punish bursts of
+          // back-to-back chats on one session; give the second call room.
+          if (id === 'qwen-web' || id === 'qwencloud-web') {
             await sleep(8000);
           }
 
