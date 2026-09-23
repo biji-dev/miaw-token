@@ -285,6 +285,8 @@ export function createDefaultModelRegistry(
   }
 
   if (options.enableQwencloudWebProvider) {
+    // Only verified-live models: the playground's qwen3.7-max route is broken
+    // upstream (InvokeError "url error") and answers with an error envelope.
     models.push(
       {
         id: 'qwencloud-web/qwen3.8-max',
@@ -303,12 +305,6 @@ export function createDefaultModelRegistry(
         provider: 'qwencloud-web',
         providerModel: 'qwen3.7-plus',
         displayName: 'Qwen3.7 Plus via QwenCloud Web'
-      },
-      {
-        id: 'qwencloud-web/qwen3.7-max',
-        provider: 'qwencloud-web',
-        providerModel: 'qwen3.7-max',
-        displayName: 'Qwen3.7 Max via QwenCloud Web'
       }
     );
   }

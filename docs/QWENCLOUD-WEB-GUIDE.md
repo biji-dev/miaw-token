@@ -72,9 +72,8 @@ When enabled, the registry pins these verified model ids (the /try-ai model pick
 | `qwencloud-web/qwen3.8-max` | Qwen3.8 Max flagship. |
 | `qwencloud-web/qwen3.8-flash` | Fast tier. |
 | `qwencloud-web/qwen3.7-plus` | Default in the reference implementation. |
-| `qwencloud-web/qwen3.7-max` | Previous-gen flagship. |
 
-Thinking (reasoning) is on by default, like the playground — reasoning arrives as `reasoning_content` deltas on the streaming surface.
+Only verified-live models are pinned — the playground's `qwen3.7-max` route is currently broken upstream (the stream answers with an InvokeError envelope, which the gateway surfaces as an honest error). Thinking (reasoning) is on by default, like the playground — reasoning arrives as `reasoning_content` deltas on the streaming surface, and real usage is reported on the final chunk.
 
 ## 3. Verify
 
@@ -115,6 +114,7 @@ Expected: HTTP 200, the reply content (and `reasoning_content` deltas first when
 | "risk control (Baxia WAF) blocked the request" | The token handshake was rejected twice. Wait a few minutes, ensure a Chromium binary is discoverable (`QWENCLOUD_BROWSER_PATH`), or rerun the login capture to refresh captured clearance. |
 | Harvester errors about a Chromium binary | Set `QWENCLOUD_BROWSER_PATH` (or `QWEN_BROWSER_PATH`), or install Chrome; the Playwright cache from the zai sidecar also works. |
 | Stream ends mid-answer | The web session hit its own limits; retry — and prefer the `qwencloud` API provider for volume. |
+| "failed upstream … InvokeError" (or another error envelope) | The model's playground route is broken or unavailable on qwencloud.com's side — observed with `qwen3.7-max`. Try another model or the `qwencloud` API provider (the same model often works there). |
 | Empty content | The model spent its thinking budget; the playground defaults `thinking_budget` to 4000 — retry, or use the API provider where `max_tokens` is explicit. |
 
 ## Trade-offs

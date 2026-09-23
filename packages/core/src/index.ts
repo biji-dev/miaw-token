@@ -98,6 +98,8 @@ export {
   QwencloudWebProvider,
   QwencloudWebRiskControlError,
   QwencloudWebSessionExpiredError,
+  QwencloudWebUpstreamError,
+  QwencloudWebWorkspaceError,
   QWENCLOUD_WEB_DEFAULT_BASE_URL,
   QWENCLOUD_WEB_PROVIDER_ID,
   extractQwencloudAccumulated,

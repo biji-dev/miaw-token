@@ -31,6 +31,11 @@ export interface ManagedZaiWebSidecar {
 
 const SIDECAR_PORT = 3001;
 const SIDECAR_HOST = '127.0.0.1';
+const RESTART_DELAY_MS = 3_000;
+/** Uptime that counts as a stable run and resets the crash counter. */
+const STABLE_UPTIME_MS = 60_000;
+/** Quick consecutive crashes before supervision gives up honestly. */
+const MAX_QUICK_CRASHES = 3;
 
 /**
  * Embeds the vendored GLM-Free-API sidecar (sidecar/glm-free-api) into the
@@ -79,32 +84,74 @@ export async function manageZaiWebSidecar(
   }
 
   const url = new URL(baseUrl);
-  const child = spawnFn(join(sidecarDir, 'zai-api'), [], {
-    cwd: sidecarDir,
-    env: {
-      ...process.env,
-      HOST: url.hostname || SIDECAR_HOST,
-      PORT: url.port || String(SIDECAR_PORT),
-      ...(options.apiKey ? { AUTH_TOKEN: options.apiKey } : {}),
-      ZAI_TOKEN: token
-    }
-  });
-
-  log(`[zai-web] embedded sidecar started (pid ${child.pid ?? '?'}) at ${baseUrl}`);
-  child.stdout?.on('data', (chunk: Buffer) => forward(log, chunk));
-  child.stderr?.on('data', (chunk: Buffer) => forward(log, chunk));
-  child.on('exit', (code) => {
-    log(`[zai-web] embedded sidecar exited (${code ?? 'signal'})`);
-  });
+  const managed: ManagedZaiWebSidecar = { child: undefined, stop: () => {} };
 
   let stopped = false;
+  let quickCrashes = 0;
+  let respawnTimer: NodeJS.Timeout | undefined;
+  let startedAt = 0;
+
+  const startChild = (): ChildProcess => {
+    const child = spawnFn(join(sidecarDir, 'zai-api'), [], {
+      cwd: sidecarDir,
+      env: {
+        ...process.env,
+        HOST: url.hostname || SIDECAR_HOST,
+        PORT: url.port || String(SIDECAR_PORT),
+        ...(options.apiKey ? { AUTH_TOKEN: options.apiKey } : {}),
+        ZAI_TOKEN: token
+      }
+    });
+    startedAt = Date.now();
+    managed.child = child;
+    log(`[zai-web] embedded sidecar started (pid ${child.pid ?? '?'}) at ${baseUrl}`);
+    child.stdout?.on('data', (chunk: Buffer) => forward(log, chunk));
+    child.stderr?.on('data', (chunk: Buffer) => forward(log, chunk));
+    child.on('exit', (code) => {
+      log(`[zai-web] embedded sidecar exited (${code ?? 'signal'})`);
+      if (stopped) {
+        return;
+      }
+      // Crash recovery: the gateway owns this child, so an unexpected exit
+      // gets a fresh spawn — unless it keeps dying quickly, which points at
+      // state a restart cannot fix.
+      const uptimeMs = Date.now() - startedAt;
+      quickCrashes = uptimeMs > STABLE_UPTIME_MS ? 0 : quickCrashes + 1;
+      if (quickCrashes >= MAX_QUICK_CRASHES) {
+        log(
+          '[zai-web] embedded sidecar keeps crashing — supervision gave up; ' +
+            'restart the gateway to try again.'
+        );
+        return;
+      }
+      respawnTimer = setTimeout(() => {
+        if (stopped) {
+          return;
+        }
+        log('[zai-web] restarting the embedded sidecar after an unexpected exit...');
+        startChild();
+      }, RESTART_DELAY_MS);
+      respawnTimer.unref?.();
+    });
+    return child;
+  };
+
+  startChild();
+
   const stop = () => {
-    if (stopped || child.exitCode !== null || child.signalCode !== null) {
+    if (stopped) {
       return;
     }
     stopped = true;
-    child.kill('SIGTERM');
+    if (respawnTimer) {
+      clearTimeout(respawnTimer);
+    }
+    const child = managed.child;
+    if (child && child.exitCode === null && child.signalCode === null) {
+      child.kill('SIGTERM');
+    }
   };
+  managed.stop = stop;
   // Killing the child is cleanup, not a replacement for the gateway's own
   // signal handling — re-raise after the once-listener removed itself so the
   // default termination still runs (otherwise the gateway zombifies).
@@ -116,7 +163,7 @@ export async function manageZaiWebSidecar(
   process.once('SIGTERM', () => stopAndReraise('SIGTERM'));
   process.once('exit', stop);
 
-  return { child, stop };
+  return managed;
 }
 
 function forward(log: (message: string) => void, chunk: Buffer): void {

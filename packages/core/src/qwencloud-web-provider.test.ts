@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   QwencloudWebProvider,
   QwencloudWebRiskControlError,
+  QwencloudWebUpstreamError,
   QwencloudWebWorkspaceError,
   extractQwencloudAccumulated,
   flattenQwencloudMessages,
@@ -513,6 +514,42 @@ describe('QwencloudWebProvider', () => {
     const provider = new QwencloudWebProvider({ fetch: fetchMock, baxiaTokenSource: baxiaSource() });
 
     await expect(collectStream(provider, baseRequest)).rejects.toThrow('risk control');
+  });
+
+  it('surfaces the platform error envelope instead of an empty answer', async () => {
+    const { fetchMock, calls } = routingFetch([
+      { url: USER_INFO_URL, responses: [userInfoResponse] },
+      { url: TOKEN_URL, responses: [accessTokenResponse] },
+      {
+        url: CHAT_URL,
+        responses: [
+          () =>
+            sseResponse([
+              zeldaEvent({
+                code: '10042000',
+                codeEnum: 'BenchmarkPlatform.AlgoError.InvokeError',
+                message: '模型调用出错',
+                messageDetails: [
+                  JSON.stringify({ code: 'InvalidParameter', message: 'url error, please check url！' })
+                ],
+                requestId: 'x',
+                success: false
+              })
+            ])
+        ]
+      }
+    ]);
+    const provider = new QwencloudWebProvider({ fetch: fetchMock, baxiaTokenSource: baxiaSource() });
+
+    let thrown: unknown;
+    await collectStream(provider, baseRequest).catch((error) => {
+      thrown = error;
+    });
+    expect(thrown).toBeInstanceOf(QwencloudWebUpstreamError);
+    expect((thrown as Error).message).toContain('BenchmarkPlatform.AlgoError.InvokeError');
+    expect((thrown as Error).message).toContain('url error');
+    // Deterministic upstream failure: exactly one attempt, no retry.
+    expect(calls.filter((call) => call.url.startsWith('https://cs-stream.qwencloud.com'))).toHaveLength(1);
   });
 
   it('throws a helpful error when the session credential is missing', async () => {

@@ -134,6 +134,18 @@ export class QwencloudWebWorkspaceError extends Error {
   }
 }
 
+/** The stream answered with the platform's error envelope instead of a turn. */
+export class QwencloudWebUpstreamError extends Error {
+  constructor(detail: string) {
+    super(
+      `QwenCloud web chat failed upstream${detail ? `: ${detail}` : ''}. ` +
+        'The model may be broken or unavailable on the /try-ai playground — try another model ' +
+        'or the qwencloud API provider.'
+    );
+    this.name = 'QwencloudWebUpstreamError';
+  }
+}
+
 /** The stream endpoint rejected our access token; refresh once before blaming the cookie. */
 class QwencloudWebAccessTokenRejectedError extends Error {
   constructor() {
@@ -549,6 +561,14 @@ export class QwencloudWebProvider implements ProviderAdapter {
           continue;
         }
 
+        // The platform reports failures inside the stream as a single event
+        // with success=false (e.g. a broken model route: "模型调用出错"),
+        // which must surface as an error, never as an empty answer.
+        const streamError = describeQwencloudStreamError(inner);
+        if (streamError) {
+          throw new QwencloudWebUpstreamError(streamError);
+        }
+
         const { content, reasoning, isDone, usage } = extractQwencloudAccumulated(inner);
         if (usage) {
           lastUsage = usage;
@@ -696,6 +716,50 @@ function firstString(...values: unknown[]): string | undefined {
     }
   }
   return undefined;
+}
+
+/**
+ * Normal stream events carry success=true with the turn inside data; an error
+ * envelope answers success=false with a message instead (observed live:
+ * code 10042000 BenchmarkPlatform.AlgoError.InvokeError, "模型调用出错",
+ * details holding the underlying model error).
+ */
+function describeQwencloudStreamError(inner: unknown): string | undefined {
+  const envelope = inner as
+    | {
+        success?: unknown;
+        codeEnum?: unknown;
+        code?: unknown;
+        message?: unknown;
+        messageDetails?: unknown;
+        data?: { messageList?: unknown[] };
+      }
+    | null;
+
+  if (!envelope || envelope.success !== false) {
+    return undefined;
+  }
+
+  const parts = [
+    typeof envelope.codeEnum === 'string' ? envelope.codeEnum : String(envelope.code ?? ''),
+    typeof envelope.message === 'string' ? envelope.message : undefined
+  ].filter((part): part is string => Boolean(part && part.length > 0));
+
+  const details = Array.isArray(envelope.messageDetails)
+    ? envelope.messageDetails.find((detail): detail is string => typeof detail === 'string')
+    : undefined;
+  if (details) {
+    try {
+      const parsed = JSON.parse(details) as { message?: unknown };
+      if (typeof parsed.message === 'string' && parsed.message.length > 0) {
+        parts.push(parsed.message);
+      }
+    } catch {
+      parts.push(details.slice(0, 120));
+    }
+  }
+
+  return parts.length > 0 ? parts.join(' — ') : 'upstream error envelope';
 }
 
 function firstSwitchAgent(...values: unknown[]): number | undefined {

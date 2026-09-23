@@ -45,6 +45,8 @@ export class Aggregator {
   private readonly dynamicModelProviders: ProviderId[];
   private readonly dynamicModelsNow: () => number;
   private dynamicModels: ModelDefinition[] = [];
+  /** Last good listing per dynamic provider; a flake keeps the previous entry set. */
+  private readonly dynamicModelSnapshots = new Map<ProviderId, ModelDefinition[]>();
   private dynamicModelsFetchedAt = 0;
   private dynamicModelsRefresh?: Promise<void>;
 
@@ -140,8 +142,6 @@ export class Aggregator {
     }
 
     this.dynamicModelsRefresh = (async () => {
-      const entries: ModelDefinition[] = [];
-
       for (const providerId of this.dynamicModelProviders) {
         const provider = this.providers[providerId];
 
@@ -167,19 +167,23 @@ export class Aggregator {
             );
           }
 
-          for (const providerModel of providerModels) {
-            entries.push({
+          this.dynamicModelSnapshots.set(
+            providerId,
+            providerModels.map((providerModel) => ({
               id: `${providerId}/${providerModel}`,
               provider: providerId,
               providerModel
-            });
-          }
+            }))
+          );
         } catch {
-          // Dynamic catalog is best-effort; keep serving the static registry.
+          // Dynamic catalog is best-effort: a transient listing failure keeps
+          // this provider's last good snapshot instead of wiping its models.
         }
       }
 
-      this.dynamicModels = entries;
+      this.dynamicModels = this.dynamicModelProviders.flatMap(
+        (providerId) => this.dynamicModelSnapshots.get(providerId) ?? []
+      );
       this.dynamicModelsFetchedAt = this.dynamicModelsNow();
     })().finally(() => {
       this.dynamicModelsRefresh = undefined;

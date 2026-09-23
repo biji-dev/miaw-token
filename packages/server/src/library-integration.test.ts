@@ -103,14 +103,16 @@ const CASES: ProviderCase[] = [
 
 /**
  * Account-side state the code cannot fix — quota windows, revoked OAuth
- * tokens, upstream capacity: skip, don't fail.
+ * tokens, upstream capacity, or a dry sidecar captcha pool: skip, don't fail.
  */
 function isAccountQuotaError(error: unknown): boolean {
   const message = error instanceof Error ? error.message : String(error);
   return (
     /usage[ _-]?limit|usage_limit_reached|limit (exhausted|reached)/i.test(message) ||
     /token_revoked|invalidated oauth token/i.test(message) ||
-    /MODEL_CONCURRENCY_LIMIT|currently at capacity/i.test(message)
+    /MODEL_CONCURRENCY_LIMIT|currently at capacity/i.test(message) ||
+    // The GLM-Free-API sidecar's captcha pool needs `npm run sidecar:collect`.
+    /captcha generation returned empty payload/i.test(message)
   );
 }
 

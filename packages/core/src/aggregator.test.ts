@@ -580,6 +580,42 @@ describe('Aggregator', () => {
     expect(aggregator.listModels().map((model) => model.id)).toEqual(['zai-web/glm-5.2']);
   });
 
+  it('keeps the last good dynamic snapshot through a transient listing failure', async () => {
+    let clock = 1_000_000;
+    let failNext = false;
+    const aggregator = new Aggregator({
+      registry: [],
+      dynamicModelProviders: ['zai-web'],
+      now: () => clock,
+      providers: {
+        'zai-web': {
+          id: 'zai-web',
+          async listModels() {
+            if (failNext) {
+              throw new Error('sidecar flaked');
+            }
+            return ['glm-4.7'];
+          }
+        }
+      }
+    });
+
+    await aggregator.refreshDynamicModels();
+    expect(aggregator.listModels().map((model) => model.id)).toEqual(['zai-web/glm-4.7']);
+
+    clock += DYNAMIC_MODEL_TTL_MS;
+    failNext = true;
+    await aggregator.refreshDynamicModels();
+    // A flake must keep the last good listing, not wipe the dynamic catalog
+    // until the next TTL window (verified live against qwencloud /models).
+    expect(aggregator.listModels().map((model) => model.id)).toEqual(['zai-web/glm-4.7']);
+
+    clock += DYNAMIC_MODEL_TTL_MS;
+    failNext = false;
+    await aggregator.refreshDynamicModels();
+    expect(aggregator.listModels().map((model) => model.id)).toEqual(['zai-web/glm-4.7']);
+  });
+
   it('streams OpenAI chat completion events from provider adapters', async () => {
     const aggregator = new Aggregator({
       registry: createDefaultModelRegistry(),
