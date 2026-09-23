@@ -34,6 +34,8 @@ export interface FlowDeps {
   extractorScriptPath?: string;
   /** Absolute path of scripts/extract-qwen-web-token.py, when this checkout has it. */
   qwenExtractorScriptPath?: string;
+  /** Absolute path of scripts/extract-chatgpt-web-token.mjs, when this checkout has it. */
+  chatgptExtractorScriptPath?: string;
 }
 
 /** Reads the env file merged with process env (shell vars win, like dotenv). */
@@ -320,6 +322,123 @@ export async function setupQwenWeb(deps: FlowDeps): Promise<void> {
   await updateEnvFile(deps.envFilePath, updates);
   deps.log(`Saved ENABLE_QWEN_WEB_PROVIDER=true${token.trim() ? ' and QWEN_WEB_TOKEN' : ''} to ${deps.envFilePath}.`);
   deps.log('Qwen web models appear as qwen-web/<model> (e.g. qwen-web/qwen3.8-max) after restart.');
+}
+
+export async function setupChatgptWeb(deps: FlowDeps): Promise<void> {
+  const env = await readMergedEnv(deps);
+
+  deps.log('The chatgpt-web provider bridges chatgpt.com natively — no sidecar needed.');
+  deps.log('It captures a logged-in ChatGPT (subscription) browser session: a Chrome window');
+  deps.log('opens on a fresh profile, you sign in by hand, and the session cookies are stored');
+  deps.log('in .chatgpt-web-token.env (mode 0600) next to your .env.');
+
+  if (env.CHATGPT_WEB_SESSION) {
+    deps.log('A CHATGPT_WEB_SESSION is already set in the environment.');
+    if (!(await deps.prompts.confirm('Capture a fresh session anyway?', { default: false }))) {
+      if (env.ENABLE_CHATGPT_WEB_PROVIDER !== 'true') {
+        await updateEnvFile(deps.envFilePath, { ENABLE_CHATGPT_WEB_PROVIDER: 'true' });
+        deps.log('Enabled ENABLE_CHATGPT_WEB_PROVIDER=true in .env.');
+      }
+      return;
+    }
+  }
+
+  const action = await deps.prompts.select('How do you want to capture the ChatGPT web session?', [
+    {
+      value: 'extract',
+      label: 'Extract from your logged-in browser (recommended)',
+      hint: 'reads the chatgpt.com cookies from Chrome — may show one macOS Keychain "Allow" prompt'
+    },
+    {
+      value: 'browser',
+      label: 'Browser login capture',
+      hint: 'runs npm run auth:chatgpt-web; sign in inside the opened window (fresh profile)'
+    },
+    {
+      value: 'paste',
+      label: 'Paste a session manually',
+      hint: 'CHATGPT_WEB_SESSION JSON blob (or bare session cookie) into .chatgpt-web-token.env'
+    },
+    { value: 'skip', label: 'Skip chatgpt-web setup' }
+  ]);
+
+  if (action === 'skip') {
+    return;
+  }
+
+  if (action === 'extract') {
+    if (deps.chatgptExtractorScriptPath) {
+      const outputPath = join(deps.envFilePath, '..', '.chatgpt-web-token.env');
+      const code = await deps.runCommand('node', [
+        deps.chatgptExtractorScriptPath,
+        '--write',
+        outputPath
+      ]);
+      if (code === 0) {
+        deps.log(`Session written to ${outputPath} — the gateway picks it up on start.`);
+        await updateEnvFile(deps.envFilePath, { ENABLE_CHATGPT_WEB_PROVIDER: 'true' });
+        deps.log('Enabled ENABLE_CHATGPT_WEB_PROVIDER=true.');
+        deps.log('A resident Chrome window opens on first chatgpt-web request (Cloudflare requires');
+        deps.log('a real browser; set CHATGPT_WEB_HEADLESS=true to hide it, or CHATGPT_WEB_TRANSPORT=node');
+        deps.log('to try plain Node fetch first).');
+        return;
+      }
+      deps.log('Extraction failed. Fall back to the browser login capture or paste below.');
+    } else {
+      deps.log('Extractor script not found in this checkout; use the browser capture or paste.');
+    }
+  }
+
+  if (action === 'browser') {
+    if (
+      await deps.prompts.confirm(
+        'Open a Chrome window and sign in to chatgpt.com now? (up to 5 minutes)',
+        { default: true }
+      )
+    ) {
+      const code = await deps.runCommand('npm', ['run', 'auth:chatgpt-web']);
+      if (code === 0) {
+        deps.log('Session captured into .chatgpt-web-token.env; the gateway picks it up on start.');
+      } else {
+        deps.log('Login capture failed. It needs Node >= 22 and a Chromium binary');
+        deps.log('(CHATGPT_BROWSER_PATH helps); see docs/CHATGPT-WEB-GUIDE.md, or paste below.');
+        await pasteSession(deps);
+      }
+    }
+  } else {
+    await pasteSession(deps);
+  }
+
+  await updateEnvFile(deps.envFilePath, { ENABLE_CHATGPT_WEB_PROVIDER: 'true' });
+  deps.log('Enabled ENABLE_CHATGPT_WEB_PROVIDER=true.');
+  deps.log('ChatGPT web models appear as chatgpt-web/<slug> (e.g. chatgpt-web/auto) after restart.');
+}
+
+/**
+ * Pastes go to the 0600 token file rather than .env: dotenv's double-quote
+ * escaping mangles JSON blobs on the read-back, and the session belongs in
+ * the gitignored store anyway.
+ */
+async function pasteSession(deps: FlowDeps): Promise<void> {
+  const pasted = await deps.prompts.password(
+    'Paste CHATGPT_WEB_SESSION (JSON blob from the login capture, or the bare __Secure-next-auth.session-token cookie)'
+  );
+  const value = pasted.trim();
+  if (!value) {
+    return;
+  }
+
+  const { chmod, writeFile } = await import('node:fs/promises');
+  const path = join(deps.envFilePath, '..', '.chatgpt-web-token.env');
+  await writeFile(path, `CHATGPT_WEB_SESSION=${value}\n`, { mode: 0o600 });
+  await chmod(path, 0o600).catch(() => {
+    // Windows and some filesystems reject chmod; the write already succeeded.
+  });
+  deps.log(`Saved the session to ${path} (mode 0600); the gateway picks it up on start.`);
+  if (!value.startsWith('{')) {
+    deps.log('A bare cookie works, but the JSON blob also pins the user agent and device id');
+    deps.log('Cloudflare binds the session to — prefer the browser capture when possible.');
+  }
 }
 
 export async function setupOpenAiKey(deps: FlowDeps): Promise<void> {

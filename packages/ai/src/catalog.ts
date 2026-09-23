@@ -115,6 +115,23 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
     capabilities: ['chat', 'stream', 'messages'],
     defaultEnabled: false,
     enableEnvVar: 'ENABLE_QWEN_WEB_PROVIDER'
+  },
+  {
+    id: 'chatgpt-web',
+    displayName: 'ChatGPT Web',
+    description:
+      'ChatGPT models through the chatgpt.com web session (subscription), natively bridged ' +
+      'by the gateway (no sidecar). Set CHATGPT_WEB_SESSION to the session JSON captured by ' +
+      'npm run setup chatgpt-web; the sentinel proof-of-work is solved in-process. ' +
+      'See docs/CHATGPT-WEB-GUIDE.md.',
+    auth: {
+      methods: ['api-key'],
+      preferred: 'api-key',
+      envVars: ['CHATGPT_WEB_SESSION']
+    },
+    capabilities: ['chat', 'stream', 'messages'],
+    defaultEnabled: false,
+    enableEnvVar: 'ENABLE_CHATGPT_WEB_PROVIDER'
   }
 ];
 
@@ -131,6 +148,7 @@ export function isProviderEnabled(
     enableZaiSubscriptionProvider?: boolean;
     enableZaiWebProvider?: boolean;
     enableQwenWebProvider?: boolean;
+    enableChatgptWebProvider?: boolean;
   } = {}
 ): boolean {
   if (descriptor.defaultEnabled) {
@@ -151,6 +169,8 @@ export function isProviderEnabled(
       return options.enableZaiWebProvider === true;
     case 'qwen-web':
       return options.enableQwenWebProvider === true;
+    case 'chatgpt-web':
+      return options.enableChatgptWebProvider === true;
     default:
       return false;
   }

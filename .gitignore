@@ -22,3 +22,5 @@ sidecar/glm-free-api/zai-api
 sidecar/glm-free-api/token-collector
 sidecar/glm-free-api/tokens.sqlite*
 .qwen-web-token.env
+.chatgpt-web-token.env
+.chatgpt-web-profile/

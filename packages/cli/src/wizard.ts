@@ -16,6 +16,7 @@ import { PromptClosedError, type Prompts } from './prompts.js';
 import type { FlowDeps } from './flows.js';
 import {
   setupChatgpt,
+  setupChatgptWeb,
   setupClaude,
   setupCodex,
   setupOpenAiKey,
@@ -27,6 +28,7 @@ import { collectStatus, renderStatusReport } from './status.js';
 import {
   defaultExtractorSearchDir,
   detectCommand,
+  findChatgptExtractorScript,
   findExtractorScript,
   findQwenExtractorScript,
   generateGatewayApiKey,
@@ -50,12 +52,14 @@ export interface WizardOptions {
   detect?: (command: string) => Promise<boolean>;
   extractorScriptPath?: string;
   qwenExtractorScriptPath?: string;
+  chatgptExtractorScriptPath?: string;
   generateKey?: () => string;
 }
 
 const FLOW_ORDER: Array<{ target: Exclude<SetupTarget, 'all'>; title: string; run: (deps: FlowDeps) => Promise<void> }> = [
   { target: 'claude', title: 'Claude (Anthropic OAuth)', run: setupClaude },
   { target: 'chatgpt', title: 'ChatGPT subscription sign-in', run: setupChatgpt },
+  { target: 'chatgpt-web', title: 'ChatGPT web chat (native bridge)', run: setupChatgptWeb },
   { target: 'zai', title: 'Z.AI GLM Coding Plan API key', run: setupZaiApiKey },
   { target: 'zai-web', title: 'Z.AI web-chat sidecar', run: setupZaiWeb },
   { target: 'qwen-web', title: 'Qwen web chat (native bridge)', run: setupQwenWeb },
@@ -67,6 +71,7 @@ const FLOW_ORDER: Array<{ target: Exclude<SetupTarget, 'all'>; title: string; ru
 const TARGET_TO_PROVIDER: Record<Exclude<SetupTarget, 'all'>, string> = {
   claude: 'anthropic',
   chatgpt: 'openai-subscription',
+  'chatgpt-web': 'chatgpt-web',
   zai: 'zai-subscription',
   'zai-web': 'zai-web',
   'qwen-web': 'qwen-web',
@@ -195,6 +200,9 @@ async function createFlowDeps(options: WizardOptions, envFilePath: string): Prom
       options.extractorScriptPath ?? findExtractorScript(options.cwd ?? defaultExtractorSearchDir()),
     qwenExtractorScriptPath:
       options.qwenExtractorScriptPath ??
-      findQwenExtractorScript(options.cwd ?? defaultExtractorSearchDir())
+      findQwenExtractorScript(options.cwd ?? defaultExtractorSearchDir()),
+    chatgptExtractorScriptPath:
+      options.chatgptExtractorScriptPath ??
+      findChatgptExtractorScript(options.cwd ?? defaultExtractorSearchDir())
   };
 }

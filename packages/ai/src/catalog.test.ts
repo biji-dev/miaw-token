@@ -8,7 +8,8 @@ const ALL_FLAGS_ON = {
   enableOpenAISubscriptionImageProvider: true,
   enableZaiSubscriptionProvider: true,
   enableZaiWebProvider: true,
-  enableQwenWebProvider: true
+  enableQwenWebProvider: true,
+  enableChatgptWebProvider: true
 };
 
 describe('provider catalog', () => {
@@ -42,6 +43,10 @@ describe('provider catalog', () => {
       preferred: 'api-key',
       envVars: ['QWEN_WEB_TOKEN']
     });
+    expect(getProviderDescriptor('chatgpt-web')?.auth).toMatchObject({
+      preferred: 'api-key',
+      envVars: ['CHATGPT_WEB_SESSION']
+    });
   });
 
   it('returns undefined for unknown providers', () => {
@@ -64,6 +69,10 @@ describe('provider catalog', () => {
     const qwenWeb = getProviderDescriptor('qwen-web')!;
     expect(isProviderEnabled(qwenWeb)).toBe(false);
     expect(isProviderEnabled(qwenWeb, { enableQwenWebProvider: true })).toBe(true);
+
+    const chatgptWeb = getProviderDescriptor('chatgpt-web')!;
+    expect(isProviderEnabled(chatgptWeb)).toBe(false);
+    expect(isProviderEnabled(chatgptWeb, { enableChatgptWebProvider: true })).toBe(true);
 
     const chatgpt = getProviderDescriptor('openai-subscription')!;
     expect(isProviderEnabled(chatgpt)).toBe(false);

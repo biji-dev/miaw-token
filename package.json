@@ -13,6 +13,8 @@
   "scripts": {
     "build": "tsc -b packages/core packages/ai packages/client packages/server packages/cli",
     "auth:openai-subscription": "npm --workspace @miaw-token/server run auth:openai-subscription",
+    "auth:chatgpt-web": "npm --workspace @miaw-token/server run auth:chatgpt-web",
+    "extract:chatgpt-web": "node scripts/extract-chatgpt-web-token.mjs",
     "clean": "rm -rf packages/*/dist coverage docs/.vitepress/dist docs/.vitepress/cache",
     "dev": "npm --workspace @miaw-token/server run dev",
     "docs:ai": "typedoc --options packages/ai/typedoc.json",
