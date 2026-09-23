@@ -94,7 +94,9 @@ const CASES: ProviderCase[] = [
   { id: 'zai-subscription', model: 'zai/glm-5.3-flash', maxTokens: 256, timeoutMs: 60_000 },
   { id: 'zai-web', model: 'zai-web/glm-5.3', maxTokens: 256, timeoutMs: 120_000 },
   { id: 'qwen-web', model: 'qwen-web/qwen3.7-plus', timeoutMs: 180_000 },
-  { id: 'chatgpt-web', model: 'chatgpt-web/gpt-5-6', timeoutMs: 240_000 }
+  { id: 'chatgpt-web', model: 'chatgpt-web/gpt-5-6', timeoutMs: 240_000 },
+  // Thinking output counts against max_tokens on QwenCloud too.
+  { id: 'qwencloud', model: 'qwencloud/qwen3.8-max', maxTokens: 256, timeoutMs: 120_000 }
 ];
 
 /**
@@ -144,6 +146,7 @@ async function prepare(): Promise<{
     enableZaiWebProvider: true,
     enableQwenWebProvider: true,
     enableChatgptWebProvider: true,
+    enableQwencloudProvider: true,
     zaiWebBaseUrl: process.env.ZAI_WEB_BASE_URL,
     qwenWebBaxiaTokenSource: createQwenBaxiaHarvester(),
     chatgptWebFetch: chatgptAgent?.fetch,
@@ -168,7 +171,8 @@ async function prepare(): Promise<{
     'zai-subscription': configured.get('zai-subscription') === true,
     'zai-web': configured.get('zai-web') === true && sidecar,
     'qwen-web': configured.get('qwen-web') === true,
-    'chatgpt-web': configured.get('chatgpt-web') === true && Boolean(chatgptAgent)
+    'chatgpt-web': configured.get('chatgpt-web') === true && Boolean(chatgptAgent),
+    qwencloud: configured.get('qwencloud') === true
   };
 
   for (const provider of CASES) {

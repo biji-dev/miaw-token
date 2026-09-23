@@ -225,6 +225,46 @@ export async function setupZaiApiKey(deps: FlowDeps): Promise<void> {
   deps.log('Coding Plan usage is metered against your plan quota, not pay-as-you-go billing.');
 }
 
+export const QWENCLOUD_URL = 'https://www.qwencloud.com';
+export const QWENCLOUD_API_KEYS_URL = 'https://home.qwencloud.com/api-keys';
+export const QWENCLOUD_TOKEN_PLAN_URL = 'https://www.qwencloud.com/pricing/token-plan';
+
+export async function setupQwencloudApiKey(deps: FlowDeps): Promise<void> {
+  const env = await readMergedEnv(deps);
+
+  if (env.QWENCLOUD_API_KEY) {
+    deps.log(`A QwenCloud API key is already set (${maskKey(env.QWENCLOUD_API_KEY)}).`);
+    if (!(await deps.prompts.confirm('Replace it?', { default: false }))) {
+      return;
+    }
+  }
+
+  deps.log('How to get a QwenCloud API key:');
+  deps.log(`  1. Sign up at ${QWENCLOUD_URL} (email + verification code).`);
+  deps.log(`  2. Create an API key at ${QWENCLOUD_API_KEYS_URL}.`);
+  deps.log('     Pay-as-you-go keys look like sk-…; Token Plan subscription keys look like sk-sp-…');
+  deps.log(`     Token Plans start around $6/month — ${QWENCLOUD_TOKEN_PLAN_URL}.`);
+  deps.log('  3. Copy the key and paste it below. The two key types are bound to different endpoints;');
+  deps.log('     the gateway routes each one automatically.');
+
+  if (await deps.prompts.confirm('Open the QwenCloud API keys page in your browser now?', { default: true })) {
+    deps.openBrowser(QWENCLOUD_API_KEYS_URL);
+    deps.log(`If nothing opens, visit ${QWENCLOUD_API_KEYS_URL} manually.`);
+  }
+
+  const key = await deps.prompts.password('Paste your QwenCloud API key');
+  await updateEnvFile(deps.envFilePath, {
+    QWENCLOUD_API_KEY: key,
+    ENABLE_QWENCLOUD_PROVIDER: 'true'
+  });
+  deps.log(`Saved QWENCLOUD_API_KEY and ENABLE_QWENCLOUD_PROVIDER=true to ${deps.envFilePath}.`);
+  deps.log(
+    key.startsWith('sk-sp-')
+      ? 'Token Plan key detected — requests route to token-plan.maas.qwencloudapi.com and draw from your plan credits.'
+      : 'Pay-as-you-go key detected — requests are billed per token against your account balance.'
+  );
+}
+
 export async function setupZaiWeb(deps: FlowDeps): Promise<void> {
   const env = await readMergedEnv(deps);
   const baseUrl = env.ZAI_WEB_BASE_URL ?? ZAI_WEB_DEFAULT_BASE_URL;

@@ -86,6 +86,15 @@ export {
 } from './qwen-web-provider.js';
 export type { QwenWebProviderOptions } from './qwen-web-provider.js';
 export {
+  QwencloudProvider,
+  QWENCLOUD_ANTHROPIC_BASE_URL,
+  QWENCLOUD_PAYG_BASE_URL,
+  QWENCLOUD_PROVIDER_ID,
+  QWENCLOUD_TOKEN_PLAN_BASE_URL,
+  createQwencloudHeaders
+} from './qwencloud-provider.js';
+export type { QwencloudProviderOptions } from './qwencloud-provider.js';
+export {
   ChatgptWebProvider,
   ChatgptWebBlockedError,
   ChatgptWebRateLimitError,

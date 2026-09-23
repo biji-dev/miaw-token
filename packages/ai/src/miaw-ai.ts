@@ -67,6 +67,8 @@ type EnableOptions = Pick<
   | 'enableZaiWebProvider'
   | 'enableQwenWebProvider'
   | 'enableChatgptWebProvider'
+  | 'enableQwencloudProvider'
+  | 'enableQwencloudWebProvider'
 >;
 
 /**
@@ -93,7 +95,9 @@ export class MiawAI {
       enableZaiSubscriptionProvider: options.enableZaiSubscriptionProvider,
       enableZaiWebProvider: options.enableZaiWebProvider,
       enableQwenWebProvider: options.enableQwenWebProvider,
-      enableChatgptWebProvider: options.enableChatgptWebProvider
+      enableChatgptWebProvider: options.enableChatgptWebProvider,
+      enableQwencloudProvider: options.enableQwencloudProvider,
+      enableQwencloudWebProvider: options.enableQwencloudWebProvider
     };
 
     this.runtimeManager = new RuntimeCredentialManager(runtimeCredentials);

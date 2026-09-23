@@ -223,6 +223,14 @@ export async function collectStatus(options: StatusOptions = {}): Promise<Status
       hint: maskQwenHint(env.QWEN_WEB_TOKEN ?? qwenTokenFile?.token)
     },
     {
+      id: 'qwencloud',
+      displayName: 'QwenCloud API (pay-as-you-go / Token Plan)',
+      configured: Boolean(env.QWENCLOUD_API_KEY),
+      enabled: env.ENABLE_QWENCLOUD_PROVIDER !== 'false',
+      source: env.QWENCLOUD_API_KEY ? 'env QWENCLOUD_API_KEY' : undefined,
+      hint: env.QWENCLOUD_API_KEY ? maskCredentialValue(env.QWENCLOUD_API_KEY) : undefined
+    },
+    {
       id: 'chatgpt-web',
       displayName: 'ChatGPT Web (native bridge)',
       configured: Boolean(env.CHATGPT_WEB_SESSION || chatgptTokenFile?.session),

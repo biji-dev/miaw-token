@@ -129,6 +129,11 @@ ENABLE_OPENAI_SUBSCRIPTION_PROVIDER=true
 ENABLE_OPENAI_SUBSCRIPTION_IMAGE_PROVIDER=false
 ENABLE_ZAI_SUBSCRIPTION_PROVIDER=true
 ENABLE_ZAI_WEB_PROVIDER=true
+ENABLE_QWEN_WEB_PROVIDER=true            # chat.qwen.ai bridge (QWEN_WEB_TOKEN)
+ENABLE_CHATGPT_WEB_PROVIDER=true         # chatgpt.com bridge (CHATGPT_WEB_SESSION)
+ENABLE_QWENCLOUD_PROVIDER=true           # QwenCloud official API (QWENCLOUD_API_KEY)
+ENABLE_QWENCLOUD_WEB_PROVIDER=true       # qwencloud.com /try-ai bridge (QWENCLOUD_WEB_SESSION)
+QWENCLOUD_API_KEY=                       # sk-… pay-as-you-go or sk-sp-… Token Plan; routed by prefix
 MIAW_CREDENTIALS_DB_PATH=            # default ~/.miaw-token/credentials.db
 MIAW_CREDENTIALS_DB_PASSPHRASE=      # unset = API-set credentials stay in memory
 ```
@@ -142,4 +147,6 @@ The `docs/` directory doubles as the source of the VitePress developer-guides si
 - `docs/PLAYGROUND-GUIDE.md` — the model comparison playground at `/playground`
 - `docs/AI-API.md` — unified AI library + `/v1/ai` API reference
 - `docs/CLAUDE-OAUTH-GUIDE.md` — Claude OAuth token extraction/setup
+- `docs/QWEN-WEB-GUIDE.md`, `docs/CHATGPT-WEB-GUIDE.md` — native web-chat bridges
+- `docs/QWENCLOUD-GUIDE.md`, `docs/QWENCLOUD-WEB-GUIDE.md` — QwenCloud API and /try-ai bridge
 - `docs/requirements.md`, `docs/research.md` — design background

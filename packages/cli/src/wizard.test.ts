@@ -391,8 +391,8 @@ describe('runSetup all', () => {
       log: (line) => ws.logs.push(line)
     });
 
-    // create .env + 8 flow confirmations
-    expect(ws.prompts.confirm.mock.calls.length).toBe(9);
+    // create .env + 9 flow confirmations
+    expect(ws.prompts.confirm.mock.calls.length).toBe(10);
     expect(ws.logs.some((line) => line.includes('Claude (Anthropic OAuth)'))).toBe(true);
     expect(ws.logs.some((line) => line.includes('Setup summary'))).toBe(true);
     expect(ws.logs.some((line) => line.includes('miaw-token status'))).toBe(true);

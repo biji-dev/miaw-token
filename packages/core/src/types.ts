@@ -264,6 +264,12 @@ export interface AggregatorOptions {
   chatgptWebBrowserTransport?: boolean;
   chatgptWebUserAgent?: string;
   chatgptWebDeviceId?: string;
+  enableQwencloudProvider?: boolean;
+  qwencloudOpenaiBaseUrl?: string;
+  qwencloudAnthropicBaseUrl?: string;
+  enableQwencloudWebProvider?: boolean;
+  qwencloudWebBaseUrl?: string;
+  qwencloudWebBaxiaTokenSource?: QwenBaxiaTokenSource;
   dynamicModelProviders?: ProviderId[];
   now?: () => number;
 }

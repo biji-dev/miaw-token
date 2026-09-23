@@ -21,7 +21,9 @@ const DOCS_LINKS: Record<string, string> = {
   'zai-subscription': '/docs/zai-subscription',
   'zai-web': '/docs/zai-web',
   'qwen-web': '/docs/qwen-web',
-  'chatgpt-web': '/docs/chatgpt-web'
+  'chatgpt-web': '/docs/chatgpt-web',
+  qwencloud: '/docs/qwencloud',
+  'qwencloud-web': '/docs/qwencloud-web'
 };
 
 /** Terminal equivalents of the panel actions, for anything the browser can't finish. */
@@ -33,6 +35,8 @@ const CLI_COMMANDS: Record<string, string> = {
   'zai-web': 'npm run setup zai-web',
   'qwen-web': 'npm run setup qwen-web',
   'chatgpt-web': 'npm run setup chatgpt-web',
+  qwencloud: 'npm run setup qwencloud',
+  'qwencloud-web': 'npm run setup qwencloud-web',
   codex: 'codex login'
 };
 
@@ -54,6 +58,14 @@ const SETUP_LINKS: Record<string, { label: string; url: string }> = {
   'chatgpt-web': {
     label: 'Log in to ChatGPT',
     url: 'https://chatgpt.com'
+  },
+  qwencloud: {
+    label: 'Create a QwenCloud API key',
+    url: 'https://home.qwencloud.com/api-keys'
+  },
+  'qwencloud-web': {
+    label: 'Log in to QwenCloud',
+    url: 'https://home.qwencloud.com'
   }
 };
 

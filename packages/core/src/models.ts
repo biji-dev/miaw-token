@@ -31,6 +31,7 @@ export function createDefaultModelRegistry(
     enableZaiWebProvider?: boolean;
     enableQwenWebProvider?: boolean;
     enableChatgptWebProvider?: boolean;
+    enableQwencloudProvider?: boolean;
   } = {}
 ): ModelRegistry {
   const models: ModelDefinition[] = [
@@ -242,6 +243,48 @@ export function createDefaultModelRegistry(
         provider: 'chatgpt-web',
         providerModel: 'gpt-5-6',
         displayName: 'GPT 5.6 via ChatGPT Web'
+      }
+    );
+  }
+
+  if (options.enableQwencloudProvider) {
+    models.push(
+      {
+        id: 'qwen-fast',
+        provider: 'qwencloud',
+        providerModel: 'qwen3.8-flash',
+        target: 'qwencloud/qwen3.8-flash',
+        displayName: 'Qwen Fast (QwenCloud)'
+      },
+      {
+        id: 'qwencloud/qwen3.8-max',
+        provider: 'qwencloud',
+        providerModel: 'qwen3.8-max',
+        displayName: 'Qwen3.8 Max via QwenCloud API'
+      },
+      {
+        id: 'qwencloud/qwen3.8-flash',
+        provider: 'qwencloud',
+        providerModel: 'qwen3.8-flash',
+        displayName: 'Qwen3.8 Flash via QwenCloud API'
+      },
+      {
+        id: 'qwencloud/qwen3.7-plus',
+        provider: 'qwencloud',
+        providerModel: 'qwen3.7-plus',
+        displayName: 'Qwen3.7 Plus via QwenCloud API'
+      },
+      {
+        id: 'qwencloud/deepseek-v4-pro',
+        provider: 'qwencloud',
+        providerModel: 'deepseek-v4-pro',
+        displayName: 'DeepSeek V4 Pro via QwenCloud API'
+      },
+      {
+        id: 'qwencloud/kimi-k3',
+        provider: 'qwencloud',
+        providerModel: 'kimi-k3',
+        displayName: 'Kimi K3 via QwenCloud API'
       }
     );
   }

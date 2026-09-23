@@ -23,7 +23,11 @@ export default defineConfig({
     'OPENAI-CHATGPT-SUBSCRIPTION-GUIDE.md': 'openai-chatgpt-subscription.md',
     'PLAYGROUND-GUIDE.md': 'playground.md',
     'ZAI-SUBSCRIPTION-GUIDE.md': 'zai-subscription.md',
-    'ZAI-WEB-GUIDE.md': 'zai-web.md'
+    'ZAI-WEB-GUIDE.md': 'zai-web.md',
+    'QWEN-WEB-GUIDE.md': 'qwen-web.md',
+    'CHATGPT-WEB-GUIDE.md': 'chatgpt-web.md',
+    'QWENCLOUD-GUIDE.md': 'qwencloud.md',
+    'QWENCLOUD-WEB-GUIDE.md': 'qwencloud-web.md'
   },
 
   head: [['link', { rel: 'icon', type: 'image/svg+xml', href: '/docs/favicon.svg' }]],
@@ -76,7 +80,11 @@ export default defineConfig({
           { text: 'ChatGPT Subscription', link: '/openai-chatgpt-subscription' },
           { text: 'Codex CLI Subscription', link: '/codex-subscription' },
           { text: 'Z.AI GLM Coding Plan', link: '/zai-subscription' },
-          { text: 'Z.AI Web Chat Bridge', link: '/zai-web' }
+          { text: 'Z.AI Web Chat Bridge', link: '/zai-web' },
+          { text: 'Qwen Web Chat Bridge', link: '/qwen-web' },
+          { text: 'ChatGPT Web Bridge', link: '/chatgpt-web' },
+          { text: 'QwenCloud API', link: '/qwencloud' },
+          { text: 'QwenCloud Web Bridge', link: '/qwencloud-web' }
         ]
       }
     ],
