@@ -206,7 +206,9 @@ function createCdpSender(ws: WebSocket): (method: string, params?: unknown) => P
 
 // getFYModule is a plain object on the current SDK build (not a function, as
 // older reverse-engineered projects assumed) exposing per-call tokens.
-const HARVEST_EXPRESSION = `(() => {
+// Exported for the login captures, which harvest clearance from a live,
+// logged-in page in addition to this throwaway-browser harvester.
+export const QWEN_BAXIA_HARVEST_EXPRESSION = `(() => {
   const fm = window.__baxia__ && window.__baxia__.getFYModule;
   if (!fm || typeof fm.getFYToken !== 'function') return { ready: false };
   let ua = ''; let uid = '';
@@ -225,7 +227,7 @@ async function pollForTokens(
     await new Promise((resolve) => setTimeout(resolve, 1000));
 
     const result = (await send('Runtime.evaluate', {
-      expression: HARVEST_EXPRESSION,
+      expression: QWEN_BAXIA_HARVEST_EXPRESSION,
       returnByValue: true
     })) as { result?: { value?: { ready?: boolean; ua?: string; uid?: string } } };
 

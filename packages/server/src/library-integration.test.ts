@@ -11,6 +11,7 @@ import { createChatgptWebAgent } from './chatgpt-web-agent.js';
 import { createQwenBaxiaHarvester } from './qwen-baxia-harvester.js';
 import { loadChatgptWebTokenFile } from './chatgpt-web-token-file.js';
 import { loadQwenWebTokenFile } from './qwen-web-token-file.js';
+import { loadQwencloudWebTokenFile } from './qwencloud-web-token-file.js';
 
 /**
  * Real-call integration tests for the @miaw-token/ai library. Unlike the rest
@@ -96,7 +97,8 @@ const CASES: ProviderCase[] = [
   { id: 'qwen-web', model: 'qwen-web/qwen3.7-plus', timeoutMs: 180_000 },
   { id: 'chatgpt-web', model: 'chatgpt-web/gpt-5-6', timeoutMs: 240_000 },
   // Thinking output counts against max_tokens on QwenCloud too.
-  { id: 'qwencloud', model: 'qwencloud/qwen3.8-max', maxTokens: 256, timeoutMs: 120_000 }
+  { id: 'qwencloud', model: 'qwencloud/qwen3.8-max', maxTokens: 256, timeoutMs: 120_000 },
+  { id: 'qwencloud-web', model: 'qwencloud-web/qwen3.7-plus', timeoutMs: 240_000 }
 ];
 
 /**
@@ -121,6 +123,7 @@ async function prepare(): Promise<{
   loadDotEnv(fileURLToPath(new URL('../../../.env', import.meta.url)));
   await loadQwenWebTokenFile();
   await loadChatgptWebTokenFile();
+  await loadQwencloudWebTokenFile();
 
   // chatgpt-web needs the browser transport (chatgpt.com's Cloudflare only
   // accepts real-Chrome TLS). A throwaway seeded profile keeps this test
@@ -147,8 +150,13 @@ async function prepare(): Promise<{
     enableQwenWebProvider: true,
     enableChatgptWebProvider: true,
     enableQwencloudProvider: true,
+    enableQwencloudWebProvider: true,
     zaiWebBaseUrl: process.env.ZAI_WEB_BASE_URL,
     qwenWebBaxiaTokenSource: createQwenBaxiaHarvester(),
+    qwencloudWebBaxiaTokenSource: createQwenBaxiaHarvester({
+      siteUrl: 'https://www.qwencloud.com',
+      timeoutMs: 15_000
+    }),
     chatgptWebFetch: chatgptAgent?.fetch,
     chatgptWebBrowserTransport: Boolean(chatgptAgent),
     chatgptWebUserAgent: chatgptSession?.userAgent,
@@ -172,7 +180,8 @@ async function prepare(): Promise<{
     'zai-web': configured.get('zai-web') === true && sidecar,
     'qwen-web': configured.get('qwen-web') === true,
     'chatgpt-web': configured.get('chatgpt-web') === true && Boolean(chatgptAgent),
-    qwencloud: configured.get('qwencloud') === true
+    qwencloud: configured.get('qwencloud') === true,
+    'qwencloud-web': configured.get('qwencloud-web') === true
   };
 
   for (const provider of CASES) {

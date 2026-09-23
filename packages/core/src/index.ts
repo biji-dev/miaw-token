@@ -95,6 +95,17 @@ export {
 } from './qwencloud-provider.js';
 export type { QwencloudProviderOptions } from './qwencloud-provider.js';
 export {
+  QwencloudWebProvider,
+  QwencloudWebRiskControlError,
+  QwencloudWebSessionExpiredError,
+  QWENCLOUD_WEB_DEFAULT_BASE_URL,
+  QWENCLOUD_WEB_PROVIDER_ID,
+  extractQwencloudAccumulated,
+  flattenQwencloudMessages,
+  parseQwencloudWebSession
+} from './qwencloud-web-provider.js';
+export type { QwencloudWebProviderOptions, QwencloudWebSession } from './qwencloud-web-provider.js';
+export {
   ChatgptWebProvider,
   ChatgptWebBlockedError,
   ChatgptWebRateLimitError,

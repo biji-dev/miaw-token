@@ -265,6 +265,90 @@ export async function setupQwencloudApiKey(deps: FlowDeps): Promise<void> {
   );
 }
 
+export async function setupQwencloudWeb(deps: FlowDeps): Promise<void> {
+  const env = await readMergedEnv(deps);
+
+  deps.log('The qwencloud-web provider bridges qwencloud.com /try-ai natively — no sidecar needed.');
+  deps.log('It captures a logged-in QwenCloud browser session: a Chrome window opens on a');
+  deps.log('persistent profile, you sign in by hand (email + verification code), and the session');
+  deps.log('is stored in .qwencloud-web-token.env (mode 0600) next to your .env.');
+
+  if (env.QWENCLOUD_WEB_SESSION) {
+    deps.log('A QWENCLOUD_WEB_SESSION is already set in the environment.');
+    if (!(await deps.prompts.confirm('Capture a fresh session anyway?', { default: false }))) {
+      if (env.ENABLE_QWENCLOUD_WEB_PROVIDER !== 'true') {
+        await updateEnvFile(deps.envFilePath, { ENABLE_QWENCLOUD_WEB_PROVIDER: 'true' });
+        deps.log('Enabled ENABLE_QWENCLOUD_WEB_PROVIDER=true in .env.');
+      }
+      return;
+    }
+  }
+
+  const action = await deps.prompts.select('How do you want to capture the QwenCloud web session?', [
+    {
+      value: 'browser',
+      label: 'Browser login capture (recommended)',
+      hint: 'runs npm run auth:qwencloud-web; sign in inside the opened window'
+    },
+    {
+      value: 'paste',
+      label: 'Paste a session manually',
+      hint: 'QWENCLOUD_WEB_SESSION JSON blob, raw Cookie header, or "cookie=…; bx-ua=…; bx-umidtoken=…" from DevTools'
+    },
+    { value: 'skip', label: 'Skip qwencloud-web setup' }
+  ]);
+
+  if (action === 'skip') {
+    return;
+  }
+
+  if (action === 'browser') {
+    if (
+      await deps.prompts.confirm(
+        'Open a Chrome window and sign in to qwencloud.com now? (up to 10 minutes)',
+        { default: true }
+      )
+    ) {
+      const code = await deps.runCommand('npm', ['run', 'auth:qwencloud-web']);
+      if (code === 0) {
+        deps.log('Session captured into .qwencloud-web-token.env; the gateway picks it up on start.');
+        await updateEnvFile(deps.envFilePath, { ENABLE_QWENCLOUD_WEB_PROVIDER: 'true' });
+        deps.log('Enabled ENABLE_QWENCLOUD_WEB_PROVIDER=true.');
+        deps.log('QwenCloud web models appear as qwencloud-web/<model-id> after restart.');
+        return;
+      }
+      deps.log('Login capture failed. It needs a Chromium binary (QWENCLOUD_BROWSER_PATH helps);');
+      deps.log('see docs/QWENCLOUD-WEB-GUIDE.md, or paste below.');
+      await pasteQwencloudSession(deps);
+    }
+  } else {
+    await pasteQwencloudSession(deps);
+  }
+
+  await updateEnvFile(deps.envFilePath, { ENABLE_QWENCLOUD_WEB_PROVIDER: 'true' });
+  deps.log('Enabled ENABLE_QWENCLOUD_WEB_PROVIDER=true.');
+  deps.log('QwenCloud web models appear as qwencloud-web/<model-id> after restart.');
+}
+
+/** Pastes go to the 0600 token file rather than .env: JSON blobs belong in the gitignored store. */
+async function pasteQwencloudSession(deps: FlowDeps): Promise<void> {
+  const pasted = await deps.prompts.password(
+    'Paste QWENCLOUD_WEB_SESSION (JSON blob from the login capture, the raw Cookie header, or cookie=…; bx-ua=…; bx-umidtoken=…)'
+  );
+  const value = pasted.trim();
+  if (!value) {
+    return;
+  }
+
+  const { chmod, writeFile } = await import('node:fs/promises');
+  const path = join(deps.envFilePath, '..', '.qwencloud-web-token.env');
+  await writeFile(path, `QWENCLOUD_WEB_SESSION=${value}\n`, { mode: 0o600 });
+  await chmod(path, 0o600).catch(() => {
+    // Some filesystems reject chmod; the write already succeeded.
+  });
+  deps.log(`Saved to ${path} — the gateway picks it up on start.`);
+}
+
 export async function setupZaiWeb(deps: FlowDeps): Promise<void> {
   const env = await readMergedEnv(deps);
   const baseUrl = env.ZAI_WEB_BASE_URL ?? ZAI_WEB_DEFAULT_BASE_URL;

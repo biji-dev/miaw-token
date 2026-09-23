@@ -11,7 +11,12 @@ export default defineConfig({
   description: 'Local-first OpenAI- and Anthropic-compatible AI endpoint aggregator — developer guides.',
 
   // Internal design notes stay out of the published site.
-  srcExclude: ['**/requirements.md', '**/research.md', '**/ZAI-WEB-CHAT-RESEARCH.md'],
+  srcExclude: [
+    '**/requirements.md',
+    '**/research.md',
+    '**/ZAI-WEB-CHAT-RESEARCH.md',
+    '**/QWENCLOUD-WEB-RESEARCH.md'
+  ],
 
   // Files keep their GitHub-friendly names on disk; the site serves them at
   // clean lowercase URLs. Cross links between pages follow the rewrites.

@@ -15,6 +15,7 @@ import { ChatgptWebProvider, CHATGPT_WEB_PROVIDER_ID } from './chatgpt-web-provi
 import { OpenAIChatGPTSubscriptionProvider } from './openai-subscription-provider.js';
 import { QwenWebProvider, QWEN_WEB_PROVIDER_ID } from './qwen-web-provider.js';
 import { QwencloudProvider, QWENCLOUD_PROVIDER_ID } from './qwencloud-provider.js';
+import { QwencloudWebProvider, QWENCLOUD_WEB_PROVIDER_ID } from './qwencloud-web-provider.js';
 import { ZaiSubscriptionProvider } from './zai-subscription-provider.js';
 
 const CLAUDE_CODE_SYSTEM_PREFIX = "You are Claude Code, Anthropic's official CLI for Claude.";
@@ -287,6 +288,10 @@ export function createDefaultProviders(
     enableQwencloudProvider?: boolean;
     qwencloudOpenaiBaseUrl?: string;
     qwencloudAnthropicBaseUrl?: string;
+    enableQwencloudWebProvider?: boolean;
+    qwencloudWebBaseUrl?: string;
+    qwencloudWebFetch?: typeof fetch;
+    qwencloudWebBaxiaTokenSource?: QwenBaxiaTokenSource;
   } = {}
 ): Partial<Record<string, ProviderAdapter>> {
   const providers: Partial<Record<string, ProviderAdapter>> = {
@@ -327,6 +332,14 @@ export function createDefaultProviders(
     providers[QWENCLOUD_PROVIDER_ID] = new QwencloudProvider({
       openaiBaseUrl: options.qwencloudOpenaiBaseUrl,
       anthropicBaseUrl: options.qwencloudAnthropicBaseUrl
+    });
+  }
+
+  if (options.enableQwencloudWebProvider) {
+    providers[QWENCLOUD_WEB_PROVIDER_ID] = new QwencloudWebProvider({
+      baseUrl: options.qwencloudWebBaseUrl,
+      fetch: options.qwencloudWebFetch,
+      baxiaTokenSource: options.qwencloudWebBaxiaTokenSource
     });
   }
 

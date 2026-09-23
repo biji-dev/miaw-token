@@ -150,6 +150,23 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
     capabilities: ['chat', 'stream', 'messages'],
     defaultEnabled: false,
     enableEnvVar: 'ENABLE_CHATGPT_WEB_PROVIDER'
+  },
+  {
+    id: 'qwencloud-web',
+    displayName: 'QwenCloud Web',
+    description:
+      'QwenCloud models through the qwencloud.com /try-ai web session, natively bridged by ' +
+      'the gateway (no sidecar). Set QWENCLOUD_WEB_SESSION to the session JSON captured by ' +
+      'npm run auth:qwencloud-web; Baxia anti-bot clearance is harvested automatically. ' +
+      'See docs/QWENCLOUD-WEB-GUIDE.md.',
+    auth: {
+      methods: ['api-key'],
+      preferred: 'api-key',
+      envVars: ['QWENCLOUD_WEB_SESSION']
+    },
+    capabilities: ['chat', 'stream', 'messages'],
+    defaultEnabled: false,
+    enableEnvVar: 'ENABLE_QWENCLOUD_WEB_PROVIDER'
   }
 ];
 

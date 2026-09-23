@@ -630,7 +630,15 @@ export function readServerOptionsFromEnv(env: NodeJS.ProcessEnv = process.env): 
     ...readChatgptWebTransport(env),
     enableQwencloudProvider: env.ENABLE_QWENCLOUD_PROVIDER !== 'false',
     qwencloudOpenaiBaseUrl: env.QWENCLOUD_BASE_URL,
-    qwencloudAnthropicBaseUrl: env.QWENCLOUD_ANTHROPIC_BASE_URL
+    qwencloudAnthropicBaseUrl: env.QWENCLOUD_ANTHROPIC_BASE_URL,
+    enableQwencloudWebProvider: env.ENABLE_QWENCLOUD_WEB_PROVIDER !== 'false',
+    qwencloudWebBaseUrl: env.QWENCLOUD_WEB_BASE_URL,
+    qwencloudWebBaxiaTokenSource: createQwenBaxiaHarvester({
+      siteUrl: 'https://www.qwencloud.com',
+      // Keep the failure path quick: the provider falls back to the
+      // login-captured clearance when the SDK does not boot on this site.
+      timeoutMs: 15_000
+    })
   };
 }
 

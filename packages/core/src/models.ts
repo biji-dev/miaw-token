@@ -32,6 +32,7 @@ export function createDefaultModelRegistry(
     enableQwenWebProvider?: boolean;
     enableChatgptWebProvider?: boolean;
     enableQwencloudProvider?: boolean;
+    enableQwencloudWebProvider?: boolean;
   } = {}
 ): ModelRegistry {
   const models: ModelDefinition[] = [
@@ -285,6 +286,35 @@ export function createDefaultModelRegistry(
         provider: 'qwencloud',
         providerModel: 'kimi-k3',
         displayName: 'Kimi K3 via QwenCloud API'
+      }
+    );
+  }
+
+  if (options.enableQwencloudWebProvider) {
+    models.push(
+      {
+        id: 'qwencloud-web/qwen3.8-max',
+        provider: 'qwencloud-web',
+        providerModel: 'qwen3.8-max',
+        displayName: 'Qwen3.8 Max via QwenCloud Web'
+      },
+      {
+        id: 'qwencloud-web/qwen3.8-flash',
+        provider: 'qwencloud-web',
+        providerModel: 'qwen3.8-flash',
+        displayName: 'Qwen3.8 Flash via QwenCloud Web'
+      },
+      {
+        id: 'qwencloud-web/qwen3.7-plus',
+        provider: 'qwencloud-web',
+        providerModel: 'qwen3.7-plus',
+        displayName: 'Qwen3.7 Plus via QwenCloud Web'
+      },
+      {
+        id: 'qwencloud-web/qwen3.7-max',
+        provider: 'qwencloud-web',
+        providerModel: 'qwen3.7-max',
+        displayName: 'Qwen3.7 Max via QwenCloud Web'
       }
     );
   }

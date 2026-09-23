@@ -13,7 +13,8 @@ const ALL_FLAGS_ON = {
   enableZaiWebProvider: true,
   enableQwenWebProvider: true,
   enableChatgptWebProvider: true,
-  enableQwencloudProvider: true
+  enableQwencloudProvider: true,
+  enableQwencloudWebProvider: true
 };
 
 const emptyFallbackStore: CredentialStore = { getCredential: () => undefined };
@@ -90,6 +91,12 @@ const PROVIDER_CASES = [
     model: 'qwencloud/qwen3.8-max',
     providerModel: 'qwen3.8-max',
     flags: { enableQwencloudProvider: true }
+  },
+  {
+    id: 'qwencloud-web',
+    model: 'qwencloud-web/qwen3.7-plus',
+    providerModel: 'qwen3.7-plus',
+    flags: { enableQwencloudWebProvider: true }
   }
 ] as const;
 

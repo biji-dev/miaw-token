@@ -24,3 +24,5 @@ sidecar/glm-free-api/tokens.sqlite*
 .qwen-web-token.env
 .chatgpt-web-token.env
 .chatgpt-web-profile/
+.qwencloud-web-token.env
+.qwencloud-web-profile/

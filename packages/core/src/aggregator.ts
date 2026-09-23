@@ -5,6 +5,7 @@ import { createDefaultModelRegistry, StaticModelRegistry } from './models.js';
 import { ZAI_WEB_PROVIDER_ID, createDefaultProviders, isChatOrImageModelId } from './providers.js';
 import { QWEN_WEB_PROVIDER_ID } from './qwen-web-provider.js';
 import { QWENCLOUD_PROVIDER_ID } from './qwencloud-provider.js';
+import { QWENCLOUD_WEB_PROVIDER_ID } from './qwencloud-web-provider.js';
 import { CHATGPT_WEB_PROVIDER_ID } from './chatgpt-web-provider.js';
 import type {
   AggregatorOptions,
@@ -59,7 +60,8 @@ export class Aggregator {
           enableZaiWebProvider: options.enableZaiWebProvider,
           enableQwenWebProvider: options.enableQwenWebProvider,
           enableChatgptWebProvider: options.enableChatgptWebProvider,
-          enableQwencloudProvider: options.enableQwencloudProvider
+          enableQwencloudProvider: options.enableQwencloudProvider,
+          enableQwencloudWebProvider: options.enableQwencloudWebProvider
         }));
     this.gatewayAuthenticator =
       options.gatewayAuthenticator ?? new LocalApiKeyAuthenticator(options.gatewayApiKeys);
@@ -82,7 +84,11 @@ export class Aggregator {
         chatgptWebDeviceId: options.chatgptWebDeviceId,
         enableQwencloudProvider: options.enableQwencloudProvider,
         qwencloudOpenaiBaseUrl: options.qwencloudOpenaiBaseUrl,
-        qwencloudAnthropicBaseUrl: options.qwencloudAnthropicBaseUrl
+        qwencloudAnthropicBaseUrl: options.qwencloudAnthropicBaseUrl,
+        enableQwencloudWebProvider: options.enableQwencloudWebProvider,
+        qwencloudWebBaseUrl: options.qwencloudWebBaseUrl,
+        qwencloudWebFetch: options.qwencloudWebFetch,
+        qwencloudWebBaxiaTokenSource: options.qwencloudWebBaxiaTokenSource
       }),
       ...options.providers
     };

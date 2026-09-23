@@ -269,6 +269,8 @@ export interface AggregatorOptions {
   qwencloudAnthropicBaseUrl?: string;
   enableQwencloudWebProvider?: boolean;
   qwencloudWebBaseUrl?: string;
+  /** fetch replacement that runs inside a resident browser page (browser transport). */
+  qwencloudWebFetch?: typeof fetch;
   qwencloudWebBaxiaTokenSource?: QwenBaxiaTokenSource;
   dynamicModelProviders?: ProviderId[];
   now?: () => number;

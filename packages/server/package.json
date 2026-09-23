@@ -17,6 +17,7 @@
     "build": "tsc -p tsconfig.json",
     "auth:openai-subscription": "tsx src/openai-subscription-auth.ts",
     "auth:chatgpt-web": "tsx src/chatgpt-web-auth.ts",
+    "auth:qwencloud-web": "tsx src/qwencloud-web-auth.ts",
     "dev": "npm --workspace @miaw-token/core run build && tsx src/cli.ts",
     "start": "node dist/cli.js",
     "test": "vitest run"

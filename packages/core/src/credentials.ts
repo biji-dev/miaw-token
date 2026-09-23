@@ -19,6 +19,7 @@ import { ZAI_SUBSCRIPTION_PROVIDER_ID } from './zai-subscription-provider.js';
 import { ZAI_WEB_PROVIDER_ID } from './providers.js';
 import { QWEN_WEB_PROVIDER_ID } from './qwen-web-provider.js';
 import { QWENCLOUD_PROVIDER_ID } from './qwencloud-provider.js';
+import { QWENCLOUD_WEB_PROVIDER_ID } from './qwencloud-web-provider.js';
 import { CHATGPT_WEB_PROVIDER_ID } from './chatgpt-web-provider.js';
 
 type EnvLike = Record<string, string | undefined>;
@@ -180,6 +181,18 @@ export class EnvCredentialStore implements CredentialStore {
           provider,
           type: 'api-key',
           value: this.env.CHATGPT_WEB_SESSION
+        };
+      }
+
+      return undefined;
+    }
+
+    if (provider === QWENCLOUD_WEB_PROVIDER_ID) {
+      if (this.env.QWENCLOUD_WEB_SESSION) {
+        return {
+          provider,
+          type: 'api-key',
+          value: this.env.QWENCLOUD_WEB_SESSION
         };
       }
 
