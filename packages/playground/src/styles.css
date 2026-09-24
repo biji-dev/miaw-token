@@ -4,6 +4,24 @@
 @theme {
   --font-sans: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --font-mono: ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace;
+
+  /* Type scale: 11px is reserved for non-essential badges/labels; anything
+     interactive or informational is 12px (text-xs) or larger. */
+  --text-2xs: 0.6875rem;
+  --text-2xs--line-height: 1rem;
+  --text-13: 0.8125rem;
+  --text-13--line-height: 1.25rem;
+
+  /* Semantic surfaces. Values are today's dark palette; a light theme later
+     only remaps these — components never reference zinc directly for chrome. */
+  --color-canvas: #09090b;
+  --color-panel: #18181b;
+  --color-edge: #27272a;
+  --color-edge-strong: #3f3f46;
+  --color-ink: #f4f4f5;
+  --color-ink-soft: #d4d4d8;
+  --color-ink-mute: #a1a1aa;
+  --color-ink-faint: #71717a;
 }
 
 html {
@@ -11,13 +29,19 @@ html {
 }
 
 body {
-  @apply bg-zinc-950 text-zinc-100 font-sans antialiased;
+  @apply bg-canvas text-ink font-sans antialiased;
+}
+
+/* Keyboard focus stays visible everywhere. */
+:focus-visible {
+  outline: 2px solid var(--color-ink-mute);
+  outline-offset: 2px;
 }
 
 /* Slim scrollbars that match the dark chrome. */
 * {
   scrollbar-width: thin;
-  scrollbar-color: var(--color-zinc-700) transparent;
+  scrollbar-color: var(--color-edge-strong) transparent;
 }
 
 /* One equal-width column per selected model: stacked on small screens, side
@@ -30,7 +54,7 @@ body {
 
 @media (min-width: 768px) {
   .comparison-grid {
-    grid-template-columns: repeat(var(--columns), minmax(17rem, 1fr));
+    grid-template-columns: repeat(var(--columns), minmax(21rem, 1fr));
   }
 }
 

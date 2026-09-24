@@ -32,7 +32,7 @@ export function PromptComposer({
   };
 
   return (
-    <div className="shrink-0 border-t border-zinc-800 bg-zinc-900/60 px-4 py-3 backdrop-blur">
+    <div className="shrink-0 border-t border-edge bg-panel/60 px-4 py-3 backdrop-blur">
       <div className="mx-auto max-w-4xl space-y-2">
         {showSystem && (
           <input
@@ -40,11 +40,11 @@ export function PromptComposer({
             value={system}
             onChange={(event) => setSystem(event.target.value)}
             placeholder="System prompt (optional, sent to every model)"
-            className="w-full rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-1.5 font-mono text-xs text-zinc-200 placeholder:text-zinc-600 focus:border-zinc-600 focus:outline-none"
+            className="w-full rounded-lg border border-edge bg-canvas px-3 py-1.5 font-mono text-xs text-ink-soft placeholder:text-ink-faint focus:border-edge-strong"
           />
         )}
 
-        <div className="flex items-end gap-2 rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 focus-within:border-zinc-600">
+        <div className="flex items-end gap-2 rounded-xl border border-edge bg-canvas px-3 py-2 focus-within:border-edge-strong">
           <textarea
             ref={inputRef}
             value={prompt}
@@ -61,7 +61,7 @@ export function PromptComposer({
                 ? 'Select at least one model in the sidebar first…'
                 : 'Ask every selected model the same prompt… (Enter to run, Shift+Enter for a new line)'
             }
-            className="max-h-40 min-h-11 flex-1 resize-y bg-transparent text-sm leading-relaxed text-zinc-100 placeholder:text-zinc-600 focus:outline-none"
+            className="max-h-40 min-h-11 flex-1 resize-y bg-transparent text-sm leading-relaxed text-ink placeholder:text-ink-faint"
           />
 
           <button
@@ -74,12 +74,12 @@ export function PromptComposer({
           </button>
         </div>
 
-        <div className="flex items-center justify-between text-[11px] text-zinc-500">
+        <div className="flex items-center justify-between text-xs text-ink-faint">
           <div className="flex items-center gap-3">
             <button
               type="button"
               onClick={() => setShowSystem((visible) => !visible)}
-              className="rounded px-1.5 py-0.5 transition hover:bg-zinc-800 hover:text-zinc-200"
+              className="rounded px-1.5 py-0.5 transition hover:bg-zinc-800 hover:text-ink-soft"
             >
               {showSystem ? 'Hide system prompt' : 'System prompt'}
             </button>
@@ -89,7 +89,7 @@ export function PromptComposer({
             <button
               type="button"
               onClick={onNewComparison}
-              className="rounded px-1.5 py-0.5 transition hover:bg-zinc-800 hover:text-zinc-200"
+              className="rounded px-1.5 py-0.5 transition hover:bg-zinc-800 hover:text-ink-soft"
             >
               New comparison
             </button>

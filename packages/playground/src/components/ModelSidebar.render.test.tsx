@@ -90,4 +90,12 @@ describe('ModelSidebar render', () => {
     expect(html).not.toContain('>Image</button>');
     expect(html).toContain('>Chat</button>');
   });
+
+  it('renders the search box and humanized model names with raw ids as tooltips', () => {
+    const html = renderSidebar();
+
+    expect(html).toContain('Search models');
+    expect(html).toContain('GLM 5.3');
+    expect(html).toContain('title="zai-web/glm-5.3"');
+  });
 });

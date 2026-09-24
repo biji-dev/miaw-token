@@ -3,6 +3,7 @@ import type { ProviderInfo } from '@miaw-token/ai';
 import { formatDuration } from '../comparison/format';
 import type { ComparisonTurn } from '../comparison/runner';
 import { fastestRun } from '../comparison/runner';
+import { humanizeModelName } from '../ui/humanize';
 import { ResultColumn } from './ResultColumn';
 
 export interface TurnViewProps {
@@ -19,11 +20,11 @@ export function TurnView({ turn, providersById, onRetry, retryDisabled }: TurnVi
 
   return (
     <section className="space-y-3">
-      <div className="mx-auto max-w-3xl rounded-2xl border border-zinc-800 bg-zinc-900/60 px-4 py-2.5">
-        <p className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">Prompt</p>
-        <p className="whitespace-pre-wrap text-sm leading-relaxed text-zinc-100">{turn.prompt}</p>
+      <div className="mx-auto max-w-3xl rounded-2xl border border-edge bg-panel/60 px-4 py-2.5">
+        <p className="text-2xs font-semibold uppercase tracking-wider text-ink-faint">Prompt</p>
+        <p className="whitespace-pre-wrap text-sm leading-relaxed text-ink">{turn.prompt}</p>
         {turn.system && (
-          <p className="mt-1.5 truncate text-[11px] text-zinc-500" title={turn.system}>
+          <p className="mt-1.5 truncate text-xs text-ink-faint" title={turn.system}>
             system: {turn.system}
           </p>
         )}
@@ -48,10 +49,13 @@ export function TurnView({ turn, providersById, onRetry, retryDisabled }: TurnVi
       </div>
 
       {settled && (
-        <p className="text-center text-[11px] text-zinc-500">
+        <p className="text-center text-xs text-ink-faint">
           {fastest ? (
             <>
-              Fastest: <span className="font-mono text-emerald-400">{fastest.modelId}</span>
+              Fastest:{' '}
+              <span title={fastest.modelId} className="font-medium text-emerald-400">
+                {humanizeModelName(fastest.modelId)}
+              </span>
               {' · '}
               {formatDuration(fastest.elapsedMs)}
             </>

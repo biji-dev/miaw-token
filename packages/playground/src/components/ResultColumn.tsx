@@ -3,8 +3,9 @@ import type { ProviderInfo } from '@miaw-token/ai';
 import { formatDuration, formatTokens, formatTokensPerSecond } from '../comparison/format';
 import type { ModelRun } from '../comparison/runner';
 import { copyText } from '../utils/clipboard';
+import { humanizeModelName } from '../ui/humanize';
+import { providerAvatarClass, providerMonogram } from '../ui/providers';
 import { Markdown } from './Markdown';
-import { providerBadgeClass, providerDisplayName } from '../ui/providers';
 
 export interface ResultColumnProps {
   run: ModelRun;
@@ -42,7 +43,7 @@ function CopyButton({ content }: { content: string }) {
           window.setTimeout(() => setCopied(false), 1500);
         }
       }}
-      className="rounded px-1.5 py-0.5 text-[11px] text-zinc-400 transition hover:bg-zinc-800 hover:text-zinc-100"
+      className="rounded px-1.5 py-0.5 text-xs text-ink-mute transition hover:bg-zinc-800 hover:text-ink"
     >
       {copied ? 'Copied' : 'Copy'}
     </button>
@@ -58,23 +59,28 @@ export function ResultColumn({
 }: ResultColumnProps) {
   const tickerStartedAt = run.startedAt ?? fallbackStartedAt;
   const elapsed = useElapsedMs(tickerStartedAt, run.status === 'running');
-  const badge = providerBadgeClass(provider?.id ?? run.modelId);
+  const providerId = provider?.id ?? run.modelId.split('/')[0];
 
   return (
     <article
-      className={`flex min-h-0 flex-col overflow-hidden rounded-xl border bg-zinc-900/70 ${
-        run.status === 'error' ? 'border-red-500/40' : 'border-zinc-800'
+      className={`flex min-h-0 flex-col overflow-hidden rounded-xl border bg-panel/70 ${
+        run.status === 'error' ? 'border-red-500/40' : 'border-edge'
       }`}
     >
-      <header className="flex items-center gap-2 border-b border-zinc-800 px-3 py-2">
-        <span className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${badge}`}>
-          {providerDisplayName(provider?.id ?? '')}
+      <header
+        className="flex items-center gap-2 border-b border-edge px-3 py-2"
+        title={run.modelId}
+      >
+        <span
+          className={`flex h-5 w-5 shrink-0 select-none items-center justify-center rounded-[5px] text-2xs font-semibold ring-1 ring-inset ${providerAvatarClass(providerId)}`}
+        >
+          {providerMonogram(providerId)}
         </span>
-        <span className="min-w-0 flex-1 truncate font-mono text-xs text-zinc-300" title={run.modelId}>
-          {run.modelId}
+        <span className="min-w-0 flex-1 truncate text-13 font-medium text-ink">
+          {humanizeModelName(run.modelId)}
         </span>
         {run.status === 'running' && (
-          <svg className="h-4 w-4 animate-spin text-zinc-400" viewBox="0 0 24 24" fill="none">
+          <svg className="h-4 w-4 animate-spin text-ink-mute" viewBox="0 0 24 24" fill="none">
             <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="3" />
             <path className="opacity-90" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z" />
           </svg>
@@ -102,7 +108,7 @@ export function ResultColumn({
               />
             ))}
           </div>
-          <p className="font-mono text-xs text-zinc-500">
+          <p className="font-mono text-xs text-ink-faint">
             {(elapsed / 1000).toFixed(1)} s elapsed
           </p>
         </div>
@@ -117,9 +123,9 @@ export function ResultColumn({
             type="button"
             onClick={onRetry}
             disabled={retryDisabled}
-            className="self-start rounded-md border border-zinc-700 px-2.5 py-1 text-xs text-zinc-200 transition hover:border-zinc-500 disabled:cursor-not-allowed disabled:opacity-50"
+            className="self-start rounded-md border border-edge-strong px-2.5 py-1 text-xs text-ink-soft transition hover:border-ink-mute disabled:cursor-not-allowed disabled:opacity-50"
           >
-            Retry {run.modelId}
+            Retry {humanizeModelName(run.modelId)}
           </button>
         </div>
       )}
@@ -130,15 +136,15 @@ export function ResultColumn({
             {run.content ? (
               <Markdown content={run.content} />
             ) : (
-              <p className="text-sm italic text-zinc-500">(empty response)</p>
+              <p className="text-sm italic text-ink-faint">(empty response)</p>
             )}
           </div>
-          <footer className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-zinc-800 px-3 py-1.5 text-[11px] text-zinc-500">
+          <footer className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-edge px-3 py-1.5 text-xs tabular-nums text-ink-faint">
             <span className="font-mono text-emerald-400">{formatDuration(run.elapsedMs)}</span>
             <span className="font-mono">{formatTokens(run.usage?.outputTokens)} out</span>
             <span className="font-mono">{formatTokensPerSecond(run.usage?.outputTokens, run.elapsedMs)}</span>
             {run.finishReason && run.finishReason !== 'stop' && (
-              <span className="rounded bg-zinc-800 px-1.5 py-0.5 text-zinc-400">{run.finishReason}</span>
+              <span className="rounded bg-zinc-800 px-1.5 py-0.5 text-ink-mute">{run.finishReason}</span>
             )}
             {run.content && <CopyButton content={run.content} />}
           </footer>

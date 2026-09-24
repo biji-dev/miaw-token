@@ -9,6 +9,7 @@ import { TopBar } from './components/TopBar';
 import { TurnView } from './components/TurnView';
 import { useGateway } from './hooks/useGateway';
 import { useSelection } from './hooks/useSelection';
+import { providerAvatarClass, providerMonogram } from './ui/providers';
 
 export default function App() {
   const client = useMemo(() => new GatewayClient(), []);
@@ -142,6 +143,7 @@ export default function App() {
         onToggleSidebar={() => setSidebarOpen((open) => !open)}
         selected={selectedChips}
         onRemoveModel={toggleModel}
+        onClearModels={() => setSelected([])}
         onOpenConnect={() => setConnectOpen(true)}
         unconfiguredCount={unconfiguredCount}
       />
@@ -161,8 +163,14 @@ export default function App() {
           Could not reach the gateway: {gateway.loadError}
         </p>
       )}
-
-      <div className="flex min-h-0 flex-1">
+      <div className="relative flex min-h-0 flex-1">
+        {sidebarOpen && (
+          <div
+            className="fixed inset-0 z-20 bg-black/50 lg:hidden"
+            aria-hidden
+            onClick={() => setSidebarOpen(false)}
+          />
+        )}
         {sidebarOpen && (
           <ModelSidebar
             providers={gateway.providers}
@@ -181,6 +189,7 @@ export default function App() {
                 <EmptyState
                   loading={gateway.loading}
                   hasProviders={gateway.providers.length > 0}
+                  providers={gateway.providers.filter((provider) => provider.credentialConfigured)}
                   unconfiguredCount={unconfiguredCount}
                   onOpenConnect={() => setConnectOpen(true)}
                 />
@@ -241,11 +250,11 @@ function GatewayKeyBanner({
     >
       <span>This gateway requires a key (AGGREGATOR_API_KEYS is configured).</span>
       <input
-        type="password"
+        type="text"
         value={key}
         onChange={(event) => setKey(event.target.value)}
         placeholder="Gateway key"
-        className="ml-auto w-56 rounded-md border border-amber-500/30 bg-zinc-950 px-2 py-1 font-mono text-xs text-zinc-100 placeholder:text-zinc-600 focus:border-amber-400/60 focus:outline-none"
+        className="ml-auto w-56 rounded-md border border-amber-500/30 bg-canvas px-2 py-1 font-mono text-xs text-ink placeholder:text-ink-faint focus:border-amber-400/60"
       />
       <button
         type="submit"
@@ -260,48 +269,63 @@ function GatewayKeyBanner({
 function EmptyState({
   loading,
   hasProviders,
+  providers,
   unconfiguredCount,
   onOpenConnect
 }: {
   loading: boolean;
   hasProviders: boolean;
+  providers: { id: string }[];
   unconfiguredCount: number;
   onOpenConnect: () => void;
 }) {
   return (
-    <div className="flex min-h-[50vh] flex-col items-center justify-center gap-4 text-center">
-      <div className="rounded-2xl border border-zinc-800 bg-zinc-900/60 px-8 py-10">
-        <h2 className="text-lg font-semibold tracking-tight text-zinc-100">
+    <div className="flex min-h-[55vh] flex-col items-center justify-center gap-5 text-center">
+      {providers.length > 0 && (
+        <div className="flex items-center -space-x-1.5">
+          {providers.map((provider) => (
+            <span
+              key={provider.id}
+              title={provider.id}
+              className={`flex h-8 w-8 select-none items-center justify-center rounded-lg text-2xs font-semibold ring-2 ring-canvas ${providerAvatarClass(provider.id)}`}
+            >
+              {providerMonogram(provider.id)}
+            </span>
+          ))}
+        </div>
+      )}
+      <div>
+        <h2 className="text-xl font-semibold tracking-tight text-ink">
           Compare models side by side
         </h2>
         {loading ? (
-          <p className="mt-2 max-w-md text-sm text-zinc-400">Loading providers…</p>
+          <p className="mt-2 text-sm text-ink-mute">Loading providers…</p>
         ) : (
-          <ol className="mt-4 space-y-1.5 text-left text-sm text-zinc-400">
-            <li>1. Pick models in the sidebar — across OpenAI, Claude, Z.AI and more.</li>
-            <li>2. Type one prompt below; it runs on every selected model in parallel.</li>
-            <li>3. Compare answers, response time, and token throughput per column.</li>
+          <ol className="mt-3 space-y-1 text-sm text-ink-mute">
+            <li>Pick models in the sidebar — search, filter, or star favorites.</li>
+            <li>Type one prompt below; it runs on every selected model in parallel.</li>
+            <li>Compare answers, response time, and token throughput per column.</li>
           </ol>
         )}
-        {!loading && unconfiguredCount > 0 && (
-          <button
-            type="button"
-            onClick={onOpenConnect}
-            className="mt-4 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-1.5 text-xs font-medium text-amber-200 transition hover:bg-amber-500/20"
-          >
-            Connect providers · {unconfiguredCount} missing credential{unconfiguredCount === 1 ? '' : 's'}
-          </button>
-        )}
-        {!hasProviders && !loading && (
-          <p className="mt-4 max-w-md text-xs text-zinc-500">
-            No providers are configured yet — see the{' '}
-            <a href="/docs/keys-and-tokens" target="_blank" rel="noreferrer" className="underline hover:text-zinc-300">
-              keys &amp; tokens guide
-            </a>{' '}
-            to set up OpenAI, Claude, or Z.AI credentials.
-          </p>
-        )}
       </div>
+      {!loading && unconfiguredCount > 0 && (
+        <button
+          type="button"
+          onClick={onOpenConnect}
+          className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3.5 py-2 text-xs font-medium text-amber-200 transition hover:bg-amber-500/20"
+        >
+          Connect providers · {unconfiguredCount} missing credential{unconfiguredCount === 1 ? '' : 's'}
+        </button>
+      )}
+      {!hasProviders && !loading && (
+        <p className="max-w-md text-xs text-ink-faint">
+          No providers are configured yet — see the{' '}
+          <a href="/docs/keys-and-tokens" target="_blank" rel="noreferrer" className="underline hover:text-ink-soft">
+            keys &amp; tokens guide
+          </a>{' '}
+          to set up OpenAI, Claude, or Z.AI credentials.
+        </p>
+      )}
     </div>
   );
 }

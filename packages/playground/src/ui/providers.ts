@@ -1,53 +1,76 @@
 import type { ProviderId } from '@miaw-token/ai';
 
-/** Per-provider accent classes; static strings so Tailwind can see them. */
-const badgeClasses: Record<string, string> = {
-  openai: 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300',
-  anthropic: 'border-orange-500/40 bg-orange-500/10 text-orange-300',
-  codex: 'border-sky-500/40 bg-sky-500/10 text-sky-300',
-  'openai-subscription': 'border-teal-500/40 bg-teal-500/10 text-teal-300',
-  'zai-subscription': 'border-violet-500/40 bg-violet-500/10 text-violet-300',
-  'zai-web': 'border-fuchsia-500/40 bg-fuchsia-500/10 text-fuchsia-300',
-  'qwen-web': 'border-indigo-500/40 bg-indigo-500/10 text-indigo-300',
-  'chatgpt-web': 'border-cyan-500/40 bg-cyan-500/10 text-cyan-300',
-  'gemini-web': 'border-blue-500/40 bg-blue-500/10 text-blue-300',
-  qwencloud: 'border-purple-500/40 bg-purple-500/10 text-purple-300',
-  'qwencloud-web': 'border-rose-500/40 bg-rose-500/10 text-rose-300'
+/**
+ * Per-provider presentation metadata. Distinct hues belong to companies, not
+ * individual providers — eleven similar accents read as noise, five hue
+ * families plus monograms stay scannable. Class strings are static literals
+ * so Tailwind can see them.
+ */
+export type ProviderHue = 'emerald' | 'orange' | 'violet' | 'cyan' | 'blue';
+
+interface ProviderMeta {
+  displayName: string;
+  hue: ProviderHue;
+  /** Two-letter monogram shown wherever a logo would go. */
+  monogram: string;
+}
+
+const META: Record<string, ProviderMeta> = {
+  openai: { displayName: 'OpenAI API', hue: 'emerald', monogram: 'OA' },
+  codex: { displayName: 'Codex CLI', hue: 'emerald', monogram: 'CX' },
+  'openai-subscription': { displayName: 'ChatGPT', hue: 'emerald', monogram: 'CG' },
+  'chatgpt-web': { displayName: 'ChatGPT Web', hue: 'emerald', monogram: 'CW' },
+  anthropic: { displayName: 'Claude', hue: 'orange', monogram: 'CL' },
+  'zai-subscription': { displayName: 'Z.AI Plan', hue: 'violet', monogram: 'ZP' },
+  'zai-web': { displayName: 'Z.AI Web', hue: 'violet', monogram: 'ZW' },
+  'qwen-web': { displayName: 'Qwen Web', hue: 'cyan', monogram: 'QW' },
+  qwencloud: { displayName: 'QwenCloud', hue: 'cyan', monogram: 'QC' },
+  'qwencloud-web': { displayName: 'QwenCloud Web', hue: 'cyan', monogram: 'QN' },
+  'gemini-web': { displayName: 'Gemini Web', hue: 'blue', monogram: 'GW' }
 };
 
-const fallbackBadge = 'border-zinc-500/40 bg-zinc-500/10 text-zinc-300';
+const fallbackMeta = (id: string): ProviderMeta => ({
+  displayName: id,
+  hue: 'cyan',
+  monogram: (id.replace(/[^a-z]/gi, '').slice(0, 2) || '??').toUpperCase()
+});
 
-export function providerBadgeClass(provider: ProviderId | string): string {
-  return badgeClasses[provider] ?? fallbackBadge;
+export function providerMeta(provider: ProviderId | string): ProviderMeta {
+  return META[provider] ?? fallbackMeta(String(provider));
 }
 
 export function providerDisplayName(provider: ProviderId | string): string {
-  switch (provider) {
-    case 'openai':
-      return 'OpenAI';
-    case 'anthropic':
-      return 'Claude';
-    case 'openai-subscription':
-      return 'ChatGPT';
-    case 'zai-subscription':
-      return 'Z.AI Plan';
-    case 'zai-web':
-      return 'Z.AI Web';
-    case 'qwen-web':
-      return 'Qwen Web';
-    case 'chatgpt-web':
-      return 'ChatGPT Web';
-    case 'gemini-web':
-      return 'Gemini Web';
-    case 'qwencloud':
-      return 'QwenCloud';
-    case 'qwencloud-web':
-      return 'QwenCloud Web';
-    case 'codex':
-      return 'Codex';
-    default:
-      return provider;
-  }
+  return META[provider]?.displayName ?? fallbackMeta(String(provider)).displayName;
+}
+
+export function providerMonogram(provider: ProviderId | string): string {
+  return META[provider]?.monogram ?? fallbackMeta(String(provider)).monogram;
+}
+
+const AVATAR_CLASSES: Record<ProviderHue, string> = {
+  emerald: 'bg-emerald-500/15 text-emerald-300 ring-emerald-400/30',
+  orange: 'bg-orange-500/15 text-orange-300 ring-orange-400/30',
+  violet: 'bg-violet-500/15 text-violet-300 ring-violet-400/30',
+  cyan: 'bg-cyan-500/15 text-cyan-300 ring-cyan-400/30',
+  blue: 'bg-blue-500/15 text-blue-300 ring-blue-400/30'
+};
+
+const CHIP_CLASSES: Record<ProviderHue, string> = {
+  emerald: 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300',
+  orange: 'border-orange-500/40 bg-orange-500/10 text-orange-300',
+  violet: 'border-violet-500/40 bg-violet-500/10 text-violet-300',
+  cyan: 'border-cyan-500/40 bg-cyan-500/10 text-cyan-300',
+  blue: 'border-blue-500/40 bg-blue-500/10 text-blue-300'
+};
+
+/** Classes for the small square monogram avatar. */
+export function providerAvatarClass(provider: ProviderId | string): string {
+  return AVATAR_CLASSES[providerMeta(provider).hue];
+}
+
+/** Classes for the bordered accent chip (used sparingly — filters, popovers). */
+export function providerBadgeClass(provider: ProviderId | string): string {
+  return CHIP_CLASSES[providerMeta(provider).hue];
 }
 
 /** The .env flag that opts a provider out (providers are enabled by default). */
@@ -118,4 +141,66 @@ export function providerTransport(provider: ProviderId | string): 'api' | 'web' 
     provider === 'qwencloud-web'
     ? 'web'
     : 'api';
+}
+
+export interface ProviderLinks {
+  /** Repo docs page for this provider. */
+  docs?: string;
+  /** Terminal equivalent of the panel actions, for anything the browser can't finish. */
+  cli?: string;
+  /** Where the credential itself comes from, when it's a console or a login page. */
+  setup?: { label: string; url: string };
+}
+
+const LINKS: Record<string, ProviderLinks> = {
+  openai: {
+    docs: '/docs/keys-and-tokens',
+    cli: 'npm run setup openai',
+    setup: { label: 'Get an OpenAI API key', url: 'https://platform.openai.com/api-keys' }
+  },
+  anthropic: { docs: '/docs/claude-oauth', cli: 'npm run setup claude' },
+  codex: { docs: '/docs/codex-subscription', cli: 'codex login' },
+  'openai-subscription': {
+    docs: '/docs/openai-chatgpt-subscription',
+    cli: 'npm run setup chatgpt'
+  },
+  'zai-subscription': {
+    docs: '/docs/zai-subscription',
+    cli: 'npm run setup zai',
+    setup: { label: 'Create a Coding Plan key', url: 'https://z.ai/manage-apikey/apikey-list' }
+  },
+  'zai-web': {
+    docs: '/docs/zai-web',
+    cli: 'npm run setup zai-web',
+    setup: { label: 'GLM-Free-API sidecar', url: 'https://github.com/izaart95-jpg/GLM-Free-API' }
+  },
+  'qwen-web': {
+    docs: '/docs/qwen-web',
+    cli: 'npm run setup qwen-web',
+    setup: { label: 'Log in to Qwen Chat', url: 'https://chat.qwen.ai' }
+  },
+  'chatgpt-web': {
+    docs: '/docs/chatgpt-web',
+    cli: 'npm run setup chatgpt-web',
+    setup: { label: 'Log in to ChatGPT', url: 'https://chatgpt.com' }
+  },
+  'gemini-web': {
+    docs: '/docs/gemini-web',
+    cli: 'npm run setup gemini-web',
+    setup: { label: 'Log in to Gemini', url: 'https://gemini.google.com' }
+  },
+  qwencloud: {
+    docs: '/docs/qwencloud',
+    cli: 'npm run setup qwencloud',
+    setup: { label: 'Create a QwenCloud API key', url: 'https://home.qwencloud.com/api-keys' }
+  },
+  'qwencloud-web': {
+    docs: '/docs/qwencloud-web',
+    cli: 'npm run setup qwencloud-web',
+    setup: { label: 'Log in to QwenCloud', url: 'https://home.qwencloud.com' }
+  }
+};
+
+export function providerLinks(provider: ProviderId | string): ProviderLinks {
+  return LINKS[provider] ?? {};
 }
