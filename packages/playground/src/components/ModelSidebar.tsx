@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ModelInfo, ProviderInfo } from '@miaw-token/ai';
-import { humanizeModelName } from '../ui/humanize';
+import { humanizeModelName, modelFamily } from '../ui/humanize';
 import { CompanyIcon } from '../ui/brand-icons';
 import {
   providerAvatarClass,
@@ -108,6 +108,9 @@ function matchesQuery(model: ModelInfo, provider: ProviderInfo, query: string): 
     return true;
   }
   if (providerCompany(provider.id).displayName.toLowerCase().includes(query)) {
+    return true;
+  }
+  if (modelFamily(model.id).toLowerCase().includes(query)) {
     return true;
   }
   return (
@@ -222,6 +225,10 @@ export function ModelSidebar({
 }: ModelSidebarProps) {
   const [query, setQuery] = useState('');
   const trimmedQuery = query.trim().toLowerCase();
+  const [familyFilter, setFamilyFilter] = useState<string | null>(null);
+  const [familyPickerOpen, setFamilyPickerOpen] = useState(false);
+  const [familyQuery, setFamilyQuery] = useState('');
+  const familyPickerRef = useRef<HTMLDivElement>(null);
   const [kindFilter, setKindFilter] = useState<Set<KindFilter>>(new Set());
   const [typeFilter, setTypeFilter] = useState<Set<TypeFilter>>(new Set());
   const [billingFilter, setBillingFilter] = useState<Set<BillingFilter>>(new Set());
@@ -254,6 +261,28 @@ export function ModelSidebar({
     }
     return [...map.values()];
   }, [connected]);
+
+  useEffect(() => {
+    if (!familyPickerOpen) {
+      return;
+    }
+    const onPointerDown = (event: PointerEvent) => {
+      if (familyPickerRef.current && !familyPickerRef.current.contains(event.target as Node)) {
+        setFamilyPickerOpen(false);
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setFamilyPickerOpen(false);
+      }
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [familyPickerOpen]);
 
   // First run with several connected companies: collapse the ones the current
   // selection doesn't touch, so the sidebar opens scannable. Explicit stored
@@ -299,8 +328,29 @@ export function ModelSidebar({
   const matchesKind = (model: ModelInfo) =>
     kindFilter.size === 0 || kindFilter.has(modelKind(model.id));
 
+  const matchesFamily = (model: ModelInfo) =>
+    familyFilter === null || modelFamily(model.id) === familyFilter;
+
   const visibleModelsFor = (provider: ProviderInfo) =>
-    provider.models.filter((model) => matchesKind(model) && matchesQuery(model, provider, trimmedQuery));
+    provider.models.filter(
+      (model) =>
+        matchesKind(model) && matchesFamily(model) && matchesQuery(model, provider, trimmedQuery)
+    );
+
+  // Unique model families across all connected platforms, alphabetically,
+  // with per-family model counts for the picker.
+  const families = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const provider of connected) {
+      for (const model of provider.models) {
+        const family = modelFamily(model.id);
+        map.set(family, (map.get(family) ?? 0) + 1);
+      }
+    }
+    return [...map.entries()]
+      .map(([name, count]) => ({ name, count }))
+      .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+  }, [connected]);
 
   const visibleModelIds = connected
     .filter(matchesFilters)
@@ -357,6 +407,9 @@ export function ModelSidebar({
     })
     .filter(({ visible }) => visible.length > 0);
 
+  // Search and family filtering force sections open so matches always surface.
+  const forceOpen = trimmedQuery !== '' || familyFilter !== null;
+
   // Search mode: group matching models by their provider-independent display
   // name, so the same model served by several platforms appears once — each
   // platform instance is listed underneath, individually selectable.
@@ -367,7 +420,7 @@ export function ModelSidebar({
     const groups = new Map<string, { name: string; entries: { model: ModelInfo; provider: ProviderInfo }[] }>();
     for (const provider of connected.filter(matchesFilters)) {
       for (const model of provider.models) {
-        if (!matchesKind(model) || !matchesQuery(model, provider, trimmedQuery)) {
+        if (!matchesKind(model) || !matchesFamily(model) || !matchesQuery(model, provider, trimmedQuery)) {
           continue;
         }
         const name = humanizeModelName(model.id);
@@ -464,6 +517,81 @@ export function ModelSidebar({
             aria-label="Search models"
             className="w-full rounded-md border border-edge bg-canvas py-1.5 pl-8 pr-2 text-xs text-ink placeholder:text-ink-faint focus:border-edge-strong"
           />
+        </div>
+      </div>
+
+      <div className="px-3 pb-2">
+        <div className="relative" ref={familyPickerRef}>
+          <button
+            type="button"
+            onClick={() => setFamilyPickerOpen((open) => !open)}
+            aria-expanded={familyPickerOpen}
+            aria-label="Filter by model family"
+            className={`flex w-full items-center gap-1.5 rounded-md border bg-canvas px-2.5 py-1.5 text-left text-xs transition hover:border-edge-strong ${
+              familyFilter ? 'border-edge-strong text-ink' : 'border-edge text-ink-mute'
+            }`}
+          >
+            <svg className="h-3.5 w-3.5 shrink-0 text-ink-faint" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+              <path strokeLinecap="round" strokeLinejoin="round" d="M12 3 3 8l9 5 9-5-9-5zM3 13l9 5 9-5M3 17.5l9 5 9-5" />
+            </svg>
+            <span className={`min-w-0 flex-1 truncate ${familyFilter ? 'text-ink' : ''}`}>
+              {familyFilter ?? 'All model families'}
+            </span>
+            <Chevron open={familyPickerOpen} />
+          </button>
+
+          {familyPickerOpen && (
+            <div className="absolute left-0 right-0 top-full z-40 mt-1 overflow-hidden rounded-lg border border-edge bg-panel shadow-2xl">
+              <input
+                type="text"
+                value={familyQuery}
+                onChange={(event) => setFamilyQuery(event.target.value)}
+                placeholder="Filter families…"
+                aria-label="Filter families"
+                className="w-full border-b border-edge bg-transparent px-3 py-2 text-xs text-ink placeholder:text-ink-faint"
+              />
+              <div className="max-h-60 overflow-y-auto p-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFamilyFilter(null);
+                    setFamilyPickerOpen(false);
+                  }}
+                  className={`flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left text-13 transition hover:bg-ink/5 ${
+                    familyFilter === null ? 'text-ink' : 'text-ink-mute'
+                  }`}
+                >
+                  All families
+                  <span className="text-2xs tabular-nums text-ink-faint">
+                    {connected.reduce((total, provider) => total + provider.models.length, 0)}
+                  </span>
+                </button>
+                {families
+                  .filter((family) => family.name.toLowerCase().includes(familyQuery.trim().toLowerCase()))
+                  .map((family) => (
+                    <button
+                      key={family.name}
+                      type="button"
+                      onClick={() => {
+                        setFamilyFilter(family.name);
+                        setFamilyPickerOpen(false);
+                      }}
+                      className={`flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left text-13 transition hover:bg-ink/5 ${
+                        familyFilter === family.name ? 'bg-ink/10 text-ink' : 'text-ink-soft'
+                      }`}
+                    >
+                      <span className="min-w-0 truncate">{family.name}</span>
+                      <span className="ml-2 shrink-0 text-2xs tabular-nums text-ink-faint">
+                        {family.count}
+                      </span>
+                    </button>
+                  ))}
+                {families.filter((family) => family.name.toLowerCase().includes(familyQuery.trim().toLowerCase())).length === 0 && (
+                  <p className="px-2 py-3 text-center text-xs text-ink-faint">No families match.</p>
+                )}
+              </div>
+            </div>
+          )}
         </div>
       </div>
 
@@ -588,7 +716,7 @@ export function ModelSidebar({
         )}
 
         {trimmedQuery === '' && visibleCompanies.map(({ company, platforms, visible }) => {
-          const open = trimmedQuery !== '' || !collapsed.has(company.id);
+          const open = forceOpen || !collapsed.has(company.id);
           const dot = companyDotClass(platforms);
           const modelCount = visible.reduce((total, { models }) => total + models.length, 0);
           return (
@@ -616,7 +744,7 @@ export function ModelSidebar({
                     const platformDot = statusDotClass(provider);
                     // While searching, platforms open regardless of stored state.
                     const platformOpen =
-                      trimmedQuery !== '' || !collapsed.has(platformKey(provider.id));
+                      forceOpen || !collapsed.has(platformKey(provider.id));
                     const platformModels = models.filter((model) => !favorites.has(model.id));
                     return (
                       <div key={provider.id}>

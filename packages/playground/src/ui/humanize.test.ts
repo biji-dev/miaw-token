@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { humanizeModelName } from './humanize';
+import { humanizeModelName, modelFamily } from './humanize';
 
 describe('humanizeModelName', () => {
   it('strips the provider prefix and humanizes segments', () => {
@@ -21,5 +21,22 @@ describe('humanizeModelName', () => {
     expect(humanizeModelName('openai/chatgpt-image-latest')).toBe('ChatGPT Image Latest');
     expect(humanizeModelName('zai-web/GLM-5-Turbo')).toBe('GLM 5 Turbo');
     expect(humanizeModelName('openai/gpt-image-2.5-sunburst')).toBe('GPT Image 2.5 Sunburst');
+  });
+});
+
+describe('modelFamily', () => {
+  it('strips versions so a model line shares one family', () => {
+    expect(modelFamily('anthropic/claude-opus-4-8')).toBe('Claude Opus');
+    expect(modelFamily('openai/gpt-6-astra')).toBe('GPT Astra');
+    expect(modelFamily('zai/glm-5.3-flash')).toBe('GLM Flash');
+    expect(modelFamily('zai/glm-5.3')).toBe('GLM');
+    expect(modelFamily('qwen-web/qwen3.8-max')).toBe('Qwen Max');
+    expect(modelFamily('qwencloud/deepseek-v4-pro')).toBe('DeepSeek Pro');
+    expect(modelFamily('openai/gpt-4o')).toBe('GPT');
+  });
+
+  it('falls back to the humanized name when nothing version-like remains', () => {
+    expect(modelFamily('chatgpt-web/research')).toBe('Research');
+    expect(modelFamily('gemini-web/flash-lite')).toBe('Flash Lite');
   });
 });

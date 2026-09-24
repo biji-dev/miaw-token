@@ -5,6 +5,34 @@ const UPPERCASE = new Set(['gpt', 'glm', 'ai', 'llm', 'wm', 'api']);
 const BRANDS = new Map([['chatgpt', 'ChatGPT'], ['deepseek', 'DeepSeek']]);
 
 /**
+ * Model family: the display name with version numbers stripped, so every
+ * model in a line shares one family — "Claude Opus 4.8" → "Claude Opus",
+ * "GPT 6 Astra" → "GPT Astra", "GLM 5.3 Flash" → "GLM Flash". Version-ish
+ * tokens (5.3, 6, 4o, 5v, V4) drop out; trailing versions inside a word
+ * collapse it (Qwen3.8 → Qwen).
+ */
+export function modelFamily(modelId: string): string {
+  const humanized = humanizeModelName(modelId);
+  const words = humanized
+    .split(' ')
+    .map((word) => {
+      if (/^\d/.test(word)) {
+        return null; // version-like: 5.3, 6, 4o, 5v
+      }
+      if (/^v\d+/i.test(word)) {
+        return null; // v4
+      }
+      const alpha = word.match(/^([a-zA-Z]+)\d+(\.\d+)*$/);
+      if (alpha) {
+        return alpha[1]; // Qwen3.8 -> Qwen
+      }
+      return word;
+    })
+    .filter((word): word is string => word !== null && word.length > 0);
+  return words.join(' ') || humanized;
+}
+
+/**
  * Human-readable model name from a provider-prefixed id: "zai/glm-5.3-flash"
  * → "GLM 5.3 Flash". Snapshot/date suffixes (claude-opus-4-5-20251101) are
  * dropped — the raw id stays available as the row tooltip.
