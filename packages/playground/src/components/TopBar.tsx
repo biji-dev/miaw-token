@@ -154,8 +154,11 @@ export function TopBar({
   onOpenConnect,
   unconfiguredCount
 }: TopBarProps) {
+  // z-40 lifts the header's stacking context (backdrop-blur creates one)
+  // above the relative content wrapper, so the selection popover — which
+  // lives inside this header — paints over the sidebar and canvas.
   return (
-    <header className="flex h-14 shrink-0 items-center gap-3 border-b border-edge bg-panel/60 px-4 backdrop-blur">
+    <header className="z-40 flex h-14 shrink-0 items-center gap-3 border-b border-edge bg-panel/60 px-4 backdrop-blur">
       <button
         type="button"
         onClick={onToggleSidebar}
