@@ -339,14 +339,14 @@ export function ModelSidebar({
   };
 
   // Company sections: platforms filtered by transport/billing, models by
-  // kind/search. While searching, platforms and companies without matches
-  // drop out entirely.
+  // kind/search. Platforms and companies without matching models drop out
+  // entirely — an empty parent is never shown.
   const visibleCompanies = companies
     .map(({ company, platforms }) => {
       const visible = platforms
         .filter(matchesFilters)
         .map((provider) => ({ provider, models: visibleModelsFor(provider) }))
-        .filter(({ models }) => trimmedQuery === '' || models.length > 0);
+        .filter(({ models }) => models.length > 0);
       return { company, platforms, visible };
     })
     .filter(({ visible }) => visible.length > 0);
