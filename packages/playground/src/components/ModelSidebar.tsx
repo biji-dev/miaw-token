@@ -38,6 +38,16 @@ function modelKind(modelId: string): 'chat' | 'image' {
   return modelId.includes('image') ? 'image' : 'chat';
 }
 
+/**
+ * Collapse-state key for a platform. Namespaced because single-platform
+ * companies share their platform's id (openai/openai, anthropic/anthropic) —
+ * an unnamespaced key would fold the company whenever its first platform
+ * folds.
+ */
+function platformKey(providerId: string): string {
+  return `platform:${providerId}`;
+}
+
 function readStringSet(key: string): Set<string> | null {
   try {
     const stored = JSON.parse(peekStored(key) ?? 'null');
@@ -350,7 +360,7 @@ export function ModelSidebar({
               for (const { company, platforms } of companies) {
                 all.add(company.id);
                 for (const platform of platforms) {
-                  all.add(platform.id);
+                  all.add(platformKey(platform.id));
                 }
               }
               setCollapsed(all);
@@ -533,14 +543,15 @@ export function ModelSidebar({
                   {visible.map(({ provider, models }) => {
                     const platformDot = statusDotClass(provider);
                     // While searching, platforms open regardless of stored state.
-                    const platformOpen = trimmedQuery !== '' || !collapsed.has(provider.id);
+                    const platformOpen =
+                      trimmedQuery !== '' || !collapsed.has(platformKey(provider.id));
                     const platformModels = models.filter((model) => !favorites.has(model.id));
                     return (
                       <div key={provider.id}>
                         <div
                           className="flex cursor-pointer select-none items-center gap-1.5 rounded px-1.5 py-1 transition hover:bg-ink/5"
                           title={statusHint(provider)}
-                          onClick={() => toggleCollapsed(provider.id)}
+                          onClick={() => toggleCollapsed(platformKey(provider.id))}
                         >
                           <Chevron open={platformOpen} />
                           <span className="truncate text-xs font-medium text-ink-mute">
