@@ -11,13 +11,20 @@ bottom. **Update this file when live verification changes any constant.**
   resilience only. (Playwright's `context.request` API context, however, IS
   rejected connectionless — the login capture validates via the parked page,
   never via `context.request`.)
-- **Cookie seeding into Chromium fails (DBSC)**: seeding the captured
+- **DBSC: cookie seeding into Chromium fails** — seeding the captured
   `.google.com` jar into a fresh Chromium profile leaves the cookies intact
   in the jar, but Google serves the SIGNED-OUT app variant (WIZ_global_data
   carries cfb2h/FdrFJe but no SNlM0e; landing-page content in the shell).
   Device Bound Session Credentials bind the browser session to the device.
   Consequence: the resident agent never seeds — it rides the native login
   profile; pasted sessions use the node transport.
+- **RotateCookies 401s for copied jars (verified 6h post-capture)** — the
+  node transport works only inside the PSIDTS validity window (~30 min);
+  `POST /RotateCookies` with the captured jar answers 401, so remote
+  re-minting is impossible for DBSC-bound sessions. The rotation code stays
+  as best-effort (harmless 401 → keeps old cookies) but the **durable
+  session is the native login profile**: the resident browser renewed its
+  credentials automatically after 6+ idle hours and answered normally.
 - Bootstrap scrape: the `/app` HTML matched `"SNlM0e"\s*[:,]\s*"…"` (accept
   both separators; a colon-only regex failed live).
 - `otAQ7b` registry returned 3 entries on a free-tier account:

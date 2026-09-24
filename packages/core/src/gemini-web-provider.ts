@@ -276,9 +276,6 @@ export class GeminiWebProvider implements ProviderAdapter {
     forceRefresh: boolean
   ): AsyncIterable<ProviderStreamEvent> {
     const bootstrap = await this.getBootstrap(session, forceRefresh);
-    if (!this.browserTransport) {
-      void this.rotateCookiesIfNeeded(session);
-    }
 
     const requestId = UUID_UPPER();
     const inner = buildGeminiInnerRequest({
@@ -419,6 +416,13 @@ export class GeminiWebProvider implements ProviderAdapter {
     session: GeminiWebSession,
     forceRefresh: boolean
   ): Promise<GeminiWebBootstrap> {
+    if (!this.browserTransport) {
+      // PSIDTS expires after ~30 minutes; the /app bootstrap GET with a stale
+      // one is answered with the sign-in page, so a fresh rotation must land
+      // BEFORE any request that authenticates with the cookie header.
+      await this.rotateCookiesIfNeeded(session);
+    }
+
     if (
       !forceRefresh &&
       this.bootstrap &&

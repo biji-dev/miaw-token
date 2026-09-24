@@ -73,11 +73,15 @@ Like chatgpt-web, the provider speaks plain HTTP through an injectable
 - **Resident Chrome (default when the login profile exists)** — a
   Playwright-driven Chrome parked on `gemini.google.com/app`, riding the
   **native login** from `.gemini-web-profile`: real TLS, real cookies, and
-  `__Secure-1PSIDTS` rotation handled by the page itself.
+  credential renewal (PSIDTS) handled by the browser's device-bound channel —
+  verified working after 6+ idle hours.
 - **Plain Node fetch (pasted sessions, or `GEMINI_WEB_TRANSPORT=node`)** —
-  the provider carries the captured cookie header itself and rotates PSIDTS
-  via `accounts.google.com/RotateCookies`. Google's edge accepts plain-Node
-  TLS (verified live), so this works fine for session-only setups.
+  the provider carries the captured cookie header itself. This works only
+  within the `__Secure-1PSIDTS` validity window (~30 minutes after capture):
+  Google's Device Bound Session Credentials bind the session to the device,
+  so `accounts.google.com/RotateCookies` refuses (401) to re-mint a PSIDTS
+  for a cookie jar copied out of the browser. Treat the node transport as a
+  short-lived experiment path; the login profile is the durable session.
 
 The browser **cannot** be seeded from captured cookies: Google's Device
 Bound Session Credentials reject sessions copied into a different Chromium
@@ -110,9 +114,11 @@ profile that logged in natively serves the signed-in app.
   `docs/GEMINI-WEB-RESEARCH.md`). The protocol constants live in one place
   for quick patching; verified live 2026-09-24.
 - **Device-bound sessions.** Google binds browser sessions to the device
-  (DBSC): captured cookies work over plain HTTP but not when seeded into
+  (DBSC): captured cookies work over plain HTTP only inside the PSIDTS
+  window, cannot be rotated remotely (401), and never work seeded into
   another Chromium profile. Keep the `.gemini-web-profile` that captured the
-  login; pasted sessions run on the node transport.
+  login — it is the durable session; re-run the capture if it is ever
+  deleted or Google invalidates the device.
 
 ## Troubleshooting
 
