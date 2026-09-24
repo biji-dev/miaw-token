@@ -22,6 +22,7 @@ const DOCS_LINKS: Record<string, string> = {
   'zai-web': '/docs/zai-web',
   'qwen-web': '/docs/qwen-web',
   'chatgpt-web': '/docs/chatgpt-web',
+  'gemini-web': '/docs/gemini-web',
   qwencloud: '/docs/qwencloud',
   'qwencloud-web': '/docs/qwencloud-web'
 };
@@ -35,6 +36,7 @@ const CLI_COMMANDS: Record<string, string> = {
   'zai-web': 'npm run setup zai-web',
   'qwen-web': 'npm run setup qwen-web',
   'chatgpt-web': 'npm run setup chatgpt-web',
+  'gemini-web': 'npm run setup gemini-web',
   qwencloud: 'npm run setup qwencloud',
   'qwencloud-web': 'npm run setup qwencloud-web',
   codex: 'codex login'
@@ -58,6 +60,10 @@ const SETUP_LINKS: Record<string, { label: string; url: string }> = {
   'chatgpt-web': {
     label: 'Log in to ChatGPT',
     url: 'https://chatgpt.com'
+  },
+  'gemini-web': {
+    label: 'Log in to Gemini',
+    url: 'https://gemini.google.com'
   },
   qwencloud: {
     label: 'Create a QwenCloud API key',

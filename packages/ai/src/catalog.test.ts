@@ -10,6 +10,7 @@ const ALL_FLAGS_ON = {
   enableZaiWebProvider: true,
   enableQwenWebProvider: true,
   enableChatgptWebProvider: true,
+  enableGeminiWebProvider: true,
   enableQwencloudProvider: true,
   enableQwencloudWebProvider: true
 };
@@ -49,6 +50,10 @@ describe('provider catalog', () => {
       preferred: 'api-key',
       envVars: ['CHATGPT_WEB_SESSION']
     });
+    expect(getProviderDescriptor('gemini-web')?.auth).toMatchObject({
+      preferred: 'api-key',
+      envVars: ['GEMINI_WEB_SESSION']
+    });
     expect(getProviderDescriptor('qwencloud')?.auth).toMatchObject({
       preferred: 'api-key',
       envVars: ['QWENCLOUD_API_KEY']
@@ -83,6 +88,10 @@ describe('provider catalog', () => {
     const chatgptWeb = getProviderDescriptor('chatgpt-web')!;
     expect(isProviderEnabled(chatgptWeb)).toBe(false);
     expect(isProviderEnabled(chatgptWeb, { enableChatgptWebProvider: true })).toBe(true);
+
+    const geminiWeb = getProviderDescriptor('gemini-web')!;
+    expect(isProviderEnabled(geminiWeb)).toBe(false);
+    expect(isProviderEnabled(geminiWeb, { enableGeminiWebProvider: true })).toBe(true);
 
     const qwencloud = getProviderDescriptor('qwencloud')!;
     expect(isProviderEnabled(qwencloud)).toBe(false);

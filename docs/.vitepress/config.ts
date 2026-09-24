@@ -15,7 +15,8 @@ export default defineConfig({
     '**/requirements.md',
     '**/research.md',
     '**/ZAI-WEB-CHAT-RESEARCH.md',
-    '**/QWENCLOUD-WEB-RESEARCH.md'
+    '**/QWENCLOUD-WEB-RESEARCH.md',
+    '**/GEMINI-WEB-RESEARCH.md'
   ],
 
   // Files keep their GitHub-friendly names on disk; the site serves them at
@@ -31,6 +32,7 @@ export default defineConfig({
     'ZAI-WEB-GUIDE.md': 'zai-web.md',
     'QWEN-WEB-GUIDE.md': 'qwen-web.md',
     'CHATGPT-WEB-GUIDE.md': 'chatgpt-web.md',
+    'GEMINI-WEB-GUIDE.md': 'gemini-web.md',
     'QWENCLOUD-GUIDE.md': 'qwencloud.md',
     'QWENCLOUD-WEB-GUIDE.md': 'qwencloud-web.md'
   },
@@ -88,6 +90,7 @@ export default defineConfig({
           { text: 'Z.AI Web Chat Bridge', link: '/zai-web' },
           { text: 'Qwen Web Chat Bridge', link: '/qwen-web' },
           { text: 'ChatGPT Web Bridge', link: '/chatgpt-web' },
+          { text: 'Gemini Web Bridge', link: '/gemini-web' },
           { text: 'QwenCloud API', link: '/qwencloud' },
           { text: 'QwenCloud Web Bridge', link: '/qwencloud-web' }
         ]

@@ -13,6 +13,7 @@ const ALL_FLAGS_ON = {
   enableZaiWebProvider: true,
   enableQwenWebProvider: true,
   enableChatgptWebProvider: true,
+  enableGeminiWebProvider: true,
   enableQwencloudProvider: true,
   enableQwencloudWebProvider: true
 };
@@ -85,6 +86,12 @@ const PROVIDER_CASES = [
     model: 'chatgpt-web/auto',
     providerModel: 'auto',
     flags: { enableChatgptWebProvider: true }
+  },
+  {
+    id: 'gemini-web',
+    model: 'gemini-web/auto',
+    providerModel: 'auto',
+    flags: { enableGeminiWebProvider: true }
   },
   {
     id: 'qwencloud',

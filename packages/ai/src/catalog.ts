@@ -152,6 +152,23 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
     enableEnvVar: 'ENABLE_CHATGPT_WEB_PROVIDER'
   },
   {
+    id: 'gemini-web',
+    displayName: 'Gemini Web',
+    description:
+      'Gemini models through the gemini.google.com web session, natively bridged by the ' +
+      'gateway (no sidecar). Set GEMINI_WEB_SESSION to the session JSON captured by ' +
+      'npm run setup gemini-web; the resident-browser transport keeps Google session ' +
+      'cookies alive. See docs/GEMINI-WEB-GUIDE.md.',
+    auth: {
+      methods: ['api-key'],
+      preferred: 'api-key',
+      envVars: ['GEMINI_WEB_SESSION']
+    },
+    capabilities: ['chat', 'stream', 'messages'],
+    defaultEnabled: false,
+    enableEnvVar: 'ENABLE_GEMINI_WEB_PROVIDER'
+  },
+  {
     id: 'qwencloud-web',
     displayName: 'QwenCloud Web',
     description:
@@ -184,6 +201,7 @@ export function isProviderEnabled(
     enableZaiWebProvider?: boolean;
     enableQwenWebProvider?: boolean;
     enableChatgptWebProvider?: boolean;
+    enableGeminiWebProvider?: boolean;
     enableQwencloudProvider?: boolean;
     enableQwencloudWebProvider?: boolean;
   } = {}
@@ -208,6 +226,8 @@ export function isProviderEnabled(
       return options.enableQwenWebProvider === true;
     case 'chatgpt-web':
       return options.enableChatgptWebProvider === true;
+    case 'gemini-web':
+      return options.enableGeminiWebProvider === true;
     case 'qwencloud':
       return options.enableQwencloudProvider === true;
     case 'qwencloud-web':

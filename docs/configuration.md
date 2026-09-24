@@ -43,6 +43,11 @@ Optional providers are **enabled by default** — set a flag to `false` to turn 
 | `ENABLE_CODEX_PROVIDER` | — | Fallback routing through the locally installed Codex CLI, which owns auth and request execution. See the [Codex CLI guide](/codex-subscription). |
 | `ENABLE_ZAI_SUBSCRIPTION_PROVIDER` | `ZAI_SUBSCRIPTION_API_KEY` | Z.AI GLM Coding Plan usage on both OpenAI- and Anthropic-compatible endpoints. See the [Z.AI subscription guide](/zai-subscription). |
 | `ENABLE_ZAI_WEB_PROVIDER` | `ZAI_WEB_BASE_URL`, `ZAI_WEB_API_KEY` | Bridges the Z.AI web chat through a local GLM-Free-API sidecar holding your logged-in chat.z.ai session; models auto-sync from the sidecar catalog. `ZAI_WEB_API_KEY` is the sidecar's `AUTH_TOKEN`, not a Z.AI key. See the [Z.AI web guide](/zai-web). |
+| `ENABLE_QWEN_WEB_PROVIDER` | `QWEN_WEB_TOKEN`, `QWEN_WEB_BASE_URL` | Bridges chat.qwen.ai natively (no sidecar); anti-bot clearance is harvested from a local Chromium. See the [Qwen web guide](/qwen-web). |
+| `ENABLE_CHATGPT_WEB_PROVIDER` | `CHATGPT_WEB_SESSION`, `CHATGPT_WEB_BASE_URL`, `CHATGPT_WEB_TRANSPORT`, `CHATGPT_WEB_HEADLESS` | Bridges chatgpt.com (subscription) natively through a resident Chrome on a persistent login profile. See the [ChatGPT web guide](/chatgpt-web). |
+| `ENABLE_GEMINI_WEB_PROVIDER` | `GEMINI_WEB_SESSION`, `GEMINI_WEB_BASE_URL`, `GEMINI_WEB_TRANSPORT`, `GEMINI_WEB_HEADLESS` | Bridges gemini.google.com natively; resident Chrome on the login profile, or plain-Node fetch for pasted sessions (PSIDTS auto-rotation). See the [Gemini web guide](/gemini-web). |
+| `ENABLE_QWENCLOUD_PROVIDER` | `QWENCLOUD_API_KEY`, `QWENCLOUD_BASE_URL`, `QWENCLOUD_ANTHROPIC_BASE_URL` | Official QwenCloud API; sk-… pay-as-you-go and sk-sp-… Token Plan keys route to their own endpoints. See the [QwenCloud guide](/qwencloud). |
+| `ENABLE_QWENCLOUD_WEB_PROVIDER` | `QWENCLOUD_WEB_SESSION`, `QWENCLOUD_WEB_BASE_URL` | Bridges the qwencloud.com /try-ai web chat natively. See the [QwenCloud web guide](/qwencloud-web). |
 | `ENABLE_EXPERIMENTAL_PERSONAL_TOKENS` | — | Opt-in experimental personal token store. Off by default. |
 
 ## Credential persistence

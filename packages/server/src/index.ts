@@ -15,6 +15,7 @@ import {
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { createChatgptWebAgent } from './chatgpt-web-agent.js';
+import { createGeminiWebAgent } from './gemini-web-agent.js';
 import { getDecoratedSpec, registerApiReference, registerOpenApi } from './openapi.js';
 import { createQwenBaxiaHarvester } from './qwen-baxia-harvester.js';
 import { registerPlayground } from './playground.js';
@@ -628,6 +629,9 @@ export function readServerOptionsFromEnv(env: NodeJS.ProcessEnv = process.env): 
     enableChatgptWebProvider: env.ENABLE_CHATGPT_WEB_PROVIDER !== 'false',
     chatgptWebBaseUrl: env.CHATGPT_WEB_BASE_URL,
     ...readChatgptWebTransport(env),
+    enableGeminiWebProvider: env.ENABLE_GEMINI_WEB_PROVIDER !== 'false',
+    geminiWebBaseUrl: env.GEMINI_WEB_BASE_URL,
+    ...readGeminiWebTransport(env),
     enableQwencloudProvider: env.ENABLE_QWENCLOUD_PROVIDER !== 'false',
     qwencloudOpenaiBaseUrl: env.QWENCLOUD_BASE_URL,
     qwencloudAnthropicBaseUrl: env.QWENCLOUD_ANTHROPIC_BASE_URL,
@@ -686,6 +690,36 @@ function parseSessionBlob(env: NodeJS.ProcessEnv): ChatgptWebSession | undefined
     // The native transport reports invalid blobs honestly at request time.
     return undefined;
   }
+}
+
+/**
+ * The provider's default transport is a resident browser on the persistent
+ * login profile created by the capture — Google's Device Bound Session
+ * Credentials make cookie seeding useless, so the browser only makes sense
+ * on a profile that logged in natively. Session-only setups (pasted blobs)
+ * stay on the plain-Node transport, which Google's edge accepts.
+ */
+function readGeminiWebTransport(env: NodeJS.ProcessEnv) {
+  if (env.GEMINI_WEB_TRANSPORT === 'node') {
+    return {};
+  }
+
+  const profileDir =
+    env.GEMINI_WEB_PROFILE_DIR ??
+    fileURLToPath(new URL('../../../.gemini-web-profile', import.meta.url));
+
+  if (!existsSync(profileDir)) {
+    return {};
+  }
+
+  const agent = createGeminiWebAgent({
+    log: (message) => console.log(`[gemini-web] ${message}`)
+  });
+
+  return {
+    geminiWebFetch: agent.fetch,
+    geminiWebBrowserTransport: true
+  };
 }
 
 function extractGatewayToken(headers: {

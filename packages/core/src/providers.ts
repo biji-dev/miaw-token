@@ -12,6 +12,7 @@ import {
 } from './types.js';
 import { CodexCliProvider } from './codex-provider.js';
 import { ChatgptWebProvider, CHATGPT_WEB_PROVIDER_ID } from './chatgpt-web-provider.js';
+import { GeminiWebProvider, GEMINI_WEB_PROVIDER_ID } from './gemini-web-provider.js';
 import { OpenAIChatGPTSubscriptionProvider } from './openai-subscription-provider.js';
 import { QwenWebProvider, QWEN_WEB_PROVIDER_ID } from './qwen-web-provider.js';
 import { QwencloudProvider, QWENCLOUD_PROVIDER_ID } from './qwencloud-provider.js';
@@ -285,6 +286,11 @@ export function createDefaultProviders(
     chatgptWebBrowserTransport?: boolean;
     chatgptWebUserAgent?: string;
     chatgptWebDeviceId?: string;
+    enableGeminiWebProvider?: boolean;
+    geminiWebBaseUrl?: string;
+    geminiWebFetch?: typeof fetch;
+    geminiWebBrowserTransport?: boolean;
+    geminiWebUserAgent?: string;
     enableQwencloudProvider?: boolean;
     qwencloudOpenaiBaseUrl?: string;
     qwencloudAnthropicBaseUrl?: string;
@@ -350,6 +356,15 @@ export function createDefaultProviders(
       browserTransport: options.chatgptWebBrowserTransport,
       userAgent: options.chatgptWebUserAgent,
       deviceId: options.chatgptWebDeviceId
+    });
+  }
+
+  if (options.enableGeminiWebProvider) {
+    providers[GEMINI_WEB_PROVIDER_ID] = new GeminiWebProvider({
+      baseUrl: options.geminiWebBaseUrl,
+      fetch: options.geminiWebFetch,
+      browserTransport: options.geminiWebBrowserTransport,
+      userAgent: options.geminiWebUserAgent
     });
   }
 

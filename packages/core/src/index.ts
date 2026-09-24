@@ -123,6 +123,27 @@ export type {
   ChatgptWebProviderOptions,
   ChatgptWebSession
 } from './chatgpt-web-provider.js';
+export {
+  GeminiWebProvider,
+  GeminiWebBlockedError,
+  GeminiWebRateLimitError,
+  GeminiWebSessionExpiredError,
+  GEMINI_WEB_DEFAULT_BASE_URL,
+  GEMINI_WEB_PROVIDER_ID,
+  buildGeminiInnerRequest,
+  buildModelHeader,
+  extractGeminiModelEntries,
+  flattenGeminiMessages,
+  generationPayloads,
+  parseGeminiBootstrapPage,
+  parseGeminiWebSession,
+  scanGeminiFrames
+} from './gemini-web-provider.js';
+export type {
+  GeminiWebModelEntry,
+  GeminiWebProviderOptions,
+  GeminiWebSession
+} from './gemini-web-provider.js';
 export type {
   AggregatorOptions,
   AnthropicMessageRequest,

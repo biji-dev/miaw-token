@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync } from 'node:fs';
+import { existsSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { readFileSync } from 'node:fs';
@@ -8,8 +8,10 @@ import { fileURLToPath } from 'node:url';
 import { MiawAI } from '@miaw-token/ai';
 import { parseChatgptWebSession } from '@miaw-token/core';
 import { createChatgptWebAgent } from './chatgpt-web-agent.js';
+import { createGeminiWebAgent } from './gemini-web-agent.js';
 import { createQwenBaxiaHarvester } from './qwen-baxia-harvester.js';
 import { loadChatgptWebTokenFile } from './chatgpt-web-token-file.js';
+import { loadGeminiWebTokenFile } from './gemini-web-token-file.js';
 import { loadQwenWebTokenFile } from './qwen-web-token-file.js';
 import { loadQwencloudWebTokenFile } from './qwencloud-web-token-file.js';
 
@@ -96,6 +98,7 @@ const CASES: ProviderCase[] = [
   { id: 'zai-web', model: 'zai-web/glm-5.3', maxTokens: 256, timeoutMs: 120_000 },
   { id: 'qwen-web', model: 'qwen-web/qwen3.7-plus', timeoutMs: 180_000 },
   { id: 'chatgpt-web', model: 'chatgpt-web/gpt-5-6', timeoutMs: 240_000 },
+  { id: 'gemini-web', model: 'gemini-web/auto', timeoutMs: 240_000 },
   // Thinking output counts against max_tokens on QwenCloud too.
   { id: 'qwencloud', model: 'qwencloud/qwen3.8-max', maxTokens: 256, timeoutMs: 120_000 },
   { id: 'qwencloud-web', model: 'qwencloud-web/qwen3.7-plus', timeoutMs: 240_000 }
@@ -163,7 +166,13 @@ const IDENTITY_CASES: IdentityCase[] = [
   // gpt-5-6 answers "who made you" with an @-mention annotation whose raw
   // text stream is inconsistent upstream (partial words); routing is still
   // proven by the model echo.
-  { id: 'chatgpt-web/gpt-5-6', provider: 'chatgpt-web', providerModel: 'gpt-5-6', family: /gpt|chatgpt|openai/i, maxTokens: 0, selfReportUnreliable: true }
+  { id: 'chatgpt-web/gpt-5-6', provider: 'chatgpt-web', providerModel: 'gpt-5-6', family: /gpt|chatgpt|openai/i, maxTokens: 0, selfReportUnreliable: true },
+  // The auto router picks within the account's Gemini registry, so any Gemini
+  // member family passes; `auto` sends no model-routing header.
+  { id: 'gemini-web/auto', provider: 'gemini-web', providerModel: 'auto', family: /gemini|google/i, maxTokens: 0 },
+  // Named routing goes through the otAQ7b registry header; verified live
+  // 2026-09-24 (free tier: flash-lite/flash/pro).
+  { id: 'gemini-web/pro', provider: 'gemini-web', providerModel: 'pro', family: /gemini|google/i, maxTokens: 0 }
 ];
 
 async function prepare(): Promise<{
@@ -173,6 +182,7 @@ async function prepare(): Promise<{
   loadDotEnv(fileURLToPath(new URL('../../../.env', import.meta.url)));
   await loadQwenWebTokenFile();
   await loadChatgptWebTokenFile();
+  await loadGeminiWebTokenFile();
   await loadQwencloudWebTokenFile();
 
   // chatgpt-web needs the browser transport (chatgpt.com's Cloudflare only
@@ -190,6 +200,20 @@ async function prepare(): Promise<{
         log: () => {}
       })
     : undefined;
+
+  // gemini-web also runs the browser transport — on the REAL login profile,
+  // never a throwaway seeded one: Google's Device Bound Session Credentials
+  // reject cookies seeded into a fresh Chromium, so only a profile that
+  // logged in natively serves the signed-in app. The gateway must be stopped
+  // while this runs (Chrome locks the user-data-dir).
+  const geminiSessionValue = process.env.GEMINI_WEB_SESSION;
+  const geminiProfileDir =
+    process.env.GEMINI_WEB_PROFILE_DIR ??
+    fileURLToPath(new URL('../../../.gemini-web-profile', import.meta.url));
+  const geminiAgent =
+    geminiSessionValue && existsSync(geminiProfileDir)
+      ? createGeminiWebAgent({ profileDir: geminiProfileDir, log: () => {} })
+      : undefined;
 
   const ai = new MiawAI({
     enableCodexProvider: true,
@@ -211,6 +235,9 @@ async function prepare(): Promise<{
     chatgptWebBrowserTransport: Boolean(chatgptAgent),
     chatgptWebUserAgent: chatgptSession?.userAgent,
     chatgptWebDeviceId: chatgptSession?.deviceId,
+    enableGeminiWebProvider: true,
+    geminiWebFetch: geminiAgent?.fetch,
+    geminiWebBrowserTransport: Boolean(geminiAgent),
     // Read-only credential resolution: env + OS file sources via the fallback
     // store, memory-only runtime store (never opens the encrypted DB).
     runtimeCredentials: { env: {} },
@@ -232,6 +259,7 @@ async function prepare(): Promise<{
     'zai-web': configured.get('zai-web') === true && sidecar,
     'qwen-web': configured.get('qwen-web') === true,
     'chatgpt-web': configured.get('chatgpt-web') === true && Boolean(chatgptAgent),
+    'gemini-web': configured.get('gemini-web') === true && Boolean(geminiAgent),
     qwencloud: configured.get('qwencloud') === true,
     'qwencloud-web': configured.get('qwencloud-web') === true
   };

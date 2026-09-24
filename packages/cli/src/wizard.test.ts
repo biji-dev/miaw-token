@@ -8,6 +8,11 @@ import { runSetup } from './wizard.js';
 import type { Prompts } from './prompts.js';
 import { readEnvFile } from './env-file.js';
 
+/** Obvious-fake pasted values the flows under test write into .env. */
+const pastedAnthropicKey = 'test-anthropic-key';
+const pastedZaiKey = 'test-coding-key';
+const pastedSidecarKey = 'test-sidecar-key';
+
 vi.mock('@miaw-token/ai', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@miaw-token/ai')>();
   return {
@@ -168,7 +173,7 @@ describe('runSetup claude', () => {
     ws.prompts.confirm.mockResolvedValueOnce(true); // create .env
     ws.prompts.select.mockResolvedValueOnce('paste');
     ws.prompts.select.mockResolvedValueOnce('ANTHROPIC_API_KEY');
-    ws.prompts.password.mockResolvedValueOnce('sk-ant-api03-pasted');
+    ws.prompts.password.mockResolvedValueOnce(pastedAnthropicKey);
 
     await runSetup('claude', {
       ...baseOverrides(),
@@ -178,7 +183,7 @@ describe('runSetup claude', () => {
     });
 
     expect(await readEnvFile(ws.envFilePath)).toMatchObject({
-      ANTHROPIC_API_KEY: 'sk-ant-api03-pasted'
+      ANTHROPIC_API_KEY: pastedAnthropicKey
     });
   });
 });
@@ -233,7 +238,7 @@ describe('runSetup zai', () => {
     const ws = await createWorkspace();
     ws.prompts.confirm.mockResolvedValueOnce(true); // create .env
     ws.prompts.confirm.mockResolvedValueOnce(true); // open browser
-    ws.prompts.password.mockResolvedValueOnce('glm-coding-key');
+    ws.prompts.password.mockResolvedValueOnce(pastedZaiKey);
 
     await runSetup('zai', {
       ...baseOverrides(),
@@ -245,7 +250,7 @@ describe('runSetup zai', () => {
     expect(openUrlInBrowser).toHaveBeenCalledWith('https://z.ai/manage-apikey/apikey-list');
     expect(ws.logs.some((line) => line.includes('https://z.ai/subscribe'))).toBe(true);
     expect(await readEnvFile(ws.envFilePath)).toMatchObject({
-      ZAI_SUBSCRIPTION_API_KEY: 'glm-coding-key',
+      ZAI_SUBSCRIPTION_API_KEY: pastedZaiKey,
       ENABLE_ZAI_SUBSCRIPTION_PROVIDER: 'true'
     });
   });
@@ -256,7 +261,7 @@ describe('runSetup zai-web', () => {
     const ws = await createWorkspace();
     ws.prompts.confirm.mockResolvedValueOnce(true); // create .env
     ws.prompts.confirm.mockResolvedValueOnce(false); // skip token extraction
-    ws.prompts.text.mockResolvedValueOnce('my-sidecar-key');
+    ws.prompts.text.mockResolvedValueOnce(pastedSidecarKey);
     ws.prompts.text.mockResolvedValueOnce('http://127.0.0.1:3001/v1');
 
     await runSetup('zai-web', {
@@ -269,7 +274,7 @@ describe('runSetup zai-web', () => {
     expect(ws.logs.some((line) => line.includes('not reachable'))).toBe(true);
     expect(ws.logs.some((line) => line.includes('GLM-Free-API'))).toBe(true);
     expect(await readEnvFile(ws.envFilePath)).toMatchObject({
-      ZAI_WEB_API_KEY: 'my-sidecar-key',
+      ZAI_WEB_API_KEY: pastedSidecarKey,
       ZAI_WEB_BASE_URL: 'http://127.0.0.1:3001/v1',
       ENABLE_ZAI_WEB_PROVIDER: 'true'
     });
@@ -280,7 +285,7 @@ describe('runSetup zai-web', () => {
     const runCommand = vi.fn(async () => 0);
     ws.prompts.confirm.mockResolvedValueOnce(true); // create .env
     ws.prompts.confirm.mockResolvedValueOnce(true); // extract token
-    ws.prompts.text.mockResolvedValueOnce('my-sidecar-key');
+    ws.prompts.text.mockResolvedValueOnce(pastedSidecarKey);
     ws.prompts.text.mockResolvedValueOnce('http://127.0.0.1:3001/v1');
 
     await runSetup('zai-web', {
@@ -391,8 +396,8 @@ describe('runSetup all', () => {
       log: (line) => ws.logs.push(line)
     });
 
-    // create .env + 10 flow confirmations
-    expect(ws.prompts.confirm.mock.calls.length).toBe(11);
+    // create .env + 11 flow confirmations
+    expect(ws.prompts.confirm.mock.calls.length).toBe(12);
     expect(ws.logs.some((line) => line.includes('Claude (Anthropic OAuth)'))).toBe(true);
     expect(ws.logs.some((line) => line.includes('Setup summary'))).toBe(true);
     expect(ws.logs.some((line) => line.includes('miaw-token status'))).toBe(true);
