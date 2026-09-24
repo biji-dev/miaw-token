@@ -171,7 +171,7 @@ export function TopBar({
       </button>
 
       <h1 className="flex items-center gap-2 text-sm font-semibold tracking-tight">
-        <span className="rounded-md bg-ink/10 px-1.5 py-0.5 font-mono text-xs text-ink-mute">miaw</span>
+        <span className="rounded-md bg-ink/10 px-1.5 py-0.5 font-mono text-xs text-ink-mute">Miaw Token</span>
         playground
       </h1>
 

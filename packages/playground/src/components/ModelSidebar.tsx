@@ -440,7 +440,8 @@ export function ModelSidebar({
 
   return (
     <aside className="flex w-84 shrink-0 flex-col border-r border-edge bg-panel/40 max-lg:absolute max-lg:inset-y-0 max-lg:left-0 max-lg:z-30 max-lg:bg-panel max-lg:shadow-2xl">
-      <div className="flex items-center justify-between px-3 pb-2 pt-3">
+      {/* h-14 keeps this row level with the top header to its right. */}
+      <div className="flex h-14 shrink-0 items-center justify-between border-b border-edge px-3">
         <h2 className="text-xs font-semibold uppercase tracking-wider text-ink-mute">Models</h2>
         <div className="flex items-center gap-1 text-xs">
           <button

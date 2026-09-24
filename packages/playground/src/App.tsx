@@ -153,52 +153,56 @@ export default function App() {
   ).length;
 
   return (
-    <div className="flex h-screen flex-col overflow-hidden">
-      <TopBar
-        sidebarOpen={sidebarOpen}
-        onToggleSidebar={() => setSidebarOpen((open) => !open)}
-        selected={selectedChips}
-        onRemoveModel={toggleModel}
-        onClearModels={() => setSelected([])}
-        onOpenConnect={() => setConnectOpen(true)}
-        unconfiguredCount={unconfiguredCount}
-      />
-
-      {unauthorized && (
-        <GatewayKeyBanner
-          gatewayKey={gateway.gatewayKey}
-          onSave={(key) => {
-            gateway.setGatewayKey(key);
-            void gateway.refresh();
-          }}
+    // App shell: the sidebar is a full-height left column — when expanded it
+    // runs alongside the top header, which spans only the content area.
+    <div className="relative flex h-screen overflow-hidden">
+      {sidebarOpen && (
+        <div
+          className="fixed inset-0 z-20 bg-black/50 lg:hidden"
+          aria-hidden
+          onClick={() => setSidebarOpen(false)}
+        />
+      )}
+      {sidebarOpen && (
+        <ModelSidebar
+          providers={gateway.providers}
+          selected={selected}
+          onToggleModel={toggleModel}
+          onSelectModels={selectVisible}
+          onClear={() => setSelected([])}
+          onOpenConnect={() => setConnectOpen(true)}
         />
       )}
 
-      {!unauthorized && gateway.loadError && (
-        <p className="bg-red-500/10 px-4 py-2 text-center text-xs text-red-700 dark:text-red-300">
-          Could not reach the gateway: {gateway.loadError}
-        </p>
-      )}
-      <div className="relative flex min-h-0 flex-1">
-        {sidebarOpen && (
-          <div
-            className="fixed inset-0 z-20 bg-black/50 lg:hidden"
-            aria-hidden
-            onClick={() => setSidebarOpen(false)}
-          />
-        )}
-        {sidebarOpen && (
-          <ModelSidebar
-            providers={gateway.providers}
-            selected={selected}
-            onToggleModel={toggleModel}
-            onSelectModels={selectVisible}
-            onClear={() => setSelected([])}
-            onOpenConnect={() => setConnectOpen(true)}
+      <div className="flex min-w-0 flex-1 flex-col">
+        <TopBar
+          sidebarOpen={sidebarOpen}
+          onToggleSidebar={() => setSidebarOpen((open) => !open)}
+          selected={selectedChips}
+          onRemoveModel={toggleModel}
+          onClearModels={() => setSelected([])}
+          onOpenConnect={() => setConnectOpen(true)}
+          unconfiguredCount={unconfiguredCount}
+        />
+
+        {unauthorized && (
+          <GatewayKeyBanner
+            gatewayKey={gateway.gatewayKey}
+            onSave={(key) => {
+              gateway.setGatewayKey(key);
+              void gateway.refresh();
+            }}
           />
         )}
 
-        <main className="flex min-w-0 flex-1 flex-col">
+        {!unauthorized && gateway.loadError && (
+          <p className="bg-red-500/10 px-4 py-2 text-center text-xs text-red-700 dark:text-red-300">
+            Could not reach the gateway: {gateway.loadError}
+          </p>
+        )}
+
+        <div className="relative flex min-h-0 flex-1">
+          <main className="flex min-w-0 flex-1 flex-col">
           <div className="min-h-0 flex-1 overflow-y-auto px-4 py-6">
             <div className="mx-auto max-w-[100rem] space-y-10">
               {turns.length === 0 ? (
@@ -231,6 +235,7 @@ export default function App() {
             onNewComparison={() => setTurns([])}
           />
         </main>
+        </div>
       </div>
 
       {connectOpen && (
