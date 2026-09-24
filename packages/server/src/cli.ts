@@ -25,6 +25,20 @@ const app = buildServer({
 
 await app.listen({ host, port });
 
+// The browser-backed transports (gemini-web, chatgpt-web) juggle page
+// promises that can reject outside any request's try/catch — e.g. when a
+// resident page closes mid-model-sync. Without these guards Node's default
+// is to kill the whole gateway over a single escaped rejection.
+process.on('unhandledRejection', (reason) => {
+  app.log.error(
+    { err: reason instanceof Error ? { message: reason.message, stack: reason.stack } : reason },
+    'Unhandled promise rejection — gateway kept running'
+  );
+});
+process.on('uncaughtException', (error) => {
+  app.log.error({ err: error }, 'Uncaught exception — gateway kept running');
+});
+
 // The vendored Z.AI web sidecar rides along with the gateway when the
 // provider is enabled and no external sidecar is already serving.
 await manageZaiWebSidecar({
