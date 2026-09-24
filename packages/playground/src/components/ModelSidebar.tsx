@@ -182,13 +182,14 @@ function MonogramAvatar({
 
 /**
  * Model picker grouped by MODEL PROVIDER company (OpenAI, Claude, Z.AI, …);
- * each company section carries platform sub-headers (API, web bridge, CLI)
- * with the auth·billing label, since platforms multiply while companies stay
- * few. Search narrows across everything; favorites pin frequently used
- * models; filters narrow by model provider, transport (real API vs web
- * bridge), billing (subscription vs metered/PAYG), and kind (chat vs image);
- * unconnected providers live in a "Not connected" section; company sections
- * collapse (first run auto-collapses when many companies are connected).
+ * platforms (API, web bridge, CLI) are nested collapsible children with the
+ * auth·billing label, and models nest under their platform — guide lines
+ * keep every level aligned with its parent. Search narrows across
+ * everything; favorites pin frequently used models; filters narrow by model
+ * provider, transport (real API vs web bridge), billing (subscription vs
+ * metered/PAYG), and kind (chat vs image); unconnected providers live in a
+ * "Not connected" section; company and platform sections both collapse
+ * (first run auto-collapses companies the selection doesn't touch).
  */
 export function ModelSidebar({
   providers,
@@ -494,16 +495,21 @@ export function ModelSidebar({
                 </span>
               </div>
               {open && (
-                <div className="mt-0.5">
+                <div className="ml-4 mt-0.5 space-y-1 border-l border-edge/70 pl-1.5">
                   {visible.map(({ provider, models }) => {
                     const platformDot = statusDotClass(provider);
+                    // While searching, platforms open regardless of stored state.
+                    const platformOpen = trimmedQuery !== '' || !collapsed.has(provider.id);
+                    const platformModels = models.filter((model) => !favorites.has(model.id));
                     return (
                       <div key={provider.id}>
                         <div
-                          className="flex items-center gap-1.5 px-2 pb-0.5 pt-1.5"
+                          className="flex cursor-pointer select-none items-center gap-1.5 rounded px-1.5 py-1 transition hover:bg-ink/5"
                           title={statusHint(provider)}
+                          onClick={() => toggleCollapsed(provider.id)}
                         >
-                          <span className="truncate text-2xs font-semibold uppercase tracking-wide text-ink-faint">
+                          <Chevron open={platformOpen} />
+                          <span className="truncate text-xs font-medium text-ink-mute">
                             {provider.displayName}
                           </span>
                           {platformDot && (
@@ -514,11 +520,13 @@ export function ModelSidebar({
                           <span className="ml-auto shrink-0 text-2xs uppercase tracking-wide text-ink-faint">
                             {providerMethodLabel(provider)}
                           </span>
+                          <span className="shrink-0 text-2xs tabular-nums text-ink-faint">
+                            {models.length}
+                          </span>
                         </div>
-                        <div className="space-y-0.5">
-                          {models
-                            .filter((model) => !favorites.has(model.id))
-                            .map((model) => (
+                        {platformOpen && (
+                          <div className="ml-4 space-y-0.5 border-l border-edge/60 pl-1">
+                            {platformModels.map((model) => (
                               <ModelRow
                                 key={model.id}
                                 model={model}
@@ -530,7 +538,8 @@ export function ModelSidebar({
                                 onToggleFavorite={() => toggleFavorite(model.id)}
                               />
                             ))}
-                        </div>
+                          </div>
+                        )}
                       </div>
                     );
                   })}
