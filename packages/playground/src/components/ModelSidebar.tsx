@@ -120,16 +120,22 @@ function matchesQuery(model: ModelInfo, provider: ProviderInfo, query: string): 
 function FilterChip({
   active,
   onClick,
+  title,
+  ariaLabel,
   children
 }: {
   active: boolean;
   onClick: () => void;
+  title?: string;
+  ariaLabel?: string;
   children: React.ReactNode;
 }) {
   return (
     <button
       type="button"
       onClick={onClick}
+      title={title}
+      aria-label={ariaLabel}
       className={`shrink-0 rounded-full border px-2 py-0.5 text-xs font-medium transition ${
         active
           ? 'border-ink-mute bg-ink/15 text-ink'
@@ -380,7 +386,7 @@ export function ModelSidebar({
   }, [connected, trimmedQuery, kindFilter, typeFilter, billingFilter]);
 
   return (
-    <aside className="flex w-80 shrink-0 flex-col border-r border-edge bg-panel/40 max-lg:absolute max-lg:inset-y-0 max-lg:left-0 max-lg:z-30 max-lg:bg-panel max-lg:shadow-2xl">
+    <aside className="flex w-84 shrink-0 flex-col border-r border-edge bg-panel/40 max-lg:absolute max-lg:inset-y-0 max-lg:left-0 max-lg:z-30 max-lg:bg-panel max-lg:shadow-2xl">
       <div className="flex items-center justify-between px-3 pb-2 pt-3">
         <h2 className="text-xs font-semibold uppercase tracking-wider text-ink-mute">Models</h2>
         <div className="flex items-center gap-1 text-xs">
@@ -466,27 +472,39 @@ export function ModelSidebar({
           <FilterChip
             active={kindFilter.has('chat')}
             onClick={() => toggleFilterValue(kindFilter, 'chat', setKindFilter)}
+            title="Show chat models"
+            ariaLabel="Show chat models"
           >
-            Chat
+            <svg className="h-3 w-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+              <path strokeLinecap="round" strokeLinejoin="round" d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+            </svg>
           </FilterChip>
           {hasImageModels && (
             <FilterChip
               active={kindFilter.has('image')}
               onClick={() => toggleFilterValue(kindFilter, 'image', setKindFilter)}
+              title="Show image models"
+              ariaLabel="Show image models"
             >
-              Image
+              <svg className="h-3 w-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <rect x="3" y="3" width="18" height="18" rx="2" />
+                <circle cx="8.5" cy="8.5" r="1.5" />
+                <path strokeLinecap="round" strokeLinejoin="round" d="M21 15l-5-5L5 21" />
+              </svg>
             </FilterChip>
           )}
           <span className="mx-0.5 w-px self-stretch bg-edge" />
           <FilterChip
             active={typeFilter.has('api')}
             onClick={() => toggleFilterValue(typeFilter, 'api', setTypeFilter)}
+            title="Show real-API platforms"
           >
             API
           </FilterChip>
           <FilterChip
             active={typeFilter.has('web')}
             onClick={() => toggleFilterValue(typeFilter, 'web', setTypeFilter)}
+            title="Show web-bridge platforms"
           >
             Web
           </FilterChip>
@@ -494,12 +512,14 @@ export function ModelSidebar({
           <FilterChip
             active={billingFilter.has('subs')}
             onClick={() => toggleFilterValue(billingFilter, 'subs', setBillingFilter)}
+            title="Show subscription / plan platforms"
           >
             Subs
           </FilterChip>
           <FilterChip
             active={billingFilter.has('metered')}
             onClick={() => toggleFilterValue(billingFilter, 'metered', setBillingFilter)}
+            title="Show metered / pay-as-you-go platforms"
           >
             Metered
           </FilterChip>

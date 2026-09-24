@@ -62,8 +62,9 @@ describe('ModelSidebar render', () => {
   it('renders kind, transport, and billing filter chips as multi-select toggles', () => {
     const html = renderSidebar();
 
-    expect(html).toContain('>Chat</button>');
-    expect(html).toContain('>Image</button>');
+    // Kind chips are icon-only with accessible labels.
+    expect(html).toContain('aria-label="Show chat models"');
+    expect(html).toContain('aria-label="Show image models"');
     expect(html).toContain('>API</button>');
     expect(html).toContain('>Web</button>');
     expect(html).toContain('>Subs</button>');
@@ -91,8 +92,8 @@ describe('ModelSidebar render', () => {
       }))
     );
 
-    expect(html).not.toContain('>Image</button>');
-    expect(html).toContain('>Chat</button>');
+    expect(html).not.toContain('aria-label="Show image models"');
+    expect(html).toContain('aria-label="Show chat models"');
   });
 
   it('renders the search box and humanized model names with raw ids as tooltips', () => {
