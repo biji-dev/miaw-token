@@ -59,14 +59,18 @@ describe('ModelSidebar render', () => {
     expect(html).toContain('API · plan');
   });
 
-  it('renders kind and transport filter chips', () => {
+  it('renders kind, transport, and billing filter chips as multi-select toggles', () => {
     const html = renderSidebar();
 
     expect(html).toContain('>Chat</button>');
     expect(html).toContain('>Image</button>');
-    expect(html).toContain('>Real API</button>');
+    expect(html).toContain('>API</button>');
     expect(html).toContain('>Web</button>');
-    expect(html).toContain('API+Web');
+    expect(html).toContain('>Subs</button>');
+    expect(html).toContain('>Metered</button>');
+    // The old exclusive-group labels are gone.
+    expect(html).not.toContain('API+Web');
+    expect(html).not.toContain('Real API');
   });
 
   it('renders provider headers with collapse chevrons and method badges', () => {

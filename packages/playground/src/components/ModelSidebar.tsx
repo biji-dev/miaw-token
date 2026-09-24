@@ -3,7 +3,6 @@ import type { ModelInfo, ProviderInfo } from '@miaw-token/ai';
 import { humanizeModelName } from '../ui/humanize';
 import { CompanyIcon } from '../ui/brand-icons';
 import {
-  companyAvatarClass,
   providerAvatarClass,
   providerBilling,
   providerCompany,
@@ -24,9 +23,9 @@ export interface ModelSidebarProps {
   onOpenConnect: () => void;
 }
 
-type TypeFilter = 'all' | 'api' | 'web';
-type KindFilter = 'all' | 'chat' | 'image';
-type BillingFilter = 'all' | 'subs' | 'metered';
+type KindFilter = 'chat' | 'image';
+type TypeFilter = 'api' | 'web';
+type BillingFilter = 'subs' | 'metered';
 
 const COLLAPSED_STORAGE = 'miaw.playground.collapsedProviders';
 const FAVORITES_STORAGE = 'miaw.playground.favoriteModels';
@@ -202,6 +201,11 @@ function MonogramAvatar({
  * "Not connected" section; company and platform sections both collapse
  * (first run auto-collapses companies the selection doesn't touch).
  */
+/**
+ * Inclusive multi-select filters: every chip toggles independently, a
+ * selected chip means "show these", and an empty selection shows everything.
+ * Dimensions (kind, transport, billing) combine with AND.
+ */
 export function ModelSidebar({
   providers,
   selected,
@@ -212,10 +216,9 @@ export function ModelSidebar({
 }: ModelSidebarProps) {
   const [query, setQuery] = useState('');
   const trimmedQuery = query.trim().toLowerCase();
-  const [typeFilter, setTypeFilter] = useState<TypeFilter>('all');
-  const [kindFilter, setKindFilter] = useState<KindFilter>('all');
-  const [billingFilter, setBillingFilter] = useState<BillingFilter>('all');
-  const [companyFilter, setCompanyFilter] = useState<Set<string>>(new Set());
+  const [kindFilter, setKindFilter] = useState<Set<KindFilter>>(new Set());
+  const [typeFilter, setTypeFilter] = useState<Set<TypeFilter>>(new Set());
+  const [billingFilter, setBillingFilter] = useState<Set<BillingFilter>>(new Set());
   const [collapsed, setCollapsed] = useState<Set<string>>(
     () => readStringSet(COLLAPSED_STORAGE) ?? new Set()
   );
@@ -269,15 +272,29 @@ export function ModelSidebar({
     );
   }, [storedCollapseExisted, autoCollapseDone, companies, selected]);
 
+  const toggleFilterValue = <T,>(
+    set: Set<T>,
+    value: T,
+    replace: (next: Set<T>) => void
+  ): void => {
+    const next = new Set(set);
+    if (next.has(value)) {
+      next.delete(value);
+    } else {
+      next.add(value);
+    }
+    replace(next);
+  };
+
   const matchesFilters = (provider: ProviderInfo) =>
-    (typeFilter === 'all' || providerTransport(provider.id) === typeFilter) &&
-    (billingFilter === 'all' || providerBilling(provider.id) === billingFilter) &&
-    (companyFilter.size === 0 || companyFilter.has(providerCompany(provider.id).id));
+    (typeFilter.size === 0 || typeFilter.has(providerTransport(provider.id))) &&
+    (billingFilter.size === 0 || billingFilter.has(providerBilling(provider.id)));
+
+  const matchesKind = (model: ModelInfo) =>
+    kindFilter.size === 0 || kindFilter.has(modelKind(model.id));
 
   const visibleModelsFor = (provider: ProviderInfo) =>
-    provider.models
-      .filter((model) => kindFilter === 'all' || modelKind(model.id) === kindFilter)
-      .filter((model) => matchesQuery(model, provider, trimmedQuery));
+    provider.models.filter((model) => matchesKind(model) && matchesQuery(model, provider, trimmedQuery));
 
   const visibleModelIds = connected
     .filter(matchesFilters)
@@ -321,20 +338,8 @@ export function ModelSidebar({
     });
   };
 
-  const toggleCompanyFilter = (companyId: string) => {
-    setCompanyFilter((current) => {
-      const next = new Set(current);
-      if (next.has(companyId)) {
-        next.delete(companyId);
-      } else {
-        next.add(companyId);
-      }
-      return next;
-    });
-  };
-
-  // Company sections: platforms filtered by transport/billing/company, models
-  // by kind/search. While searching, platforms and companies without matches
+  // Company sections: platforms filtered by transport/billing, models by
+  // kind/search. While searching, platforms and companies without matches
   // drop out entirely.
   const visibleCompanies = companies
     .map(({ company, platforms }) => {
@@ -429,63 +434,48 @@ export function ModelSidebar({
       </div>
 
       <div className="space-y-1.5 border-b border-edge/70 px-3 pb-2">
-        <div className="flex flex-wrap gap-1">
-          <FilterChip active={kindFilter === 'all'} onClick={() => setKindFilter('all')}>
-            All
-          </FilterChip>
-          <FilterChip active={kindFilter === 'chat'} onClick={() => setKindFilter('chat')}>
+        <div className="flex flex-wrap items-center gap-1" title="Selected chips show their models; none selected shows everything">
+          <FilterChip
+            active={kindFilter.has('chat')}
+            onClick={() => toggleFilterValue(kindFilter, 'chat', setKindFilter)}
+          >
             Chat
           </FilterChip>
           {hasImageModels && (
-            <FilterChip active={kindFilter === 'image'} onClick={() => setKindFilter('image')}>
+            <FilterChip
+              active={kindFilter.has('image')}
+              onClick={() => toggleFilterValue(kindFilter, 'image', setKindFilter)}
+            >
               Image
             </FilterChip>
           )}
           <span className="mx-0.5 w-px self-stretch bg-edge" />
-          <FilterChip active={typeFilter === 'all'} onClick={() => setTypeFilter('all')}>
-            API+Web
+          <FilterChip
+            active={typeFilter.has('api')}
+            onClick={() => toggleFilterValue(typeFilter, 'api', setTypeFilter)}
+          >
+            API
           </FilterChip>
-          <FilterChip active={typeFilter === 'api'} onClick={() => setTypeFilter('api')}>
-            Real API
-          </FilterChip>
-          <FilterChip active={typeFilter === 'web'} onClick={() => setTypeFilter('web')}>
+          <FilterChip
+            active={typeFilter.has('web')}
+            onClick={() => toggleFilterValue(typeFilter, 'web', setTypeFilter)}
+          >
             Web
           </FilterChip>
           <span className="mx-0.5 w-px self-stretch bg-edge" />
           <FilterChip
-            active={billingFilter === 'subs'}
-            onClick={() => setBillingFilter(billingFilter === 'subs' ? 'all' : 'subs')}
+            active={billingFilter.has('subs')}
+            onClick={() => toggleFilterValue(billingFilter, 'subs', setBillingFilter)}
           >
             Subs
           </FilterChip>
           <FilterChip
-            active={billingFilter === 'metered'}
-            onClick={() => setBillingFilter(billingFilter === 'metered' ? 'all' : 'metered')}
+            active={billingFilter.has('metered')}
+            onClick={() => toggleFilterValue(billingFilter, 'metered', setBillingFilter)}
           >
             Metered
           </FilterChip>
         </div>
-        {companies.length >= 2 && (
-          <div className="flex flex-wrap gap-1">
-            {companies.map(({ company }) => {
-              const active = companyFilter.has(company.id);
-              return (
-                <button
-                  key={company.id}
-                  type="button"
-                  title={company.displayName}
-                  onClick={() => toggleCompanyFilter(company.id)}
-                  className={`flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs transition ${companyAvatarClass(company)} ${
-                    active ? 'ring-1 ring-inset' : 'opacity-40 hover:opacity-80'
-                  }`}
-                >
-                  <CompanyIcon company={company.id} className="h-3 w-3" />
-                  {company.displayName}
-                </button>
-              );
-            })}
-          </div>
-        )}
       </div>
 
       <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-2 py-3">
