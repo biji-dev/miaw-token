@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { ModelInfo, ProviderInfo } from '@miaw-token/ai';
 import { humanizeModelName } from '../ui/humanize';
+import { CompanyIcon } from '../ui/brand-icons';
 import {
   companyAvatarClass,
   providerAvatarClass,
@@ -342,6 +343,42 @@ export function ModelSidebar({
         <div className="flex items-center gap-1 text-xs">
           <button
             type="button"
+            title="Collapse all"
+            aria-label="Collapse all providers and platforms"
+            onClick={() => {
+              const all = new Set<string>(['__not_connected__']);
+              for (const { company, platforms } of companies) {
+                all.add(company.id);
+                for (const platform of platforms) {
+                  all.add(platform.id);
+                }
+              }
+              setCollapsed(all);
+              writeStringSet(COLLAPSED_STORAGE, all);
+            }}
+            className="rounded p-1 text-ink-faint transition hover:bg-ink/5 hover:text-ink"
+          >
+            <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+              <path strokeLinecap="round" strokeLinejoin="round" d="M6 4.5 12 10l6-5.5M6 19.5 12 14l6 5.5" />
+            </svg>
+          </button>
+          <button
+            type="button"
+            title="Expand all"
+            aria-label="Expand all providers and platforms"
+            onClick={() => {
+              setCollapsed(new Set());
+              writeStringSet(COLLAPSED_STORAGE, new Set());
+            }}
+            className="rounded p-1 text-ink-faint transition hover:bg-ink/5 hover:text-ink"
+          >
+            <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+              <path strokeLinecap="round" strokeLinejoin="round" d="M6 9.5 12 4l6 5.5M6 14.5 12 20l6-5.5" />
+            </svg>
+          </button>
+          <span className="mx-0.5 h-4 w-px bg-edge" />
+          <button
+            type="button"
             onClick={() => onSelectModels(visibleModelIds)}
             disabled={visibleModelIds.length === 0}
             className="rounded px-1.5 py-0.5 text-ink-mute transition hover:bg-ink/5 hover:text-ink disabled:opacity-40"
@@ -428,11 +465,12 @@ export function ModelSidebar({
                   type="button"
                   title={company.displayName}
                   onClick={() => toggleCompanyFilter(company.id)}
-                  className={`rounded-full border px-2 py-0.5 text-xs transition ${companyAvatarClass(company)} ${
+                  className={`flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs transition ${companyAvatarClass(company)} ${
                     active ? 'ring-1 ring-inset' : 'opacity-40 hover:opacity-80'
                   }`}
                 >
-                  {company.monogram}
+                  <CompanyIcon company={company.id} className="h-3 w-3" />
+                  {company.displayName}
                 </button>
               );
             })}
@@ -481,11 +519,7 @@ export function ModelSidebar({
                 onClick={() => toggleCollapsed(company.id)}
               >
                 <Chevron open={open} />
-                <span
-                  className={`flex h-5 w-5 shrink-0 select-none items-center justify-center rounded-[5px] text-2xs font-semibold ring-1 ring-inset ${companyAvatarClass(company)}`}
-                >
-                  {company.monogram}
-                </span>
+                <CompanyIcon company={company.id} className="h-4 w-4 shrink-0 text-ink-soft" />
                 <h3 className="truncate text-13 font-medium text-ink-soft">
                   {company.displayName}
                 </h3>

@@ -9,7 +9,8 @@ import { TopBar } from './components/TopBar';
 import { TurnView } from './components/TurnView';
 import { useGateway } from './hooks/useGateway';
 import { useSelection } from './hooks/useSelection';
-import { providerAvatarClass, providerMonogram } from './ui/providers';
+import { CompanyIcon } from './ui/brand-icons';
+import { companyAvatarClass, providerCompany } from './ui/providers';
 
 export default function App() {
   const client = useMemo(() => new GatewayClient(), []);
@@ -298,13 +299,16 @@ function EmptyState({
     <div className="flex min-h-[55vh] flex-col items-center justify-center gap-5 text-center">
       {providers.length > 0 && (
         <div className="flex items-center -space-x-1.5">
-          {providers.map((provider) => (
+          {[...new Map(providers.map((provider) => {
+            const company = providerCompany(provider.id);
+            return [company.id, company];
+          })).values()].map((company) => (
             <span
-              key={provider.id}
-              title={provider.id}
-              className={`flex h-8 w-8 select-none items-center justify-center rounded-lg text-2xs font-semibold ring-2 ring-canvas ${providerAvatarClass(provider.id)}`}
+              key={company.id}
+              title={company.displayName}
+              className={`flex h-8 w-8 select-none items-center justify-center rounded-lg ring-2 ring-canvas ${companyAvatarClass(company)}`}
             >
-              {providerMonogram(provider.id)}
+              <CompanyIcon company={company.id} className="h-4 w-4" />
             </span>
           ))}
         </div>
