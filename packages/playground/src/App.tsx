@@ -4,7 +4,7 @@ import { buildThreadMessages, runComparison, runSingleModel } from './comparison
 import type { ComparisonTurn } from './comparison/runner';
 import { ConnectPanel } from './components/ConnectPanel';
 import { ModelSidebar } from './components/ModelSidebar';
-import { PromptComposer } from './components/PromptComposer';
+import { PromptComposer, type GenerationParams } from './components/PromptComposer';
 import { TopBar } from './components/TopBar';
 import { TurnView } from './components/TurnView';
 import { useGateway } from './hooks/useGateway';
@@ -56,7 +56,7 @@ export default function App() {
   }, []);
 
   const runPrompt = useCallback(
-    async (prompt: string, system: string | undefined) => {
+    async (prompt: string, system: string | undefined, params: GenerationParams) => {
       if (running || selected.length === 0 || !prompt.trim()) {
         return;
       }
@@ -85,7 +85,9 @@ export default function App() {
               ...buildThreadMessages(priorTurns, modelId),
               { role: 'user', content: turn.prompt }
             ],
-            system: turn.system
+            system: turn.system,
+            temperature: params.temperature,
+            maxTokens: params.maxTokens
           }),
           (request, onDelta) => client.streamGenerate(request, onDelta),
           (run) => applyRun(turn.id, run),
@@ -224,7 +226,7 @@ export default function App() {
             selectedCount={selected.length}
             running={running}
             hasHistory={turns.length > 0}
-            onRun={(prompt, system) => void runPrompt(prompt, system)}
+            onRun={(prompt, system, params) => void runPrompt(prompt, system, params)}
             onNewComparison={() => setTurns([])}
           />
         </main>
