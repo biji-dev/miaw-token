@@ -13,6 +13,7 @@ import {
   type OpenAIResponseRequest
 } from '@miaw-token/core';
 import { existsSync } from 'node:fs';
+import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { createChatgptWebAgent } from './chatgpt-web-agent.js';
 import { createGeminiWebAgent } from './gemini-web-agent.js';
@@ -314,10 +315,34 @@ export function buildServer(options: ServerOptions = {}): FastifyInstance {
         const authToken = extractGatewayToken(request.headers);
         if (request.body.stream) {
           const stream = ai.stream(request.body, { authToken });
-          return reply
+          const sse = unifiedSseChunks(stream);
+          // Pull the first chunk before committing to SSE so pre-flight
+          // failures (bad key, unknown model, provider 4xx) still reach the
+          // JSON error handler instead of a half-open event stream.
+          const first = await sse.next();
+          const sseHeaders = reply
             .header('content-type', 'text/event-stream; charset=utf-8')
-            .header('cache-control', 'no-cache')
-            .send(await encodeUnifiedSse(stream));
+            .header('cache-control', 'no-cache');
+          if (first.done) {
+            return sseHeaders.send('data: [DONE]\n\n');
+          }
+          const rest = async function* (): AsyncGenerator<string> {
+            yield first.value;
+            try {
+              for await (const chunk of sse) {
+                yield chunk;
+              }
+            } catch (failure) {
+              // Mid-stream the status code is already committed; surface the
+              // failure in-band and still terminate the event stream.
+              const message =
+                failure instanceof Error ? failure.message : String(failure);
+              yield `data: ${JSON.stringify({ type: 'error', message })}\n\n`;
+            }
+            yield 'data: [DONE]\n\n';
+          };
+          // Fastify sends Node streams; a bare async generator is rejected.
+          return sseHeaders.send(Readable.from(rest()));
         }
 
         return reply.send(await ai.generate(request.body, { authToken }));
@@ -798,13 +823,16 @@ async function encodeSse(
   return chunks.join('');
 }
 
-async function encodeUnifiedSse(stream: AsyncIterable<unknown>): Promise<string> {
-  const chunks: string[] = [];
-
-  for await (const event of stream) {
-    chunks.push(`data: ${JSON.stringify(event)}\n\n`);
-  }
-
-  chunks.push(`data: [DONE]\n\n`);
-  return chunks.join('');
+/**
+ * Frames a unified event stream as SSE, one `data:` line per event, yielded
+ * as produced so tokens reach the client as they arrive. Throws propagate to
+ * the caller: before the first frame the route's JSON error handler still
+ * applies; after it, the route converts failures to in-band error events.
+ */
+function unifiedSseChunks(stream: AsyncIterable<unknown>): AsyncGenerator<string> {
+  return (async function* () {
+    for await (const event of stream) {
+      yield `data: ${JSON.stringify(event)}\n\n`;
+    }
+  })();
 }

@@ -42,4 +42,39 @@ describe('GatewayClient error classification', () => {
 
     await expect(client.listModels()).rejects.toThrow('Provider unavailable.');
   });
+
+  it('streamGenerate consumes unified SSE and reports cumulative deltas', async () => {
+    const sse =
+      'data: {"type":"delta","text":"Hel"}\n\n' +
+      'data: {"type":"delta","text":"lo!"}\n\n' +
+      'data: {"type":"done","usage":{"inputTokens":12,"outputTokens":3},"finishReason":"stop"}\n\n' +
+      'data: [DONE]\n\n';
+    const deltas: string[] = [];
+    const client = new GatewayClient(async () =>
+      new Response(sse, { status: 200, headers: { 'content-type': 'text/event-stream' } })
+    );
+
+    const result = await client.streamGenerate({ model: 'zai/glm-test', prompt: 'hi' }, (content) =>
+      deltas.push(content)
+    );
+
+    expect(deltas).toEqual(['Hel', 'Hello!']);
+    expect(result.content).toBe('Hello!');
+    expect(result.usage).toEqual({ inputTokens: 12, outputTokens: 3 });
+    expect(result.finishReason).toBe('stop');
+  });
+
+  it('streamGenerate surfaces in-band stream errors', async () => {
+    const sse =
+      'data: {"type":"delta","text":"par"}\n\n' +
+      'data: {"type":"error","message":"upstream connection reset"}\n\n' +
+      'data: [DONE]\n\n';
+    const client = new GatewayClient(async () =>
+      new Response(sse, { status: 200, headers: { 'content-type': 'text/event-stream' } })
+    );
+
+    await expect(
+      client.streamGenerate({ model: 'zai/glm-test', prompt: 'hi' }, () => undefined)
+    ).rejects.toThrow('upstream connection reset');
+  });
 });

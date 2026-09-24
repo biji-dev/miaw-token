@@ -300,7 +300,8 @@ export class Aggregator {
             content: choice.message.content
           },
           finish_reason: choice.finish_reason
-        }))
+        })),
+        ...(response.usage ? { usage: response.usage } : {})
       }
     };
   }

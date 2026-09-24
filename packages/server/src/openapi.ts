@@ -594,7 +594,7 @@ const anthropicSseExample =
 const unifiedSseExample =
   'data: {"type":"delta","text":"Hel"}\n\n' +
   'data: {"type":"delta","text":"lo!"}\n\n' +
-  'data: {"type":"done"}\n\n' +
+  'data: {"type":"done","usage":{"inputTokens":12,"outputTokens":3},"finishReason":"stop"}\n\n' +
   'data: [DONE]\n\n';
 
 /**

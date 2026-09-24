@@ -106,9 +106,15 @@ export interface AiGenerateResult {
   finishReason: 'stop' | 'length' | 'tool_calls' | null;
 }
 
+/**
+ * Unified stream events. `done` carries whatever usage/finish-reason the
+ * provider exposed (absent for providers that never report them); `error`
+ * is only emitted mid-stream, after SSE headers are already committed.
+ */
 export type AiStreamEvent =
   | { type: 'delta'; text: string }
-  | { type: 'done'; usage?: AiUsage };
+  | { type: 'done'; usage?: AiUsage; finishReason?: AiGenerateResult['finishReason'] }
+  | { type: 'error'; message: string };
 
 export interface AiCallOptions {
   /** Gateway auth token, used when the facade shares a gateway authenticator. */

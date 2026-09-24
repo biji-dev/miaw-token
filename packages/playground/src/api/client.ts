@@ -1,6 +1,7 @@
 import type {
   AiGenerateRequest,
   AiGenerateResult,
+  AiUsage,
   CredentialInfo,
   ModelInfo,
   ProviderId,
@@ -73,6 +74,97 @@ export class GatewayClient {
 
   generate(request: AiGenerateRequest): Promise<AiGenerateResult> {
     return this.request<AiGenerateResult>('POST', '/v1/ai/generate', request);
+  }
+
+  /**
+   * Streaming generation against /v1/ai/generate with stream:true. Consumes
+   * the unified SSE framing (delta/done/error events, [DONE] terminator) and
+   * reports cumulative content as it arrives. Pre-flight failures arrive as
+   * regular JSON errors and are classified exactly like request().
+   */
+  async streamGenerate(
+    request: AiGenerateRequest,
+    onDelta: (content: string) => void
+  ): Promise<AiGenerateResult> {
+    const headers: Record<string, string> = { 'content-type': 'application/json' };
+    if (this.apiKey) {
+      headers.authorization = `Bearer ${this.apiKey}`;
+    }
+    const response = await this.fetchLike('/v1/ai/generate', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ ...request, stream: true })
+    });
+
+    if (!response.ok) {
+      const details = await extractErrorDetails(response);
+      if (response.status === 401 && details.code === 'invalid_api_key') {
+        throw new GatewayUnauthorizedError();
+      }
+      throw new GatewayError(response.status, details.message);
+    }
+
+    const reader = await response.body?.getReader();
+    if (!reader) {
+      throw new GatewayError(500, 'Streaming is not supported in this environment.');
+    }
+
+    const decoder = new TextDecoder();
+    let buffer = '';
+    let content = '';
+    let usage: AiUsage | undefined;
+    let finishReason: AiGenerateResult['finishReason'] = null;
+
+    const handleLine = (line: string) => {
+      const trimmed = line.trim();
+      if (!trimmed.startsWith('data:')) {
+        return;
+      }
+      const payload = trimmed.slice(5).trim();
+      if (payload === '[DONE]' || payload.length === 0) {
+        return;
+      }
+      const event = JSON.parse(payload) as
+        | { type: 'delta'; text: string }
+        | { type: 'done'; usage?: AiUsage; finishReason?: AiGenerateResult['finishReason'] }
+        | { type: 'error'; message: string };
+      if (event.type === 'delta') {
+        content += event.text;
+        onDelta(content);
+      } else if (event.type === 'done') {
+        usage = event.usage;
+        finishReason = event.finishReason ?? null;
+      } else {
+        throw new GatewayError(500, event.message);
+      }
+    };
+
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) {
+        break;
+      }
+      buffer += decoder.decode(value, { stream: true });
+      let separator = buffer.indexOf('\n\n');
+      while (separator !== -1) {
+        for (const line of buffer.slice(0, separator).split('\n')) {
+          handleLine(line);
+        }
+        buffer = buffer.slice(separator + 2);
+        separator = buffer.indexOf('\n\n');
+      }
+    }
+
+    return {
+      id: '',
+      object: 'ai.generation',
+      created: Math.floor(Date.now() / 1000),
+      model: request.model,
+      provider: request.provider ?? (request.model.split('/')[0] as AiGenerateResult['provider']),
+      content,
+      usage,
+      finishReason
+    };
   }
 
   listCredentials(): Promise<CredentialsReport> {

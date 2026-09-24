@@ -940,6 +940,13 @@ describe('server unified /v1/ai endpoints', () => {
               type: 'chat.completion.chunk',
               data: { choices: [{ delta: { content: `echo ${request.messages.at(-1)?.content ?? ''}` } }] }
             };
+            yield {
+              type: 'chat.completion.chunk',
+              data: {
+                choices: [{ delta: {}, finish_reason: 'stop' }],
+                usage: { prompt_tokens: 3, completion_tokens: 4 }
+              }
+            };
           }
         }
       },
@@ -1059,7 +1066,15 @@ describe('server unified /v1/ai endpoints', () => {
     expect(response.statusCode).toBe(200);
     expect(response.headers['content-type']).toContain('text/event-stream');
     expect(response.body).toContain('data: {"type":"delta","text":"echo hi"}');
-    expect(response.body).toContain('data: {"type":"done"}');
+    const doneLine = response.body
+      .split('\n')
+      .find((line) => line.startsWith('data: ') && line.includes('"done"'));
+    expect(doneLine).toBeDefined();
+    expect(JSON.parse(doneLine!.slice(6))).toMatchObject({
+      type: 'done',
+      usage: { inputTokens: 3, outputTokens: 4 },
+      finishReason: 'stop'
+    });
     expect(response.body.trim().endsWith('data: [DONE]')).toBe(true);
   });
 

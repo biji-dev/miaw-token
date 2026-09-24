@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ProviderInfo } from '@miaw-token/ai';
 import { formatDuration, formatTokens, formatTokensPerSecond } from '../comparison/format';
 import type { ModelRun } from '../comparison/runner';
@@ -60,6 +60,14 @@ export function ResultColumn({
   const tickerStartedAt = run.startedAt ?? fallbackStartedAt;
   const elapsed = useElapsedMs(tickerStartedAt, run.status === 'running');
   const providerId = provider?.id ?? run.modelId.split('/')[0];
+  const bodyRef = useRef<HTMLDivElement>(null);
+
+  // While a stream is in flight, keep the growing content pinned to its bottom.
+  useEffect(() => {
+    if (run.status === 'running' && bodyRef.current) {
+      bodyRef.current.scrollTop = bodyRef.current.scrollHeight;
+    }
+  }, [run.content, run.status]);
 
   return (
     <article
@@ -98,19 +106,38 @@ export function ResultColumn({
       </header>
 
       {run.status === 'running' && (
-        <div className="flex flex-1 flex-col items-center justify-center gap-3 px-4 py-10">
-          <div className="flex items-center gap-1.5">
-            {[0, 1, 2].map((dot) => (
-              <span
-                key={dot}
-                className="h-1.5 w-1.5 animate-pulse rounded-full bg-zinc-500"
-                style={{ animationDelay: `${dot * 200}ms` }}
-              />
-            ))}
+        <div className="flex min-h-0 flex-1 flex-col">
+          {run.content ? (
+            <div ref={bodyRef} className="max-h-[34rem] min-h-0 flex-1 overflow-y-auto px-4 py-3">
+              <Markdown content={run.content} />
+            </div>
+          ) : (
+            <div className="flex flex-1 flex-col items-center justify-center gap-3 px-4 py-10">
+              <div className="flex items-center gap-1.5">
+                {[0, 1, 2].map((dot) => (
+                  <span
+                    key={dot}
+                    className="h-1.5 w-1.5 animate-pulse rounded-full bg-zinc-500"
+                    style={{ animationDelay: `${dot * 200}ms` }}
+                  />
+                ))}
+              </div>
+            </div>
+          )}
+          <div className="flex items-center gap-1.5 border-t border-edge px-3 py-1.5">
+            <div className="flex items-center gap-1">
+              {[0, 1, 2].map((dot) => (
+                <span
+                  key={dot}
+                  className="h-1 w-1 animate-pulse rounded-full bg-zinc-500"
+                  style={{ animationDelay: `${dot * 200}ms` }}
+                />
+              ))}
+            </div>
+            <p className="font-mono text-xs tabular-nums text-ink-faint">
+              {(elapsed / 1000).toFixed(1)} s elapsed
+            </p>
           </div>
-          <p className="font-mono text-xs text-ink-faint">
-            {(elapsed / 1000).toFixed(1)} s elapsed
-          </p>
         </div>
       )}
 

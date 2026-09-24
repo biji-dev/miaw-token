@@ -26,7 +26,14 @@ export interface ComparisonTurn {
   runs: ModelRun[];
 }
 
-export type GenerateCall = (request: AiGenerateRequest) => Promise<AiGenerateResult>;
+/**
+ * A generation call. `onDelta` receives the cumulative response content as it
+ * streams in; the returned result carries the final content + usage.
+ */
+export type GenerateCall = (
+  request: AiGenerateRequest,
+  onDelta: (content: string) => void
+) => Promise<AiGenerateResult>;
 
 export interface RunTiming {
   now(): number;
@@ -36,16 +43,18 @@ const defaultTiming: RunTiming = { now: () => performance.now() };
 
 /**
  * Runs the request against one model and normalizes success/failure into a
- * ModelRun with client-measured timing. Never rejects.
+ * ModelRun with client-measured timing. Never rejects. Streaming deltas are
+ * forwarded through `onDelta` while the run is in flight.
  */
 export async function runSingleModel(
   request: AiGenerateRequest,
   call: GenerateCall,
-  timing: RunTiming = defaultTiming
+  timing: RunTiming = defaultTiming,
+  onDelta?: (content: string) => void
 ): Promise<ModelRun> {
   const startedAt = timing.now();
   try {
-    const result = await call(request);
+    const result = await call(request, onDelta ?? (() => undefined));
     return {
       modelId: request.model,
       status: 'done',
@@ -69,18 +78,25 @@ export async function runSingleModel(
 /**
  * Fans one comparison out to every selected model in parallel — simultaneous
  * dispatch keeps the timing comparison fair. Emits each finished ModelRun
- * through onUpdate; resolves once every model settled.
+ * through onUpdate and streaming content through onDelta; resolves once every
+ * model settled.
  */
 export async function runComparison(
   modelIds: string[],
   requestFor: (modelId: string) => AiGenerateRequest,
   call: GenerateCall,
   onUpdate?: (run: ModelRun) => void,
-  timing: RunTiming = defaultTiming
+  timing: RunTiming = defaultTiming,
+  onDelta?: (modelId: string, content: string) => void
 ): Promise<ModelRun[]> {
   return Promise.all(
     modelIds.map(async (modelId) => {
-      const run = await runSingleModel(requestFor(modelId), call, timing);
+      const run = await runSingleModel(
+        requestFor(modelId),
+        call,
+        timing,
+        onDelta && ((content: string) => onDelta(modelId, content))
+      );
       onUpdate?.(run);
       return run;
     })

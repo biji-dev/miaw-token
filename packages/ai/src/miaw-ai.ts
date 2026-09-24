@@ -35,6 +35,7 @@ import type {
   AiGenerateRequest,
   AiGenerateResult,
   AiStreamEvent,
+  AiUsage,
   CredentialInfo,
   ModelInfo,
   ProviderInfo,
@@ -183,23 +184,40 @@ export class MiawAI {
     const { adapter } = await this.resolveRequest(request, options);
 
     if (adapter.chatCompletion || adapter.streamChatCompletion) {
+      let usage: AiUsage | undefined;
+      let finishReason: AiGenerateResult['finishReason'] = null;
       for await (const event of this.aggregator.streamChatCompletion({
         authToken: options.authToken,
         body: this.toChatCompletionBody(request)
       })) {
         const chunk = event.data as {
-          choices?: Array<{ delta?: { content?: string } }>;
+          choices?: Array<{
+            delta?: { content?: string };
+            finish_reason?: AiGenerateResult['finishReason'];
+          }>;
+          usage?: { prompt_tokens?: number; completion_tokens?: number } | null;
         };
-        const text = chunk.choices?.[0]?.delta?.content;
-        if (text) {
-          yield { type: 'delta', text };
+        const choice = chunk.choices?.[0];
+        if (choice?.delta?.content) {
+          yield { type: 'delta', text: choice.delta.content };
+        }
+        if (choice?.finish_reason) {
+          finishReason = choice.finish_reason;
+        }
+        if (chunk.usage) {
+          usage = {
+            inputTokens: chunk.usage.prompt_tokens,
+            outputTokens: chunk.usage.completion_tokens
+          };
         }
       }
-      yield { type: 'done' };
+      yield { type: 'done', usage, finishReason };
       return;
     }
 
     if (adapter.messages || adapter.streamMessages) {
+      let usage: AiUsage | undefined;
+      let finishReason: AiGenerateResult['finishReason'] = null;
       for await (const event of this.aggregator.streamAnthropicMessage({
         authToken: options.authToken,
         body: this.toAnthropicBody(request)
@@ -210,8 +228,28 @@ export class MiawAI {
             yield { type: 'delta', text: data.delta.text };
           }
         }
+        if (event.type === 'message_delta') {
+          const data = event.data as {
+            delta?: { stop_reason?: string };
+            usage?: { output_tokens?: number };
+          };
+          if (data.delta?.stop_reason === 'max_tokens') {
+            finishReason = 'length';
+          } else if (data.delta?.stop_reason) {
+            finishReason = 'stop';
+          }
+          if (data.usage?.output_tokens !== undefined) {
+            usage = { ...(usage ?? {}), outputTokens: data.usage.output_tokens };
+          }
+        }
+        if (event.type === 'message_start') {
+          const data = event.data as { message?: { usage?: { input_tokens?: number } } };
+          if (data.message?.usage?.input_tokens !== undefined) {
+            usage = { ...(usage ?? {}), inputTokens: data.message.usage.input_tokens };
+          }
+        }
       }
-      yield { type: 'done' };
+      yield { type: 'done', usage, finishReason };
       return;
     }
 

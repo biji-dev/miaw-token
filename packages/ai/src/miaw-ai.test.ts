@@ -228,7 +228,7 @@ describe('MiawAI.stream', () => {
     expect(events).toEqual([
       { type: 'delta', text: 'Hello' },
       { type: 'delta', text: ' world' },
-      { type: 'done' }
+      { type: 'done', usage: undefined, finishReason: null }
     ]);
   });
 
@@ -250,7 +250,7 @@ describe('MiawAI.stream', () => {
 
     expect(events).toEqual([
       { type: 'delta', text: 'hello there' },
-      { type: 'done' }
+      { type: 'done', usage: undefined, finishReason: null }
     ]);
   });
 });

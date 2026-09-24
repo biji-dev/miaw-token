@@ -87,8 +87,16 @@ export default function App() {
             ],
             system: turn.system
           }),
-          (request) => client.generate(request),
-          (run) => applyRun(turn.id, run)
+          (request, onDelta) => client.streamGenerate(request, onDelta),
+          (run) => applyRun(turn.id, run),
+          undefined,
+          (modelId, content) =>
+            applyRun(turn.id, {
+              modelId,
+              status: 'running' as const,
+              startedAt: turn.startedAt,
+              content
+            })
         );
       } finally {
         setRunning(false);
@@ -105,8 +113,9 @@ export default function App() {
       }
       const turn = turns[turnIndex];
       const priorTurns = turns.slice(0, turnIndex);
+      const startedAt = Date.now();
 
-      applyRun(turnId, { modelId, status: 'running', startedAt: Date.now() });
+      applyRun(turnId, { modelId, status: 'running', startedAt });
       const run = await runSingleModel(
         {
           model: modelId,
@@ -116,7 +125,11 @@ export default function App() {
           ],
           system: turn.system
         },
-        (request) => client.generate(request)
+        (request, onDelta) =>
+          client.streamGenerate(request, (content) => {
+            applyRun(turnId, { modelId, status: 'running', startedAt, content });
+            onDelta(content);
+          })
       );
       applyRun(turnId, run);
     },

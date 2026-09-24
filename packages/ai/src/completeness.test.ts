@@ -210,7 +210,7 @@ describe('library routing per provider', () => {
       }
       expect(events).toEqual([
         { type: 'delta', text: `${id} reply` },
-        { type: 'done' }
+        { type: 'done', usage: { inputTokens: 3, outputTokens: 5 }, finishReason: 'stop' }
       ]);
     }
   );
