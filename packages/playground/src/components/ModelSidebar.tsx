@@ -2,11 +2,15 @@ import { useEffect, useMemo, useState } from 'react';
 import type { ModelInfo, ProviderInfo } from '@miaw-token/ai';
 import { humanizeModelName } from '../ui/humanize';
 import {
+  companyAvatarClass,
   providerAvatarClass,
+  providerBilling,
+  providerCompany,
   providerEnableVar,
   providerMethodLabel,
   providerMonogram,
-  providerTransport
+  providerTransport,
+  type Company
 } from '../ui/providers';
 
 export interface ModelSidebarProps {
@@ -21,10 +25,11 @@ export interface ModelSidebarProps {
 
 type TypeFilter = 'all' | 'api' | 'web';
 type KindFilter = 'all' | 'chat' | 'image';
+type BillingFilter = 'all' | 'subs' | 'metered';
 
 const COLLAPSED_STORAGE = 'miaw.playground.collapsedProviders';
 const FAVORITES_STORAGE = 'miaw.playground.favoriteModels';
-/** Above this many connected providers, first-run starts collapsed per provider. */
+/** Above this many connected model-provider companies, first-run starts collapsed. */
 const AUTO_COLLAPSE_THRESHOLD = 4;
 
 /** Chat vs image generation — dynamic ids from upstream carry the same names. */
@@ -76,9 +81,23 @@ function statusHint(provider: ProviderInfo): string {
   return 'Ready';
 }
 
-/** True when the model's id, alias, or display name contains the query. */
-function matchesQuery(model: ModelInfo, query: string): boolean {
+function companyDotClass(platforms: ProviderInfo[]): string | undefined {
+  const dots = platforms.map(statusDotClass);
+  if (dots.every((dot) => dot === 'bg-zinc-600')) {
+    return 'bg-zinc-600';
+  }
+  return dots.some((dot) => dot !== undefined) ? 'bg-amber-500' : undefined;
+}
+
+/** True when the model (or its platform/company) contains the query. */
+function matchesQuery(model: ModelInfo, provider: ProviderInfo, query: string): boolean {
   if (!query) {
+    return true;
+  }
+  if (provider.displayName.toLowerCase().includes(query)) {
+    return true;
+  }
+  if (providerCompany(provider.id).displayName.toLowerCase().includes(query)) {
     return true;
   }
   return (
@@ -162,12 +181,14 @@ function MonogramAvatar({
 }
 
 /**
- * Model picker grouped by provider. Search narrows across everything;
- * favorites pin frequently used models to the top; unconnected providers
- * live in a "Not connected" section with a Connect shortcut; sections
- * collapse (first run auto-collapses when many providers are connected);
- * filters narrow by transport (real API vs web bridge), by kind (chat vs
- * image), and by provider.
+ * Model picker grouped by MODEL PROVIDER company (OpenAI, Claude, Z.AI, …);
+ * each company section carries platform sub-headers (API, web bridge, CLI)
+ * with the auth·billing label, since platforms multiply while companies stay
+ * few. Search narrows across everything; favorites pin frequently used
+ * models; filters narrow by model provider, transport (real API vs web
+ * bridge), billing (subscription vs metered/PAYG), and kind (chat vs image);
+ * unconnected providers live in a "Not connected" section; company sections
+ * collapse (first run auto-collapses when many companies are connected).
  */
 export function ModelSidebar({
   providers,
@@ -181,7 +202,8 @@ export function ModelSidebar({
   const trimmedQuery = query.trim().toLowerCase();
   const [typeFilter, setTypeFilter] = useState<TypeFilter>('all');
   const [kindFilter, setKindFilter] = useState<KindFilter>('all');
-  const [providerFilter, setProviderFilter] = useState<Set<string>>(new Set());
+  const [billingFilter, setBillingFilter] = useState<BillingFilter>('all');
+  const [companyFilter, setCompanyFilter] = useState<Set<string>>(new Set());
   const [collapsed, setCollapsed] = useState<Set<string>>(
     () => readStringSet(COLLAPSED_STORAGE) ?? new Set()
   );
@@ -196,42 +218,64 @@ export function ModelSidebar({
     provider.models.some((model) => modelKind(model.id) === 'image')
   );
 
-  // First run with many connected providers: collapse everything the current
-  // selection doesn't touch, so the sidebar opens scannable instead of a
-  // hundred-row wall. Explicit stored state always wins.
+  // Connected platforms grouped under their model-provider company, in
+  // registry order. Companies are the stable axis — platforms multiply.
+  const companies = useMemo(() => {
+    const map = new Map<string, { company: Company; platforms: ProviderInfo[] }>();
+    for (const provider of connected) {
+      const company = providerCompany(provider.id);
+      const entry = map.get(company.id);
+      if (entry) {
+        entry.platforms.push(provider);
+      } else {
+        map.set(company.id, { company, platforms: [provider] });
+      }
+    }
+    return [...map.values()];
+  }, [connected]);
+
+  // First run with several connected companies: collapse the ones the current
+  // selection doesn't touch, so the sidebar opens scannable. Explicit stored
+  // state always wins.
   const [autoCollapseDone, setAutoCollapseDone] = useState(false);
   useEffect(() => {
-    if (storedCollapseExisted || autoCollapseDone || connected.length <= AUTO_COLLAPSE_THRESHOLD) {
+    if (storedCollapseExisted || autoCollapseDone || companies.length <= AUTO_COLLAPSE_THRESHOLD) {
       return;
     }
     setAutoCollapseDone(true);
     setCollapsed(
       new Set(
-        connected
-          .filter((provider) => !provider.models.some((model) => selected.includes(model.id)))
-          .map((provider) => provider.id)
+        companies
+          .filter(
+            ({ platforms }) =>
+              !platforms.some((provider) =>
+                provider.models.some((model) => selected.includes(model.id))
+              )
+          )
+          .map(({ company }) => company.id)
       )
     );
-  }, [storedCollapseExisted, autoCollapseDone, connected, selected]);
+  }, [storedCollapseExisted, autoCollapseDone, companies, selected]);
 
   const matchesFilters = (provider: ProviderInfo) =>
     (typeFilter === 'all' || providerTransport(provider.id) === typeFilter) &&
-    (providerFilter.size === 0 || providerFilter.has(provider.id));
+    (billingFilter === 'all' || providerBilling(provider.id) === billingFilter) &&
+    (companyFilter.size === 0 || companyFilter.has(providerCompany(provider.id).id));
+
+  const visibleModelsFor = (provider: ProviderInfo) =>
+    provider.models
+      .filter((model) => kindFilter === 'all' || modelKind(model.id) === kindFilter)
+      .filter((model) => matchesQuery(model, provider, trimmedQuery));
 
   const visibleModelIds = connected
     .filter(matchesFilters)
-    .flatMap((provider) =>
-      provider.models
-        .filter((model) => kindFilter === 'all' || modelKind(model.id) === kindFilter)
-        .filter((model) => matchesQuery(model, trimmedQuery))
-        .map((model) => model.id)
-    );
+    .flatMap((provider) => visibleModelsFor(provider).map((model) => model.id));
 
   const favoriteModels = useMemo(() => {
     const entries: { model: ModelInfo; providerId: string; enabled: boolean }[] = [];
     for (const provider of connected) {
       for (const model of provider.models) {
-        if (favorites.has(model.id) && matchesQuery(model, trimmedQuery)) {
+        if (favorites.has(model.id) && matchesQuery(model, provider, trimmedQuery)) {
           entries.push({ model, providerId: provider.id, enabled: provider.enabled });
         }
       }
@@ -239,13 +283,13 @@ export function ModelSidebar({
     return entries;
   }, [connected, favorites, trimmedQuery]);
 
-  const toggleCollapsed = (providerId: string) => {
+  const toggleCollapsed = (companyId: string) => {
     setCollapsed((current) => {
       const next = new Set(current);
-      if (next.has(providerId)) {
-        next.delete(providerId);
+      if (next.has(companyId)) {
+        next.delete(companyId);
       } else {
-        next.add(providerId);
+        next.add(companyId);
       }
       localStorage.setItem(COLLAPSED_STORAGE, JSON.stringify([...next]));
       return next;
@@ -265,18 +309,30 @@ export function ModelSidebar({
     });
   };
 
-  const visibleProviders = connected
-    .filter(matchesFilters)
-    .map((provider) => {
-      const models = provider.models
-        .filter((model) => kindFilter === 'all' || modelKind(model.id) === kindFilter)
-        .filter((model) => matchesQuery(model, trimmedQuery));
-      // While searching, matching sections open regardless of collapse state.
-      const open = trimmedQuery !== '' || !collapsed.has(provider.id);
-      return { provider, models, open };
+  const toggleCompanyFilter = (companyId: string) => {
+    setCompanyFilter((current) => {
+      const next = new Set(current);
+      if (next.has(companyId)) {
+        next.delete(companyId);
+      } else {
+        next.add(companyId);
+      }
+      return next;
+    });
+  };
+
+  // Company sections: platforms filtered by transport/billing/company, models
+  // by kind/search. While searching, platforms and companies without matches
+  // drop out entirely.
+  const visibleCompanies = companies
+    .map(({ company, platforms }) => {
+      const visible = platforms
+        .filter(matchesFilters)
+        .map((provider) => ({ provider, models: visibleModelsFor(provider) }))
+        .filter(({ models }) => trimmedQuery === '' || models.length > 0);
+      return { company, platforms, visible };
     })
-    // While searching, providers without matches drop out entirely.
-    .filter(({ models }) => trimmedQuery === '' || models.length > 0);
+    .filter(({ visible }) => visible.length > 0);
 
   return (
     <aside className="flex w-80 shrink-0 flex-col border-r border-edge bg-panel/40 max-lg:absolute max-lg:inset-y-0 max-lg:left-0 max-lg:z-30 max-lg:bg-panel max-lg:shadow-2xl">
@@ -347,32 +403,35 @@ export function ModelSidebar({
           <FilterChip active={typeFilter === 'web'} onClick={() => setTypeFilter('web')}>
             Web
           </FilterChip>
+          <span className="mx-0.5 w-px self-stretch bg-edge" />
+          <FilterChip
+            active={billingFilter === 'subs'}
+            onClick={() => setBillingFilter(billingFilter === 'subs' ? 'all' : 'subs')}
+          >
+            Subs
+          </FilterChip>
+          <FilterChip
+            active={billingFilter === 'metered'}
+            onClick={() => setBillingFilter(billingFilter === 'metered' ? 'all' : 'metered')}
+          >
+            Metered
+          </FilterChip>
         </div>
-        {providers.length > 3 && (
+        {companies.length >= 2 && (
           <div className="flex flex-wrap gap-1">
-            {providers.map((provider) => {
-              const active = providerFilter.has(provider.id);
+            {companies.map(({ company }) => {
+              const active = companyFilter.has(company.id);
               return (
                 <button
-                  key={provider.id}
+                  key={company.id}
                   type="button"
-                  title={provider.displayName}
-                  onClick={() =>
-                    setProviderFilter((current) => {
-                      const next = new Set(current);
-                      if (active) {
-                        next.delete(provider.id);
-                      } else {
-                        next.add(provider.id);
-                      }
-                      return next;
-                    })
-                  }
-                  className={`rounded-full border px-2 py-0.5 text-xs transition ${providerAvatarClass(provider.id)} ${
+                  title={company.displayName}
+                  onClick={() => toggleCompanyFilter(company.id)}
+                  className={`rounded-full border px-2 py-0.5 text-xs transition ${companyAvatarClass(company)} ${
                     active ? 'ring-1 ring-inset' : 'opacity-40 hover:opacity-80'
                   }`}
                 >
-                  {providerMonogram(provider.id)}
+                  {company.monogram}
                 </button>
               );
             })}
@@ -407,47 +466,74 @@ export function ModelSidebar({
           </section>
         )}
 
-        {visibleProviders.map(({ provider, models, open }) => {
-          const dot = statusDotClass(provider);
+        {visibleCompanies.map(({ company, platforms, visible }) => {
+          const open = trimmedQuery !== '' || !collapsed.has(company.id);
+          const dot = companyDotClass(platforms);
+          const modelCount = visible.reduce((total, { models }) => total + models.length, 0);
           return (
-            <section key={provider.id}>
+            <section key={company.id}>
               <div
                 className="flex cursor-pointer select-none items-center gap-2 px-2 py-1"
-                title={statusHint(provider)}
-                onClick={() => toggleCollapsed(provider.id)}
+                title={platforms
+                  .map((provider) => `${provider.displayName}: ${statusHint(provider)}`)
+                  .join('\n')}
+                onClick={() => toggleCollapsed(company.id)}
               >
                 <Chevron open={open} />
-                <MonogramAvatar providerId={provider.id} />
+                <span
+                  className={`flex h-5 w-5 shrink-0 select-none items-center justify-center rounded-[5px] text-2xs font-semibold ring-1 ring-inset ${companyAvatarClass(company)}`}
+                >
+                  {company.monogram}
+                </span>
                 <h3 className="truncate text-13 font-medium text-ink-soft">
-                  {provider.displayName}
+                  {company.displayName}
                 </h3>
                 {dot && <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${dot}`} />}
-                <span className="ml-auto shrink-0 text-2xs uppercase tracking-wide text-ink-faint">
-                  {providerMethodLabel(provider)}
-                </span>
-                <span className="shrink-0 text-2xs tabular-nums text-ink-faint">
-                  {models.length}
+                <span className="ml-auto shrink-0 text-2xs tabular-nums text-ink-faint">
+                  {modelCount}
                 </span>
               </div>
               {open && (
-                <div className="mt-0.5 space-y-0.5">
-                  {models
-                    .filter((model) => !favorites.has(model.id))
-                    .map((model) => (
-                      <ModelRow
-                        key={model.id}
-                        model={model}
-                        providerId={provider.id}
-                        checked={selected.includes(model.id)}
-                        disabled={!provider.enabled}
-                        favorite={false}
-                        onToggle={() => onToggleModel(model.id)}
-                        onToggleFavorite={() => toggleFavorite(model.id)}
-                      />
-                    ))}
-                  {provider.enabled && models.length === 0 && (
-                    <p className="px-2 py-1 text-xs text-ink-faint">No models match the filter.</p>
-                  )}
+                <div className="mt-0.5">
+                  {visible.map(({ provider, models }) => {
+                    const platformDot = statusDotClass(provider);
+                    return (
+                      <div key={provider.id}>
+                        <div
+                          className="flex items-center gap-1.5 px-2 pb-0.5 pt-1.5"
+                          title={statusHint(provider)}
+                        >
+                          <span className="truncate text-2xs font-semibold uppercase tracking-wide text-ink-faint">
+                            {provider.displayName}
+                          </span>
+                          {platformDot && (
+                            <span
+                              className={`h-1.5 w-1.5 shrink-0 rounded-full ${platformDot}`}
+                            />
+                          )}
+                          <span className="ml-auto shrink-0 text-2xs uppercase tracking-wide text-ink-faint">
+                            {providerMethodLabel(provider)}
+                          </span>
+                        </div>
+                        <div className="space-y-0.5">
+                          {models
+                            .filter((model) => !favorites.has(model.id))
+                            .map((model) => (
+                              <ModelRow
+                                key={model.id}
+                                model={model}
+                                providerId={provider.id}
+                                checked={selected.includes(model.id)}
+                                disabled={!provider.enabled}
+                                favorite={false}
+                                onToggle={() => onToggleModel(model.id)}
+                                onToggleFavorite={() => toggleFavorite(model.id)}
+                              />
+                            ))}
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
               )}
             </section>

@@ -98,4 +98,18 @@ describe('ModelSidebar render', () => {
     expect(html).toContain('GLM 5.3');
     expect(html).toContain('title="zai-web/glm-5.3"');
   });
+
+  it('groups connected platforms under company sections with platform sub-headers', () => {
+    const html = renderSidebar();
+
+    // Company sections, not platform sections.
+    expect(html).toContain('>OpenAI</h3>');
+    expect(html).toContain('>Z.AI</h3>');
+    // Platform sub-headers keep the auth·billing label.
+    expect(html).toContain('>openai</span>');
+    expect(html).toContain('API · metered');
+    // Billing filter chips exist.
+    expect(html).toContain('>Subs</button>');
+    expect(html).toContain('>Metered</button>');
+  });
 });

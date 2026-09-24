@@ -1,53 +1,51 @@
 import type { ProviderId } from '@miaw-token/ai';
 
 /**
- * Per-provider presentation metadata. Distinct hues belong to companies, not
- * individual providers — eleven similar accents read as noise, five hue
- * families plus monograms stay scannable. Class strings are static literals
- * so Tailwind can see them.
+ * Two grouping axes: MODEL PROVIDER companies (OpenAI, Claude, Z.AI, Qwen,
+ * Google) are the stable top-level grouping — platforms (API, web bridges,
+ * CLI…) multiply under them — and each platform carries a billing class for
+ * filtering. Distinct hues belong to companies. Class strings are static
+ * literals so Tailwind can see them.
  */
 export type ProviderHue = 'emerald' | 'orange' | 'violet' | 'cyan' | 'blue';
+export type ProviderBilling = 'subs' | 'metered';
 
-interface ProviderMeta {
+interface CompanyMeta {
   displayName: string;
+  monogram: string;
   hue: ProviderHue;
-  /** Two-letter monogram shown wherever a logo would go. */
+}
+
+const COMPANIES: Record<string, CompanyMeta> = {
+  openai: { displayName: 'OpenAI', monogram: 'OA', hue: 'emerald' },
+  anthropic: { displayName: 'Claude', monogram: 'CL', hue: 'orange' },
+  zai: { displayName: 'Z.AI', monogram: 'ZA', hue: 'violet' },
+  qwen: { displayName: 'Qwen', monogram: 'QW', hue: 'cyan' },
+  google: { displayName: 'Google', monogram: 'GO', hue: 'blue' }
+};
+
+interface PlatformMeta {
+  displayName: string;
+  company: string;
+  billing: ProviderBilling;
   monogram: string;
 }
 
-const META: Record<string, ProviderMeta> = {
-  openai: { displayName: 'OpenAI API', hue: 'emerald', monogram: 'OA' },
-  codex: { displayName: 'Codex CLI', hue: 'emerald', monogram: 'CX' },
-  'openai-subscription': { displayName: 'ChatGPT', hue: 'emerald', monogram: 'CG' },
-  'chatgpt-web': { displayName: 'ChatGPT Web', hue: 'emerald', monogram: 'CW' },
-  anthropic: { displayName: 'Claude', hue: 'orange', monogram: 'CL' },
-  'zai-subscription': { displayName: 'Z.AI Plan', hue: 'violet', monogram: 'ZP' },
-  'zai-web': { displayName: 'Z.AI Web', hue: 'violet', monogram: 'ZW' },
-  'qwen-web': { displayName: 'Qwen Web', hue: 'cyan', monogram: 'QW' },
-  qwencloud: { displayName: 'QwenCloud', hue: 'cyan', monogram: 'QC' },
-  'qwencloud-web': { displayName: 'QwenCloud Web', hue: 'cyan', monogram: 'QN' },
-  'gemini-web': { displayName: 'Gemini Web', hue: 'blue', monogram: 'GW' }
+const META: Record<string, PlatformMeta> = {
+  openai: { displayName: 'OpenAI API', company: 'openai', billing: 'metered', monogram: 'OA' },
+  codex: { displayName: 'Codex CLI', company: 'openai', billing: 'subs', monogram: 'CX' },
+  'openai-subscription': { displayName: 'ChatGPT', company: 'openai', billing: 'subs', monogram: 'CG' },
+  'chatgpt-web': { displayName: 'ChatGPT Web', company: 'openai', billing: 'subs', monogram: 'CW' },
+  anthropic: { displayName: 'Claude', company: 'anthropic', billing: 'subs', monogram: 'CL' },
+  'zai-subscription': { displayName: 'Z.AI Plan', company: 'zai', billing: 'subs', monogram: 'ZP' },
+  'zai-web': { displayName: 'Z.AI Web', company: 'zai', billing: 'subs', monogram: 'ZW' },
+  'qwen-web': { displayName: 'Qwen Web', company: 'qwen', billing: 'subs', monogram: 'QW' },
+  qwencloud: { displayName: 'QwenCloud', company: 'qwen', billing: 'metered', monogram: 'QC' },
+  'qwencloud-web': { displayName: 'QwenCloud Web', company: 'qwen', billing: 'subs', monogram: 'QN' },
+  'gemini-web': { displayName: 'Gemini Web', company: 'google', billing: 'subs', monogram: 'GW' }
 };
 
-const fallbackMeta = (id: string): ProviderMeta => ({
-  displayName: id,
-  hue: 'cyan',
-  monogram: (id.replace(/[^a-z]/gi, '').slice(0, 2) || '??').toUpperCase()
-});
-
-export function providerMeta(provider: ProviderId | string): ProviderMeta {
-  return META[provider] ?? fallbackMeta(String(provider));
-}
-
-export function providerDisplayName(provider: ProviderId | string): string {
-  return META[provider]?.displayName ?? fallbackMeta(String(provider)).displayName;
-}
-
-export function providerMonogram(provider: ProviderId | string): string {
-  return META[provider]?.monogram ?? fallbackMeta(String(provider)).monogram;
-}
-
-const AVATAR_CLASSES: Record<ProviderHue, string> = {
+const HUE_AVATAR_CLASSES: Record<ProviderHue, string> = {
   emerald: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 ring-emerald-400/30',
   orange: 'bg-orange-500/15 text-orange-700 dark:text-orange-300 ring-orange-400/30',
   violet: 'bg-violet-500/15 text-violet-700 dark:text-violet-300 ring-violet-400/30',
@@ -55,7 +53,7 @@ const AVATAR_CLASSES: Record<ProviderHue, string> = {
   blue: 'bg-blue-500/15 text-blue-700 dark:text-blue-300 ring-blue-400/30'
 };
 
-const CHIP_CLASSES: Record<ProviderHue, string> = {
+const HUE_CHIP_CLASSES: Record<ProviderHue, string> = {
   emerald: 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300',
   orange: 'border-orange-500/40 bg-orange-500/10 text-orange-700 dark:text-orange-300',
   violet: 'border-violet-500/40 bg-violet-500/10 text-violet-700 dark:text-violet-300',
@@ -63,14 +61,60 @@ const CHIP_CLASSES: Record<ProviderHue, string> = {
   blue: 'border-blue-500/40 bg-blue-500/10 text-blue-700 dark:text-blue-300'
 };
 
-/** Classes for the small square monogram avatar. */
+const fallbackPlatform = (id: string): PlatformMeta => ({
+  displayName: id,
+  // Unknown platforms get their own company group until modeled.
+  company: `platform:${id}`,
+  billing: 'metered',
+  monogram: (id.replace(/[^a-z]/gi, '').slice(0, 2) || '??').toUpperCase()
+});
+
+function platformMeta(provider: ProviderId | string): PlatformMeta {
+  return META[provider] ?? fallbackPlatform(String(provider));
+}
+
+export interface Company {
+  id: string;
+  displayName: string;
+  monogram: string;
+  hue: ProviderHue;
+}
+
+/** The model-provider company a platform belongs to (OpenAI, Qwen, …). */
+export function providerCompany(provider: ProviderId | string): Company {
+  const meta = platformMeta(provider);
+  const known = COMPANIES[meta.company];
+  if (known) {
+    return { id: meta.company, ...known };
+  }
+  return { id: meta.company, displayName: meta.displayName, monogram: meta.monogram, hue: 'cyan' };
+}
+
+export function providerBilling(provider: ProviderId | string): ProviderBilling {
+  return platformMeta(provider).billing;
+}
+
+export function providerDisplayName(provider: ProviderId | string): string {
+  return platformMeta(provider).displayName;
+}
+
+export function providerMonogram(provider: ProviderId | string): string {
+  return platformMeta(provider).monogram;
+}
+
+/** Classes for the small square monogram avatar of a platform. */
 export function providerAvatarClass(provider: ProviderId | string): string {
-  return AVATAR_CLASSES[providerMeta(provider).hue];
+  return HUE_AVATAR_CLASSES[providerCompany(provider).hue];
+}
+
+/** Classes for company-level avatars and filter chips. */
+export function companyAvatarClass(company: Company): string {
+  return HUE_AVATAR_CLASSES[company.hue];
 }
 
 /** Classes for the bordered accent chip (used sparingly — filters, popovers). */
 export function providerBadgeClass(provider: ProviderId | string): string {
-  return CHIP_CLASSES[providerMeta(provider).hue];
+  return HUE_CHIP_CLASSES[providerCompany(provider).hue];
 }
 
 /** The .env flag that opts a provider out (providers are enabled by default). */
