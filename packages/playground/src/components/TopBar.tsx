@@ -101,7 +101,7 @@ function SelectionPopover({
                 onClearModels();
                 setOpen(false);
               }}
-              className="rounded px-1.5 py-0.5 text-xs text-ink-mute transition hover:bg-zinc-800 hover:text-ink"
+              className="rounded px-1.5 py-0.5 text-xs text-ink-mute transition hover:bg-ink/5 hover:text-ink"
             >
               Clear all
             </button>
@@ -110,7 +110,7 @@ function SelectionPopover({
             {selected.map(({ modelId, provider }) => (
               <div
                 key={modelId}
-                className="flex items-center gap-2 rounded-md px-2 py-1.5 transition hover:bg-white/5"
+                className="flex items-center gap-2 rounded-md px-2 py-1.5 transition hover:bg-ink/5"
                 title={modelId}
               >
                 <Monogram provider={provider} />
@@ -124,7 +124,7 @@ function SelectionPopover({
                   type="button"
                   aria-label={`Remove ${modelId}`}
                   onClick={() => onRemoveModel(modelId)}
-                  className="shrink-0 rounded-full p-0.5 text-ink-faint transition hover:bg-white/10 hover:text-ink"
+                  className="shrink-0 rounded-full p-0.5 text-ink-faint transition hover:bg-ink/10 hover:text-ink"
                 >
                   <svg
                     className="h-3 w-3"
@@ -160,7 +160,7 @@ export function TopBar({
         type="button"
         onClick={onToggleSidebar}
         aria-label={sidebarOpen ? 'Hide model sidebar' : 'Show model sidebar'}
-        className="rounded-md p-1.5 text-ink-mute transition hover:bg-zinc-800 hover:text-ink"
+        className="rounded-md p-1.5 text-ink-mute transition hover:bg-ink/5 hover:text-ink"
       >
         <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
           <path strokeLinecap="round" d="M4 6h16M4 12h16M4 18h16" />
@@ -168,7 +168,7 @@ export function TopBar({
       </button>
 
       <h1 className="flex items-center gap-2 text-sm font-semibold tracking-tight">
-        <span className="rounded-md bg-zinc-800 px-1.5 py-0.5 font-mono text-xs text-ink-mute">miaw</span>
+        <span className="rounded-md bg-ink/10 px-1.5 py-0.5 font-mono text-xs text-ink-mute">miaw</span>
         playground
       </h1>
 
@@ -191,7 +191,7 @@ export function TopBar({
                   type="button"
                   aria-label={`Remove ${modelId}`}
                   onClick={() => onRemoveModel(modelId)}
-                  className="-mr-1 ml-0.5 rounded-full p-0.5 opacity-70 transition hover:bg-black/20 hover:opacity-100"
+                  className="-mr-1 ml-0.5 rounded-full p-0.5 opacity-70 transition hover:bg-ink/10 hover:opacity-100"
                 >
                   <svg
                     className="h-3 w-3"
@@ -215,21 +215,75 @@ export function TopBar({
       <button
         type="button"
         onClick={onOpenConnect}
-        className={`shrink-0 rounded-md px-2.5 py-1.5 text-xs font-medium transition hover:bg-zinc-800 ${
-          unconfiguredCount > 0 ? 'text-amber-300' : 'text-ink-mute hover:text-ink'
+        className={`shrink-0 rounded-md px-2.5 py-1.5 text-xs font-medium transition hover:bg-ink/5 ${
+          unconfiguredCount > 0 ? 'text-amber-600 dark:text-amber-300' : 'text-ink-mute hover:text-ink'
         }`}
       >
         Connect providers{unconfiguredCount > 0 ? ` · ${unconfiguredCount}` : ''}
       </button>
 
+      <ThemeToggle />
+
       <a
         href="/docs/"
         target="_blank"
         rel="noreferrer"
-        className="shrink-0 rounded-md px-2.5 py-1.5 text-xs text-ink-mute transition hover:bg-zinc-800 hover:text-ink"
+        className="shrink-0 rounded-md px-2.5 py-1.5 text-xs text-ink-mute transition hover:bg-ink/5 hover:text-ink"
       >
         Guides ↗
       </a>
     </header>
+  );
+}
+
+const THEME_STORAGE = 'miaw.playground.theme';
+
+function currentTheme(): 'dark' | 'light' {
+  return document.documentElement.dataset.theme === 'light' ? 'light' : 'dark';
+}
+
+/** Light/dark switch; index.html applies the saved theme before first paint. */
+function ThemeToggle() {
+  const [theme, setTheme] = useState<'dark' | 'light'>(() =>
+    typeof document === 'undefined' ? 'dark' : currentTheme()
+  );
+
+  const toggle = () => {
+    const next = theme === 'dark' ? 'light' : 'dark';
+    document.documentElement.dataset.theme = next;
+    try {
+      localStorage.setItem(THEME_STORAGE, next);
+    } catch {
+      // Storage unavailable — theme still applies for this session.
+    }
+    setTheme(next);
+  };
+
+  return (
+    <button
+      type="button"
+      onClick={toggle}
+      aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+      title={theme === 'dark' ? 'Light theme' : 'Dark theme'}
+      className="shrink-0 rounded-md p-1.5 text-ink-mute transition hover:bg-ink/5 hover:text-ink"
+    >
+      {theme === 'dark' ? (
+        <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+          <circle cx="12" cy="12" r="4.2" />
+          <path
+            strokeLinecap="round"
+            d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.5 1.5M17.2 17.2l1.5 1.5M18.7 5.3l-1.5 1.5M6.8 17.2l-1.5 1.5"
+          />
+        </svg>
+      ) : (
+        <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+          <path
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            d="M20.5 14.5A8.5 8.5 0 019.5 3.5a8.5 8.5 0 1011 11z"
+          />
+        </svg>
+      )}
+    </button>
   );
 }

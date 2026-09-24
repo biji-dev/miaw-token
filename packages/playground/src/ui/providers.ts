@@ -48,19 +48,19 @@ export function providerMonogram(provider: ProviderId | string): string {
 }
 
 const AVATAR_CLASSES: Record<ProviderHue, string> = {
-  emerald: 'bg-emerald-500/15 text-emerald-300 ring-emerald-400/30',
-  orange: 'bg-orange-500/15 text-orange-300 ring-orange-400/30',
-  violet: 'bg-violet-500/15 text-violet-300 ring-violet-400/30',
-  cyan: 'bg-cyan-500/15 text-cyan-300 ring-cyan-400/30',
-  blue: 'bg-blue-500/15 text-blue-300 ring-blue-400/30'
+  emerald: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 ring-emerald-400/30',
+  orange: 'bg-orange-500/15 text-orange-700 dark:text-orange-300 ring-orange-400/30',
+  violet: 'bg-violet-500/15 text-violet-700 dark:text-violet-300 ring-violet-400/30',
+  cyan: 'bg-cyan-500/15 text-cyan-700 dark:text-cyan-300 ring-cyan-400/30',
+  blue: 'bg-blue-500/15 text-blue-700 dark:text-blue-300 ring-blue-400/30'
 };
 
 const CHIP_CLASSES: Record<ProviderHue, string> = {
-  emerald: 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300',
-  orange: 'border-orange-500/40 bg-orange-500/10 text-orange-300',
-  violet: 'border-violet-500/40 bg-violet-500/10 text-violet-300',
-  cyan: 'border-cyan-500/40 bg-cyan-500/10 text-cyan-300',
-  blue: 'border-blue-500/40 bg-blue-500/10 text-blue-300'
+  emerald: 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300',
+  orange: 'border-orange-500/40 bg-orange-500/10 text-orange-700 dark:text-orange-300',
+  violet: 'border-violet-500/40 bg-violet-500/10 text-violet-700 dark:text-violet-300',
+  cyan: 'border-cyan-500/40 bg-cyan-500/10 text-cyan-700 dark:text-cyan-300',
+  blue: 'border-blue-500/40 bg-blue-500/10 text-blue-700 dark:text-blue-300'
 };
 
 /** Classes for the small square monogram avatar. */

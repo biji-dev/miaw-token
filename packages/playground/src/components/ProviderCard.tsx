@@ -101,7 +101,7 @@ export function ProviderCard({
       <button
         type="submit"
         disabled={busy || keyValue.trim().length === 0}
-        className="shrink-0 rounded-lg bg-zinc-100 px-2.5 py-1.5 text-xs font-semibold text-zinc-900 transition hover:bg-white disabled:cursor-not-allowed disabled:opacity-40"
+        className="shrink-0 rounded-lg bg-btn px-2.5 py-1.5 text-xs font-semibold text-btn-ink transition hover:bg-btn/90 disabled:cursor-not-allowed disabled:opacity-40"
       >
         Save
       </button>
@@ -124,20 +124,20 @@ export function ProviderCard({
         </div>
         {!provider.enabled ? (
           <span
-            className="ml-auto shrink-0 rounded-full bg-zinc-800 px-2 py-0.5 text-2xs text-ink-mute"
+            className="ml-auto shrink-0 rounded-full bg-ink/10 px-2 py-0.5 text-2xs text-ink-mute"
             title={`Set ${providerEnableVar(provider.id)}=true in .env and restart the gateway`}
           >
             disabled
           </span>
         ) : configured ? (
-          <span className="ml-auto flex shrink-0 items-center gap-1 text-2xs text-emerald-400">
+          <span className="ml-auto flex shrink-0 items-center gap-1 text-2xs text-emerald-600 dark:text-emerald-400">
             <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
             {credential?.hint ??
               (provider.auth.preferred === 'external' ? 'owned by CLI' : 'configured')}
             {credential?.source && <span className="text-ink-faint">· {credential.source}</span>}
           </span>
         ) : (
-          <span className="ml-auto flex shrink-0 items-center gap-1 text-2xs text-amber-400">
+          <span className="ml-auto flex shrink-0 items-center gap-1 text-2xs text-amber-600 dark:text-amber-400">
             <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
             no key
           </span>
@@ -156,7 +156,7 @@ export function ProviderCard({
               type="button"
               onClick={onStartOAuth}
               disabled={busy}
-              className="w-full rounded-lg border border-edge-strong bg-zinc-800/70 px-3 py-1.5 text-xs font-semibold text-ink transition hover:border-ink-mute disabled:cursor-wait disabled:opacity-50"
+              className="w-full rounded-lg border border-edge-strong bg-ink/10 px-3 py-1.5 text-xs font-semibold text-ink transition hover:border-ink-mute disabled:cursor-wait disabled:opacity-50"
             >
               {busy ? 'Waiting for sign-in…' : `Sign in with ${provider.displayName} ↗`}
             </button>
@@ -195,7 +195,7 @@ export function ProviderCard({
               type="button"
               onClick={onTest}
               disabled={test?.status === 'testing'}
-              className="rounded-lg border border-edge-strong bg-zinc-800/70 px-3 py-1.5 text-xs font-semibold text-ink transition hover:border-ink-mute disabled:cursor-wait disabled:opacity-50"
+              className="rounded-lg border border-edge-strong bg-ink/10 px-3 py-1.5 text-xs font-semibold text-ink transition hover:border-ink-mute disabled:cursor-wait disabled:opacity-50"
             >
               {test?.status === 'testing' ? 'Testing…' : 'Test'}
             </button>
@@ -210,13 +210,13 @@ export function ProviderCard({
               </button>
             )}
             {test?.status === 'ok' && (
-              <span className="min-w-0 flex-1 truncate text-xs text-emerald-400" title={test.message}>
+              <span className="min-w-0 flex-1 truncate text-xs text-emerald-600 dark:text-emerald-400" title={test.message}>
                 ✓ works · {elapsedText(test.elapsedMs)}
                 {test.message ? ` · "${test.message}"` : ''}
               </span>
             )}
             {test?.status === 'error' && (
-              <span className="min-w-0 flex-1 truncate text-xs text-red-300" title={test.message}>
+              <span className="min-w-0 flex-1 truncate text-xs text-red-600 dark:text-red-300" title={test.message}>
                 ✗ {test.message}
               </span>
             )}
@@ -233,7 +233,7 @@ export function ProviderCard({
                   type="button"
                   onClick={onRemoveKey}
                   disabled={busy}
-                  className="text-xs text-ink-faint underline-offset-2 transition hover:text-red-300 hover:underline"
+                  className="text-xs text-ink-faint underline-offset-2 transition hover:text-red-600 dark:hover:text-red-300 hover:underline"
                 >
                   remove saved key
                 </button>
@@ -244,7 +244,7 @@ export function ProviderCard({
       )}
 
       {manualLogin && (
-        <p className="mt-2 text-xs leading-relaxed text-amber-300">
+        <p className="mt-2 text-xs leading-relaxed text-amber-700 dark:text-amber-300">
           Your browser blocked the automatic tab.{' '}
           <a href={manualLogin} target="_blank" rel="noreferrer" className="underline underline-offset-2">
             Open the {provider.displayName} sign-in page ↗

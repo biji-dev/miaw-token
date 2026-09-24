@@ -174,7 +174,7 @@ export default function App() {
       )}
 
       {!unauthorized && gateway.loadError && (
-        <p className="bg-red-500/10 px-4 py-2 text-center text-xs text-red-300">
+        <p className="bg-red-500/10 px-4 py-2 text-center text-xs text-red-700 dark:text-red-300">
           Could not reach the gateway: {gateway.loadError}
         </p>
       )}
@@ -261,7 +261,7 @@ function GatewayKeyBanner({
         event.preventDefault();
         onSave(key.trim());
       }}
-      className="flex items-center gap-2 border-b border-amber-500/30 bg-amber-500/10 px-4 py-2 text-xs text-amber-200"
+      className="flex items-center gap-2 border-b border-amber-500/30 bg-amber-500/10 px-4 py-2 text-xs text-amber-800 dark:text-amber-200"
     >
       <span>This gateway requires a key (AGGREGATOR_API_KEYS is configured).</span>
       <input
@@ -327,7 +327,7 @@ function EmptyState({
         <button
           type="button"
           onClick={onOpenConnect}
-          className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3.5 py-2 text-xs font-medium text-amber-200 transition hover:bg-amber-500/20"
+          className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3.5 py-2 text-xs font-medium text-amber-800 dark:text-amber-200 transition hover:bg-amber-500/20"
         >
           Connect providers · {unconfiguredCount} missing credential{unconfiguredCount === 1 ? '' : 's'}
         </button>

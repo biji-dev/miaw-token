@@ -103,7 +103,7 @@ function FilterChip({
       onClick={onClick}
       className={`shrink-0 rounded-full border px-2 py-0.5 text-xs font-medium transition ${
         active
-          ? 'border-zinc-400 bg-zinc-700/70 text-zinc-100'
+          ? 'border-ink-mute bg-ink/15 text-ink'
           : 'border-edge bg-transparent text-ink-mute hover:border-edge-strong hover:text-ink-soft'
       }`}
     >
@@ -287,14 +287,14 @@ export function ModelSidebar({
             type="button"
             onClick={() => onSelectModels(visibleModelIds)}
             disabled={visibleModelIds.length === 0}
-            className="rounded px-1.5 py-0.5 text-ink-mute transition hover:bg-zinc-800 hover:text-ink disabled:opacity-40"
+            className="rounded px-1.5 py-0.5 text-ink-mute transition hover:bg-ink/5 hover:text-ink disabled:opacity-40"
           >
             All
           </button>
           <button
             type="button"
             onClick={onClear}
-            className="rounded px-1.5 py-0.5 text-ink-mute transition hover:bg-zinc-800 hover:text-ink"
+            className="rounded px-1.5 py-0.5 text-ink-mute transition hover:bg-ink/5 hover:text-ink"
           >
             Clear
           </button>
@@ -546,7 +546,7 @@ function ModelRow({
   const title = alias ? `${model.id} · alias: ${alias}` : model.id;
   return (
     <div
-      className={`group flex items-center gap-1 rounded-md px-2 py-1.5 transition hover:bg-white/5 ${
+      className={`group flex items-center gap-1 rounded-md px-2 py-1.5 transition hover:bg-ink/5 ${
         disabled ? 'cursor-not-allowed opacity-45 hover:bg-transparent' : ''
       }`}
       title={disabled ? undefined : title}
@@ -562,7 +562,7 @@ function ModelRow({
           checked={checked}
           disabled={disabled}
           onChange={onToggle}
-          className="h-3.5 w-3.5 accent-zinc-400"
+          className="h-3.5 w-3.5 accent-ink-mute"
         />
         <span className="min-w-0 flex-1 truncate text-13 text-ink-soft">
           {humanizeModelName(model.id)}
@@ -579,7 +579,7 @@ function ModelRow({
         onClick={onToggleFavorite}
         className={`shrink-0 rounded p-0.5 transition ${
           favorite ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
-        } hover:bg-white/10`}
+        } hover:bg-ink/10`}
       >
         <StarIcon active={favorite} />
       </button>

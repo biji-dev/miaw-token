@@ -53,7 +53,7 @@ export function TurnView({ turn, providersById, onRetry, retryDisabled }: TurnVi
           {fastest ? (
             <>
               Fastest:{' '}
-              <span title={fastest.modelId} className="font-medium text-emerald-400">
+              <span title={fastest.modelId} className="font-medium text-emerald-700 dark:text-emerald-400">
                 {humanizeModelName(fastest.modelId)}
               </span>
               {' · '}
@@ -62,7 +62,7 @@ export function TurnView({ turn, providersById, onRetry, retryDisabled }: TurnVi
           ) : (
             'All runs failed.'
           )}
-          {failed > 0 && <span className="text-red-400/80"> · {failed} failed</span>}
+          {failed > 0 && <span className="text-red-600/80 dark:text-red-400/80"> · {failed} failed</span>}
         </p>
       )}
     </section>

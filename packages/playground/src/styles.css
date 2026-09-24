@@ -1,6 +1,10 @@
 @import 'tailwindcss';
 @plugin '@tailwindcss/typography';
 
+/* Class-style dark variant: components use dark: for hue tweaks that the
+   semantic tokens can't express (status shades, prose-invert). */
+@custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
+
 @theme {
   --font-sans: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --font-mono: ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace;
@@ -12,8 +16,8 @@
   --text-13: 0.8125rem;
   --text-13--line-height: 1.25rem;
 
-  /* Semantic surfaces. Values are today's dark palette; a light theme later
-     only remaps these — components never reference zinc directly for chrome. */
+  /* Semantic surfaces, dark values by default; [data-theme='light'] below
+     remaps them. Components never reference zinc for chrome. */
   --color-canvas: #09090b;
   --color-panel: #18181b;
   --color-edge: #27272a;
@@ -22,9 +26,27 @@
   --color-ink-soft: #d4d4d8;
   --color-ink-mute: #a1a1aa;
   --color-ink-faint: #71717a;
+  /* Primary action button (inverted against the theme). */
+  --color-btn: #f4f4f5;
+  --color-btn-ink: #18181b;
 }
 
-html {
+[data-theme='light'] {
+  --color-canvas: #fafafa;
+  --color-panel: #ffffff;
+  --color-edge: #e4e4e7;
+  --color-edge-strong: #d4d4d8;
+  --color-ink: #18181b;
+  --color-ink-soft: #3f3f46;
+  --color-ink-mute: #52525b;
+  --color-ink-faint: #8b8b94;
+  --color-btn: #18181b;
+  --color-btn-ink: #fafafa;
+  color-scheme: light;
+}
+
+[data-theme='dark'],
+html:not([data-theme]) {
   color-scheme: dark;
 }
 
@@ -38,7 +60,7 @@ body {
   outline-offset: 2px;
 }
 
-/* Slim scrollbars that match the dark chrome. */
+/* Slim scrollbars that match the chrome. */
 * {
   scrollbar-width: thin;
   scrollbar-color: var(--color-edge-strong) transparent;

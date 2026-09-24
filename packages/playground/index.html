@@ -1,12 +1,21 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="dark">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="color-scheme" content="dark" />
+    <meta name="color-scheme" content="dark light" />
     <meta name="robots" content="noindex" />
     <link rel="icon" type="image/svg+xml" href="/docs/favicon.svg" />
     <title>miaw playground</title>
+    <script>
+      // Apply the saved theme before first paint to avoid a flash.
+      try {
+        var theme = localStorage.getItem('miaw.playground.theme');
+        if (theme === 'light' || theme === 'dark') {
+          document.documentElement.dataset.theme = theme;
+        }
+      } catch (e) {}
+    </script>
   </head>
   <body>
     <div id="root"></div>

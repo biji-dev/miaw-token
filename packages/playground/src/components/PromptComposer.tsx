@@ -121,7 +121,7 @@ export function PromptComposer({
             type="button"
             onClick={submit}
             disabled={!canRun}
-            className="shrink-0 rounded-lg bg-zinc-100 px-3.5 py-2 text-xs font-semibold text-zinc-900 transition hover:bg-white disabled:cursor-not-allowed disabled:opacity-40"
+            className="shrink-0 rounded-lg bg-btn px-3.5 py-2 text-xs font-semibold text-btn-ink transition hover:bg-btn/90 disabled:cursor-not-allowed disabled:opacity-40"
           >
             {running ? 'Running…' : `Run · ${selectedCount} model${selectedCount === 1 ? '' : 's'}`}
           </button>
@@ -132,7 +132,7 @@ export function PromptComposer({
             <button
               type="button"
               onClick={() => setShowSystem((visible) => !visible)}
-              className={`rounded px-1.5 py-0.5 transition hover:bg-zinc-800 hover:text-ink-soft ${
+              className={`rounded px-1.5 py-0.5 transition hover:bg-ink/5 hover:text-ink-soft ${
                 showSystem ? 'text-ink-soft' : ''
               }`}
             >
@@ -141,7 +141,7 @@ export function PromptComposer({
             <button
               type="button"
               onClick={() => setShowParams((visible) => !visible)}
-              className={`rounded px-1.5 py-0.5 transition hover:bg-zinc-800 hover:text-ink-soft ${
+              className={`rounded px-1.5 py-0.5 transition hover:bg-ink/5 hover:text-ink-soft ${
                 showParams ? 'text-ink-soft' : ''
               }`}
             >
@@ -153,7 +153,7 @@ export function PromptComposer({
             <button
               type="button"
               onClick={onNewComparison}
-              className="rounded px-1.5 py-0.5 transition hover:bg-zinc-800 hover:text-ink-soft"
+              className="rounded px-1.5 py-0.5 transition hover:bg-ink/5 hover:text-ink-soft"
             >
               New comparison
             </button>

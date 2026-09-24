@@ -43,7 +43,7 @@ function CopyButton({ content }: { content: string }) {
           window.setTimeout(() => setCopied(false), 1500);
         }
       }}
-      className="rounded px-1.5 py-0.5 text-xs text-ink-mute transition hover:bg-zinc-800 hover:text-ink"
+      className="rounded px-1.5 py-0.5 text-xs text-ink-mute transition hover:bg-ink/5 hover:text-ink"
     >
       {copied ? 'Copied' : 'Copy'}
     </button>
@@ -99,7 +99,7 @@ export function ResultColumn({
           </svg>
         )}
         {run.status === 'error' && (
-          <svg className="h-4 w-4 text-red-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+          <svg className="h-4 w-4 text-red-600 dark:text-red-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
             <path strokeLinecap="round" d="M12 8v5m0 3h.01M10.3 3.9L1.8 18a2 2 0 001.7 3h17a2 2 0 001.7-3L13.7 3.9a2 2 0 00-3.4 0z" />
           </svg>
         )}
@@ -143,7 +143,7 @@ export function ResultColumn({
 
       {run.status === 'error' && (
         <div className="flex flex-1 flex-col gap-3 px-4 py-5">
-          <p className="max-h-48 overflow-y-auto whitespace-pre-wrap break-words rounded-md bg-red-500/5 px-3 py-2 font-mono text-xs leading-relaxed text-red-300">
+          <p className="max-h-48 overflow-y-auto whitespace-pre-wrap break-words rounded-md bg-red-500/5 px-3 py-2 font-mono text-xs leading-relaxed text-red-700 dark:text-red-300">
             {run.errorMessage}
           </p>
           <button
@@ -167,11 +167,11 @@ export function ResultColumn({
             )}
           </div>
           <footer className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-edge px-3 py-1.5 text-xs tabular-nums text-ink-faint">
-            <span className="font-mono text-emerald-400">{formatDuration(run.elapsedMs)}</span>
+            <span className="font-mono text-emerald-700 dark:text-emerald-400">{formatDuration(run.elapsedMs)}</span>
             <span className="font-mono">{formatTokens(run.usage?.outputTokens)} out</span>
             <span className="font-mono">{formatTokensPerSecond(run.usage?.outputTokens, run.elapsedMs)}</span>
             {run.finishReason && run.finishReason !== 'stop' && (
-              <span className="rounded bg-zinc-800 px-1.5 py-0.5 text-ink-mute">{run.finishReason}</span>
+              <span className="rounded bg-ink/10 px-1.5 py-0.5 text-ink-mute">{run.finishReason}</span>
             )}
             {run.content && <CopyButton content={run.content} />}
           </footer>
