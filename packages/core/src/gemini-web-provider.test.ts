@@ -580,6 +580,53 @@ describe('GeminiWebProvider', () => {
     const generateCall = calls.find((call) => call.url.includes('StreamGenerate'))!;
     expect(generateCall.url).toContain('gemini.google.com/u/2/_/BardChatUi');
   });
+
+  it('injects a rotated PSIDTS into later requests (node transport)', async () => {
+    const { fn, calls } = createMockFetch((url, init) => {
+      if (url.startsWith('https://accounts.google.com/RotateCookies')) {
+        return new Response('[]', {
+          status: 200,
+          headers: { 'set-cookie': '__Secure-1PSIDTS=fresh-psidts; Path=/; Secure' }
+        });
+      }
+      if (url.includes('/app?hl=en')) {
+        return jsonPage(INIT_HTML);
+      }
+      return streamResponse([`)]}'\n${genFrame(genPayload('ok', null, true))}\n`]);
+    });
+
+    // A captured header that carries no PSIDTS at all — the rotated value
+    // must be appended, not dropped.
+    const credential = {
+      provider: 'gemini-web' as const,
+      type: 'api-key' as const,
+      value: JSON.stringify({ cookie: '__Secure-1PSID=psid-only' })
+    };
+    const provider = new GeminiWebProvider({ fetch: fn });
+    await provider.chatCompletion({
+      model: 'gemini-web/auto',
+      providerModel: 'auto',
+      credential,
+      messages: [{ role: 'user', content: 'hi' }]
+    });
+
+    // Rotation is fire-and-forget; wait for it to land before the next call.
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    await provider.chatCompletion({
+      model: 'gemini-web/auto',
+      providerModel: 'auto',
+      credential,
+      messages: [{ role: 'user', content: 'again' }]
+    });
+
+    const generateCalls = calls.filter((call) => call.url.includes('StreamGenerate'));
+    expect(generateCalls).toHaveLength(2);
+    const headers = generateCalls[1].init?.headers as Record<string, string>;
+    expect(headers.cookie).toBe('__Secure-1PSID=psid-only; __Secure-1PSIDTS=fresh-psidts');
+    expect(calls.some((call) => call.url.startsWith('https://accounts.google.com/RotateCookies'))).toBe(
+      true
+    );
+  });
 });
 
 describe('GEMINI_WEB_DEFAULT_BASE_URL', () => {

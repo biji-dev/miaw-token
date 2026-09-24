@@ -110,6 +110,19 @@ npm run setup codex       # detects the CLI, offers codex login, sets ENABLE_COD
 
 Detail: [CODEX-SUBSCRIPTION-GUIDE.md](CODEX-SUBSCRIPTION-GUIDE.md).
 
+## Web-chat bridges (optional, no API keys)
+
+Four providers bridge provider web chats natively — no sidecar except zai-web's, no API keys; usage counts against the web account's own quota. Each captures a logged-in browser session via its setup flow:
+
+| Provider | Session source | Setup |
+| --- | --- | --- |
+| Qwen Web (`qwen-web`) | chat.qwen.ai session token (JWT, ~30 days) | `npm run setup qwen-web` (browser-token extraction) |
+| ChatGPT Web (`chatgpt-web`) | chatgpt.com subscription session (browser capture or cookie extraction) | `npm run setup chatgpt-web` |
+| Gemini Web (`gemini-web`) | gemini.google.com Google session (headful browser login capture) | `npm run setup gemini-web` |
+| QwenCloud Web (`qwencloud-web`) | qwencloud.com /try-ai session (browser login capture) | `npm run setup qwencloud-web` |
+
+Details: [QWEN-WEB-GUIDE.md](QWEN-WEB-GUIDE.md), [CHATGPT-WEB-GUIDE.md](CHATGPT-WEB-GUIDE.md), [GEMINI-WEB-GUIDE.md](GEMINI-WEB-GUIDE.md), [QWENCLOUD-WEB-GUIDE.md](QWENCLOUD-WEB-GUIDE.md). The QwenCloud official API also has its own key flow: [QWENCLOUD-GUIDE.md](QWENCLOUD-GUIDE.md) (`npm run setup qwencloud`).
+
 ## Where credentials live
 
 | Credential | Storage |
@@ -120,6 +133,11 @@ Detail: [CODEX-SUBSCRIPTION-GUIDE.md](CODEX-SUBSCRIPTION-GUIDE.md).
 | Claude Code session | macOS Keychain / `~/.claude/.credentials.json` (read-only reuse) |
 | ChatGPT subscription | `~/.miaw-token/openai-subscription.json` (mode 0600, auto-refreshed) |
 | chat.z.ai session token | `.zai-web-token.env` (mode 0600) → passed to the sidecar as `ZAI_TOKEN` |
+| Qwen web session token | `.qwen-web-token.env` (mode 0600) |
+| ChatGPT web session | `.chatgpt-web-token.env` (mode 0600) + `.chatgpt-web-profile/` (resident browser) |
+| Gemini web session | `.gemini-web-token.env` (mode 0600) + `.gemini-web-profile/` (resident browser) |
+| QwenCloud web session | `.qwencloud-web-token.env` (mode 0600) + `.qwencloud-web-profile/` |
+| QwenCloud API key | `.env` (`QWENCLOUD_API_KEY`) |
 | Runtime API-set credentials | encrypted SQLite (`MIAW_CREDENTIALS_DB_*`) when configured |
 
 ## Security notes

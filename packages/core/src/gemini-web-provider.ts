@@ -136,6 +136,11 @@ const DEFAULT_METADATA = ['', '', '', null, null, null, null, null, null, ''];
 const TEMPORARY_CHAT_FLAG_INDEX = 45;
 /** PSIDTS rotation cadence; the web app rotates roughly every 30 minutes. */
 const PSIDTS_ROTATE_INTERVAL_MS = 25 * 60 * 1000;
+/**
+ * Bootstrap re-scrape cadence: `at`/`bl`/`f.sid` rotate on Google's build
+ * schedule, so a long-running gateway must not hold them forever.
+ */
+const BOOTSTRAP_TTL_MS = 30 * 60 * 1000;
 
 /** Header names a page-context fetch silently drops; the browser owns them. */
 const IN_PAGE_FORBIDDEN_HEADERS = [
@@ -156,7 +161,7 @@ export class GeminiWebProvider implements ProviderAdapter {
   private readonly now: () => number;
   private readonly browserTransport: boolean;
   private readonly transportUserAgent?: string;
-  private bootstrap?: GeminiWebBootstrap;
+  private bootstrap?: { value: GeminiWebBootstrap; fetchedAt: number };
   /** Newest PSIDTS earned via RotateCookies (node transport only). */
   private rotatedPsidts?: string;
   private lastRotationAt = 0;
@@ -414,8 +419,12 @@ export class GeminiWebProvider implements ProviderAdapter {
     session: GeminiWebSession,
     forceRefresh: boolean
   ): Promise<GeminiWebBootstrap> {
-    if (!forceRefresh && this.bootstrap) {
-      return this.bootstrap;
+    if (
+      !forceRefresh &&
+      this.bootstrap &&
+      this.now() - this.bootstrap.fetchedAt < BOOTSTRAP_TTL_MS
+    ) {
+      return this.bootstrap.value;
     }
 
     const response = await this.fetchFn(
@@ -431,7 +440,7 @@ export class GeminiWebProvider implements ProviderAdapter {
     }
 
     const bootstrap = parseGeminiBootstrapPage(await response.text());
-    this.bootstrap = bootstrap;
+    this.bootstrap = { value: bootstrap, fetchedAt: this.now() };
     return bootstrap;
   }
 
@@ -1089,9 +1098,14 @@ function geminiCapacity(
 
 function buildCookieHeader(session: GeminiWebSession, rotatedPsidts?: string): string {
   if (session.cookie) {
-    return rotatedPsidts
+    if (!rotatedPsidts) {
+      return session.cookie;
+    }
+    // Substitute the newest PSIDTS; append it when the captured header
+    // carried none (a fresh rotation is valid either way).
+    return /__Secure-1PSIDTS=/.test(session.cookie)
       ? session.cookie.replace(/(__Secure-1PSIDTS=)[^;]*/g, `$1${rotatedPsidts}`)
-      : session.cookie;
+      : `${session.cookie}; __Secure-1PSIDTS=${rotatedPsidts}`;
   }
 
   const jar: Record<string, string> = { ...(session.cookies ?? {}) };
