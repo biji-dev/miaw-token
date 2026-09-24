@@ -257,6 +257,12 @@ export class GeminiWebProvider implements ProviderAdapter {
     const frames = scanGeminiFrames(await response.text()).frames;
     const entries = extractGeminiModelEntries(frames);
     if (entries.length === 0) {
+      if (process.env.GEMINI_DEBUG_REGISTRY) {
+        console.error(
+          '[gemini-debug] frames:', frames.length,
+          'dump:', JSON.stringify(frames).slice(0, 3000)
+        );
+      }
       throw new Error(
         'Gemini web model discovery returned no available models (see docs/GEMINI-WEB-GUIDE.md).'
       );
