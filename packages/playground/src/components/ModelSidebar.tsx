@@ -792,7 +792,12 @@ function ModelRow({
       }`}
       title={disabled ? undefined : title}
     >
-      {favorite && <MonogramAvatar providerId={providerId} size="sm" />}
+      {favorite && (
+        <CompanyIcon
+          company={providerCompany(providerId).id}
+          className="h-4 w-4 shrink-0 text-ink-soft"
+        />
+      )}
       <label
         className={`flex min-w-0 flex-1 cursor-pointer items-center gap-2 ${
           disabled ? 'cursor-not-allowed' : ''
