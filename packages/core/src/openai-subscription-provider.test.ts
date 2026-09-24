@@ -374,3 +374,20 @@ function createJwt(payload: Record<string, unknown>): string {
     ''
   ].join('.');
 }
+
+describe('OpenAIChatGPTSubscriptionProvider.listModels', () => {
+  it('reads the shared Codex CLI model cache', async () => {
+    const { mkdtemp, rm, writeFile } = await import('node:fs/promises');
+    const { tmpdir } = await import('node:os');
+    const { join } = await import('node:path');
+    const dir = await mkdtemp(join(tmpdir(), 'miaw-sub-models-'));
+    const cachePath = join(dir, 'models_cache.json');
+    await writeFile(cachePath, JSON.stringify({ models: [{ slug: 'gpt-6-sol' }, 'gpt-5.5'] }));
+    try {
+      const provider = new OpenAIChatGPTSubscriptionProvider({ modelsCachePath: cachePath });
+      await expect(provider.listModels({})).resolves.toEqual(['gpt-6-sol', 'gpt-5.5']);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+});

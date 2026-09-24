@@ -188,3 +188,37 @@ describe('CodexCliProvider', () => {
     ).rejects.toThrow('Codex CLI produced an empty response');
   });
 });
+
+describe('CodexCliProvider.listModels', () => {
+  it('reads slugs from the CLI model cache', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'miaw-codex-models-'));
+    const cachePath = join(dir, 'models_cache.json');
+    await writeFile(
+      cachePath,
+      JSON.stringify({ models: [{ slug: 'gpt-6-astra' }, 'gpt-5.5', { slug: 'gpt-6-astra' }] })
+    );
+    try {
+      const provider = new CodexCliProvider({ modelsCachePath: cachePath });
+      await expect(provider.listModels({})).resolves.toEqual(['gpt-6-astra', 'gpt-5.5']);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('returns an empty list when the cache is missing or malformed', async () => {
+    const missing = new CodexCliProvider({
+      modelsCachePath: join(tmpdir(), 'miaw-missing-models-cache.json')
+    });
+    await expect(missing.listModels({})).resolves.toEqual([]);
+
+    const dir = await mkdtemp(join(tmpdir(), 'miaw-codex-models-'));
+    const cachePath = join(dir, 'models_cache.json');
+    await writeFile(cachePath, 'not json');
+    try {
+      const broken = new CodexCliProvider({ modelsCachePath: cachePath });
+      await expect(broken.listModels({})).resolves.toEqual([]);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+});

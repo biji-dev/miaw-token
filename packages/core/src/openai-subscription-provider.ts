@@ -7,10 +7,17 @@ import type {
   ProviderCredential,
   ProviderImageEditRequest,
   ProviderImageGenerationRequest,
+  ProviderModelListRequest,
   ProviderResponseRequest,
   ProviderTextResult
 } from './types.js';
-import { formatCodexChatPrompt, formatCodexResponsePrompt } from './codex-provider.js';
+import {
+  formatCodexChatPrompt,
+  formatCodexResponsePrompt,
+  readCodexModelsCache
+} from './codex-provider.js';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 
 export const OPENAI_SUBSCRIPTION_PROVIDER_ID = 'openai-subscription';
 export const OPENAI_SUBSCRIPTION_CODEX_BASE_URL = 'https://chatgpt.com/backend-api/codex';
@@ -27,6 +34,7 @@ export interface OpenAIChatGPTSubscriptionProviderOptions {
   baseUrl?: string;
   originator?: string;
   fetch?: FetchLike;
+  modelsCachePath?: string;
 }
 
 export interface OpenAISubscriptionCredentials {
@@ -50,11 +58,24 @@ export class OpenAIChatGPTSubscriptionProvider implements ProviderAdapter {
   private readonly baseUrl: string;
   private readonly originator: string;
   private readonly fetchFn: FetchLike;
+  private readonly modelsCachePath: string;
 
   constructor(options: OpenAIChatGPTSubscriptionProviderOptions = {}) {
     this.baseUrl = (options.baseUrl ?? OPENAI_SUBSCRIPTION_CODEX_BASE_URL).replace(/\/$/, '');
     this.originator = options.originator ?? OPENAI_SUBSCRIPTION_ORIGINATOR;
     this.fetchFn = options.fetch ?? fetch;
+    this.modelsCachePath =
+      options.modelsCachePath ?? join(homedir(), '.codex', 'models_cache.json');
+  }
+
+  /**
+   * This provider and the Codex CLI talk to the same chatgpt.com Codex
+   * backend with the same account, so the model catalog is the CLI's cached
+   * one (~/.codex/models_cache.json, refreshed on every codex run). The
+   * static registry entries always apply regardless.
+   */
+  async listModels(_request: ProviderModelListRequest): Promise<string[]> {
+    return readCodexModelsCache(this.modelsCachePath);
   }
 
   async chatCompletion(request: ProviderChatCompletionRequest): Promise<ProviderTextResult> {

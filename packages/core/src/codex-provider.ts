@@ -1,16 +1,19 @@
 import { spawn } from 'node:child_process';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { tmpdir, homedir } from 'node:os';
 import { join } from 'node:path';
 import type {
   ChatMessage,
   ProviderAdapter,
   ProviderChatCompletionRequest,
+  ProviderModelListRequest,
   ProviderResponseRequest,
   ProviderTextResult
 } from './types.js';
 
 const DEFAULT_CODEX_TIMEOUT_MS = 120_000;
+/** The CLI keeps the backend's model catalog here, refreshed on every run. */
+const DEFAULT_MODELS_CACHE_PATH = join(homedir(), '.codex', 'models_cache.json');
 
 export interface CodexCommandRequest {
   command: string;
@@ -30,6 +33,7 @@ export interface CodexCliProviderOptions {
   tempDir?: string;
   runner?: CodexCommandRunner;
   randomUUID?: () => string;
+  modelsCachePath?: string;
 }
 
 export class CodexCliProvider implements ProviderAdapter {
@@ -40,6 +44,7 @@ export class CodexCliProvider implements ProviderAdapter {
   private readonly tempDir: string;
   private readonly runner: CodexCommandRunner;
   private readonly randomUUID: () => string;
+  private readonly modelsCachePath: string;
 
   constructor(options: CodexCliProviderOptions = {}) {
     this.command = options.command ?? 'codex';
@@ -48,6 +53,17 @@ export class CodexCliProvider implements ProviderAdapter {
     this.tempDir = options.tempDir ?? tmpdir();
     this.runner = options.runner ?? runCodexCommand;
     this.randomUUID = options.randomUUID ?? (() => crypto.randomUUID());
+    this.modelsCachePath = options.modelsCachePath ?? DEFAULT_MODELS_CACHE_PATH;
+  }
+
+  /**
+   * Model slugs from the CLI's cached backend catalog (~/.codex/
+   * models_cache.json, refreshed by every codex run) — the same set the
+   * Codex backend serves this account. Missing cache yields an empty list;
+   * the static registry entries still apply.
+   */
+  async listModels(_request: ProviderModelListRequest): Promise<string[]> {
+    return readCodexModelsCache(this.modelsCachePath);
   }
 
   async chatCompletion(request: ProviderChatCompletionRequest): Promise<ProviderTextResult> {
@@ -190,4 +206,31 @@ function normalizeCodexError(error: unknown): Error {
 
 function isNodeError(error: unknown): error is Error & { code: string } {
   return error instanceof Error && 'code' in error && typeof error.code === 'string';
+}
+
+/**
+ * Reads the Codex CLI's cached backend model catalog
+ * (~/.codex/models_cache.json): { models: string[] | { slug: string }[] }.
+ * Missing or malformed cache yields an empty list — callers keep their
+ * static registry entries.
+ */
+export async function readCodexModelsCache(path: string): Promise<string[]> {
+  let raw: string;
+  try {
+    raw = await readFile(path, 'utf8');
+  } catch {
+    return [];
+  }
+  try {
+    const parsed = JSON.parse(raw) as { models?: unknown };
+    if (!Array.isArray(parsed.models)) {
+      return [];
+    }
+    const slugs = parsed.models
+      .map((entry) => (typeof entry === 'string' ? entry : (entry as { slug?: string }).slug))
+      .filter((slug): slug is string => typeof slug === 'string' && slug.length > 0);
+    return [...new Set(slugs)];
+  } catch {
+    return [];
+  }
 }

@@ -109,7 +109,9 @@ export class Aggregator {
       QWEN_WEB_PROVIDER_ID,
       CHATGPT_WEB_PROVIDER_ID,
       GEMINI_WEB_PROVIDER_ID,
-      QWENCLOUD_PROVIDER_ID
+      QWENCLOUD_PROVIDER_ID,
+      'codex',
+      'openai-subscription'
     ];
     this.dynamicModelsNow = options.now ?? Date.now;
 
