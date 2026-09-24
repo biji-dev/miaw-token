@@ -41,5 +41,10 @@
     "typescript": "^5.5.4",
     "vitepress": "^1.6.4",
     "vitest": "^4.1.9"
+  },
+  "allowScripts": {
+    "esbuild@0.28.1": true,
+    "esbuild@0.21.5": true,
+    "fsevents@2.3.3": true
   }
 }
