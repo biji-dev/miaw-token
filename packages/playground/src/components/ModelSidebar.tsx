@@ -410,33 +410,6 @@ export function ModelSidebar({
   // Search and family filtering force sections open so matches always surface.
   const forceOpen = trimmedQuery !== '' || familyFilter !== null;
 
-  // Search mode: group matching models by their provider-independent display
-  // name, so the same model served by several platforms appears once — each
-  // platform instance is listed underneath, individually selectable.
-  const searchGroups = useMemo(() => {
-    if (trimmedQuery === '') {
-      return [];
-    }
-    const groups = new Map<string, { name: string; entries: { model: ModelInfo; provider: ProviderInfo }[] }>();
-    for (const provider of connected.filter(matchesFilters)) {
-      for (const model of provider.models) {
-        if (!matchesKind(model) || !matchesFamily(model) || !matchesQuery(model, provider, trimmedQuery)) {
-          continue;
-        }
-        const name = humanizeModelName(model.id);
-        const group = groups.get(name);
-        if (group) {
-          group.entries.push({ model, provider });
-        } else {
-          groups.set(name, { name, entries: [{ model, provider }] });
-        }
-      }
-    }
-    return [...groups.values()].sort((a, b) =>
-      a.name.localeCompare(b.name, undefined, { numeric: true })
-    );
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [connected, trimmedQuery, kindFilter, typeFilter, billingFilter]);
 
   return (
     <aside className="flex w-84 shrink-0 flex-col border-r border-edge bg-panel/40 max-lg:absolute max-lg:inset-y-0 max-lg:left-0 max-lg:z-30 max-lg:bg-panel max-lg:shadow-2xl">
@@ -656,41 +629,7 @@ export function ModelSidebar({
       </div>
 
       <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-2 py-3">
-        {trimmedQuery !== '' &&
-          (searchGroups.length === 0 ? (
-            <p className="px-2 py-4 text-center text-xs text-ink-faint">
-              No models match “{query.trim()}”.
-            </p>
-          ) : (
-            <>
-              <p className="px-2 pt-1 text-2xs uppercase tracking-wide text-ink-faint">
-                {searchGroups.length} unique model{searchGroups.length === 1 ? '' : 's'} — pick a platform under each
-              </p>
-              {searchGroups.map((group) => (
-                <section
-                  key={group.name}
-                  className="rounded-lg border border-edge/60 bg-canvas/40 p-1.5"
-                >
-                  <div className="px-1 py-0.5 text-13 font-medium text-ink">{group.name}</div>
-                  <div className="space-y-0.5">
-                    {group.entries.map(({ model, provider }) => (
-                      <SearchModelRow
-                        key={model.id}
-                        model={model}
-                        provider={provider}
-                        checked={selected.includes(model.id)}
-                        favorite={favorites.has(model.id)}
-                        onToggle={() => onToggleModel(model.id)}
-                        onToggleFavorite={() => toggleFavorite(model.id)}
-                      />
-                    ))}
-                  </div>
-                </section>
-              ))}
-            </>
-          ))}
-
-        {trimmedQuery === '' && favoriteModels.length > 0 && (
+        {favoriteModels.length > 0 && (
           <section>
             <div className="flex items-center gap-2 px-2 py-1">
               <StarIcon active />
@@ -717,7 +656,7 @@ export function ModelSidebar({
           </section>
         )}
 
-        {trimmedQuery === '' && visibleCompanies.map(({ company, platforms, visible }) => {
+        {visibleCompanies.map(({ company, platforms, visible }) => {
           const open = forceOpen || !collapsed.has(company.id);
           const dot = companyDotClass(platforms);
           const modelCount = visible.reduce((total, { models }) => total + models.length, 0);
@@ -797,15 +736,17 @@ export function ModelSidebar({
           );
         })}
 
-        {trimmedQuery === '' && visibleModelIds.length === 0 && favoriteModels.length === 0 && (
+        {visibleModelIds.length === 0 && favoriteModels.length === 0 && (
           <p className="px-2 py-4 text-center text-xs text-ink-faint">
             {providers.length === 0
               ? 'No providers loaded yet. Start the gateway and reload.'
-              : 'No connected providers match the filters.'}
+              : trimmedQuery !== ''
+                ? `No models match “${query.trim()}”.`
+                : 'No connected providers match the filters.'}
           </p>
         )}
 
-        {trimmedQuery === '' && notConnected.length > 0 && (
+        {notConnected.length > 0 && (
           <NotConnectedSection
             providers={notConnected}
             collapsed={collapsed.has('__not_connected__')}
@@ -818,56 +759,6 @@ export function ModelSidebar({
   );
 }
 
-/** One platform instance of a unique model inside search results. */
-function SearchModelRow({
-  model,
-  provider,
-  checked,
-  favorite,
-  onToggle,
-  onToggleFavorite
-}: {
-  model: ModelInfo;
-  provider: ProviderInfo;
-  checked: boolean;
-  favorite: boolean;
-  onToggle: () => void;
-  onToggleFavorite: () => void;
-}) {
-  const alias = model.aliases[0];
-  const title = alias ? `${model.id} · alias: ${alias}` : model.id;
-  return (
-    <div
-      className="group flex items-center gap-2 rounded-md px-1.5 py-1 transition hover:bg-ink/5"
-      title={title}
-    >
-      <input
-        type="checkbox"
-        checked={checked}
-        disabled={!provider.enabled}
-        onChange={onToggle}
-        className="h-3.5 w-3.5 accent-ink-mute"
-      />
-      <MonogramAvatar providerId={provider.id} size="sm" />
-      <span className="min-w-0 flex-1 truncate text-xs text-ink-soft">
-        {provider.displayName}
-      </span>
-      <span className="hidden shrink-0 text-2xs uppercase tracking-wide text-ink-faint group-hover:inline">
-        {providerMethodLabel(provider)}
-      </span>
-      <button
-        type="button"
-        aria-label={favorite ? `Remove ${model.id} from favorites` : `Add ${model.id} to favorites`}
-        onClick={onToggleFavorite}
-        className={`shrink-0 rounded p-0.5 transition ${
-          favorite ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
-        } hover:bg-ink/10`}
-      >
-        <StarIcon active={favorite} />
-      </button>
-    </div>
-  );
-}
 
 function NotConnectedSection({
   providers,
