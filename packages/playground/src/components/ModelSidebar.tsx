@@ -746,7 +746,8 @@ export function ModelSidebar({
                     // While searching, platforms open regardless of stored state.
                     const platformOpen =
                       forceOpen || !collapsed.has(platformKey(provider.id));
-                    const platformModels = models.filter((model) => !favorites.has(model.id));
+                    // Favorited models stay in the tree with a pinned star —
+                    // the Favorites section is a shortcut, not a move.
                     return (
                       <div key={provider.id}>
                         <div
@@ -772,14 +773,14 @@ export function ModelSidebar({
                         </div>
                         {platformOpen && (
                           <div className="ml-4 space-y-0.5 border-l border-edge/60 pl-1">
-                            {platformModels.map((model) => (
+                            {models.map((model) => (
                               <ModelRow
                                 key={model.id}
                                 model={model}
                                 providerId={provider.id}
                                 checked={selected.includes(model.id)}
                                 disabled={!provider.enabled}
-                                favorite={false}
+                                favorite={favorites.has(model.id)}
                                 onToggle={() => onToggleModel(model.id)}
                                 onToggleFavorite={() => toggleFavorite(model.id)}
                               />
