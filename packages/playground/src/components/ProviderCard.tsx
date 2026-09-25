@@ -72,7 +72,7 @@ export function ProviderCard({
   const supportsOAuth = provider.auth.oauth?.flow === 'authorization-code-pkce';
   const supportsApiKey = provider.auth.methods.includes('api-key');
   const runtimeCredential = credential?.source === 'api';
-  const { docs, cli, setup } = providerLinks(provider.id);
+  const { docs, cli, setup, refresh } = providerLinks(provider.id);
   // The catalog is the source of truth — external auth (Codex CLI) counts as
   // configured even though nothing sits in the credential chain.
   const configured = provider.credentialConfigured;
@@ -145,7 +145,12 @@ export function ProviderCard({
         <div className="mt-2.5 space-y-2">
           <div className="flex flex-wrap items-center gap-2">
             {keyForm}
-            {cli && <CommandChip command={cli} />}
+            {cli && (
+              <div className="w-full">
+                <p className="pb-0.5 text-2xs text-ink-faint">Get &amp; update the token:</p>
+                <CommandChip command={cli} />
+              </div>
+            )}
             {docs && (
               <a
                 href={docs}
@@ -192,7 +197,12 @@ export function ProviderCard({
               {test?.status === 'testing' ? '…' : 'Test'}
             </button>
             {supportsApiKey && keyForm}
-            {provider.auth.preferred === 'external' && cli && <CommandChip command={cli} inline />}
+            {provider.auth.preferred === 'external' && cli && (
+              <div className="min-w-0 flex-1">
+                <p className="pb-0.5 text-2xs text-ink-faint">Login / refresh:</p>
+                <CommandChip command={cli} inline />
+              </div>
+            )}
             {supportsOAuth && (
               <button
                 type="button"
@@ -224,6 +234,12 @@ export function ProviderCard({
             <p className="truncate text-xs text-red-600 dark:text-red-300" title={test.message}>
               ✗ {test.message}
             </p>
+          )}
+          {configured && refresh && (
+            <div className="w-full">
+              <p className="pb-0.5 text-2xs text-ink-faint">Refresh token:</p>
+              <CommandChip command={refresh} />
+            </div>
           )}
           {runtimeCredential && (
             <button

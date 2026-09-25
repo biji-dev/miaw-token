@@ -52,6 +52,20 @@ const providers: ProviderInfo[] = [
     capabilities: ['chat'],
     credentialConfigured: true,
     models: [{ id: 'codex/gpt-5.5', provider: 'codex', providerModel: 'x', aliases: [] }]
+  },
+  {
+    id: 'openai-subscription',
+    displayName: 'ChatGPT Subscription',
+    description: 'ChatGPT subscription via the Codex backend.',
+    enabled: true,
+    auth: {
+      methods: ['oauth'],
+      preferred: 'oauth',
+      oauth: { flow: 'authorization-code-pkce', note: 'Sign in through the browser.' }
+    },
+    capabilities: ['chat'],
+    credentialConfigured: true,
+    models: [{ id: 'chatgpt/gpt-5.5', provider: 'openai-subscription', providerModel: 'x', aliases: [] }]
   }
 ];
 
@@ -106,7 +120,8 @@ describe('ConnectPanel render', () => {
     expect(html).toContain('sign in ↗');
     expect(html).toContain('***abcd');
     expect(html).toContain('owned by CLI');
-    expect(html).toContain('codex login');
+    expect(html).toContain('npm run setup codex');
+    expect(html).toContain('auth:openai-subscription');
   });
 
   it('groups platform cards under model-provider companies with roll-up counts', () => {

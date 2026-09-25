@@ -194,6 +194,8 @@ export interface ProviderLinks {
   cli?: string;
   /** Where the credential itself comes from, when it's a console or a login page. */
   setup?: { label: string; url: string };
+  /** Command that refreshes an existing credential without redoing setup. */
+  refresh?: string;
 }
 
 const LINKS: Record<string, ProviderLinks> = {
@@ -203,10 +205,11 @@ const LINKS: Record<string, ProviderLinks> = {
     setup: { label: 'Get an OpenAI API key', url: 'https://platform.openai.com/api-keys' }
   },
   anthropic: { docs: '/docs/claude-oauth', cli: 'npm run setup claude' },
-  codex: { docs: '/docs/codex-subscription', cli: 'codex login' },
+  codex: { docs: '/docs/codex-subscription', cli: 'npm run setup codex' },
   'openai-subscription': {
     docs: '/docs/openai-chatgpt-subscription',
-    cli: 'npm run setup chatgpt'
+    cli: 'npm run setup chatgpt',
+    refresh: 'npm run auth:openai-subscription'
   },
   'zai-subscription': {
     docs: '/docs/zai-subscription',
