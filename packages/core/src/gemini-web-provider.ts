@@ -50,6 +50,12 @@ export interface GeminiWebProviderOptions {
    * authenticates, and PSIDTS rotation happens in the browser itself.
    */
   browserTransport?: boolean;
+  /**
+   * Reports whether the resident browser is already running. When it is not,
+   * listModels returns nothing instead of launching the browser just to
+   * count models — a real generation launches it on demand.
+   */
+  browserReady?: () => boolean;
   /** User agent of the resident browser (used for node-transport headers). */
   userAgent?: string;
 }
@@ -160,6 +166,7 @@ export class GeminiWebProvider implements ProviderAdapter {
   private readonly fetchFn: typeof fetch;
   private readonly now: () => number;
   private readonly browserTransport: boolean;
+  private readonly browserReady?: () => boolean;
   private readonly transportUserAgent?: string;
   private bootstrap?: { value: GeminiWebBootstrap; fetchedAt: number };
   /** Newest PSIDTS earned via RotateCookies (node transport only). */
@@ -176,6 +183,7 @@ export class GeminiWebProvider implements ProviderAdapter {
     this.fetchFn = options.fetch ?? fetch;
     this.now = options.now ?? Date.now;
     this.browserTransport = options.browserTransport ?? false;
+    this.browserReady = options.browserReady;
     this.transportUserAgent = options.userAgent;
   }
 
@@ -227,6 +235,11 @@ export class GeminiWebProvider implements ProviderAdapter {
 
   async listModels(request: ProviderModelListRequest): Promise<string[]> {
     if (!request.credential && !this.browserTransport) {
+      return [];
+    }
+    // Never spawn the resident browser just to count models — curated static
+    // entries remain available until a real generation launches it.
+    if (this.browserTransport && this.browserReady && !this.browserReady()) {
       return [];
     }
 

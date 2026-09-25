@@ -61,6 +61,7 @@ export function createGeminiWebAgent(options: GeminiWebAgentOptions = {}) {
   const log = options.log ?? (() => {});
 
   let agentPromise: Promise<AgentPage> | undefined;
+  let agentStarted = false;
 
   function ensureAgent(): Promise<AgentPage> {
     if (!agentPromise) {
@@ -139,6 +140,7 @@ export function createGeminiWebAgent(options: GeminiWebAgentOptions = {}) {
     );
 
     log(`gemini-web: resident browser ready — parked on ${siteUrl}/app (profile ${profileDir})`);
+    agentStarted = true;
     await page
       .goto(`${siteUrl}/app`, { waitUntil: 'domcontentloaded', timeout: 60_000 })
       .catch(() => undefined);
@@ -207,8 +209,13 @@ export function createGeminiWebAgent(options: GeminiWebAgentOptions = {}) {
     });
   }) as typeof fetch;
 
+  function isStarted(): boolean {
+    return agentStarted;
+  }
+
   return {
     fetch: fetchFn,
+    isStarted,
     close: async () => {
       const agent = agentPromise;
       agentPromise = undefined;
@@ -333,6 +340,7 @@ function registerPending(streamId: string) {
 
   pending.set(streamId, entry);
   void startReject;
+
 
   return { readable, startedPromise };
 }

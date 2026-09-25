@@ -284,12 +284,14 @@ export function createDefaultProviders(
     chatgptWebBaseUrl?: string;
     chatgptWebFetch?: typeof fetch;
     chatgptWebBrowserTransport?: boolean;
+    chatgptWebBrowserReady?: () => boolean;
     chatgptWebUserAgent?: string;
     chatgptWebDeviceId?: string;
     enableGeminiWebProvider?: boolean;
     geminiWebBaseUrl?: string;
     geminiWebFetch?: typeof fetch;
     geminiWebBrowserTransport?: boolean;
+    geminiWebBrowserReady?: () => boolean;
     geminiWebUserAgent?: string;
     enableQwencloudProvider?: boolean;
     qwencloudOpenaiBaseUrl?: string;
@@ -354,6 +356,7 @@ export function createDefaultProviders(
       baseUrl: options.chatgptWebBaseUrl,
       fetch: options.chatgptWebFetch,
       browserTransport: options.chatgptWebBrowserTransport,
+      browserReady: options.chatgptWebBrowserReady,
       userAgent: options.chatgptWebUserAgent,
       deviceId: options.chatgptWebDeviceId
     });
@@ -364,6 +367,7 @@ export function createDefaultProviders(
       baseUrl: options.geminiWebBaseUrl,
       fetch: options.geminiWebFetch,
       browserTransport: options.geminiWebBrowserTransport,
+      browserReady: options.geminiWebBrowserReady,
       userAgent: options.geminiWebUserAgent
     });
   }

@@ -698,6 +698,9 @@ function readChatgptWebTransport(env: NodeJS.ProcessEnv) {
 
   return {
     chatgptWebFetch: agent.fetch,
+    // Lets the provider skip model listings while the browser is cold, so
+    // the resident browsers only spawn for real requests.
+    chatgptWebBrowserReady: () => agent.isStarted(),
     chatgptWebBrowserTransport: true,
     chatgptWebUserAgent: session?.userAgent,
     chatgptWebDeviceId: session?.deviceId
@@ -743,6 +746,7 @@ function readGeminiWebTransport(env: NodeJS.ProcessEnv) {
 
   return {
     geminiWebFetch: agent.fetch,
+    geminiWebBrowserReady: () => agent.isStarted(),
     geminiWebBrowserTransport: true
   };
 }

@@ -62,6 +62,7 @@ export function createChatgptWebAgent(options: ChatgptWebAgentOptions = {}) {
   const log = options.log ?? (() => {});
 
   let agentPromise: Promise<AgentPage> | undefined;
+  let agentStarted = false;
 
   function ensureAgent(): Promise<AgentPage> {
     if (!agentPromise) {
@@ -145,6 +146,7 @@ export function createChatgptWebAgent(options: ChatgptWebAgentOptions = {}) {
     }
 
     log(`chatgpt-web: resident browser ready — parked on ${siteUrl} (profile ${profileDir})`);
+    agentStarted = true;
     await page
       .goto(siteUrl, { waitUntil: 'domcontentloaded', timeout: 60_000 })
       .catch(() => undefined);
@@ -213,8 +215,13 @@ export function createChatgptWebAgent(options: ChatgptWebAgentOptions = {}) {
     });
   }) as typeof fetch;
 
+  function isStarted(): boolean {
+    return agentStarted;
+  }
+
   return {
     fetch: fetchFn,
+    isStarted,
     close: async () => {
       const agent = agentPromise;
       agentPromise = undefined;
@@ -422,6 +429,7 @@ function registerPending(streamId: string) {
 
   pending.set(streamId, entry);
   void startReject;
+
 
   return { readable, startedPromise };
 }

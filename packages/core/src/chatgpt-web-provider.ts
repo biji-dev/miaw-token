@@ -55,6 +55,8 @@ export interface ChatgptWebProviderOptions {
    * credential become optional because the page jar authenticates.
    */
   browserTransport?: boolean;
+  /** See GeminiWebProviderOptions.browserReady — same lazy-launch contract. */
+  browserReady?: () => boolean;
   /** User agent of the resident browser, used in the proof-of-work config. */
   userAgent?: string;
   /** oai-did of the resident browser's profile, sent as oai-device-id. */
@@ -171,6 +173,7 @@ export class ChatgptWebProvider implements ProviderAdapter {
   private readonly now: () => number;
   private readonly random: () => number;
   private readonly browserTransport: boolean;
+  private readonly browserReady?: () => boolean;
   private readonly transportUserAgent?: string;
   private readonly transportDeviceId?: string;
   private accessToken?: { value: string; expiresAt: number };
@@ -181,6 +184,7 @@ export class ChatgptWebProvider implements ProviderAdapter {
     this.now = options.now ?? Date.now;
     this.random = options.random ?? Math.random;
     this.browserTransport = options.browserTransport ?? false;
+    this.browserReady = options.browserReady;
     this.transportUserAgent = options.userAgent;
     this.transportDeviceId = options.deviceId;
   }
@@ -247,6 +251,11 @@ export class ChatgptWebProvider implements ProviderAdapter {
 
   async listModels(request: ProviderModelListRequest): Promise<string[]> {
     if (!request.credential && !this.browserTransport) {
+      return [];
+    }
+    // Never spawn the resident browser just to count models — curated static
+    // entries remain available until a real generation launches it.
+    if (this.browserTransport && this.browserReady && !this.browserReady()) {
       return [];
     }
 
