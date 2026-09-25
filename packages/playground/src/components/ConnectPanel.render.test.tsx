@@ -103,7 +103,7 @@ describe('ConnectPanel render', () => {
     const html = panel(credentials, true);
 
     expect(html).toContain('>Test</button>');
-    expect(html).toContain('sign in again');
+    expect(html).toContain('sign in ↗');
     expect(html).toContain('***abcd');
     expect(html).toContain('owned by CLI');
     expect(html).toContain('codex login');
