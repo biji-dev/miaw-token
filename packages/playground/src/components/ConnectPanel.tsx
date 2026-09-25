@@ -1,7 +1,31 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { CredentialInfo, ProviderId, ProviderInfo } from '@miaw-token/ai';
 import { GatewayClient, type CredentialsPersistence } from '../api/client';
+import { CompanyIcon } from '../ui/brand-icons';
+import { providerCompany, type Company } from '../ui/providers';
 import { ProviderCard, type TestState } from './ProviderCard';
+
+const CONNECT_COLLAPSED_STORAGE = 'miaw.playground.connectCollapsed';
+
+/** localStorage is absent under SSR render tests. */
+function peekStored(key: string): string | null {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function readCollapsedCompanies(): Set<string> {
+  try {
+    const stored = JSON.parse(peekStored(CONNECT_COLLAPSED_STORAGE) ?? 'null');
+    return Array.isArray(stored)
+      ? new Set(stored.filter((id): id is string => typeof id === 'string'))
+      : new Set();
+  } catch {
+    return new Set();
+  }
+}
 
 export interface ConnectPanelProps {
   client: GatewayClient;
@@ -31,6 +55,9 @@ export function ConnectPanel({
   // When the browser blocks the sign-in popup, the URL is surfaced as a link.
   const [manualLogin, setManualLogin] = useState<{ provider: string; url: string }>();
   const [tests, setTests] = useState<Record<string, TestState>>({});
+  const [collapsedCompanies, setCollapsedCompanies] = useState<Set<string>>(
+    () => readCollapsedCompanies()
+  );
   const pollRef = useRef<number | undefined>(undefined);
 
   useEffect(() => () => window.clearInterval(pollRef.current), []);
@@ -164,6 +191,44 @@ export function ConnectPanel({
     }
   };
 
+  // Platforms grouped under their model-provider company (same grouping as
+  // the sidebar tree), in registry order.
+  const companies = useMemo(() => {
+    const map = new Map<string, { company: Company; platforms: ProviderInfo[] }>();
+    for (const provider of providers) {
+      const company = providerCompany(provider.id);
+      const entry = map.get(company.id);
+      if (entry) {
+        entry.platforms.push(provider);
+      } else {
+        map.set(company.id, { company, platforms: [provider] });
+      }
+    }
+    return [...map.values()];
+  }, [providers]);
+
+  const toggleCompany = (companyId: string) => {
+    setCollapsedCompanies((current) => {
+      const next = new Set(current);
+      if (next.has(companyId)) {
+        next.delete(companyId);
+      } else {
+        next.add(companyId);
+      }
+      try {
+        localStorage.setItem(CONNECT_COLLAPSED_STORAGE, JSON.stringify([...next]));
+      } catch {
+        // Storage unavailable — collapse state applies for this session only.
+      }
+      return next;
+    });
+  };
+
+  const connectedTotal = providers.filter(
+    (provider) => provider.enabled && provider.credentialConfigured
+  ).length;
+  const enabledTotal = providers.filter((provider) => provider.enabled).length;
+
   return (
     <div
       className="fixed inset-0 z-40 flex justify-end bg-black/60"
@@ -200,21 +265,79 @@ export function ConnectPanel({
           <p className="mx-4 mt-3 rounded-md bg-red-500/10 px-3 py-2 text-xs text-red-700 dark:text-red-300">{error}</p>
         )}
 
-        <div className="space-y-3 p-4">
-          {providers.map((provider) => (
-            <ProviderCard
-              key={provider.id}
-              provider={provider}
-              credential={credentialFor(provider.id)}
-              busy={busyProvider === provider.id}
-              manualLogin={manualLogin?.provider === provider.id ? manualLogin.url : undefined}
-              test={tests[provider.id]}
-              onStartOAuth={() => void startOAuth(provider)}
-              onSaveKey={(value) => void saveApiKey(provider, value)}
-              onRemoveKey={() => void removeApiKey(provider.id)}
-              onTest={() => void runTest(provider)}
-            />
-          ))}
+        <div className="border-b border-edge px-4 py-2.5 text-xs text-ink-faint">
+          {enabledTotal > 0 && (
+            <span>
+              <span className="font-semibold text-ink-soft">{connectedTotal}</span> of{' '}
+              <span className="font-semibold text-ink-soft">{enabledTotal}</span> platforms
+              connected
+            </span>
+          )}
+        </div>
+
+        <div className="space-y-4 p-4">
+          {companies.map(({ company, platforms }) => {
+            const enabled = platforms.filter((platform) => platform.enabled);
+            const connected = enabled.filter((platform) => platform.credentialConfigured);
+            const open = !collapsedCompanies.has(company.id);
+            const allDisabled = enabled.length === 0;
+            const needsAttention = enabled.some((platform) => !platform.credentialConfigured);
+            const dot = allDisabled
+              ? 'bg-zinc-600'
+              : needsAttention
+                ? 'bg-amber-500'
+                : 'bg-emerald-500';
+            return (
+              <section key={company.id}>
+                <div
+                  className="flex cursor-pointer select-none items-center gap-2 rounded-lg px-2 py-1.5 transition hover:bg-ink/5"
+                  title={platforms
+                    .map((provider) => `${provider.displayName}: ${provider.credentialConfigured ? 'connected' : provider.enabled ? 'needs setup' : 'disabled'}`)
+                    .join('\n')}
+                  onClick={() => toggleCompany(company.id)}
+                >
+                  <svg
+                    className={`h-3 w-3 shrink-0 text-ink-faint transition-transform ${open ? '' : '-rotate-90'}`}
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2.4"
+                  >
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M6 9l6 6 6-6" />
+                  </svg>
+                  <CompanyIcon company={company.id} className="h-4 w-4 shrink-0 text-ink-soft" />
+                  <h3 className="truncate text-13 font-semibold text-ink">
+                    {company.displayName}
+                  </h3>
+                  <span
+                    className={`ml-1.5 h-1.5 w-1.5 shrink-0 rounded-full ${dot}`}
+                    aria-hidden
+                  />
+                  <span className="ml-auto shrink-0 text-2xs tabular-nums text-ink-faint">
+                    {allDisabled ? 'disabled' : `${connected.length}/${enabled.length}`}
+                  </span>
+                </div>
+                {open && (
+                  <div className="ml-4 mt-1 space-y-3 border-l border-edge/70 pl-2">
+                    {platforms.map((provider) => (
+                      <ProviderCard
+                        key={provider.id}
+                        provider={provider}
+                        credential={credentialFor(provider.id)}
+                        busy={busyProvider === provider.id}
+                        manualLogin={manualLogin?.provider === provider.id ? manualLogin.url : undefined}
+                        test={tests[provider.id]}
+                        onStartOAuth={() => void startOAuth(provider)}
+                        onSaveKey={(value) => void saveApiKey(provider, value)}
+                        onRemoveKey={() => void removeApiKey(provider.id)}
+                        onTest={() => void runTest(provider)}
+                      />
+                    ))}
+                  </div>
+                )}
+              </section>
+            );
+          })}
         </div>
       </div>
     </div>

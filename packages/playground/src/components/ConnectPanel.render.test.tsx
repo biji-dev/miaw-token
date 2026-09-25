@@ -108,4 +108,23 @@ describe('ConnectPanel render', () => {
     expect(html).toContain('owned by CLI');
     expect(html).toContain('codex login');
   });
+
+  it('groups platform cards under model-provider companies with roll-up counts', () => {
+    const html = panel(credentials, true);
+
+    // Company section headers from the shared company meta.
+    expect(html).toContain('>OpenAI</h3>');
+    expect(html).toContain('>Claude</h3>');
+    expect(html).toContain('>Z.AI</h3>');
+    // Roll-up counts: OpenAI company = codex only (1/1 enabled+configured);
+    // Z.AI = zai-subscription unconfigured + zai-web disabled (0/1).
+    expect(html).toContain('>1/1</span>');
+    expect(html).toContain('>0/1</span>');
+  });
+
+  it('shows the connected-platforms summary line', () => {
+    const html = panel(credentials, true);
+    // 4 providers, all enabled; 2 configured (anthropic + codex via catalog).
+    expect(html).toContain('platforms connected');
+  });
 });
