@@ -22,7 +22,7 @@ export interface ProviderCardProps {
 }
 
 /** One-click copy chip for a terminal command. */
-export function CommandChip({ command }: { command: string }) {
+export function CommandChip({ command, inline }: { command: string; inline?: boolean }) {
   const [copied, setCopied] = useState(false);
 
   return (
@@ -35,7 +35,9 @@ export function CommandChip({ command }: { command: string }) {
           window.setTimeout(() => setCopied(false), 1500);
         }
       }}
-      className="group flex w-full items-center gap-2 rounded-md border border-edge bg-canvas px-2.5 py-1.5 text-left transition hover:border-edge-strong"
+      className={`group flex min-w-0 items-center gap-2 rounded-md border border-edge bg-canvas px-2.5 py-1.5 text-left transition hover:border-edge-strong ${
+        inline ? 'flex-1' : 'w-full'
+      }`}
     >
       <span className="select-none font-mono text-2xs text-ink-faint">$</span>
       <code className="min-w-0 flex-1 truncate font-mono text-2xs text-ink-soft">{command}</code>
@@ -190,7 +192,7 @@ export function ProviderCard({
               {test?.status === 'testing' ? '…' : 'Test'}
             </button>
             {supportsApiKey && keyForm}
-            {provider.auth.preferred === 'external' && cli && <CommandChip command={cli} />}
+            {provider.auth.preferred === 'external' && cli && <CommandChip command={cli} inline />}
             {supportsOAuth && (
               <button
                 type="button"
