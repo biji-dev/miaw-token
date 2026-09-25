@@ -7,6 +7,10 @@ import { defineConfig } from 'vitepress';
 // gateway runs, which is the documented context everywhere else too.
 export default defineConfig({
   base: '/docs/',
+  // Extensionless URLs (/docs/codex-subscription): the gateway's static
+  // mount maps them to the emitted <page>.html files in its not-found
+  // handler.
+  cleanUrls: true,
   title: 'miaw-token',
   description: 'Local-first OpenAI- and Anthropic-compatible AI endpoint aggregator — developer guides.',
 

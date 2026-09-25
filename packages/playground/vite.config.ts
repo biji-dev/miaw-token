@@ -21,6 +21,7 @@ export default defineConfig({
     // like production.
     proxy: {
       '/v1': 'http://127.0.0.1:3000',
+      '/docs': 'http://127.0.0.1:3000',
       '/openapi.json': 'http://127.0.0.1:3000'
     }
   },

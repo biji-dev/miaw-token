@@ -1051,7 +1051,19 @@ export async function registerApiReference(app: FastifyInstance): Promise<void> 
           decorateReply: false
         });
 
-        scope.setNotFoundHandler(async (_request, reply) => {
+        // VitePress is built with cleanUrls, so guide links are extensionless
+        // while the emitted files carry .html — map between them here.
+        scope.setNotFoundHandler(async (request, reply) => {
+          const path = (request.url || '').split('?')[0].replace(/\/+$/, '');
+          if (path.startsWith('/docs/') && !path.includes('..')) {
+            const candidate = join(guidesDocsDir, `${path.slice('/docs/'.length)}.html`);
+            if (existsSync(candidate)) {
+              return reply
+                .code(200)
+                .type('text/html; charset=utf-8')
+                .send(await readFile(candidate));
+            }
+          }
           return reply.code(404).type('text/html; charset=utf-8').send(notFoundPage);
         });
       },
