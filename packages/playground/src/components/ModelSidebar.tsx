@@ -708,6 +708,7 @@ export function ModelSidebar({
                   checked={selected.includes(model.id)}
                   disabled={!enabled}
                   favorite
+                  showProviderIcon
                   onToggle={() => onToggleModel(model.id)}
                   onToggleFavorite={() => toggleFavorite(model.id)}
                 />
@@ -922,6 +923,7 @@ function ModelRow({
   checked,
   disabled,
   favorite,
+  showProviderIcon,
   onToggle,
   onToggleFavorite
 }: {
@@ -930,6 +932,8 @@ function ModelRow({
   checked: boolean;
   disabled: boolean;
   favorite: boolean;
+  /** Favorites rows need the provider logo; tree rows sit under it already. */
+  showProviderIcon?: boolean;
   onToggle: () => void;
   onToggleFavorite: () => void;
 }) {
@@ -942,7 +946,7 @@ function ModelRow({
       }`}
       title={disabled ? undefined : title}
     >
-      {favorite && (
+      {showProviderIcon && (
         <CompanyIcon
           company={providerCompany(providerId).id}
           className="h-4 w-4 shrink-0 text-ink-soft"
