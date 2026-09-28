@@ -922,6 +922,34 @@ suites, and does the playground E2E. Flash is reliable at wiring but
 can skip checklist items; the gate catches that cheaply. A connector
 is done only when all three verification layers pass.
 
+## Session workflow: dedicated branch, incremental commits
+
+Every connector session (any model) works on a dedicated branch with
+incremental commits — never one big commit, never directly on main:
+
+- Branch from a clean main: `git switch -c feat/<id>-connector`
+  (repo convention: `feat/chatgpt-web-connector`,
+  `feat/gemini-web-connector`).
+- Commit sequence — dependency order; run the touched package's tests
+  before each commit and never commit a red suite (fix-forward with
+  follow-up commits):
+  1. `feat(core): <id> provider — adapter, models, credentials, aggregator wiring`
+  2. `feat(ai): <id> catalog descriptor + completeness fixtures`
+  3. `feat(server): <id> env wiring + library-integration live case`
+  4. `feat(cli): <id> setup flow + status entry`
+  5. `feat(playground): <id> card — company group, META, LINKS, brand icon`
+  6. `docs: <id> guide + site nav + .env.example + CLAUDE.md env list`
+
+  Web connectors insert their login/token-file work into step 3 and
+  add the internal research doc to step 6.
+- End state: all three verification layers pass; the branch stays
+  local and **unmerged** — the session reports per-commit stats,
+  verification results, and anything not verifiable live (e.g. a
+  missing API key). Merge to main (`--no-ff`, matching repo history)
+  only after review. Once the pattern is trusted, a session may be
+  allowed to merge itself after verification — opt into that per
+  prompt, never by default.
+
 ## Session prompt template
 
 Paste into a fresh session, filling `<…>` from the per-provider
@@ -951,7 +979,9 @@ Verification (mandatory, in this order — not done until all three pass):
 3. Playground E2E: gateway + playground up, Connect drawer → chat round-trip,
    both stream and non-stream.
 
-Commit on main, message style: type(scope): lowercase description.
+Work on a dedicated branch (feat/<id>-connector) with incremental
+commits — the exact sequence in "Session workflow" above. Do NOT merge
+to main; leave the branch local and report.
 ```
 
 ## Per-provider prompt blocks
