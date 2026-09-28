@@ -18,6 +18,7 @@ export default defineConfig({
   srcExclude: [
     '**/requirements.md',
     '**/research.md',
+    '**/PROVIDER-ROADMAP.md',
     '**/ZAI-WEB-CHAT-RESEARCH.md',
     '**/QWENCLOUD-WEB-RESEARCH.md',
     '**/GEMINI-WEB-RESEARCH.md'

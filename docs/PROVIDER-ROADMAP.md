@@ -1,0 +1,923 @@
+# Provider roadmap (internal)
+
+Working notes for the next wave of provider connectors. Not part of the
+published site. Researched 2026-09-28 against live sources (OpenRouter
+rankings, official vendor docs, GitHub); sources listed at the bottom.
+**Update this file when live verification during implementation changes any
+constant** — same discipline as `GEMINI-WEB-RESEARCH.md`.
+
+This document is the requirement source for each connector: when an
+implementation session starts for a provider, its section below is the
+spec. Nothing here is implemented yet (no code, no guide pages) —
+connectors ship one by one.
+
+## Current state (2026-09-28)
+
+Eleven connectors exist; every cataloged id has a working adapter (no
+stubs):
+
+| Provider id | Transport | Guide |
+| --- | --- | --- |
+| `openai` | Official API key (`api.openai.com/v1`) | AI-API docs |
+| `anthropic` | API key **or** Claude OAuth (Keychain/console refresh) | `claude-oauth` |
+| `codex` | Native bridge — local `codex` CLI binary; catalog from `~/.codex/models_cache.json` | `codex-subscription` |
+| `openai-subscription` | OAuth PKCE → `chatgpt.com/backend-api/codex` | `openai-chatgpt-subscription` |
+| `zai-subscription` | API key — GLM Coding Plan (`api.z.ai/api/coding/paas/v4` + `/api/anthropic`) | `zai-subscription` |
+| `zai-web` | Sidecar child process (vendored Go `sidecar/glm-free-api`) at `127.0.0.1:3001/v1` | `zai-web` |
+| `qwen-web` | Web HTTP — `chat.qwen.ai` `/api/v2/chat/completions` + Baxia harvester | `qwen-web` |
+| `qwencloud` | API key — QwenCloud MaaS (prefix routing Token Plan / PAYG) | `qwencloud` |
+| `qwencloud-web` | Web HTTP — qwencloud.com `/try-ai` "zelda" RPC + Baxia harvester | `qwencloud-web` |
+| `chatgpt-web` | Resident Chrome (Cloudflare TLS wall) / node escape hatch | `chatgpt-web` |
+| `gemini-web` | Resident Chrome (default) / node (PSIDTS window) | `gemini-web` |
+
+Covered vendors: OpenAI, Anthropic, Google, Z.ai (Zhipu), Qwen (Alibaba).
+Everything else is a gap — `deepseek`, `grok`, `kimi`, `minimax`, `mimo`,
+`hunyuan`, `mistral`, `openrouter`, and the open-weight hosts have **zero
+occurrences in code or docs** today (`deepseek`/`kimi` appear only as
+QwenCloud-hosted upstream models, not connectors).
+
+## Priority evidence (OpenRouter, week of 2026-09-21)
+
+Vendor share of OpenRouter requests — the strongest quantitative
+popularity signal available:
+
+| Vendor | Share | Status for us |
+| --- | --- | --- |
+| DeepSeek | **24.4%** | **gap — #1 priority** |
+| Google | 20.5% | covered (`gemini-web`, `openai`-adjacent surfaces) |
+| OpenAI | 17.9% | covered (4 connectors) |
+| Z.ai | 9.0% | covered (2 connectors) |
+| Qwen | 6.4% | covered (4 connectors) |
+| Stealth (unknown lab) | 3.1% | watchlist only (model identity unknown) |
+| Anthropic | 2.7% | covered — consumed via subscriptions, hence low OR share |
+| Xiaomi | 2.5% (+32% WoW, fastest-growing named vendor) | **gap — Tier 1** |
+| Mistral | 2.4% | gap — Tier 3 |
+| All others (Tencent, NVIDIA, Moonshot, MiniMax, Meta, xAI…) | 11.1% | gaps — Tiers 1–3 |
+
+Top models by weekly tokens: DeepSeek V4.1 Flash #1 (19.6T), GLM 5.3
+Flash #2, Space Bunny Alpha #3 (Stealth), Tencent Hy4-preview #4 (9.64T;
+#2 monthly at 56.4T), GPT-5.6 Luna #5, Nemotron 3 Ultra #7 (free),
+**MiMo-V2.6-Flash #8** (new). Cross-signals: Arena text — Claude Opus 5.5
+#1 (Anthropic 8 of top 15; best open-source: Kimi K3 Max #16, MiMo V2.6
+Pro #23); Artificial Analysis Index — Claude Opus 5.5 #1, Qwen3.8 Max #3.
+
+Reading: token-volume leaders (cheap open-weight "flash" models driving
+coding agents) differ from quality leaders (Anthropic/OpenAI/Google, who
+are mostly consumed via first-party/subscription channels — our exact
+use case). A local-first gateway should cover **both** lists.
+
+## The queue
+
+Popularity pairs: each provider ships its cheap official-API connector
+and its web/subscription connector together, ordered by usage share.
+
+| # | Provider | Connectors | Why |
+| --- | --- | --- | --- |
+| **Tier 1** | | | |
+| 1 | DeepSeek | `deepseek` + `deepseek-web` | #1 vendor by requests (24.4%); web chat is free; API is OpenAI + Anthropic compatible |
+| 2 | Xiaomi MiMo | `mimo` + `mimo-web` | Fastest-growing vendor (+32% WoW); OpenAI-compatible API + Token Plan; simple cookie-replay web |
+| 3 | OpenRouter | `openrouter` | One key covers every remaining vendor (Tencent Hy4, Nemotron, Meta, Stealth, …); OpenAI-compatible |
+| **Tier 2** | | | |
+| 4 | xAI Grok | `grok` + `grok-web` | Flagship grok-4.7; web flagship gated to SuperGrok $30/Heavy $300 subscriptions |
+| 5 | Moonshot Kimi | `kimi` + `kimi-web` | Kimi K3 — best open-source on Arena; API + Anthropic endpoint; web token replay |
+| 6 | Tencent Hunyuan | `hunyuan` (API only) | #4 weekly / #2 monthly tokens; official OpenAI-compatible API exists now |
+| **Tier 3** | | | |
+| 7 | MiniMax | `minimax` + `minimax-web` | M3 open-weight; official Anthropic endpoint; Token Plan subscription matches zai-subscription pattern |
+| 8 | Mistral | `mistral` (API only) | Web reverse scene is dead; API + Vibe Pro $14.99/mo subscription |
+| **Tier 4 / backlog** | | | |
+| 9 | Generic custom endpoint | `openai-compatible` + host presets | One connector covers Groq/Cerebras/Together/Fireworks/DeepInfra/Novita/SiliconFlow |
+| 10 | NVIDIA | `nim` | Free tier NIM API; Nemotron 3 Ultra top-10 on OpenRouter |
+| 11 | Perplexity | `perplexity` | Agent API (Sonar chat completions EOL 2026-09-27) |
+| 12 | Chinese clouds | triage | Doubao (only with CN Volcengine account), StepFun Step Plan (subscription pattern); skip Baidu/Spark/01.AI |
+| — | Watchlist | — | Stealth "Space Bunny Alpha", Meta muse-spark, "Hunter Alpha" (rumored MiMo V2-Pro on OpenRouter) |
+
+## Cross-cutting architecture decisions
+
+Apply these to every connector below; they are the reuse map.
+
+1. **Official OpenAI-compatible APIs reuse `OpenAIProvider`.** The
+   `zai-web` pattern (`packages/core/src/providers.ts` ~L322: an
+   `OpenAIProvider` pointed at a base URL, optional capability deletes)
+   makes every Surface-A connector near-zero cost. Only custom routing
+   rules (OpenRouter provider prefs, DeepSeek/MiMo off-peak pricing
+   headers) need provider-file logic.
+2. **Anthropic-compatible vendor endpoints map to the zai-subscription
+   pattern** (`api.z.ai/api/anthropic` precedent): the gateway's
+   `/v1/messages` surface can route to a vendor's Anthropic endpoint
+   with model-name mapping. DeepSeek, Kimi, MiniMax publish official
+   Anthropic endpoints; MiMo's is marketing-claimed but unpublished
+   (unverified).
+3. **Baxia harvester is reusable for DeepSeek.**
+   `packages/server/src/qwen-baxia-harvester.ts` (throwaway headless
+   Chromium evaluating `window.__baxia__`) already handles the WAF
+   family DeepSeek uses — but DeepSeek adds a **per-request PoW
+   challenge** (`create_pow_challenge` → WASM hash solver →
+   `X-Ds-Pow-Response` header). Port the solver from
+   `boykopovar/aiodeepseek`'s PoW docs; expect the scheme to change
+   occasionally (it broke once historically).
+4. **Transport decision matrix (web connectors):** node-fetch first
+   (qwen-web style) unless the site TLS-walls non-Chrome (then resident
+   Chrome, chatgpt-web style) or binds sessions to the device (Gemini
+   DBSC → resident browser owns the login). Decide per provider at
+   implementation; the dual-transport escape hatch
+   (`<ID>_WEB_TRANSPORT=node|browser`) is the established convention.
+5. **Token-file convention:** gitignored repo-root `.<id>-web-token.env`
+   (mode 0600, `npm run auth:<id>` writes it, env var wins over file,
+   loaded in `packages/server/src/cli.ts`). Persistent profile dirs
+   `.<id>-web-profile/` for resident-browser connectors.
+6. **Enable flags are opt-out:** `ENABLE_<ID>_PROVIDER` parsed as
+   `!== 'false'` (default on). Credentials env `<ID>_API_KEY`;
+   web-session env `<ID>_WEB_SESSION` / `<ID>_WEB_TOKEN`.
+7. **Churn-risk design:** web model IDs rotate fast (MiniMax relabels
+   M3 as "chat"; MiMo bans old-version requests; DeepSeek re-keys its
+   PoW). Keep endpoint paths and model maps in one constants block per
+   provider file, and pin curated static models in
+   `packages/core/src/models.ts` with the live catalog sync
+   (`dynamicModelProviders` in `aggregator.ts`) as the fallback.
+8. **License hygiene:** AGPL references (minimax2api, new-api) are
+   **protocol references only — never copy code**. MIT references may
+   be ported or vendored (sidecar pattern: `sidecar/glm-free-api`
+   vendors MIT Go code with a pinned-commit `VENDOR.md`).
+
+### Standard connector footprint (checklist for every new connector)
+
+Derived from commits `7dec949` (gemini-web) and `753ed8f`
+(qwencloud-web) — the proven anatomy. Every spec below assumes this
+base and lists only the provider-specific deltas.
+
+- [ ] `packages/core/src/<id>-provider.ts` — `ProviderAdapter` impl
+      (`types.ts`: `chatCompletion`, `streamChatCompletion`,
+      `messages`, `streamMessages`, `listModels` …) + colocated
+      `<id>-provider.test.ts`; export `<ID>_PROVIDER_ID`
+- [ ] `packages/core/src/types.ts` — options in `AggregatorOptions`
+- [ ] `packages/core/src/providers.ts` — `createDefaultProviders` entry
+      + enable flag
+- [ ] `packages/core/src/models.ts` — flag-gated curated static models
+- [ ] `packages/core/src/credentials.ts` — env credential resolution
+- [ ] `packages/core/src/aggregator.ts` — `dynamicModelProviders` (if
+      live catalog exists)
+- [ ] `packages/core/src/index.ts` — public barrel exports (server/cli
+      can't import otherwise)
+- [ ] `packages/ai/src/catalog.ts` — `PROVIDER_CATALOG` descriptor
+      (auth methods, envVars, capabilities) + `catalog.test.ts`
+      fixtures + `completeness.test.ts` `ALL_FLAGS_ON` case +
+      `miaw-ai.ts` enable flag
+- [ ] `packages/server/src/` — for web connectors:
+      `<id>-web-login.ts` (headful Playwright capture),
+      `<id>-web-token-file.ts` (+ test), optional
+      `<id>-web-agent.ts` / `<id>-web-auth.ts`; env wiring in
+      `index.ts` (`readServerOptionsFromEnv`), token load in `cli.ts`;
+      a case in `library-integration.test.ts`
+- [ ] `packages/cli/src/` — target in `args.ts`, setup flow in
+      `flows.ts`, status entry in `status.ts`, registration in
+      `wizard.ts` (+ test)
+- [ ] `packages/playground/src/ui/providers.ts` — `COMPANIES` group,
+      `META`, `LINKS` (docs URL `/docs/<page>` + setup + refresh),
+      `providerEnableVar`; brand icon in `ui/brand-icons.tsx`;
+      humanize entries in `ui/humanize.ts`
+- [ ] Root: `.env.example` block, `.gitignore` (token file + profile
+      dir), `package.json` (`auth:<id>` script), `CLAUDE.md` env list
+- [ ] `docs/<NAME>-GUIDE.md` (published tier: H1 with provider id,
+      Architecture ASCII diagram, numbered setup, Models,
+      Troubleshooting, Trade-offs) + `rewrites` entry + sidebar entry
+      in `docs/.vitepress/config.ts`
+- [ ] Verification: offline suites green; `MIAW_INTEGRATION=1` live
+      case; playground E2E pass (Connect drawer → chat round-trip)
+
+## Ecosystem status (2026-09-28) — who to learn from
+
+- **LLM-Red-Team is dead as an ecosystem.** The org purged all
+  `*-free-api` repos (deepseek/kimi/glm/qwen/mistral/grok/perplexity/
+  hunyuan all 404; no public DMCA record found). Only 4 unrelated repos
+  remain (`kimi-cc` 1.7k★, `zhipuai-agent-to-openai`, …). Alive forks
+  exist per provider (listed in each spec). Mirrors persist on
+  GitCode/Gitee — prefer the active independent forks below.
+- **Unified 2026 projects** aggregate *official* APIs/OAuth, not web
+  chats: **CLIProxyAPI** (router-for-me, 53k★, Go, MIT — wraps Gemini
+  CLI/Claude Code/Codex/Qwen/iFlow OAuth into OpenAI-compatible
+  endpoints; closest analog to our subscription connectors, borrow
+  its credential-pool patterns), **new-api** (49k★, AGPL — reference
+  only), **one-api** (37k★, MIT+attribution; its provider list is a
+  Chinese-clouds checklist), **gpt-load** (7k★, MIT; multi-credential
+  scheduling, cooldowns, session affinity — borrow for future account
+  pools), **uni-api** (Rust, Apache-2.0; `engine: codex` refresh-token
+  mode).
+- **Vendoring precedent:** `sidecar/glm-free-api` (MIT Go, upstream
+  `izaart95-jpg/GLM-Free-API`) — the same author ships an active
+  **KimiFreeAPI** (Go, Sep 2026) if a Kimi sidecar ever beats a native
+  port.
+
+---
+
+# Part B — per-provider requirement specs
+
+## 1. DeepSeek (`deepseek` + `deepseek-web`) — Tier 1, first
+
+**Why #1:** 24.4% of OpenRouter requests; V4.1 Flash is the single most
+used model on the platform (19.6T tokens/week). Web chat is officially
+free; API is dirt cheap. Already reachable incidentally as
+`qwencloud/deepseek-v4-pro` — this connector is direct.
+
+### Surface A — official API (`deepseek`)
+
+- Base: `https://api.deepseek.com` (OpenAI-compatible
+  `/chat/completions`, `/models`, **plus Responses API**) and
+  `https://api.deepseek.com/anthropic` (Anthropic-compatible; model
+  mapping `claude-opus*` → `deepseek-v4-pro`, `claude-haiku*`/
+  `claude-sonnet*` → `deepseek-flash`; `budget_tokens`/`top_k`
+  ignored).
+- Auth: Bearer key from `platform.deepseek.com`. Env `DEEPSEEK_API_KEY`.
+- Models (curate exactly these; `deepseek-chat`/`deepseek-reasoner` are
+  retired legacy names): `deepseek-flash` (V4.1-Flash, vision + FIM, 1M
+  ctx / 384K out) and `deepseek-v4-pro` (V4-Pro-0813, 1M ctx). Both
+  thinking + non-thinking modes, JSON output, tool calls.
+- Pricing (per 1M, off-peak/peak; off-peak = 50% off, weekends +
+  off-hours UTC): flash — miss $0.15/$0.30, out $0.60/$1.20, hit
+  $0.003/$0.006 (concurrency 2500); v4-pro — miss $0.66/$1.32, out
+  $1.98/$3.96, hit $0.022/$0.044 (concurrency 500).
+- No subscription; pay-per-token only.
+
+Implementation: plain `OpenAIProvider` at the base URL (zai-web
+pattern) — effort **S**. The `/anthropic` surface reuses the
+zai-subscription routing pattern if we want `deepseek` to serve
+`/v1/messages` directly.
+
+### Surface B — web chat (`deepseek-web`)
+
+- URL `chat.deepseek.com` (phone/email account; officially **free** —
+  DeepSeek published an anti-scam statement that web + app are
+  completely free; no paid consumer tier). Flagship models live in the
+  web/app, incl. V4-Pro in "Expert Mode" (secondary source — verify at
+  capture time). Thinking + search + vision supported in the product.
+- Protocol: SSE on `POST /api/v0/chat/completion`; sessions created via
+  `POST /api/v0/chat_session/create`; auth = `userToken` from browser
+  localStorage after login.
+- Anti-bot (the hard part):
+  - **Baxia PoW per request**: `GET /api/v0/chat/create_pow_challenge`
+    returns Base64 JSON `{challenge, salt, difficulty, expire_at,
+    signature}`; the browser solves it with a WASM hash solver and
+    returns the answer in the `X-Ds-Pow-Response` header. **The scheme
+    has changed at least once** (broke kardeiro/deepseek-proxy) —
+    implement the solver as a swappable module.
+  - **Cloudflare** in front (`cf_clearance` sometimes needed; FlareSolverr
+    used by reference projects; our resident-Chrome transport makes
+    this a non-issue if it bites).
+  - Occasional slider captcha (Baxia) — surface honestly as
+    "re-login required" like qwen-web does.
+- Session capture: extend the Baxia harvester
+  (`packages/server/src/qwen-baxia-harvester.ts`) with a DeepSeek
+  variant (same WAF family), plus a headful login capture writing
+  `userToken` to `.deepseek-web-token.env` (`DEEPSEEK_WEB_TOKEN` env
+  wins; `npm run auth:deepseek-web`).
+- Transport: start node-fetch (qwen-web style) with
+  `DEEPSEEK_WEB_TRANSPORT=browser` escape hatch to a resident Chrome if
+  Cloudflare walls plain fetch.
+
+### Reference implementations
+
+| Repo | Activity | License | Technique | Adoption |
+| --- | --- | --- | --- | --- |
+| `TQZHR/deepseek2api` | 121★, Aug 2026, active | MIT | Node ≥20.12, **zero runtime deps, no build step**; pure HTTP; PoW + captcha-status + token refresh; OpenAI-compatible SSE incl. structured thinking, image input, prompt-emulated tool calls | **Vendor or port — best candidate** |
+| `xtekky/deepseek4free` | 382★ | MIT | Python; WASM PoW solver + `cf_clearance` bypass via undetected browser | Port the PoW solver approach |
+| `boykopovar/aiodeepseek` | Python client | — | `docs/en/pow.md` is the best written PoW challenge format spec | Protocol documentation |
+| `kardeiro/deepseek-proxy` | docs | — | Documents PoW WASM `wasm_solve` and its breakage | Churn tracking |
+| `iidamie/deepseek2api` | 627★, **archived** Apr 2026 | — | Historical | Reference only |
+
+### Requirements beyond the standard footprint
+
+- Env: `DEEPSEEK_API_KEY`, `DEEPSEEK_WEB_TOKEN`/`DEEPSEEK_WEB_SESSION`,
+  `DEEPSEEK_WEB_TRANSPORT`, `ENABLE_DEEPSEEK_PROVIDER`,
+  `ENABLE_DEEPSEEK_WEB_PROVIDER`.
+- `deepseek-web-provider.ts` needs: PoW solver module (port;
+  isolated + swappable), challenge fetch + header injection, SSE
+  delta parser with thinking/content split (mirror qwen-web's),
+  session-create call, conversation cleanup if trivially available.
+- Curated models: `deepseek/deepseek-flash`,
+  `deepseek/deepseek-v4-pro` (+ web variants pinned to the web model
+  ids observed at capture).
+- Guides: `docs/DEEPSEEK-GUIDE.md`, `docs/DEEPSEEK-WEB-GUIDE.md` +
+  this roadmap's research folded into a
+  `docs/DEEPSEEK-WEB-RESEARCH.md` (internal tier, srcExclude).
+- Integration tests: live API case (chat + stream), live web case
+  (short prompt, thinking on and off).
+
+**Effort:** `deepseek` S; `deepseek-web` **L** (PoW + CF + churn risk).
+**Risks:** PoW scheme rotation; Cloudflare escalation; Expert Mode
+model gating unverified.
+
+**Verification checklist:** API — non-stream + stream + tool-call round
+trip, off-peak pricing header sanity (no client-side enforcement
+needed). Web — capture → single completion → stream completion →
+thinking split → 24h-later token still valid → re-harvest path after
+WAF punish. Update this doc's constants from live traffic.
+
+---
+
+## 2. Xiaomi MiMo (`mimo` + `mimo-web`) — Tier 1
+
+**Why:** fastest-growing vendor on OpenRouter (+32% WoW; MiMo-V2.6-Flash
+#8 weekly, V2.6-Pro trending; V2-Pro is rumored to be OpenRouter's
+"Hunter Alpha"). Open weights (V2.6, MIT license) + a real API platform
++ Token Plan subscription.
+
+### Surface A — official API (`mimo`)
+
+- Platform `platform.xiaomimimo.com` (Xiaomi account; "Get API key";
+  ~¥10 new-user credit reported).
+- Base `https://api.xiaomimimo.com/v1/chat/completions` —
+  OpenAI-compatible. A CN Token-Plan base
+  `https://token-plan-cn.xiaomimimo.com/v1` circulates in the
+  community (unverified — check at signup). "OpenAI & Anthropic
+  compatible gateway" is marketed but **no official Anthropic endpoint
+  URL is published** — treat as unverified; do not ship an Anthropic
+  surface until confirmed.
+- Pricing (per 1M, USD): MiMo-V2.6-Pro $0.435 in / $0.87 out (cache-hit
+  $0.0036); MiMo-V2.6-Flash $0.14/$0.28; V2.6-Pro-UltraSpeed
+  $4.35/$8.70 (~20× speed). V2.5 series marked "Offline Soon" — pin
+  V2.6 ids only.
+- **Token Plan subscription** exists at
+  `platform.xiaomimimo.com/token-plan` (incl. a free tier; tier prices
+  not published in English) + Team Plan. MiMo Claw promo ¥14.9/month
+  rides `mimo-v2.6-pro` with 3h/day free usage; a **MiMo Code CLI**
+  also exists — if it has a local credential cache like `~/.codex`,
+  the codex-bridge pattern may apply (investigate during
+  implementation).
+
+Implementation: `OpenAIProvider` at the API base — effort **S**; the
+Token-Plan subscription is a qwencloud-style prefix-routing question if
+its base URL differs.
+
+### Surface B — web chat (`mimo-web`)
+
+- URL: `aistudio.xiaomimimo.com` ("MiMo AI Studio"; product entry
+  `mimo.xiaomi.com/zh"). Login via Xiaomi Account. Free to use; paid
+  MiMo subscription plans launched ~Sept 2026 (prices not published in
+  English).
+- Protocol: SSE on `POST aistudio.xiaomimimo.com/open-apis/bot/chat`;
+  model discovery via `GET /open-apis/bot/config`.
+- Auth: Xiaomi SSO cookies — `serviceToken` (~**24h expiry**),
+  `userId`, `xiaomichatbot_ph` — harvested from a logged-in browser.
+  **No PoW/captcha reported.**
+- Ban risk: requesting **old model versions risks account bans**
+  (per MiMo2API README) — pin current ids, never fall back to stale
+  ones.
+- Session capture: headful Playwright login capture writing the cookie
+  set to `.mimo-web-token.env` (`MIMO_WEB_TOKEN`/`MIMO_WEB_SESSION`);
+  **24h token expiry means the guide must document daily re-auth, or
+  we add a re-login prompt in the playground** (honest-error pattern).
+- Transport: node-fetch (no TLS wall reported).
+
+### Reference implementations
+
+| Repo | Activity | License | Technique | Adoption |
+| --- | --- | --- | --- | --- |
+| `Fly143/MiMo2API` | 141★, Sep 2026, active | MIT | Python/FastAPI; pure HTTP + cookies (no headless); SSE; OpenAI **+ Anthropic** compatible output; multimodal, tool calls, multi-account round-robin, Claude-name→MiMo model mapping | **Port** (primary protocol reference) |
+| `wtz44/mimo-free-api` | 86★, Jun 2026 | — | LLM-Red-Team free-api convention (likely TS) | Secondary |
+| `Water008/MiMo2API` | 57★, Jun 2026 | — | Python variant | Secondary |
+| `zouyuxuan122/dsh-our-free-model` | 322★, updated daily | — | Free **no-login** MiMo V2.6 via the `dsh` agent harness | Investigate as a free upstream (separate from web connector) |
+| `titenq/mimo-tui` | — | — | Node TUI over the **official** API | Clean official-API usage example |
+
+### Requirements beyond the standard footprint
+
+- Env: `MIMO_API_KEY`, `MIMO_WEB_TOKEN`/`MIMO_WEB_SESSION`,
+  `ENABLE_MIMO_PROVIDER`, `ENABLE_MIMO_WEB_PROVIDER`.
+- New company group `xiaomi` in playground `COMPANIES` + brand icon
+  (Xiaomi logo, Simple Icons has it — CC0, consistent with
+  openai/anthropic/google/qwen icons).
+- Curated models: `mimo/mimo-v2.6-flash`, `mimo/mimo-v2.6-pro` (+
+  `-ultraspeed`); web ids pinned from `/open-apis/bot/config` at
+  capture.
+- Docs: `MIMO-GUIDE.md`, `MIMO-WEB-GUIDE.md` + internal
+  `MIMO-WEB-RESEARCH.md`.
+- Integration: live API case; live web case (short prompt; assert
+  model-id pinning; expect 24h expiry path → verify the honest
+  re-auth error).
+
+**Effort:** `mimo` S; `mimo-web` **M** (simple protocol; token-expiry
+UX is the main work). **Risks:** 24h `serviceToken` churn; old-model
+ban policy; Token-Plan base URL unverified.
+
+---
+
+## 3. OpenRouter (`openrouter`) — Tier 1
+
+**Why:** one Bearer key = 500+ models / 90+ providers, including every
+vendor we don't plan to build natively (Tencent Hy4, NVIDIA Nemotron,
+Meta muse-spark, Stealth). It is the coverage safety net for the long
+tail; also the reference ranking source this roadmap is built on.
+
+### Surface A — API (only surface)
+
+- Base `https://openrouter.ai/api/v1` — OpenAI-compatible (OpenAI SDK
+  base-URL swap). Regional gateways `us.openrouter.ai` /
+  `eu.openrouter.ai` (same paths; **Business/Enterprise plans only**,
+  fail closed, web search only via Exa on US domain — document, don't
+  default).
+- Auth: Bearer `sk-or-v1-…` from openrouter.ai/keys. Per-key credit
+  limits (one-time/daily/weekly/monthly caps) are first-class — expose
+  `GET /api/v1/key` (credits/usage) in the playground Test action or
+  status panel. Attribution headers `HTTP-Referer` + `X-Title`
+  (optional, send something stable).
+- Pricing/limits: no flat subscription — usage-based; **free plan: 25+
+  free models, 50 req/day**; Standard 5.5% platform fee; Business 8%
+  (in-region routing); Enterprise custom. `:free` model variants → 20
+  RPM, 50 req/day (1,000/day if lifetime purchases ≥ $10). Credit
+  top-ups carry a fee ($0.80 floor). Mid-stream upstream failures
+  arrive as SSE `finish_reason: "error"` — the provider's SSE parser
+  must handle that instead of hanging.
+- Routing preferences we should plumb (model-entry metadata → request
+  body `provider` object): `order`/`only`/`ignore` provider slugs
+  (e.g. target `deepinfra/turbo`), `sort: price|throughput|latency`,
+  `max_price`, `data_collection: deny`, `zdr: true`; `:nitro` /
+  `:floor` model suffixes. Start minimal: `data_collection: 'deny'`
+  default + optional ignore-list env; expand per-request routing via
+  the playground params panel later.
+- Free-tier guidance for the guide: `:free` variants are the natural
+  "test this connector" path; DeepInfra is the largest provider;
+  `:floor` routing frequently undercuts direct vendor pricing.
+
+Implementation: `OpenAIProvider` + a thin override adding attribution
+headers, the `provider` routing object, and the SSE
+`finish_reason: 'error'` pass-through; live `/models` in
+`dynamicModelProviders` (large list — dedupe/group by vendor prefix in
+the playground humanizer). Effort **S–M** (mostly catalog UX).
+
+### Reference implementations
+
+CLIProxyAPI/new-api/gpt-load (see Ecosystem status) all treat OpenRouter
+as a base-URL+key channel — nothing to reverse-engineer; official docs
+are the spec. Watch item: **Stripe announced an OpenRouter acquisition
+(~$8B) on 2026-09-19**; terms/roadmap unknown — re-check pricing and
+free tier at implementation time.
+
+### Requirements beyond the standard footprint
+
+- Env: `OPENROUTER_API_KEY`, `ENABLE_OPENROUTER_PROVIDER`; optional
+  `OPENROUTER_BASE_URL` (regional override), ignored-providers env.
+- Playground: company group `openrouter`; humanizer must group
+  `vendor/model` ids by vendor for the family picker; a "routing
+  preferences" params surface is a later playground iteration.
+- Curated static models: the current top-20 OpenRouter models (from
+  this roadmap's rankings table) so the sidebar works before the live
+  catalog sync lands; `dynamicModelProviders` handles the rest.
+- Guide: `OPENROUTER-GUIDE.md` (published) — key acquisition, credit
+  limits, free-tier notes, routing prefs, regional gateways, privacy
+  flags.
+- Integration: live case hitting one `:free` model + one paid model
+  (skip when no key).
+
+**Effort:** **S–M**. **Risks:** catalog size in the UI; Stripe
+acquisition fallout; `finish_reason: "error"` mid-stream semantics.
+
+---
+
+## 4. xAI Grok (`grok` + `grok-web`) — Tier 2
+
+**Why:** frontier vendor; grok-4.7 (released ~2026-09-24; Grok 5 still
+in training) at $2/$6 per 1M — competitive with deepseek-v4-pro.
+Subscription stack is exactly our use case: web flagship is gated
+behind SuperGrok ($30/mo) and SuperGrok Heavy ($300/mo).
+
+### Surface A — official API (`grok`)
+
+- Base `https://api.x.ai/v1` — OpenAI-compatible, **Responses-first**
+  (also `/chat/completions`). Auth: Bearer key from console.x.ai. Env
+  `XAI_API_KEY` / `GROK_API_KEY` (pick `XAI_API_KEY`; document).
+- Model: `grok-4.7` (curate; keep the id map swappable for Grok 5).
+  No subscription on the API side; PAYG.
+
+Effort **S** (OpenAIProvider; check Responses-API parity against our
+`responses` capability shape — codex already models a Responses surface).
+
+### Surface B — web chat (`grok-web`)
+
+- URL `grok.com`. Free tier = fast/capped model only; flagship gated
+  to SuperGrok $30 / Heavy $300. X/Pixelgate SSO accounts also work.
+- Protocol: SSE; auth = `sso` cookie (+ `sso-rw`); **Cloudflare** in
+  front — `cf_clearance` is IP-bound (FlareSolverr pattern in
+  references; our resident-Chrome transport sidesteps it).
+- Default plan: **resident Chrome transport** (chatgpt-web pattern —
+  Cloudflare TLS/JS wall expected), node escape hatch kept behind
+  `GROK_WEB_TRANSPORT=node` for experimentation.
+
+### Reference implementations
+
+| Repo | Activity | License | Technique | Adoption |
+| --- | --- | --- | --- | --- |
+| `chenyme/grok2api` | **7.7k★, pushed 2026-09-21, active** | MIT | Go; pools Grok Build OAuth / Web SSO / Console SSO tokens; OpenAI **+ Anthropic** compatible output; registration tooling cluster around it | **Primary reference — port the SSO flow; consider the token-pool design** |
+
+### Requirements beyond the standard footprint
+
+- Env: `XAI_API_KEY`, `GROK_WEB_SESSION`, `GROK_WEB_TRANSPORT`,
+  enable flags. New company `xai` + brand icon (X/xAI logo).
+- Resident agent `grok-web-agent.ts` (clone of chatgpt-web-agent
+  with grok.com parked page), login capture → `.grok-web-token.env`.
+- Model honesty: web free tier ≠ flagship — the models list must
+  reflect what the *account tier* can actually reach, and errors must
+  surface tier-gating honestly (402-style messaging).
+- Guides: `XAI-GROK-GUIDE.md` + `GROK-WEB-GUIDE.md` + internal
+  research doc. Integration: live API case; web case via resident
+  browser.
+
+**Effort:** `grok` S; `grok-web` **M–L** (Cloudflare + resident
+browser, but the grok2api reference is excellent and active).
+
+---
+
+## 5. Moonshot Kimi (`kimi` + `kimi-web`) — Tier 2
+
+**Why:** Kimi K3 (2.8T params) is the best open-source model on Arena
+(#16 overall, top open-weight); strong coding-agent following. Both API
+and web surfaces are well documented by reverse engineers.
+
+### Surface A — official API (`kimi`)
+
+- Platform `platform.kimi.ai` (platform.moonshot.ai 301s there); keys
+  from the console. **kimi-k3 requires a minimum $1 top-up.**
+- Bases: `https://api.moonshot.ai/v1` (international, OpenAI-
+  compatible) and `https://api.moonshot.cn/v1` (China).
+  **Anthropic-compatible:** `https://api.moonshot.ai/anthropic` and
+  `https://api.moonshot.cn/anthropic` (widely documented for Claude
+  Code via `ANTHROPIC_BASE_URL`; community-verified, re-verify on
+  official docs at implementation).
+- Models/pricing (per 1M): `kimi-k3` — $3.00 in / $15.00 out
+  (cache-hit $0.30; cache-write $3.00 5-min / $6.00 1-h; 1M ctx, no
+  long-context surcharge); `kimi-k2.7-code` $0.95/$4.00 (hit $0.19,
+  262k ctx); `kimi-k2.7-code-highspeed` $1.90/$8.00. `moonshot-v1`
+  deprecated. Web-search tool $0.002–$0.003/call.
+- PAYG only (subscriptions live on the consumer/Kimi Code side).
+
+Effort **S** (OpenAIProvider; optionally the Anthropic-compat routing).
+
+### Surface B — web chat (`kimi-web`)
+
+- URL `kimi.com` (former kimi.moonshot.cn). Free tier ("Adagio") +
+  memberships: Moderato $19 / Allegretto $39 / Allegro $99 / Vivace
+  $199 per month (international; CN ¥49–¥699; coding-plan tiers per
+  unofficial guides). K3 live on web + Windows app.
+- Protocol: pure HTTP against `https://www.kimi.com`; auth = **refresh
+  token or JWT access token harvested from localStorage** (refresh
+  tokens auto-exchanged for access tokens — implement the exchange
+  with refresh-on-401); model list fetched dynamically from the web
+  frontend (observed ids: `kimi-k2.6`, `kimi-k2.6-thinking`,
+  `kimi-k2.6-agent`, `-agent-swarm`, `-search`, `-thinking-search`;
+  K3's web ids unverified — pin at capture).
+- Anti-abuse: **no PoW/captcha documented** — 429 rate limits with
+  `Retry-After` cooldowns, 401/403 account-health, per-account
+  device-ID + concurrency + min-interval throttling. Around K3 there
+  are account-sharing crackdowns (HN) — single-user local use only;
+  the guide must say so explicitly.
+- Session capture: headful login capture → localStorage scrape →
+  `.kimi-web-token.env` (`KIMI_WEB_TOKEN`); node transport.
+
+### Reference implementations
+
+| Repo | Activity | License | Technique | Adoption |
+| --- | --- | --- | --- | --- |
+| `chopper1026/kimi2api` | 240★, May 2026 | MIT | Python/FastAPI + React admin; refresh-token auth, account pool w/ per-account device ids/concurrency/intervals, unhealthy-account marking, OpenAI output | **Port** (primary) |
+| `ForgetMeAI/FreeKimiAPI` | 30★, Jun 2026 | — | OpenAI **+ Anthropic** compatible local proxy | Secondary (Anthropic-compat reference) |
+| `izaart95-jpg/KimiFreeAPI` | 27★, Sep 2026, Go | — | Go (same lineage as our glm-free-api sidecar) | Sidecar fallback option |
+| `xiaoY233/Kimi-Free-API` | 60★, Feb 2026 | — | TS fork of the purged original (streaming, search, image parsing) | Historical reference |
+| `LLM-Red-Team/kimi-cc` | 1.7k★, Jul 2025 | — | Claude Code via official API (stale models) | Claude-Code wiring reference |
+
+### Requirements beyond the standard footprint
+
+- Env: `KIMI_API_KEY` / `MOONSHOT_API_KEY`, `KIMI_WEB_TOKEN`,
+  enable flags. Company group `moonshot` + icon; humanize `kimi-k*`.
+- `kimi-web-provider.ts`: token refresh exchange (refresh→access,
+  401-retry), 429/Retry-After honoring with honest "rate-limited,
+  retry at T" errors, SSE delta parser (thinking/content split if
+  k2.6-thinking-style variants exist on web).
+- Guides + integration tests mirroring the deepseek-web checklist.
+
+**Effort:** `kimi` S; `kimi-web` **M** (token exchange + throttle UX;
+no anti-bot walls). **Risks:** account-sharing crackdowns (keep strict
+single-user framing); model-id churn.
+
+---
+
+## 6. Tencent Hunyuan (`hunyuan`) — Tier 2, API only
+
+**Why:** #4 weekly (Hy4-preview 9.64T) and **#2 monthly (56.4T)** on
+OpenRouter; Tencent is a top-5 vendor we have zero coverage of.
+
+### Surface A — official API
+
+- Base `https://api.hunyuan.cloud.tencent.com/v1` — **OpenAI-
+  compatible** (Bearer auth; OpenAI SDK `base_url` swap). This is the
+  new-style endpoint; the legacy TC3-signed `hunyuan.tencentcloudapi.com`
+  OpenAPI **decommissions 2026-12-21** — do not build on it, and note
+  the deadline in the guide for users on old keys.
+- Curated models: `hy4-preview` (+ whatever the live `/models`
+  returns — add to `dynamicModelProviders` if the endpoint supports
+  it). Newer models are reportedly migrating to a login-walled
+  "TokenHub" (unverified) — verify at implementation; OpenRouter's
+  official Tencent endpoint is the fallback comparison.
+- Pricing: standard PAYG (verify on the console at implementation —
+  not re-confirmed this session).
+
+Effort **S** — plain `OpenAIProvider`.
+
+### Surface B — web chat (deferred / optional)
+
+Yuanbao (`yuanbao.tencent.com`) reverse engineering exists —
+`chenwr727/yuanbao-free-api` (273★, MIT, **Playwright + x-uskey
+interception**) and `zhangjianqiang123/hy3-proxy` (pure HTTP via
+copilot.tencent.com WorkBuddy's OpenAI-shaped `/v2/chat/completions`,
+free hy3 trial — interesting: that inner endpoint is itself
+OpenAI-shaped). Defer: official API + OpenRouter cover the demand;
+revisit only if users ask for free-tier riding. Record the references
+here so a future session starts warm.
+
+### Requirements beyond the standard footprint
+
+- Env: `HUNYUAN_API_KEY`, `ENABLE_HUNYUAN_PROVIDER`. Company group
+  `tencent` + icon; humanize `hy*`.
+- Guide notes: legacy-API decommission deadline (2026-12-21), CN-
+  account signup caveats.
+- Integration: live chat + stream case.
+
+**Effort:** **S**. **Risks:** TokenHub migration gating new models;
+CN-console signup friction.
+
+---
+
+## 7. MiniMax (`minimax` + `minimax-web`) — Tier 3
+
+**Why:** M3 open-weight flagship with an official **Anthropic
+endpoint and a Token Plan subscription** ($22/$55/$132 per month) —
+the exact zai-subscription shape; topped OpenRouter mid-2026.
+
+### Surface A — official API + Token Plan (`minimax`)
+
+- Platform `platform.minimax.io` (intl; CN uses the `minimaxi.com`
+  family). Key types: PAYG **API Key** or **Subscription Key**
+  (Billing → Token Plan; activates with a seat).
+- Bases: `https://api.minimax.io/v1` (OpenAI-compatible
+  `/chat/completions` + **Responses endpoint**) and
+  `https://api.minimax.io/anthropic` (official, full surface incl.
+  prompt caching + model list).
+- Models/pricing (per 1M, PAYG): **M3** — ≤512k tier $0.30 in / $1.20
+  out / $0.06 cache-read (listed as "permanent 50% off" from
+  $0.60/$2.40); >512k tier doubles; `service_tier: priority` 1.5×.
+  M2.7 $0.30/$1.20; M2.7-highspeed $0.60/$2.40; M2.5 legacy.
+  **M3.1-Flash-Preview is Token-Plan/MiniMax-Code-only for now.**
+- Token Plan: Plus $22 / Max $55 / Ultra $132 per month — flat fee,
+  usage metered at PAYG-equivalent rates, 5-hour rolling + weekly
+  windows (the GLM Coding Plan model); vendor guides exist for Claude
+  Code, Cursor, TRAE, OpenClaw, Hermes Agent.
+
+Implementation: PAYG via `OpenAIProvider` (**S**). The Token Plan maps
+to the **zai-subscription pattern** (Anthropic-compatible base +
+subscription billing) — second sub-connector or a key-type-aware
+routing in one provider; decide at implementation (**M**).
+
+### Surface B — web (`minimax-web`) — clean-room required
+
+- Consumer surface: **MiniMax Agent** `agent.minimax.io` (intl) /
+  `agent.minimaxi.com` (CN) + MaxClaw persistent agents. Free tier
+  with limits; paid consumer plans exist.
+- Protocol (per references): auth = JWT `_token` from localStorage;
+  requests additionally require **two MD5-based signatures
+  (`x-signature`, `yy`) extracted from the web JS bundle**, a
+  synthetic fingerprint (uuid, numeric `device_id`, screen size), and
+  a `realUserID` that differs from the JWT user id. SSE chat streams
+  to `agent-stream.minimax.io`. International endpoint reportedly
+  requires an **overseas proxy exit IP**. No PoW/captcha. Models
+  behind it: `minimax-m3`, `minimax-m3-thinking`,
+  `m3.1-flash-preview`, `m2.7` variants.
+- This is the most fingerprint-heavy web target in the queue —
+  signature extraction from a rotating JS bundle means real churn
+  risk. Only build if the API + Token Plan surfaces leave demand
+  (e.g. M3.1-Flash-Preview exclusivity is a reason).
+
+### Reference implementations
+
+| Repo | Activity | License | Technique | Adoption |
+| --- | --- | --- | --- | --- |
+| `juangchuank-ops/minimax2api` | 10★, updated daily, Go stdlib + React | **AGPL-3.0** (no commercial resale) | Deepest MiniMax Agent RE: signature algorithm from JS bundle, fingerprint forging, dual-region token pool, scheduling strategies, automated sign-in + credit tracking | **Clean-room protocol reference ONLY — never copy code (AGPL)** |
+| `xiaoY233/MiniMax-Free-API` | 42★, Feb 2026 | — | TS, LLM-Red-Team lineage (Hailuo/M2 era) | Historical |
+| `bigdata2211it-web/opencode-free-proxy` | 111★, May 2026 | — | Free DeepSeek/MiniMax/Qwen via the **Zen (OpenCode) free tier**, OpenAI+Anthropic compatible | Separate idea: a future "zen" free upstream connector |
+
+### Requirements beyond the standard footprint
+
+- Env: `MINIMAX_API_KEY` (+ `MINIMAX_GROUP_ID` if the API needs it —
+  verify), `MINIMAX_TOKEN_PLAN_KEY` if split, enable flags. Company
+  `minimax` + icon; humanize `minimax-m*`.
+- If `minimax-web` ever ships: JS-bundle signature extractor module
+  (swappable, churn-ready), region-aware routing (CN/intl), overseas
+  exit-IP documentation.
+- Guides: `MINIMAX-GUIDE.md` (+ Token Plan section), internal research
+  doc if web is attempted.
+
+**Effort:** `minimax` PAYG **S**, Token Plan **M**, `minimax-web`
+**L** (clean-room signatures). **Risks:** AGPL hygiene; JS-bundle
+rotation; region/IP gating.
+
+---
+
+## 8. Mistral (`mistral`) — Tier 3, API only
+
+**Why:** 2.4% OpenRouter share; open-weight Large 3 at aggressive
+pricing; the web RE scene is dead (lechat2api 404, zero successors) —
+API-only is the honest scope.
+
+### Surface A — official API
+
+- Base `https://api.mistral.ai/v1` — OpenAI-compatible. Auth: Bearer
+  from console.mistral.ai. Env `MISTRAL_API_KEY`.
+- Models/pricing (per 1M): **Large 3** (open weight) $0.5 in / $1.5
+  out; **Medium 3.5** $1.5/$7.5. Magistral/Devstral/Pixtral
+  **deprecated** — don't curate.
+- **Vibe subscription** (Le Chat renamed "Vibe" 2026-05-28):
+  Pro $14.99/mo **includes $30 API credits**; free plan includes
+  $10/mo credits. This is a *credits-bundle* subscription — the API
+  connector with a documented "your Vibe credits apply" note is
+  enough; no separate subscription connector needed (no distinct
+  protocol surface).
+- SDK: official `mistralai` SDK exists, but OpenAI-compat makes it
+  unnecessary — `OpenAIProvider` (effort **S**).
+
+### Requirements beyond the standard footprint
+
+- Company `mistral` + icon; humanize. Guide: `MISTRAL-GUIDE.md` (key
+  acquisition, Vibe credits note, deprecated-model warning).
+- Integration: live chat + stream case.
+
+**Effort:** **S**. **Risks:** none notable.
+
+---
+
+## 9. Generic `openai-compatible` custom endpoint — Tier 4
+
+**Why:** Groq / Cerebras / Together / Fireworks / DeepInfra / Novita /
+SiliconFlow (and any self-hosted vLLM/ollama-compat endpoint) are all
+Bearer + `/chat/completions`. One connector with presets beats seven
+bespoke ones. Precedent: LiteLLM's `openai/<model>` + custom
+`base_url`; new-api/gpt-load "custom OpenAI-compatible channel".
+
+Design:
+
+- Provider id `openai-compatible`. Core is `OpenAIProvider` with a
+  **user-configured** base URL + key: env pair
+  `OPENAI_COMPATIBLE_BASE_URL` + `OPENAI_COMPATIBLE_API_KEY`, or a
+  multi-endpoint config file (`.miaw/openai-compatible.json`) mapping
+  preset/host names → base/key-env. Playground Connect drawer treats
+  each configured host as a card (the grouped-drawer UX already
+  supports this shape).
+- **Host presets** (default base URLs + display metadata, user
+  supplies the key):
+  - Groq `https://api.groq.com/openai/v1` (free tier, per-model
+    TPM/RPD caps — raw speed)
+  - Cerebras `https://api.cerebras.ai/v1` ($5 trial; ~3k tok/s claims)
+  - Together `https://api.together.ai/v1` ($1 signup credit)
+  - Fireworks `https://api.fireworks.ai/inference/v1`
+  - DeepInfra `https://api.deepinfra.com/v1/openai` (**note the
+    `/v1/openai` suffix**) — cheapest open-weight host; most models
+    on OpenRouter
+  - Novita `https://api.novita.ai/openai/v1` (path has moved over
+    time — verify at build; handle both this and `/v3/openai`)
+  - SiliconFlow `https://api.siliconflow.com/v1` (+ `.cn` twin) —
+    cheapest Qwen/GLM/DeepSeek serving
+  - Chutes `https://llm.chutes.ai/v1` (free tier reportedly
+    discontinued 2026 — single-source claim, re-verify)
+- Per-preset quirks to parameterize: whether `/models` works, path
+  variants, error schemas, streaming quirks. `dynamicModelProviders`
+  entry for live catalogs.
+- Guide: `OPENAI-COMPATIBLE-GUIDE.md` — the preset table + "bring any
+  OpenAI-compatible endpoint" instructions.
+
+**Effort:** **M** (the multi-endpoint config UX is the work; each host
+is trivial). **Risks:** path drift (Novita), catalog size.
+
+---
+
+## 10. NVIDIA (`nim`) — Tier 4
+
+- Base `https://integrate.api.nvidia.com/v1` — OpenAI-compatible
+  (NIM). Keys (`nvapi-…`) from build.nvidia.com. **Free tier exists**
+  (~1,000 credits historically; NVIDIA is reportedly migrating the
+  catalog to PAYG — **re-verify at signup**).
+- Model: Nemotron 3 Ultra 550B-A55B (1M ctx, reasoning toggle, open
+  weights OpenMDW v1.1) — #7 on OpenRouter weekly (free variant).
+- No web RE scene (the free API obviates it). Effort **S**
+  (`OpenAIProvider`). Company `nvidia` + icon; guide
+  `NVIDIA-NIM-GUIDE.md`. Integration: live case on a free model.
+
+## 11. Perplexity (`perplexity`) — Tier 4
+
+- **Sonar Chat Completions hit end-of-support 2026-09-27** — replaced
+  by the **Agent API** (+ Router/Search/Embeddings APIs) at
+  `api.perplexity.ai`; keys from console.perplexity.ai; usage-tier
+  rate limits (1–33 QPS Agent API). The Agent API is *not* plain chat
+  completions — scope it properly before building (it's agentic,
+  tool-loop shaped).
+- Web RE scene dead; Comet browser is now free (not an API surface).
+- Verdict: **hold** until the Agent API protocol is studied; only
+  worth a connector if users want Perplexity search-grounded answers
+  through the gateway. Effort **M–L** if built.
+
+## 12. Chinese clouds — triage (mostly skip)
+
+- **ByteDance Doubao (Volcengine Ark):** OpenAI-compatible
+  `https://ark.cn-beijing.volces.com/api/v3` + Anthropic-compatible
+  Coding-Plan base at `/api/coding` (zai-subscription pattern!).
+  Doubao Seed-1.6 Thinking tops Chinese leaderboards; ByteDance claims
+  50T daily tokens. But: no documented non-Beijing inference base;
+  signup needs Chinese identity. **Build only with a CN Volcengine
+  account in hand.**
+- **StepFun:** genuinely international (`api.stepfun.ai/v1`),
+  open-sourced step-3.5/3.7-flash free on OpenRouter; the interesting
+  part is the **Step Plan subscription with a Claude-Code-compatible
+  base URL** (`api.stepfun.com/step_plan`) — a future subscription-
+  connector candidate, marginal otherwise.
+- **Baidu ERNIE (qianfan.baidubce.com/v2):** mediocre rankings;
+  mainland-phone console friction; open weights already servable
+  elsewhere. **Skip.**
+- **iFlytek Spark (spark-api-open.xf-yun.com/v1):** niche/vertical.
+  **Skip.**
+- **01.AI:** pretraining halted 2025; pivoted to DeepSeek
+  applications. **No connector, ever.**
+
+## Watchlist (no action)
+
+- **Stealth / Space Bunny Alpha** — #3 weekly tokens (13.9T), vendor
+  identity unknown. If it turns out to be a real lab with an API,
+  re-rank.
+- **Meta muse-spark 1.x** — 4 of Arena top-15. No first-party API
+  (weights via generic hosts / OpenRouter) → covered by connectors 3
+  and 9.
+- **"Hunter Alpha"** on OpenRouter — rumored to be Xiaomi MiMo
+  V2-Pro. Verify when Xiaomi ships the id publicly.
+
+---
+
+## Sources
+
+Rankings: openrouter.ai/rankings · openrouter.ai/api/v1/models ·
+openrouter.ai/providers · arena.ai/leaderboard (+/text) ·
+artificialanalysis.ai · pceuropa.net · demandsignals.co ·
+getmaxim.ai (enterprise poll).
+
+DeepSeek: api-docs.deepseek.com/quick_start/pricing ·
+api-docs.deepseek.com/guides/anthropic_api · github.com/TQZHR/
+deepseek2api · github.com/xtekky/deepseek4free · github.com/
+boykopovar/aiodeepseek (PoW docs) · github.com/kardeiro/deepseek-proxy ·
+github.com/iidamie/deepseek2api (archived) · news.southcn.com
+(free-web statement).
+
+MiMo: mimo.xiaomi.com/zh · mimo.mi.com · platform.xiaomimimo.com ·
+github.com/Fly143/MiMo2API · github.com/wtz44/mimo-free-api ·
+github.com/Water008/MiMo2API · github.com/zouyuxuan122/
+dsh-our-free-model · github.com/titenq/mimo-tui ·
+github.com/Fly143/xiaomi-mimo-desktop-api.
+
+OpenRouter: openrouter.ai/docs/api-reference/authentication ·
+/docs/api-reference/limits · /guides/features/provider-routing ·
+/guides/features/in-region-routing · openrouter.ai/pricing ·
+openrouter.ai/blog/announcements/1-million-free-byok-requests-per-month ·
+saasrise.com (Stripe acquisition 2026-09-19) · signaltitans.com (US
+region GA) · ofox.ai (markup analysis).
+
+Grok: api.x.ai docs · github.com/chenyme/grok2api.
+
+Kimi: platform.kimi.ai/docs/guide/kimi-k3-quickstart ·
+platform.kimi.ai/docs/pricing/chat · kimi.com/en/help/membership/
+membership-pricing · github.com/chopper1026/kimi2api ·
+github.com/ForgetMeAI/FreeKimiAPI · github.com/izaart95-jpg/KimiFreeAPI ·
+github.com/xiaoY233/Kimi-Free-API · github.com/LLM-Red-Team/kimi-cc ·
+CavinHuang/claude-code-switch (Anthropic base-URL config).
+
+Hunyuan: api.hunyuan.cloud.tencent.com/v1 docs · legacy TC3
+decommission notice · github.com/chenwr727/yuanbao-free-api ·
+github.com/zhangjianqiang123/hy3-proxy.
+
+MiniMax: platform.minimax.io/docs/guides/pricing-paygo.md ·
+/docs/guides/quickstart-preparation.md · /docs/token-plan/intro.md ·
+/docs/llms.txt · agent.minimax.io · github.com/juangchuank-ops/
+minimax2api (AGPL — reference only) · github.com/xiaoY233/
+MiniMax-Free-API · github.com/bigdata2211it-web/opencode-free-proxy.
+
+Mistral: api.mistral.ai/v1 docs · Vibe rebrand coverage (May 2026).
+
+Hosts: console.groq.com/docs/overview (+rate-limits) ·
+inference-docs.cerebras.ai · docs.together.ai ·
+docs.fireworks.ai/tools-sdks/openai-compatibility ·
+docs.deepinfra.com · docs.novita.ai/guides/quickstart ·
+docs.siliconflow.com · docs.litellm.ai (openai_compatible pattern).
+
+Ecosystem: github.com/orgs/LLM-Red-Team/repositories (purged) ·
+github.com/router-for-me/CLIProxyAPI · github.com/QuantumNous/new-api ·
+github.com/songquanpeng/one-api · github.com/tbphp/gpt-load ·
+github.com/yym68686/uni-api.
+
+Chinese clouds: qianfan.cloud.baidu.com · volcengine.com/docs/ark ·
+platform.stepfun.com (+ Step Plan docs) · github.com/stepfun-ai/
+Step-3.5-Flash · chinaidb.com / 51cto.com (01.AI halt).
+
+Uncertainty flags carried into implementation: MiMo Anthropic endpoint
+(claimed, unpublished); MiMo CN token-plan base (community-reported);
+DeepSeek Expert Mode V4-Pro gating (secondary source); Kimi
+Anthropic endpoints (community-verified); Kimi K3 web model ids;
+Hunyuan TokenHub migration; Novita base path; Chutes free-tier
+discontinuation; NVIDIA NIM free tier; Perplexity Agent API protocol.
