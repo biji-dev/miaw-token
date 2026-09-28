@@ -10,6 +10,7 @@ const fixtureAnthropicEnvToken = 'anthropic-env-key-fixture';
 const fixtureZaiSubscriptionKey = 'zai-key';
 const fixtureZaiWebKey = 'sidecar-key';
 const fixtureDeepseekKey = 'deepseek-key';
+const fixtureMimoKey = 'mimo-env-key-fixture';
 
 describe('EnvCredentialStore OpenAI API credentials', () => {
   afterEach(() => {
@@ -439,6 +440,26 @@ describe('EnvCredentialStore DeepSeek API credentials', () => {
     const store = new EnvCredentialStore({});
 
     expect(store.getCredential('deepseek')).toBeUndefined();
+  });
+});
+
+describe('EnvCredentialStore MiMo API credentials', () => {
+  it('uses MIMO_API_KEY for mimo calls', () => {
+    const store = new EnvCredentialStore({
+      MIMO_API_KEY: fixtureMimoKey
+    });
+
+    expect(store.getCredential('mimo')).toEqual({
+      provider: 'mimo',
+      type: 'api-key',
+      value: fixtureMimoKey
+    });
+  });
+
+  it('returns undefined when MIMO_API_KEY is absent', () => {
+    const store = new EnvCredentialStore({});
+
+    expect(store.getCredential('mimo')).toBeUndefined();
   });
 });
 

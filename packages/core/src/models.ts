@@ -35,6 +35,7 @@ export function createDefaultModelRegistry(
     enableQwencloudProvider?: boolean;
     enableQwencloudWebProvider?: boolean;
     enableDeepseekProvider?: boolean;
+    enableMimoProvider?: boolean;
   } = {}
 ): ModelRegistry {
   const models: ModelDefinition[] = [
@@ -334,6 +335,31 @@ export function createDefaultModelRegistry(
         provider: 'deepseek',
         providerModel: 'deepseek-v4-pro',
         displayName: 'DeepSeek V4 Pro via DeepSeek API'
+      }
+    );
+  }
+
+  if (options.enableMimoProvider) {
+    // Curated exactly to MiMo's current V2.6 ids — the V2.5 series is marked
+    // "Offline Soon" upstream and stale ids must not be curated or aliased.
+    models.push(
+      {
+        id: 'mimo/mimo-v2.6-flash',
+        provider: 'mimo',
+        providerModel: 'mimo-v2.6-flash',
+        displayName: 'MiMo V2.6 Flash via Xiaomi MiMo API'
+      },
+      {
+        id: 'mimo/mimo-v2.6-pro',
+        provider: 'mimo',
+        providerModel: 'mimo-v2.6-pro',
+        displayName: 'MiMo V2.6 Pro via Xiaomi MiMo API'
+      },
+      {
+        id: 'mimo/mimo-v2.6-pro-ultraspeed',
+        provider: 'mimo',
+        providerModel: 'mimo-v2.6-pro-ultraspeed',
+        displayName: 'MiMo V2.6 Pro UltraSpeed via Xiaomi MiMo API'
       }
     );
   }
