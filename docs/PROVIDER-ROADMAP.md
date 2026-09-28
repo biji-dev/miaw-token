@@ -852,6 +852,312 @@ is trivial). **Risks:** path drift (Novita), catalog size.
 
 ---
 
+# Part C — Execution playbook (model strategy + session prompts)
+
+How to run the queue: **one provider (or provider-pair) per fresh
+session**, driven by a paste-ready prompt from this part. Fresh
+sessions must re-read this doc — the prompts assume no conversational
+memory. Keep the roadmap as the single shared spec; executing sessions
+update it when live constants differ.
+
+## Model strategy
+
+Rule of thumb: **Surface A (official-API connectors) on Flash, Surface
+B (web reverse-engineering) on the flagship tier.** The split follows
+the nature of the work: Surface A is pattern-following against 11
+in-repo precedents (flash's sweet spot — GLM-5.3-Flash is the
+most-consumed model on OpenRouter, overwhelmingly inside coding
+agents); Surface B is novel protocol RE (PoW math, TLS walls,
+signature clean-rooms) where flagship reasoning earns its cost.
+
+Session models available on this machine (2026-09-28):
+
+| Model | Pool | Use for |
+| --- | --- | --- |
+| `account:zai-individual-coding-plan/GLM-5.3` | Z.AI Coding Plan | Surface-B sessions; review gates |
+| `account:zai-individual-coding-plan/GLM-5.3-Flash` | Z.AI Coding Plan | Surface-A sessions |
+| `new-provider/deepseek-v4.1-flash` | QwenCloud | Alternate Surface-A executor — burns QwenCloud quota, spares the Z.AI plan (its weekly 429 resets) |
+| `new-provider/qwen3.8-max` | QwenCloud | Alternate Surface-B executor / second-opinion review |
+| `account:zai-offpeak-idle-plan/GLM-5.3` (+ Flash) | off-peak idle plan | Unattended heavy work via an idle-time task — full 5.3 quality at idle cost |
+
+Mechanics (ZCode):
+
+- The session model is the user's per-session pick; there is **no
+  mid-session model switch**. "Planning on 5.3, execution on Flash"
+  concretely means either separate sessions or a workflow.
+- Agent-tool subagents **inherit the session model** — there is no
+  per-call model choice on the Agent tool.
+- **Dynamic workflows are the one true mixed-model mechanism:** a
+  GLM-5.3 session writes the workflow; `subagent_model` dispatches
+  implementation subagents on Flash; the deterministic script fans out
+  per-package wiring; the 5.3 session reviews and integrates. Worth it
+  for the big web connectors — overkill for S-effort API connectors.
+- Idle-time tasks can run the off-peak-plan models unattended — good
+  for long mechanical wiring at low cost, with the spec already
+  complete in this doc.
+
+Per-connector assignment:
+
+| Connector | Executor | Notes |
+| --- | --- | --- |
+| `deepseek` (API) | Flash | alternate: deepseek-v4.1-flash |
+| `deepseek-web` | GLM-5.3 | PoW solver port; optional workflow with Flash wiring |
+| `mimo` (API) | Flash | |
+| `mimo-web` | GLM-5.3 | simplest web protocol; the work is the 24h-token UX |
+| `openrouter` | Flash | routing-prefs design needs a 5.3 review pass |
+| `grok` (API) | Flash | |
+| `grok-web` | GLM-5.3 | resident browser + Cloudflare |
+| `kimi` (API) | Flash | |
+| `kimi-web` | GLM-5.3 | token refresh + throttle UX |
+| `hunyuan` | Flash | |
+| `minimax` PAYG | Flash | |
+| `minimax` Token Plan | GLM-5.3 | zai-subscription routing pattern |
+| `minimax-web` | GLM-5.3 | AGPL clean-room — strictly flagship |
+| `mistral` | Flash | |
+| `openai-compatible` | GLM-5.3 | multi-endpoint config UX is design work |
+
+**Review gate (after every Flash session):** a GLM-5.3 or qwen3.8-max
+session — or a manual pass — reads the full diff, runs the offline
+suites, and does the playground E2E. Flash is reliable at wiring but
+can skip checklist items; the gate catches that cheaply. A connector
+is done only when all three verification layers pass.
+
+## Session prompt template
+
+Paste into a fresh session, filling `<…>` from the per-provider
+blocks below:
+
+```text
+Read docs/PROVIDER-ROADMAP.md (internal roadmap, not published). Implement ONLY the
+<CONNECTOR_IDS> connector(s) — Part B, Section <N>, "<TITLE>". Do not start any
+other provider from the queue.
+
+Spec: that section plus the "Standard connector footprint" checklist — every box,
+in order. Pattern reference: <PATTERN_REFERENCE>.
+Key facts (verify live; UPDATE the roadmap section when any constant differs —
+uncertainty flags are at the doc bottom):
+<FACTS_BLOCK>
+Env vars: <ENV_VARS>. Curated models: <MODELS>. Guides: <GUIDES>.
+
+If this is a web connector: write the login-capture script first, run
+`npm run auth:<id>` headful to capture your session, then build the provider
+against the captured token; keep the anti-bot/error paths honest (no silent
+fallbacks).
+
+Verification (mandatory, in this order — not done until all three pass):
+1. Offline suites green: npm test in packages/core, packages/ai, packages/server.
+2. Live case: MIAW_INTEGRATION=1 with the provider's creds in .env, for the new
+   library-integration case (skip gracefully when creds are absent).
+3. Playground E2E: gateway + playground up, Connect drawer → chat round-trip,
+   both stream and non-stream.
+
+Commit on main, message style: type(scope): lowercase description.
+```
+
+## Per-provider prompt blocks
+
+### 1. `deepseek` (API) — run session on GLM-5.3-Flash
+
+- `<CONNECTOR_IDS>`: `deepseek` (NOT deepseek-web)
+- `<PATTERN_REFERENCE>`: the zai-web `OpenAIProvider` base-URL entry in
+  `packages/core/src/providers.ts` (~L322) for the transport;
+  `qwencloud-provider.ts` for API-key + catalog wiring; commit
+  `753ed8f` for the full footprint
+- `<FACTS_BLOCK>`: base `https://api.deepseek.com` (OpenAI-compatible
+  `/chat/completions` + `/models` + Responses; `/anthropic` optional
+  follow-up); models `deepseek-flash`, `deepseek-v4-pro` (1M ctx);
+  keys from `platform.deepseek.com`; PAYG, off-peak 50%
+- `<ENV_VARS>`: `DEEPSEEK_API_KEY`, `ENABLE_DEEPSEEK_PROVIDER`
+- `<MODELS>`: `deepseek/deepseek-flash`, `deepseek/deepseek-v4-pro`
+- `<GUIDES>`: `docs/DEEPSEEK-GUIDE.md` + vitepress rewrites/sidebar +
+  playground LINKS
+
+### 1b. `deepseek-web` — run session on GLM-5.3
+
+- `<CONNECTOR_IDS>`: `deepseek-web`
+- `<PATTERN_REFERENCE>`: `qwen-web-provider.ts` (web SSE provider +
+  Baxia punishment handling), `server/src/qwen-baxia-harvester.ts`
+  (extend for DeepSeek), `chatgpt-web-provider.ts` `parseChatgptSse`
+  for the delta-parser + thinking-split shape; commit `7dec949`
+- `<FACTS_BLOCK>`: SSE `POST chat.deepseek.com/api/v0/chat/completion`;
+  sessions via `/api/v0/chat_session/create`; auth `userToken`
+  (localStorage); **Baxia PoW** `GET /api/v0/chat/create_pow_challenge`
+  → `{challenge, salt, difficulty, expire_at, signature}` (Base64
+  JSON) → WASM hash solver → `X-Ds-Pow-Response` header (scheme
+  rotates — swappable solver module); Cloudflare sometimes →
+  `DEEPSEEK_WEB_TRANSPORT=node|browser` escape hatch; port the solver
+  per `boykopovar/aiodeepseek` `docs/en/pow.md`; vendoring candidate
+  `TQZHR/deepseek2api` (Node, MIT, zero-dep)
+- `<ENV_VARS>`: `DEEPSEEK_WEB_TOKEN`, `DEEPSEEK_WEB_TRANSPORT`,
+  `ENABLE_DEEPSEEK_WEB_PROVIDER`; token file
+  `.deepseek-web-token.env`
+- `<MODELS>`: pin web ids observed at capture
+- `<GUIDES>`: `DEEPSEEK-WEB-GUIDE.md` + internal
+  `DEEPSEEK-WEB-RESEARCH.md` (srcExclude)
+
+### 2. `mimo` (API) — Flash
+
+- `<CONNECTOR_IDS>`: `mimo`
+- `<PATTERN_REFERENCE>`: `qwencloud-provider.ts` (API key + models);
+  zai-web `OpenAIProvider` entry
+- `<FACTS_BLOCK>`: base `https://api.xiaomimimo.com/v1` (OpenAI-compat;
+  Anthropic endpoint claimed but unpublished — do NOT ship an
+  Anthropic surface until verified); keys from
+  `platform.xiaomimimo.com` (~¥10 credit); pin V2.6 ids only (V25
+  "Offline Soon"); Token-Plan base `token-plan-cn.xiaomimimo.com/v1`
+  is community-reported — verify before wiring
+- `<ENV_VARS>`: `MIMO_API_KEY`, `ENABLE_MIMO_PROVIDER`
+- `<MODELS>`: `mimo/mimo-v2.6-flash`, `mimo/mimo-v2.6-pro` (+
+  `-ultraspeed`)
+- `<GUIDES>`: `MIMO-GUIDE.md`
+
+### 2b. `mimo-web` — GLM-5.3
+
+- `<CONNECTOR_IDS>`: `mimo-web`
+- `<PATTERN_REFERENCE>`: `qwen-web-provider.ts` (simple HTTP+SSE web
+  bridge) + `server/src/qwen-web-login`-style capture; port protocol
+  from `Fly143/MiMo2API` (Python, MIT)
+- `<FACTS_BLOCK>`: SSE `POST aistudio.xiaomimimo.com/open-apis/bot/chat`;
+  models via `GET /open-apis/bot/config`; auth Xiaomi SSO cookies
+  (`serviceToken` ~24h expiry, `userId`, `xiaomichatbot_ph`); no
+  PoW/captcha; old model versions risk bans — pin current ids only.
+  The 24h expiry is the core UX problem: honest re-auth error +
+  `npm run auth:mimo-web` refresh path
+- `<ENV_VARS>`: `MIMO_WEB_TOKEN`/`MIMO_WEB_SESSION`,
+  `ENABLE_MIMO_WEB_PROVIDER`; `.mimo-web-token.env`
+- `<GUIDES>`: `MIMO-WEB-GUIDE.md` + internal research doc
+
+### 3. `openrouter` — Flash (with a 5.3 review pass for routing prefs)
+
+- `<CONNECTOR_IDS>`: `openrouter`
+- `<PATTERN_REFERENCE>`: `OpenAIProvider` + a thin override layer
+  (attribution headers, `provider` routing object, SSE
+  `finish_reason: "error"` pass-through); live `/models` via
+  `dynamicModelProviders` (see zai-web/qwencloud entries)
+- `<FACTS_BLOCK>`: base `https://openrouter.ai/api/v1`; Bearer
+  `sk-or-v1-…`; free plan = 25+ `:free` models, 50 req/day (20 RPM);
+  5.5% Standard fee; per-key credit caps; `GET /api/v1/key` for the
+  Test/status action; attribution headers `HTTP-Referer` + `X-Title`;
+  default `data_collection: 'deny'`; regional `us./eu.` gateways are
+  Business-plan only (document, don't default); Stripe acquisition
+  2026-09-19 — re-check pricing at build
+- `<ENV_VARS>`: `OPENROUTER_API_KEY`, `ENABLE_OPENROUTER_PROVIDER`,
+  optional `OPENROUTER_BASE_URL`
+- `<MODELS>`: curated top-20 from this roadmap's rankings table;
+  humanizer must group `vendor/model` ids by vendor prefix
+- `<GUIDES>`: `OPENROUTER-GUIDE.md`
+
+### 4. `grok` (API) — Flash / 4b. `grok-web` — GLM-5.3
+
+- `<CONNECTOR_IDS>`: `grok` then `grok-web` (separate sessions)
+- `<PATTERN_REFERENCE>`: API — `OpenAIProvider` (check Responses-API
+  parity against the codex provider's `responses` capability); web —
+  clone `chatgpt-web-agent.ts` resident-browser pattern + port the SSO
+  flow from `chenyme/grok2api` (Go, MIT, 7.7k★, active)
+- `<FACTS_BLOCK>`: API base `https://api.x.ai/v1`, model `grok-4.7`
+  ($2/$6 per 1M), keys from console.x.ai. Web: `grok.com`, `sso`
+  cookie, Cloudflare (cf_clearance IP-bound → resident Chrome is the
+  default transport); free tier is a capped fast model — flagship
+  needs SuperGrok $30 / Heavy $300; model list must reflect the
+  account tier honestly
+- `<ENV_VARS>`: `XAI_API_KEY`, `ENABLE_GROK_PROVIDER`;
+  `GROK_WEB_SESSION`, `GROK_WEB_TRANSPORT`,
+  `ENABLE_GROK_WEB_PROVIDER`; `.grok-web-profile/` +
+  `.grok-web-token.env`
+- `<GUIDES>`: `XAI-GROK-GUIDE.md`, `GROK-WEB-GUIDE.md`
+
+### 5. `kimi` (API) — Flash / 5b. `kimi-web` — GLM-5.3
+
+- `<CONNECTOR_IDS>`: `kimi` then `kimi-web` (separate sessions)
+- `<PATTERN_REFERENCE>`: API — `OpenAIProvider`; web — port
+  `chopper1026/kimi2api` (Python, MIT) token-refresh design:
+  refresh→access exchange on 401, per-account device id, 429
+  `Retry-After` honored with honest errors
+- `<FACTS_BLOCK>`: API `https://api.moonshot.ai/v1` (intl) /
+  `api.moonshot.cn/v1` (CN) + Anthropic-compat `/anthropic` on both
+  (community-verified — re-verify); `kimi-k3` $3/$15 per 1M (needs $1
+  top-up), `kimi-k2.7-code` $0.95/$4. Web: `kimi.com`, JWT/refresh
+  token from localStorage, dynamic model list from the frontend (pin
+  at capture), no PoW — 429 cooldowns only; single-user framing in
+  the guide (K3 sharing crackdowns)
+- `<ENV_VARS>`: `KIMI_API_KEY`, `ENABLE_KIMI_PROVIDER`;
+  `KIMI_WEB_TOKEN`, `ENABLE_KIMI_WEB_PROVIDER`; `.kimi-web-token.env`
+- `<MODELS>`: `kimi/kimi-k3`, `kimi/kimi-k2.7-code` (+ highspeed)
+- `<GUIDES>`: `KIMI-GUIDE.md`, `KIMI-WEB-GUIDE.md`
+
+### 6. `hunyuan` — Flash
+
+- `<CONNECTOR_IDS>`: `hunyuan` (API only)
+- `<PATTERN_REFERENCE>`: `OpenAIProvider` base-URL entry
+- `<FACTS_BLOCK>`: base `https://api.hunyuan.cloud.tencent.com/v1`
+  (OpenAI-compat, Bearer); model `hy4-preview` (+ live `/models` if
+  supported); legacy TC3 API decommissions 2026-12-21 — guide note;
+  TokenHub migration unverified — check whether new models need it
+- `<ENV_VARS>`: `HUNYUAN_API_KEY`, `ENABLE_HUNYUAN_PROVIDER`
+- `<GUIDES>`: `HUNYUAN-GUIDE.md`
+
+### 7. `minimax` PAYG — Flash / Token Plan — GLM-5.3 / `minimax-web` — GLM-5.3
+
+- `<CONNECTOR_IDS>`: `minimax` (PAYG first; Token Plan routing second;
+  web only on demand)
+- `<PATTERN_REFERENCE>`: PAYG — `OpenAIProvider`; Token Plan — the
+  `zai-subscription-provider.ts` pattern (Anthropic-compat base +
+  subscription billing); web — **clean-room only** from
+  `juangchuank-ops/minimax2api` (AGPL: reference the protocol, never
+  the code)
+- `<FACTS_BLOCK>`: base `https://api.minimax.io/v1` + official
+  `https://api.minimax.io/anthropic`; M3 $0.30/$1.20 ≤512k (tiering
+  doubles above), M2.7, M2.5 legacy; `service_tier: priority` 1.5×;
+  M3.1-Flash-Preview is Token-Plan-only; Token Plan Plus $22 / Max
+  $55 / Ultra $132 per month, 5h rolling + weekly windows; web
+  protocol needs JS-bundle MD5 signatures (`x-signature`, `yy`) +
+  synthetic fingerprint + `realUserID`, and an overseas exit IP for
+  the intl endpoint
+- `<ENV_VARS>`: `MINIMAX_API_KEY` (+ Token Plan key split if routed),
+  `ENABLE_MINIMAX_PROVIDER`
+- `<MODELS>`: `minimax/minimax-m3`, `minimax/minimax-m2.7`
+- `<GUIDES>`: `MINIMAX-GUIDE.md` (Token Plan section) + research doc
+  if web attempted
+
+### 8. `mistral` — Flash
+
+- `<CONNECTOR_IDS>`: `mistral` (API only)
+- `<FACTS_BLOCK>`: base `https://api.mistral.ai/v1`; models Large 3
+  ($0.5/$1.5), Medium 3.5 ($1.5/$7.5) — Magistral/Devstral/Pixtral
+  deprecated, don't curate; Vibe Pro $14.99/mo includes $30 API
+  credits (guide note, no separate connector)
+- `<ENV_VARS>`: `MISTRAL_API_KEY`, `ENABLE_MISTRAL_PROVIDER`
+- `<GUIDES>`: `MISTRAL-GUIDE.md`
+
+### 9. `openai-compatible` — GLM-5.3
+
+- `<CONNECTOR_IDS>`: `openai-compatible` (+ host presets)
+- `<PATTERN_REFERENCE>`: `OpenAIProvider` with user-configured base +
+  multi-endpoint config; the playground grouped Connect drawer (see
+  the redesign commits) for per-host cards
+- `<FACTS_BLOCK>`: presets Groq `api.groq.com/openai/v1`, Cerebras
+  `api.cerebras.ai/v1`, Together `api.together.ai/v1`, Fireworks
+  `api.fireworks.ai/inference/v1`, DeepInfra
+  `api.deepinfra.com/v1/openai` (note suffix), Novita
+  `api.novita.ai/openai/v1` (path drift — verify), SiliconFlow
+  `api.siliconflow.com/v1` (+ `.cn`), Chutes `llm.chutes.ai/v1` (free
+  tier reportedly gone); per-preset quirks: `/models` support, path
+  variants, error schemas
+- `<ENV_VARS>`: `OPENAI_COMPATIBLE_BASE_URL` +
+  `OPENAI_COMPATIBLE_API_KEY`, or `.miaw/openai-compatible.json`
+- `<GUIDES>`: `OPENAI-COMPATIBLE-GUIDE.md`
+
+### 10. `nim` — Flash
+
+- `<FACTS_BLOCK>`: base `https://integrate.api.nvidia.com/v1`
+  (OpenAI-compat); `nvapi-` keys from build.nvidia.com; free tier
+  (~1,000 credits, migrating to PAYG — re-verify); model
+  `nvidia/nemotron-3-ultra`
+- `<ENV_VARS>`: `NVIDIA_API_KEY`, `ENABLE_NVIDIA_PROVIDER`
+- `<GUIDES>`: `NVIDIA-NIM-GUIDE.md`
+
+---
+
 ## Sources
 
 Rankings: openrouter.ai/rankings · openrouter.ai/api/v1/models ·
