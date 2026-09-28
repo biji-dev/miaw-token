@@ -231,12 +231,18 @@ free; API is dirt cheap. Already reachable incidentally as
   retired legacy names): `deepseek-flash` (V4.1-Flash, vision + FIM, 1M
   ctx / 384K out) and `deepseek-v4-pro` (V4-Pro-0813, 1M ctx). Both
   thinking + non-thinking modes, JSON output, tool calls.
-  Verified against api-docs.deepseek.com 2026-09-28 (same ids). Docs no
-  longer mention `deepseek-chat`/`deepseek-reasoner` at all, and
-  `deepseek-v4-flash`/`-vision-exp` are accepted-but-retired (served by
-  V4.1-Flash at Flash pricing) — the dynamic `/models` sync filters
-  them. `deepseek-flash` ships thinking ON by default: budget
-  `max_tokens` accordingly (the integration case uses 4096).
+  Verified against api-docs.deepseek.com 2026-09-28 (same ids) and against
+  the LIVE `/models` with a funded key the same day: it lists exactly the
+  two current ids (no retired names in the catalog — the dynamic-sync
+  retired-id filter is churn protection only), reports 1M ctx / 384K out
+  for both, vision (text+image input) on flash only, and an `effort`
+  parameter (`low|high|max`, default `high`) we do not forward yet.
+  V4-Pro's live display name is plain "DeepSeek-V4-Pro" (no -0813
+  suffix). `deepseek-flash` ships thinking ON by default: budget
+  `max_tokens` accordingly (the integration case uses 4096). Direct-API
+  self-reports are reliable (both models correctly say "DeepSeek" — the
+  maker-hallucinating variants are the qwencloud-hosted ones), but the
+  identity cases keep echo-only asserts until more runs confirm it.
 - Pricing (per 1M, off-peak/peak; off-peak = 50% off, weekends +
   off-hours UTC): flash — miss $0.15/$0.30, out $0.60/$1.20, hit
   $0.003/$0.006 (concurrency 2500); v4-pro — miss $0.66/$1.32, out
@@ -254,10 +260,11 @@ surface remains a follow-up reusing the zai-subscription routing
 pattern if we want `deepseek` to serve `/v1/messages` natively.
 
 Status 2026-09-28: commits 9776415 (core) → 93bf844 (ai) → a2487b6
-(server) → 0731d27 (cli) → f6d11df (playground) → docs. Offline suites
-+ playground card verified; **live API calls pending a
-`DEEPSEEK_API_KEY` in `.env`** — run `npm run test:integration` once
-present, then update the constants above from live traffic.
+(server) → 0731d27 (cli) → f6d11df (playground) → fe68a68 (docs), then
+live verification with a funded key. All three layers pass: offline
+suites; `MIAW_INTEGRATION=1` generate (739ms, in=37/out=18) + stream
+(14 deltas) + both identity echoes; playground Test ✓ works (1.2s) and
+gateway round-trips non-stream + stream with usage-on-stop.
 
 ### Surface B — web chat (`deepseek-web`)
 
