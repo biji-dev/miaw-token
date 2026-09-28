@@ -13,7 +13,8 @@ const ALL_FLAGS_ON = {
   enableGeminiWebProvider: true,
   enableQwencloudProvider: true,
   enableQwencloudWebProvider: true,
-  enableDeepseekProvider: true
+  enableDeepseekProvider: true,
+  enableMimoProvider: true
 };
 
 describe('provider catalog', () => {
@@ -67,6 +68,10 @@ describe('provider catalog', () => {
       preferred: 'api-key',
       envVars: ['DEEPSEEK_API_KEY']
     });
+    expect(getProviderDescriptor('mimo')?.auth).toMatchObject({
+      preferred: 'api-key',
+      envVars: ['MIMO_API_KEY']
+    });
   });
 
   it('returns undefined for unknown providers', () => {
@@ -109,6 +114,10 @@ describe('provider catalog', () => {
     const deepseek = getProviderDescriptor('deepseek')!;
     expect(isProviderEnabled(deepseek)).toBe(false);
     expect(isProviderEnabled(deepseek, { enableDeepseekProvider: true })).toBe(true);
+
+    const mimo = getProviderDescriptor('mimo')!;
+    expect(isProviderEnabled(mimo)).toBe(false);
+    expect(isProviderEnabled(mimo, { enableMimoProvider: true })).toBe(true);
 
     const chatgpt = getProviderDescriptor('openai-subscription')!;
     expect(isProviderEnabled(chatgpt)).toBe(false);

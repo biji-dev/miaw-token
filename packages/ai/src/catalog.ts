@@ -201,6 +201,23 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
     capabilities: ['chat', 'stream'],
     defaultEnabled: false,
     enableEnvVar: 'ENABLE_DEEPSEEK_PROVIDER'
+  },
+  {
+    id: 'mimo',
+    displayName: 'MiMo API',
+    description:
+      "Xiaomi MiMo's official OpenAI-compatible API at api.xiaomimimo.com — pay-as-you-go keys " +
+      'from platform.xiaomimimo.com serve the V2.6 series (mimo-v2.6-flash, mimo-v2.6-pro and ' +
+      'mimo-v2.6-pro-ultraspeed), all thinking by default. Set MIMO_API_KEY to a key from ' +
+      'platform.xiaomimimo.com. See docs/MIMO-GUIDE.md.',
+    auth: {
+      methods: ['api-key'],
+      preferred: 'api-key',
+      envVars: ['MIMO_API_KEY']
+    },
+    capabilities: ['chat', 'stream'],
+    defaultEnabled: false,
+    enableEnvVar: 'ENABLE_MIMO_PROVIDER'
   }
 ];
 
@@ -222,6 +239,7 @@ export function isProviderEnabled(
     enableQwencloudProvider?: boolean;
     enableQwencloudWebProvider?: boolean;
     enableDeepseekProvider?: boolean;
+    enableMimoProvider?: boolean;
   } = {}
 ): boolean {
   if (descriptor.defaultEnabled) {
@@ -252,6 +270,8 @@ export function isProviderEnabled(
       return options.enableQwencloudWebProvider === true;
     case 'deepseek':
       return options.enableDeepseekProvider === true;
+    case 'mimo':
+      return options.enableMimoProvider === true;
     default:
       return false;
   }
