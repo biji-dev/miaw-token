@@ -103,7 +103,9 @@ const CASES: ProviderCase[] = [
   { id: 'qwencloud', model: 'qwencloud/qwen3.8-max', maxTokens: 256, timeoutMs: 120_000 },
   { id: 'qwencloud-web', model: 'qwencloud-web/qwen3.7-plus', timeoutMs: 240_000 },
   // deepseek-flash thinks by default, so the budget needs generous headroom.
-  { id: 'deepseek', model: 'deepseek/deepseek-flash', maxTokens: 4096, timeoutMs: 120_000 }
+  { id: 'deepseek', model: 'deepseek/deepseek-flash', maxTokens: 4096, timeoutMs: 120_000 },
+  // mimo-v2.6-* also think by default.
+  { id: 'mimo', model: 'mimo/mimo-v2.6-flash', maxTokens: 4096, timeoutMs: 120_000 }
 ];
 
 /**
@@ -178,7 +180,12 @@ const IDENTITY_CASES: IdentityCase[] = [
   // Direct DeepSeek API. Same distillation-artifact self-reports as the
   // QwenCloud-hosted variants — only the model echo is asserted.
   { id: 'deepseek/deepseek-flash', provider: 'deepseek', providerModel: 'deepseek-flash', family: /deepseek/i, selfReportUnreliable: true, maxTokens: 4096 },
-  { id: 'deepseek/deepseek-v4-pro', provider: 'deepseek', providerModel: 'deepseek-v4-pro', family: /deepseek/i, selfReportUnreliable: true, maxTokens: 1024 }
+  { id: 'deepseek/deepseek-v4-pro', provider: 'deepseek', providerModel: 'deepseek-v4-pro', family: /deepseek/i, selfReportUnreliable: true, maxTokens: 1024 },
+  // Direct Xiaomi MiMo API. Echo-only asserts until more live runs confirm
+  // what the V2.6 self-reports look like.
+  { id: 'mimo/mimo-v2.6-flash', provider: 'mimo', providerModel: 'mimo-v2.6-flash', family: /mimo|xiaomi/i, selfReportUnreliable: true, maxTokens: 4096 },
+  { id: 'mimo/mimo-v2.6-pro', provider: 'mimo', providerModel: 'mimo-v2.6-pro', family: /mimo|xiaomi/i, selfReportUnreliable: true, maxTokens: 1024 },
+  { id: 'mimo/mimo-v2.6-pro-ultraspeed', provider: 'mimo', providerModel: 'mimo-v2.6-pro-ultraspeed', family: /mimo|xiaomi/i, selfReportUnreliable: true, maxTokens: 1024 }
 ];
 
 async function prepare(): Promise<{
@@ -232,6 +239,7 @@ async function prepare(): Promise<{
     enableQwencloudProvider: true,
     enableQwencloudWebProvider: true,
     enableDeepseekProvider: true,
+    enableMimoProvider: true,
     zaiWebBaseUrl: process.env.ZAI_WEB_BASE_URL,
     qwenWebBaxiaTokenSource: createQwenBaxiaHarvester(),
     qwencloudWebBaxiaTokenSource: createQwenBaxiaHarvester({
@@ -269,7 +277,8 @@ async function prepare(): Promise<{
     'gemini-web': configured.get('gemini-web') === true && Boolean(geminiAgent),
     qwencloud: configured.get('qwencloud') === true,
     'qwencloud-web': configured.get('qwencloud-web') === true,
-    deepseek: configured.get('deepseek') === true
+    deepseek: configured.get('deepseek') === true,
+    mimo: configured.get('mimo') === true
   };
 
   for (const provider of CASES) {
