@@ -666,7 +666,9 @@ export function readServerOptionsFromEnv(env: NodeJS.ProcessEnv = process.env): 
       // The SDK boots on the /try-ai app, not the bare site root.
       siteUrl: 'https://www.qwencloud.com/try-ai',
       timeoutMs: 30_000
-    })
+    }),
+    enableDeepseekProvider: env.ENABLE_DEEPSEEK_PROVIDER !== 'false',
+    deepseekBaseUrl: env.DEEPSEEK_BASE_URL
   };
 }
 

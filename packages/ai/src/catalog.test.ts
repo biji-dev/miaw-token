@@ -12,7 +12,8 @@ const ALL_FLAGS_ON = {
   enableChatgptWebProvider: true,
   enableGeminiWebProvider: true,
   enableQwencloudProvider: true,
-  enableQwencloudWebProvider: true
+  enableQwencloudWebProvider: true,
+  enableDeepseekProvider: true
 };
 
 describe('provider catalog', () => {
@@ -62,6 +63,10 @@ describe('provider catalog', () => {
       preferred: 'api-key',
       envVars: ['QWENCLOUD_WEB_SESSION']
     });
+    expect(getProviderDescriptor('deepseek')?.auth).toMatchObject({
+      preferred: 'api-key',
+      envVars: ['DEEPSEEK_API_KEY']
+    });
   });
 
   it('returns undefined for unknown providers', () => {
@@ -100,6 +105,10 @@ describe('provider catalog', () => {
     const qwencloudWeb = getProviderDescriptor('qwencloud-web')!;
     expect(isProviderEnabled(qwencloudWeb)).toBe(false);
     expect(isProviderEnabled(qwencloudWeb, { enableQwencloudWebProvider: true })).toBe(true);
+
+    const deepseek = getProviderDescriptor('deepseek')!;
+    expect(isProviderEnabled(deepseek)).toBe(false);
+    expect(isProviderEnabled(deepseek, { enableDeepseekProvider: true })).toBe(true);
 
     const chatgpt = getProviderDescriptor('openai-subscription')!;
     expect(isProviderEnabled(chatgpt)).toBe(false);

@@ -19,6 +19,7 @@ import {
   setupChatgptWeb,
   setupClaude,
   setupCodex,
+  setupDeepseekApiKey,
   setupGeminiWeb,
   setupOpenAiKey,
   setupQwenWeb,
@@ -69,6 +70,7 @@ const FLOW_ORDER: Array<{ target: Exclude<SetupTarget, 'all'>; title: string; ru
   { target: 'qwen-web', title: 'Qwen web chat (native bridge)', run: setupQwenWeb },
   { target: 'qwencloud', title: 'QwenCloud API key (pay-as-you-go or Token Plan)', run: setupQwencloudApiKey },
   { target: 'qwencloud-web', title: 'QwenCloud web chat (native bridge)', run: setupQwencloudWeb },
+  { target: 'deepseek', title: 'DeepSeek API key (pay-as-you-go)', run: setupDeepseekApiKey },
   { target: 'openai', title: 'OpenAI API key', run: setupOpenAiKey },
   { target: 'codex', title: 'Codex CLI', run: setupCodex }
 ];
@@ -84,6 +86,7 @@ const TARGET_TO_PROVIDER: Record<Exclude<SetupTarget, 'all'>, string> = {
   'qwen-web': 'qwen-web',
   qwencloud: 'qwencloud',
   'qwencloud-web': 'qwencloud-web',
+  deepseek: 'deepseek',
   openai: 'openai',
   codex: 'codex'
 };

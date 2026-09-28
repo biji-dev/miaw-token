@@ -184,6 +184,23 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
     capabilities: ['chat', 'stream', 'messages'],
     defaultEnabled: false,
     enableEnvVar: 'ENABLE_QWENCLOUD_WEB_PROVIDER'
+  },
+  {
+    id: 'deepseek',
+    displayName: 'DeepSeek API',
+    description:
+      "DeepSeek's official OpenAI-compatible API at api.deepseek.com — pay-as-you-go keys " +
+      'from platform.deepseek.com serve deepseek-flash (V4.1-Flash, vision, thinking on by ' +
+      'default) and deepseek-v4-pro, both with 1M-token context. Set DEEPSEEK_API_KEY to a ' +
+      'key from platform.deepseek.com. See docs/DEEPSEEK-GUIDE.md.',
+    auth: {
+      methods: ['api-key'],
+      preferred: 'api-key',
+      envVars: ['DEEPSEEK_API_KEY']
+    },
+    capabilities: ['chat', 'stream'],
+    defaultEnabled: false,
+    enableEnvVar: 'ENABLE_DEEPSEEK_PROVIDER'
   }
 ];
 
@@ -204,6 +221,7 @@ export function isProviderEnabled(
     enableGeminiWebProvider?: boolean;
     enableQwencloudProvider?: boolean;
     enableQwencloudWebProvider?: boolean;
+    enableDeepseekProvider?: boolean;
   } = {}
 ): boolean {
   if (descriptor.defaultEnabled) {
@@ -232,6 +250,8 @@ export function isProviderEnabled(
       return options.enableQwencloudProvider === true;
     case 'qwencloud-web':
       return options.enableQwencloudWebProvider === true;
+    case 'deepseek':
+      return options.enableDeepseekProvider === true;
     default:
       return false;
   }

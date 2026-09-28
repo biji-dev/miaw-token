@@ -15,7 +15,8 @@ const ALL_FLAGS_ON = {
   enableChatgptWebProvider: true,
   enableGeminiWebProvider: true,
   enableQwencloudProvider: true,
-  enableQwencloudWebProvider: true
+  enableQwencloudWebProvider: true,
+  enableDeepseekProvider: true
 };
 
 const emptyFallbackStore: CredentialStore = { getCredential: () => undefined };
@@ -104,6 +105,12 @@ const PROVIDER_CASES = [
     model: 'qwencloud-web/qwen3.7-plus',
     providerModel: 'qwen3.7-plus',
     flags: { enableQwencloudWebProvider: true }
+  },
+  {
+    id: 'deepseek',
+    model: 'deepseek/deepseek-flash',
+    providerModel: 'deepseek-flash',
+    flags: { enableDeepseekProvider: true }
   }
 ] as const;
 

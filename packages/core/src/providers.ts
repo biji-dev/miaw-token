@@ -12,6 +12,7 @@ import {
 } from './types.js';
 import { CodexCliProvider } from './codex-provider.js';
 import { ChatgptWebProvider, CHATGPT_WEB_PROVIDER_ID } from './chatgpt-web-provider.js';
+import { DeepseekProvider, DEEPSEEK_PROVIDER_ID } from './deepseek-provider.js';
 import { GeminiWebProvider, GEMINI_WEB_PROVIDER_ID } from './gemini-web-provider.js';
 import { OpenAIChatGPTSubscriptionProvider } from './openai-subscription-provider.js';
 import { QwenWebProvider, QWEN_WEB_PROVIDER_ID } from './qwen-web-provider.js';
@@ -300,6 +301,8 @@ export function createDefaultProviders(
     qwencloudWebBaseUrl?: string;
     qwencloudWebFetch?: typeof fetch;
     qwencloudWebBaxiaTokenSource?: QwenBaxiaTokenSource;
+    enableDeepseekProvider?: boolean;
+    deepseekBaseUrl?: string;
   } = {}
 ): Partial<Record<string, ProviderAdapter>> {
   const providers: Partial<Record<string, ProviderAdapter>> = {
@@ -348,6 +351,12 @@ export function createDefaultProviders(
       baseUrl: options.qwencloudWebBaseUrl,
       fetch: options.qwencloudWebFetch,
       baxiaTokenSource: options.qwencloudWebBaxiaTokenSource
+    });
+  }
+
+  if (options.enableDeepseekProvider) {
+    providers[DEEPSEEK_PROVIDER_ID] = new DeepseekProvider({
+      baseUrl: options.deepseekBaseUrl
     });
   }
 

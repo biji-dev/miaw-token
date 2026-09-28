@@ -278,6 +278,8 @@ export interface AggregatorOptions {
   /** fetch replacement that runs inside a resident browser page (browser transport). */
   qwencloudWebFetch?: typeof fetch;
   qwencloudWebBaxiaTokenSource?: QwenBaxiaTokenSource;
+  enableDeepseekProvider?: boolean;
+  deepseekBaseUrl?: string;
   dynamicModelProviders?: ProviderId[];
   now?: () => number;
 }
