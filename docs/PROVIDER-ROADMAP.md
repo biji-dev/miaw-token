@@ -966,13 +966,13 @@ incremental commits — never one big commit, never directly on main:
 
   Web connectors insert their login/token-file work into step 3 and
   add the internal research doc to step 6.
-- End state: all three verification layers pass; the branch stays
-  local and **unmerged** — the session reports per-commit stats,
-  verification results, and anything not verifiable live (e.g. a
-  missing API key). Merge to main (`--no-ff`, matching repo history)
-  only after review. Once the pattern is trusted, a session may be
-  allowed to merge itself after verification — opt into that per
-  prompt, never by default.
+- End state (deepseek precedent, merge 04aa1a6): when ALL three
+  verification layers pass — update the provider's roadmap section with
+  live-verified constants (final `docs:` commit), merge to main with
+  `--no-ff`, delete the local branch, and report per-commit stats +
+  verification results. If the live layer could not run (missing key)
+  or any layer failed, STOP: leave the branch unmerged and report
+  exactly what is pending.
 
 ## Session prompt template
 
@@ -1004,8 +1004,11 @@ Verification (mandatory, in this order — not done until all three pass):
    both stream and non-stream.
 
 Work on a dedicated branch (feat/<id>-connector) with incremental
-commits — the exact sequence in "Session workflow" above. Do NOT merge
-to main; leave the branch local and report.
+commits — the exact sequence in "Session workflow" above. When all
+three verification layers pass: update the roadmap section with
+live-verified constants (final docs commit), merge to main with
+--no-ff, delete the branch, and report. If the live layer can't run
+or anything fails, stop unmerged and report what's pending.
 ```
 
 ## Per-provider prompt blocks
