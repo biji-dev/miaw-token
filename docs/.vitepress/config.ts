@@ -39,7 +39,8 @@ export default defineConfig({
     'CHATGPT-WEB-GUIDE.md': 'chatgpt-web.md',
     'GEMINI-WEB-GUIDE.md': 'gemini-web.md',
     'QWENCLOUD-GUIDE.md': 'qwencloud.md',
-    'QWENCLOUD-WEB-GUIDE.md': 'qwencloud-web.md'
+    'QWENCLOUD-WEB-GUIDE.md': 'qwencloud-web.md',
+    'DEEPSEEK-GUIDE.md': 'deepseek.md'
   },
 
   head: [['link', { rel: 'icon', type: 'image/svg+xml', href: '/docs/favicon.svg' }]],
@@ -97,7 +98,8 @@ export default defineConfig({
           { text: 'ChatGPT Web Bridge', link: '/chatgpt-web' },
           { text: 'Gemini Web Bridge', link: '/gemini-web' },
           { text: 'QwenCloud API', link: '/qwencloud' },
-          { text: 'QwenCloud Web Bridge', link: '/qwencloud-web' }
+          { text: 'QwenCloud Web Bridge', link: '/qwencloud-web' },
+          { text: 'DeepSeek API', link: '/deepseek' }
         ]
       }
     ],

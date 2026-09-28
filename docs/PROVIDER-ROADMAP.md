@@ -231,16 +231,33 @@ free; API is dirt cheap. Already reachable incidentally as
   retired legacy names): `deepseek-flash` (V4.1-Flash, vision + FIM, 1M
   ctx / 384K out) and `deepseek-v4-pro` (V4-Pro-0813, 1M ctx). Both
   thinking + non-thinking modes, JSON output, tool calls.
+  Verified against api-docs.deepseek.com 2026-09-28 (same ids). Docs no
+  longer mention `deepseek-chat`/`deepseek-reasoner` at all, and
+  `deepseek-v4-flash`/`-vision-exp` are accepted-but-retired (served by
+  V4.1-Flash at Flash pricing) — the dynamic `/models` sync filters
+  them. `deepseek-flash` ships thinking ON by default: budget
+  `max_tokens` accordingly (the integration case uses 4096).
 - Pricing (per 1M, off-peak/peak; off-peak = 50% off, weekends +
   off-hours UTC): flash — miss $0.15/$0.30, out $0.60/$1.20, hit
   $0.003/$0.006 (concurrency 2500); v4-pro — miss $0.66/$1.32, out
   $1.98/$3.96, hit $0.022/$0.044 (concurrency 500).
 - No subscription; pay-per-token only.
 
-Implementation: plain `OpenAIProvider` at the base URL (zai-web
-pattern) — effort **S**. The `/anthropic` surface reuses the
-zai-subscription routing pattern if we want `deepseek` to serve
-`/v1/messages` directly.
+Implementation (2026-09-28, shipped on `feat/deepseek-connector`,
+unmerged): a dedicated thin `deepseek-provider.ts` (qwencloud pattern)
+instead of the plain `OpenAIProvider` reuse first planned —
+OpenAIProvider sends `max_completion_tokens` (DeepSeek documents
+`max_tokens`) and has no real streaming, while the dedicated adapter
+streams SSE with `reasoning_content` deltas and syncs `/models` via
+`dynamicModelProviders`. Effort **S** as estimated. The `/anthropic`
+surface remains a follow-up reusing the zai-subscription routing
+pattern if we want `deepseek` to serve `/v1/messages` natively.
+
+Status 2026-09-28: commits 9776415 (core) → 93bf844 (ai) → a2487b6
+(server) → 0731d27 (cli) → f6d11df (playground) → docs. Offline suites
++ playground card verified; **live API calls pending a
+`DEEPSEEK_API_KEY` in `.env`** — run `npm run test:integration` once
+present, then update the constants above from live traffic.
 
 ### Surface B — web chat (`deepseek-web`)
 

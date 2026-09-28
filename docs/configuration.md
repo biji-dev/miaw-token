@@ -48,6 +48,7 @@ Optional providers are **enabled by default** — set a flag to `false` to turn 
 | `ENABLE_GEMINI_WEB_PROVIDER` | `GEMINI_WEB_SESSION`, `GEMINI_WEB_BASE_URL`, `GEMINI_WEB_TRANSPORT`, `GEMINI_WEB_HEADLESS` | Bridges gemini.google.com natively; resident Chrome on the login profile, or plain-Node fetch for pasted sessions (PSIDTS auto-rotation). See the [Gemini web guide](/gemini-web). |
 | `ENABLE_QWENCLOUD_PROVIDER` | `QWENCLOUD_API_KEY`, `QWENCLOUD_BASE_URL`, `QWENCLOUD_ANTHROPIC_BASE_URL` | Official QwenCloud API; sk-… pay-as-you-go and sk-sp-… Token Plan keys route to their own endpoints. See the [QwenCloud guide](/qwencloud). |
 | `ENABLE_QWENCLOUD_WEB_PROVIDER` | `QWENCLOUD_WEB_SESSION`, `QWENCLOUD_WEB_BASE_URL` | Bridges the qwencloud.com /try-ai web chat natively. See the [QwenCloud web guide](/qwencloud-web). |
+| `ENABLE_DEEPSEEK_PROVIDER` | `DEEPSEEK_API_KEY`, `DEEPSEEK_BASE_URL` | Official DeepSeek API (pay-as-you-go; balance required). See the [DeepSeek guide](/deepseek). |
 | `ENABLE_EXPERIMENTAL_PERSONAL_TOKENS` | — | Opt-in experimental personal token store. Off by default. |
 
 ## Credential persistence
