@@ -288,6 +288,14 @@ export async function collectStatus(options: StatusOptions = {}): Promise<Status
       hint: env.QWENCLOUD_API_KEY ? maskCredentialValue(env.QWENCLOUD_API_KEY) : undefined
     },
     {
+      id: 'deepseek',
+      displayName: 'DeepSeek API (pay-as-you-go)',
+      configured: Boolean(env.DEEPSEEK_API_KEY),
+      enabled: env.ENABLE_DEEPSEEK_PROVIDER !== 'false',
+      source: env.DEEPSEEK_API_KEY ? 'env DEEPSEEK_API_KEY' : undefined,
+      hint: env.DEEPSEEK_API_KEY ? maskCredentialValue(env.DEEPSEEK_API_KEY) : undefined
+    },
+    {
       id: 'chatgpt-web',
       displayName: 'ChatGPT Web (native bridge)',
       configured: Boolean(env.CHATGPT_WEB_SESSION || chatgptTokenFile?.session),

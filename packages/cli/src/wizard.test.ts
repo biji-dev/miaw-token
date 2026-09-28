@@ -12,6 +12,7 @@ import { readEnvFile } from './env-file.js';
 const pastedAnthropicKey = 'test-anthropic-key';
 const pastedZaiKey = 'test-coding-key';
 const pastedSidecarKey = 'test-sidecar-key';
+const pastedDeepseekKey = 'test-deepseek-key';
 
 vi.mock('@miaw-token/ai', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@miaw-token/ai')>();
@@ -256,6 +257,29 @@ describe('runSetup zai', () => {
   });
 });
 
+describe('runSetup deepseek', () => {
+  it('explains the steps, opens the console, and writes the pasted key', async () => {
+    const ws = await createWorkspace();
+    ws.prompts.confirm.mockResolvedValueOnce(true); // create .env
+    ws.prompts.confirm.mockResolvedValueOnce(true); // open browser
+    ws.prompts.password.mockResolvedValueOnce(pastedDeepseekKey);
+
+    await runSetup('deepseek', {
+      ...baseOverrides(),
+      cwd: ws.dir,
+      prompts: ws.prompts,
+      log: (line) => ws.logs.push(line)
+    });
+
+    expect(openUrlInBrowser).toHaveBeenCalledWith('https://platform.deepseek.com/api_keys');
+    expect(ws.logs.some((line) => line.includes('Top up your account balance'))).toBe(true);
+    expect(await readEnvFile(ws.envFilePath)).toMatchObject({
+      DEEPSEEK_API_KEY: pastedDeepseekKey,
+      ENABLE_DEEPSEEK_PROVIDER: 'true'
+    });
+  });
+});
+
 describe('runSetup zai-web', () => {
   it('reports the unreachable sidecar, writes the sidecar key, and enables the provider', async () => {
     const ws = await createWorkspace();
@@ -396,8 +420,8 @@ describe('runSetup all', () => {
       log: (line) => ws.logs.push(line)
     });
 
-    // create .env + 11 flow confirmations
-    expect(ws.prompts.confirm.mock.calls.length).toBe(12);
+    // create .env + 12 flow confirmations
+    expect(ws.prompts.confirm.mock.calls.length).toBe(13);
     expect(ws.logs.some((line) => line.includes('Claude (Anthropic OAuth)'))).toBe(true);
     expect(ws.logs.some((line) => line.includes('Setup summary'))).toBe(true);
     expect(ws.logs.some((line) => line.includes('miaw-token status'))).toBe(true);

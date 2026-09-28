@@ -265,6 +265,40 @@ export async function setupQwencloudApiKey(deps: FlowDeps): Promise<void> {
   );
 }
 
+export const DEEPSEEK_PLATFORM_URL = 'https://platform.deepseek.com';
+export const DEEPSEEK_API_KEYS_URL = 'https://platform.deepseek.com/api_keys';
+
+export async function setupDeepseekApiKey(deps: FlowDeps): Promise<void> {
+  const env = await readMergedEnv(deps);
+
+  if (env.DEEPSEEK_API_KEY) {
+    deps.log(`A DeepSeek API key is already set (${maskKey(env.DEEPSEEK_API_KEY)}).`);
+    if (!(await deps.prompts.confirm('Replace it?', { default: false }))) {
+      return;
+    }
+  }
+
+  deps.log('How to get a DeepSeek API key:');
+  deps.log(`  1. Sign up at ${DEEPSEEK_PLATFORM_URL}.`);
+  deps.log(`  2. Create an API key at ${DEEPSEEK_API_KEYS_URL}.`);
+  deps.log('  3. Top up your account balance — the API is pay-as-you-go and answers 402');
+  deps.log('     Insufficient Balance when it runs out; there is no subscription tier.');
+
+  if (await deps.prompts.confirm('Open the DeepSeek API keys page in your browser now?', { default: true })) {
+    deps.openBrowser(DEEPSEEK_API_KEYS_URL);
+    deps.log(`If nothing opens, visit ${DEEPSEEK_API_KEYS_URL} manually.`);
+  }
+
+  const key = await deps.prompts.password('Paste your DeepSeek API key');
+  await updateEnvFile(deps.envFilePath, {
+    DEEPSEEK_API_KEY: key,
+    ENABLE_DEEPSEEK_PROVIDER: 'true'
+  });
+  deps.log(`Saved DEEPSEEK_API_KEY and ENABLE_DEEPSEEK_PROVIDER=true to ${deps.envFilePath}.`);
+  deps.log('Requests are billed per token against your account balance; off-peak windows');
+  deps.log('(UTC nights + weekends) discount the same rates by 50%.');
+}
+
 export async function setupQwencloudWeb(deps: FlowDeps): Promise<void> {
   const env = await readMergedEnv(deps);
 
