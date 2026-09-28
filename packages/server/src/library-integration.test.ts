@@ -101,7 +101,9 @@ const CASES: ProviderCase[] = [
   { id: 'gemini-web', model: 'gemini-web/auto', timeoutMs: 240_000 },
   // Thinking output counts against max_tokens on QwenCloud too.
   { id: 'qwencloud', model: 'qwencloud/qwen3.8-max', maxTokens: 256, timeoutMs: 120_000 },
-  { id: 'qwencloud-web', model: 'qwencloud-web/qwen3.7-plus', timeoutMs: 240_000 }
+  { id: 'qwencloud-web', model: 'qwencloud-web/qwen3.7-plus', timeoutMs: 240_000 },
+  // deepseek-flash thinks by default, so the budget needs generous headroom.
+  { id: 'deepseek', model: 'deepseek/deepseek-flash', maxTokens: 4096, timeoutMs: 120_000 }
 ];
 
 /**
@@ -172,7 +174,11 @@ const IDENTITY_CASES: IdentityCase[] = [
   { id: 'gemini-web/auto', provider: 'gemini-web', providerModel: 'auto', family: /gemini|google/i, maxTokens: 0 },
   // Named routing goes through the otAQ7b registry header; verified live
   // 2026-09-24 (free tier: flash-lite/flash/pro).
-  { id: 'gemini-web/pro', provider: 'gemini-web', providerModel: 'pro', family: /gemini|google/i, maxTokens: 0 }
+  { id: 'gemini-web/pro', provider: 'gemini-web', providerModel: 'pro', family: /gemini|google/i, maxTokens: 0 },
+  // Direct DeepSeek API. Same distillation-artifact self-reports as the
+  // QwenCloud-hosted variants — only the model echo is asserted.
+  { id: 'deepseek/deepseek-flash', provider: 'deepseek', providerModel: 'deepseek-flash', family: /deepseek/i, selfReportUnreliable: true, maxTokens: 4096 },
+  { id: 'deepseek/deepseek-v4-pro', provider: 'deepseek', providerModel: 'deepseek-v4-pro', family: /deepseek/i, selfReportUnreliable: true, maxTokens: 1024 }
 ];
 
 async function prepare(): Promise<{
@@ -225,6 +231,7 @@ async function prepare(): Promise<{
     enableChatgptWebProvider: true,
     enableQwencloudProvider: true,
     enableQwencloudWebProvider: true,
+    enableDeepseekProvider: true,
     zaiWebBaseUrl: process.env.ZAI_WEB_BASE_URL,
     qwenWebBaxiaTokenSource: createQwenBaxiaHarvester(),
     qwencloudWebBaxiaTokenSource: createQwenBaxiaHarvester({
@@ -261,7 +268,8 @@ async function prepare(): Promise<{
     'chatgpt-web': configured.get('chatgpt-web') === true && Boolean(chatgptAgent),
     'gemini-web': configured.get('gemini-web') === true && Boolean(geminiAgent),
     qwencloud: configured.get('qwencloud') === true,
-    'qwencloud-web': configured.get('qwencloud-web') === true
+    'qwencloud-web': configured.get('qwencloud-web') === true,
+    deepseek: configured.get('deepseek') === true
   };
 
   for (const provider of CASES) {
