@@ -6,6 +6,7 @@ import { ZAI_WEB_PROVIDER_ID, createDefaultProviders, isChatOrImageModelId } fro
 import { QWEN_WEB_PROVIDER_ID } from './qwen-web-provider.js';
 import { QWENCLOUD_PROVIDER_ID } from './qwencloud-provider.js';
 import { QWENCLOUD_WEB_PROVIDER_ID } from './qwencloud-web-provider.js';
+import { DEEPSEEK_PROVIDER_ID } from './deepseek-provider.js';
 import { CHATGPT_WEB_PROVIDER_ID } from './chatgpt-web-provider.js';
 import { GEMINI_WEB_PROVIDER_ID } from './gemini-web-provider.js';
 import type {
@@ -65,7 +66,8 @@ export class Aggregator {
           enableChatgptWebProvider: options.enableChatgptWebProvider,
           enableGeminiWebProvider: options.enableGeminiWebProvider,
           enableQwencloudProvider: options.enableQwencloudProvider,
-          enableQwencloudWebProvider: options.enableQwencloudWebProvider
+          enableQwencloudWebProvider: options.enableQwencloudWebProvider,
+          enableDeepseekProvider: options.enableDeepseekProvider
         }));
     this.gatewayAuthenticator =
       options.gatewayAuthenticator ?? new LocalApiKeyAuthenticator(options.gatewayApiKeys);
@@ -97,7 +99,9 @@ export class Aggregator {
         enableQwencloudWebProvider: options.enableQwencloudWebProvider,
         qwencloudWebBaseUrl: options.qwencloudWebBaseUrl,
         qwencloudWebFetch: options.qwencloudWebFetch,
-        qwencloudWebBaxiaTokenSource: options.qwencloudWebBaxiaTokenSource
+        qwencloudWebBaxiaTokenSource: options.qwencloudWebBaxiaTokenSource,
+        enableDeepseekProvider: options.enableDeepseekProvider,
+        deepseekBaseUrl: options.deepseekBaseUrl
       }),
       ...options.providers
     };
@@ -110,6 +114,7 @@ export class Aggregator {
       CHATGPT_WEB_PROVIDER_ID,
       GEMINI_WEB_PROVIDER_ID,
       QWENCLOUD_PROVIDER_ID,
+      DEEPSEEK_PROVIDER_ID,
       'codex',
       'openai-subscription'
     ];
@@ -174,6 +179,14 @@ export class Aggregator {
           if (providerId === QWENCLOUD_PROVIDER_ID) {
             providerModels = providerModels.filter(
               (id) => !/image|audio|tts|realtime|embedding|video/i.test(id)
+            );
+          }
+          // DeepSeek's /models still lists accepted-but-retired legacy ids
+          // (deepseek-v4-flash family); they are served by V4.1-Flash anyway,
+          // so keep the dynamic catalog to the current names.
+          if (providerId === DEEPSEEK_PROVIDER_ID) {
+            providerModels = providerModels.filter(
+              (id) => !/image|audio|tts|realtime|embedding|video/i.test(id) && !/^deepseek-v4-flash/.test(id)
             );
           }
 

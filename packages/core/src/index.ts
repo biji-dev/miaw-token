@@ -95,6 +95,13 @@ export {
 } from './qwencloud-provider.js';
 export type { QwencloudProviderOptions } from './qwencloud-provider.js';
 export {
+  DeepseekProvider,
+  DEEPSEEK_DEFAULT_BASE_URL,
+  DEEPSEEK_PROVIDER_ID,
+  createDeepseekHeaders
+} from './deepseek-provider.js';
+export type { DeepseekProviderOptions } from './deepseek-provider.js';
+export {
   QwencloudWebProvider,
   QwencloudWebRiskControlError,
   QwencloudWebSessionExpiredError,

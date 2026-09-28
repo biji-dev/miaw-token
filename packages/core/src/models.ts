@@ -34,6 +34,7 @@ export function createDefaultModelRegistry(
     enableGeminiWebProvider?: boolean;
     enableQwencloudProvider?: boolean;
     enableQwencloudWebProvider?: boolean;
+    enableDeepseekProvider?: boolean;
   } = {}
 ): ModelRegistry {
   const models: ModelDefinition[] = [
@@ -314,6 +315,25 @@ export function createDefaultModelRegistry(
         provider: 'qwencloud',
         providerModel: 'deepseek-v4-pro',
         displayName: 'DeepSeek V4 Pro via QwenCloud API'
+      }
+    );
+  }
+
+  if (options.enableDeepseekProvider) {
+    // Curated exactly to DeepSeek's current model ids — deepseek-chat /
+    // deepseek-reasoner are retired legacy names and must not be aliased.
+    models.push(
+      {
+        id: 'deepseek/deepseek-flash',
+        provider: 'deepseek',
+        providerModel: 'deepseek-flash',
+        displayName: 'DeepSeek V4.1 Flash via DeepSeek API'
+      },
+      {
+        id: 'deepseek/deepseek-v4-pro',
+        provider: 'deepseek',
+        providerModel: 'deepseek-v4-pro',
+        displayName: 'DeepSeek V4 Pro via DeepSeek API'
       }
     );
   }

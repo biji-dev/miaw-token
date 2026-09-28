@@ -277,6 +277,88 @@ describe('createDefaultProviders zai-web registration', () => {
   });
 });
 
+describe('createDefaultProviders deepseek registration', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('omits the deepseek provider unless enabled', () => {
+    expect(createDefaultProviders()).not.toHaveProperty('deepseek');
+    expect(createDefaultProviders({ enableZaiSubscriptionProvider: true })).not.toHaveProperty('deepseek');
+  });
+
+  it('registers deepseek against the official API base URL when enabled', async () => {
+    const fetchMock = vi.fn(async () => {
+      return new Response(
+        JSON.stringify({
+          id: 'chatcmpl_ds',
+          model: 'deepseek-flash',
+          choices: [{ message: { content: 'pong' } }]
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const providers = createDefaultProviders({ enableDeepseekProvider: true });
+    const provider = providers['deepseek'];
+    expect(provider).toBeDefined();
+    // The official API has no Responses surface wired; the aggregator
+    // emulates Responses requests through chat completions.
+    expect(provider!.responses).toBeUndefined();
+    expect(provider!.chatCompletion).toBeDefined();
+    expect(provider!.streamChatCompletion).toBeDefined();
+
+    const response = await provider!.chatCompletion!({
+      model: 'deepseek/deepseek-flash',
+      providerModel: 'deepseek-flash',
+      credential: { provider: 'deepseek', type: 'api-key', value: 'ds-fixture-key' },
+      messages: [{ role: 'user', content: 'hello' }]
+    });
+
+    expect(response.content).toBe('pong');
+    expect(fetchMock).toHaveBeenCalledWith(
+      'https://api.deepseek.com/chat/completions',
+      expect.objectContaining({
+        method: 'POST',
+        headers: expect.objectContaining({
+          authorization: 'Bearer ds-fixture-key',
+          'content-type': 'application/json'
+        })
+      })
+    );
+  });
+
+  it('honors a custom deepseekBaseUrl', async () => {
+    const fetchMock = vi.fn(async () => {
+      return new Response(
+        JSON.stringify({
+          id: 'chatcmpl_ds',
+          model: 'deepseek-flash',
+          choices: [{ message: { content: 'pong' } }]
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const providers = createDefaultProviders({
+      enableDeepseekProvider: true,
+      deepseekBaseUrl: 'https://deepseek.test/api'
+    });
+
+    await providers['deepseek']!.chatCompletion!({
+      model: 'deepseek/deepseek-flash',
+      providerModel: 'deepseek-flash',
+      credential: { provider: 'deepseek', type: 'api-key', value: 'ds-fixture-key' },
+      messages: [{ role: 'user', content: 'hello' }]
+    });
+
+    expect(fetchMock).toHaveBeenCalledWith('https://deepseek.test/api/chat/completions', expect.anything());
+  });
+});
+
 describe('AnthropicProvider', () => {
   afterEach(() => {
     vi.restoreAllMocks();
