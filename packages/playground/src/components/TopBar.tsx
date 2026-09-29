@@ -1,11 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { humanizeModelName } from '../ui/humanize';
-import {
-  providerAvatarClass,
-  providerBadgeClass,
-  providerDisplayName,
-  providerMonogram
-} from '../ui/providers';
+import { ProviderLogo } from '../ui/brand-icons';
+import { providerBadgeClass, providerDisplayName } from '../ui/providers';
 
 export interface TopBarProps {
   sidebarOpen: boolean;
@@ -15,16 +11,6 @@ export interface TopBarProps {
   onClearModels: () => void;
   onOpenConnect: () => void;
   unconfiguredCount: number;
-}
-
-function Monogram({ provider, size = 'h-4 w-4 text-[8px]' }: { provider: string; size?: string }) {
-  return (
-    <span
-      className={`flex shrink-0 select-none items-center justify-center rounded-[4px] font-semibold ring-1 ring-inset ${size} ${providerAvatarClass(provider)}`}
-    >
-      {providerMonogram(provider)}
-    </span>
-  );
 }
 
 /** Collapses the selection into one popover once it outgrows inline chips. */
@@ -73,7 +59,7 @@ function SelectionPopover({
         <span className="flex items-center">
           {selected.slice(0, 4).map(({ modelId, provider }) => (
             <span key={modelId} className="-ml-1 first:ml-0 rounded-[4px] ring-2 ring-canvas">
-              <Monogram provider={provider} size="h-4.5 w-4.5 text-[8px]" />
+              <ProviderLogo provider={provider} box="h-4.5 w-4.5 rounded-[4px]" />
             </span>
           ))}
         </span>
@@ -113,7 +99,7 @@ function SelectionPopover({
                 className="flex items-center gap-2 rounded-md px-2 py-1.5 transition hover:bg-ink/5"
                 title={modelId}
               >
-                <Monogram provider={provider} />
+                <ProviderLogo provider={provider} />
                 <span className="min-w-0 flex-1 truncate text-13 text-ink-soft">
                   {humanizeModelName(modelId)}
                 </span>
@@ -188,7 +174,7 @@ export function TopBar({
                 title={modelId}
                 className={`flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium ${providerBadgeClass(provider)}`}
               >
-                <Monogram provider={provider} />
+                <ProviderLogo provider={provider} />
                 {humanizeModelName(modelId)}
                 <button
                   type="button"

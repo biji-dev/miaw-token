@@ -4,7 +4,7 @@ import { formatDuration, formatTokens, formatTokensPerSecond } from '../comparis
 import type { ModelRun } from '../comparison/runner';
 import { copyText } from '../utils/clipboard';
 import { humanizeModelName } from '../ui/humanize';
-import { providerAvatarClass, providerMonogram } from '../ui/providers';
+import { ProviderLogo } from '../ui/brand-icons';
 import { Markdown } from './Markdown';
 
 export interface ResultColumnProps {
@@ -79,11 +79,7 @@ export function ResultColumn({
         className="flex items-center gap-2 border-b border-edge px-3 py-2"
         title={run.modelId}
       >
-        <span
-          className={`flex h-5 w-5 shrink-0 select-none items-center justify-center rounded-[5px] text-2xs font-semibold ring-1 ring-inset ${providerAvatarClass(providerId)}`}
-        >
-          {providerMonogram(providerId)}
-        </span>
+        <ProviderLogo provider={providerId} box="h-5 w-5 rounded-[5px]" icon="h-3.5 w-3.5" />
         <span className="min-w-0 flex-1 truncate text-13 font-medium text-ink">
           {humanizeModelName(run.modelId)}
         </span>

@@ -1,14 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ModelInfo, ProviderInfo } from '@miaw-token/ai';
 import { humanizeModelName, modelFamily } from '../ui/humanize';
-import { CompanyIcon } from '../ui/brand-icons';
+import { CompanyIcon, ProviderLogo } from '../ui/brand-icons';
 import {
-  providerAvatarClass,
   providerBilling,
   providerCompany,
   providerEnableVar,
   providerMethodLabel,
-  providerMonogram,
   providerTransport,
   type Company
 } from '../ui/providers';
@@ -179,23 +177,6 @@ function StarIcon({ active }: { active: boolean }) {
         d="M11.48 3.5a.56.56 0 011.04 0l2.13 5.11 5.52.44c.5.04.7.66.32.98l-4.2 3.6 1.28 5.38a.56.56 0 01-.84.6L12 16.7l-4.73 2.9a.56.56 0 01-.84-.6l1.28-5.38-4.2-3.6a.56.56 0 01.32-.98l5.52-.44 2.13-5.11z"
       />
     </svg>
-  );
-}
-
-function MonogramAvatar({
-  providerId,
-  size = 'md'
-}: {
-  providerId: string;
-  size?: 'sm' | 'md';
-}) {
-  const sizeClasses = size === 'sm' ? 'h-4 w-4 text-[8px]' : 'h-5 w-5 text-2xs';
-  return (
-    <span
-      className={`flex shrink-0 select-none items-center justify-center rounded-[5px] font-semibold ring-1 ring-inset ${sizeClasses} ${providerAvatarClass(providerId)}`}
-    >
-      {providerMonogram(providerId)}
-    </span>
   );
 }
 
@@ -786,7 +767,7 @@ function NotConnectedSection({
         <div className="space-y-1 px-2 pt-0.5">
           {providers.map((provider) => (
             <div key={provider.id} className="flex items-center gap-2 py-1">
-              <MonogramAvatar providerId={provider.id} size="sm" />
+              <ProviderLogo provider={provider.id} box="h-4 w-4 rounded-[5px]" />
               <span className="min-w-0 flex-1 truncate text-xs text-ink-mute">
                 {provider.displayName}
               </span>
