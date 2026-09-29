@@ -8,12 +8,13 @@ constant** — same discipline as `GEMINI-WEB-RESEARCH.md`.
 
 This document is the requirement source for each connector: when an
 implementation session starts for a provider, its section below is the
-spec. Nothing here is implemented yet (no code, no guide pages) —
-connectors ship one by one.
+spec. Connectors ship one by one — `deepseek` and `mimo` are already
+implemented (see the status paragraphs in their sections); every other
+queued provider is still spec-only.
 
-## Current state (2026-09-28)
+## Current state (2026-09-30)
 
-Eleven connectors exist; every cataloged id has a working adapter (no
+Thirteen connectors exist; every cataloged id has a working adapter (no
 stubs):
 
 | Provider id | Transport | Guide |
@@ -29,12 +30,16 @@ stubs):
 | `qwencloud-web` | Web HTTP — qwencloud.com `/try-ai` "zelda" RPC + Baxia harvester | `qwencloud-web` |
 | `chatgpt-web` | Resident Chrome (Cloudflare TLS wall) / node escape hatch | `chatgpt-web` |
 | `gemini-web` | Resident Chrome (default) / node (PSIDTS window) | `gemini-web` |
+| `deepseek` | API key — DeepSeek platform (`api.deepseek.com`), pay-as-you-go | `deepseek` |
+| `mimo` | API key — Xiaomi MiMo platform (`api.xiaomimimo.com/v1`), pay-as-you-go | `mimo` |
 
-Covered vendors: OpenAI, Anthropic, Google, Z.ai (Zhipu), Qwen (Alibaba).
-Everything else is a gap — `deepseek`, `grok`, `kimi`, `minimax`, `mimo`,
+Covered vendors: OpenAI, Anthropic, Google, Z.ai (Zhipu), Qwen (Alibaba),
+DeepSeek, Xiaomi.
+Everything else is a gap — `grok`, `kimi`, `minimax`,
 `hunyuan`, `mistral`, `openrouter`, and the open-weight hosts have **zero
-occurrences in code or docs** today (`deepseek`/`kimi` appear only as
-QwenCloud-hosted upstream models, not connectors).
+occurrences in code or docs** as connectors (`deepseek`/`mimo` also appear
+as QwenCloud-hosted upstream models, but both now have direct connectors
+of their own).
 
 ## Priority evidence (OpenRouter, week of 2026-09-21)
 
@@ -74,8 +79,8 @@ and its web/subscription connector together, ordered by usage share.
 | # | Provider | Connectors | Why |
 | --- | --- | --- | --- |
 | **Tier 1** | | | |
-| 1 | DeepSeek | `deepseek` + `deepseek-web` | #1 vendor by requests (24.4%); web chat is free; API is OpenAI + Anthropic compatible |
-| 2 | Xiaomi MiMo | `mimo` + `mimo-web` | Fastest-growing vendor (+32% WoW); OpenAI-compatible API + Token Plan; simple cookie-replay web |
+| 1 | DeepSeek | `deepseek` ✅ shipped 2026-09-28 + `deepseek-web` pending | #1 vendor by requests (24.4%); web chat is free; API is OpenAI + Anthropic compatible |
+| 2 | Xiaomi MiMo | `mimo` ✅ shipped 2026-09-30 + `mimo-web` pending | Fastest-growing vendor (+32% WoW); OpenAI-compatible API + Token Plan; simple cookie-replay web |
 | 3 | OpenRouter | `openrouter` | One key covers every remaining vendor (Tencent Hy4, Nemotron, Meta, Stealth, …); OpenAI-compatible |
 | **Tier 2** | | | |
 | 4 | xAI Grok | `grok` + `grok-web` | Flagship grok-4.7; web flagship gated to SuperGrok $30/Heavy $300 subscriptions |
@@ -250,12 +255,12 @@ free; API is dirt cheap. Already reachable incidentally as
 - No subscription; pay-per-token only.
 
 Implementation (2026-09-28, shipped on `feat/deepseek-connector`,
-unmerged): a dedicated thin `deepseek-provider.ts` (qwencloud pattern)
-instead of the plain `OpenAIProvider` reuse first planned —
-OpenAIProvider sends `max_completion_tokens` (DeepSeek documents
-`max_tokens`) and has no real streaming, while the dedicated adapter
-streams SSE with `reasoning_content` deltas and syncs `/models` via
-`dynamicModelProviders`. Effort **S** as estimated. The `/anthropic`
+merged to main as 04aa1a6): a dedicated thin `deepseek-provider.ts`
+(qwencloud pattern) instead of the plain `OpenAIProvider` reuse first
+planned — OpenAIProvider sends `max_completion_tokens` (DeepSeek
+documents `max_tokens`) and has no real streaming, while the dedicated
+adapter streams SSE with `reasoning_content` deltas and syncs `/models`
+via `dynamicModelProviders`. Effort **S** as estimated. The `/anthropic`
 surface remains a follow-up reusing the zai-subscription routing
 pattern if we want `deepseek` to serve `/v1/messages` natively.
 
