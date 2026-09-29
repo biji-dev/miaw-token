@@ -384,6 +384,25 @@ defers its closing chunk to stream end. Effort **S** as estimated;
 the Token-Plan subscription is a qwencloud-style prefix-routing
 question if its base URL differs.
 
+Status 2026-09-30: commits 3de3115 (core) → 885c983 (ai) → a1ceb37
+(server) → 52d4a63 (cli) → c23246d (playground) → 23cf75d (docs),
+then live verification with a funded key. All three layers pass:
+offline suites (472 passed / 35 skipped, up from 455/31 with the new
+mimo tests); `MIAW_INTEGRATION=1` generate (1508ms, in=14/out=5,
+"ok") + stream (3 deltas) + all three identity echoes
+(`mimo-v2.6-flash`, `-pro`, `-pro-ultraspeed` — echo-only asserts,
+self-reports not asserted until more runs confirm them); playground
+Connect drawer shows the MiMo card under the Xiaomi group (Test ✓
+1.5s "ok") and the gateway round-trips non-stream + stream with the
+model echo and usage mapping; a fake key surfaces the upstream 401
+verbatim (`MiMo request failed (401): Invalid API Key … invalid_key`)
+with no silent fallback. Live-verified constants: `/models` lists
+exactly the three curated V2.6 ids plus the V2.5 family and
+asr/tts voices (dynamic sync filtered to the curated ids);
+`max_tokens` accepted; `reasoning_content` present in both the sync
+message and stream deltas; streaming usage rides the trailing
+`choices: []` chunk before `data: [DONE]`.
+
 ### Surface B — web chat (`mimo-web`)
 
 - URL: `aistudio.xiaomimimo.com` ("MiMo AI Studio"; product entry
