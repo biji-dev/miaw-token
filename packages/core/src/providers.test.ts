@@ -359,6 +359,86 @@ describe('createDefaultProviders deepseek registration', () => {
   });
 });
 
+describe('createDefaultProviders mimo registration', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('omits the mimo provider unless enabled', () => {
+    expect(createDefaultProviders()).not.toHaveProperty('mimo');
+    expect(createDefaultProviders({ enableZaiSubscriptionProvider: true })).not.toHaveProperty('mimo');
+  });
+
+  it('registers mimo against the official API base URL when enabled', async () => {
+    const fetchMock = vi.fn(async () => {
+      return new Response(
+        JSON.stringify({
+          id: 'chatcmpl_mimo',
+          model: 'mimo-v2.6-flash',
+          choices: [{ message: { content: 'pong' } }]
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const providers = createDefaultProviders({ enableMimoProvider: true });
+    const provider = providers['mimo'];
+    expect(provider).toBeDefined();
+    expect(provider!.responses).toBeUndefined();
+    expect(provider!.chatCompletion).toBeDefined();
+    expect(provider!.streamChatCompletion).toBeDefined();
+
+    const response = await provider!.chatCompletion!({
+      model: 'mimo/mimo-v2.6-flash',
+      providerModel: 'mimo-v2.6-flash',
+      credential: { provider: 'mimo', type: 'api-key', value: 'mimo-fixture-key' },
+      messages: [{ role: 'user', content: 'hello' }]
+    });
+
+    expect(response.content).toBe('pong');
+    expect(fetchMock).toHaveBeenCalledWith(
+      'https://api.xiaomimimo.com/v1/chat/completions',
+      expect.objectContaining({
+        method: 'POST',
+        headers: expect.objectContaining({
+          authorization: 'Bearer mimo-fixture-key',
+          'content-type': 'application/json'
+        })
+      })
+    );
+  });
+
+  it('honors a custom mimoBaseUrl', async () => {
+    const fetchMock = vi.fn(async () => {
+      return new Response(
+        JSON.stringify({
+          id: 'chatcmpl_mimo',
+          model: 'mimo-v2.6-flash',
+          choices: [{ message: { content: 'pong' } }]
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const providers = createDefaultProviders({
+      enableMimoProvider: true,
+      mimoBaseUrl: 'https://mimo.test/v1'
+    });
+
+    await providers['mimo']!.chatCompletion!({
+      model: 'mimo/mimo-v2.6-flash',
+      providerModel: 'mimo-v2.6-flash',
+      credential: { provider: 'mimo', type: 'api-key', value: 'mimo-fixture-key' },
+      messages: [{ role: 'user', content: 'hello' }]
+    });
+
+    expect(fetchMock).toHaveBeenCalledWith('https://mimo.test/v1/chat/completions', expect.anything());
+  });
+});
+
 describe('AnthropicProvider', () => {
   afterEach(() => {
     vi.restoreAllMocks();

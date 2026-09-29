@@ -668,7 +668,9 @@ export function readServerOptionsFromEnv(env: NodeJS.ProcessEnv = process.env): 
       timeoutMs: 30_000
     }),
     enableDeepseekProvider: env.ENABLE_DEEPSEEK_PROVIDER !== 'false',
-    deepseekBaseUrl: env.DEEPSEEK_BASE_URL
+    deepseekBaseUrl: env.DEEPSEEK_BASE_URL,
+    enableMimoProvider: env.ENABLE_MIMO_PROVIDER !== 'false',
+    mimoBaseUrl: env.MIMO_BASE_URL
   };
 }
 

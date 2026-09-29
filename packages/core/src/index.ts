@@ -102,6 +102,13 @@ export {
 } from './deepseek-provider.js';
 export type { DeepseekProviderOptions } from './deepseek-provider.js';
 export {
+  MimoProvider,
+  MIMO_DEFAULT_BASE_URL,
+  MIMO_PROVIDER_ID,
+  createMimoHeaders
+} from './mimo-provider.js';
+export type { MimoProviderOptions } from './mimo-provider.js';
+export {
   QwencloudWebProvider,
   QwencloudWebRiskControlError,
   QwencloudWebSessionExpiredError,

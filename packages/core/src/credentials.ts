@@ -21,6 +21,7 @@ import { QWEN_WEB_PROVIDER_ID } from './qwen-web-provider.js';
 import { QWENCLOUD_PROVIDER_ID } from './qwencloud-provider.js';
 import { QWENCLOUD_WEB_PROVIDER_ID } from './qwencloud-web-provider.js';
 import { DEEPSEEK_PROVIDER_ID } from './deepseek-provider.js';
+import { MIMO_PROVIDER_ID } from './mimo-provider.js';
 import { CHATGPT_WEB_PROVIDER_ID } from './chatgpt-web-provider.js';
 import { GEMINI_WEB_PROVIDER_ID } from './gemini-web-provider.js';
 
@@ -183,6 +184,18 @@ export class EnvCredentialStore implements CredentialStore {
           provider,
           type: 'api-key',
           value: this.env.DEEPSEEK_API_KEY
+        };
+      }
+
+      return undefined;
+    }
+
+    if (provider === MIMO_PROVIDER_ID) {
+      if (this.env.MIMO_API_KEY) {
+        return {
+          provider,
+          type: 'api-key',
+          value: this.env.MIMO_API_KEY
         };
       }
 

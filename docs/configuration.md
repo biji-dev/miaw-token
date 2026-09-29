@@ -49,6 +49,7 @@ Optional providers are **enabled by default** — set a flag to `false` to turn 
 | `ENABLE_QWENCLOUD_PROVIDER` | `QWENCLOUD_API_KEY`, `QWENCLOUD_BASE_URL`, `QWENCLOUD_ANTHROPIC_BASE_URL` | Official QwenCloud API; sk-… pay-as-you-go and sk-sp-… Token Plan keys route to their own endpoints. See the [QwenCloud guide](/qwencloud). |
 | `ENABLE_QWENCLOUD_WEB_PROVIDER` | `QWENCLOUD_WEB_SESSION`, `QWENCLOUD_WEB_BASE_URL` | Bridges the qwencloud.com /try-ai web chat natively. See the [QwenCloud web guide](/qwencloud-web). |
 | `ENABLE_DEEPSEEK_PROVIDER` | `DEEPSEEK_API_KEY`, `DEEPSEEK_BASE_URL` | Official DeepSeek API (pay-as-you-go; balance required). See the [DeepSeek guide](/deepseek). |
+| `ENABLE_MIMO_PROVIDER` | `MIMO_API_KEY`, `MIMO_BASE_URL` | Official Xiaomi MiMo API (pay-as-you-go; V2.6 ids only — V2.5 is offline soon). See the [MiMo guide](/mimo). |
 | `ENABLE_EXPERIMENTAL_PERSONAL_TOKENS` | — | Opt-in experimental personal token store. Off by default. |
 
 ## Credential persistence

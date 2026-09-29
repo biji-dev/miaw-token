@@ -16,7 +16,8 @@ const ALL_FLAGS_ON = {
   enableGeminiWebProvider: true,
   enableQwencloudProvider: true,
   enableQwencloudWebProvider: true,
-  enableDeepseekProvider: true
+  enableDeepseekProvider: true,
+  enableMimoProvider: true
 };
 
 const emptyFallbackStore: CredentialStore = { getCredential: () => undefined };
@@ -111,6 +112,12 @@ const PROVIDER_CASES = [
     model: 'deepseek/deepseek-flash',
     providerModel: 'deepseek-flash',
     flags: { enableDeepseekProvider: true }
+  },
+  {
+    id: 'mimo',
+    model: 'mimo/mimo-v2.6-flash',
+    providerModel: 'mimo-v2.6-flash',
+    flags: { enableMimoProvider: true }
   }
 ] as const;
 

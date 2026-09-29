@@ -13,6 +13,7 @@ import {
 import { CodexCliProvider } from './codex-provider.js';
 import { ChatgptWebProvider, CHATGPT_WEB_PROVIDER_ID } from './chatgpt-web-provider.js';
 import { DeepseekProvider, DEEPSEEK_PROVIDER_ID } from './deepseek-provider.js';
+import { MimoProvider, MIMO_PROVIDER_ID } from './mimo-provider.js';
 import { GeminiWebProvider, GEMINI_WEB_PROVIDER_ID } from './gemini-web-provider.js';
 import { OpenAIChatGPTSubscriptionProvider } from './openai-subscription-provider.js';
 import { QwenWebProvider, QWEN_WEB_PROVIDER_ID } from './qwen-web-provider.js';
@@ -303,6 +304,8 @@ export function createDefaultProviders(
     qwencloudWebBaxiaTokenSource?: QwenBaxiaTokenSource;
     enableDeepseekProvider?: boolean;
     deepseekBaseUrl?: string;
+    enableMimoProvider?: boolean;
+    mimoBaseUrl?: string;
   } = {}
 ): Partial<Record<string, ProviderAdapter>> {
   const providers: Partial<Record<string, ProviderAdapter>> = {
@@ -357,6 +360,12 @@ export function createDefaultProviders(
   if (options.enableDeepseekProvider) {
     providers[DEEPSEEK_PROVIDER_ID] = new DeepseekProvider({
       baseUrl: options.deepseekBaseUrl
+    });
+  }
+
+  if (options.enableMimoProvider) {
+    providers[MIMO_PROVIDER_ID] = new MimoProvider({
+      baseUrl: options.mimoBaseUrl
     });
   }
 

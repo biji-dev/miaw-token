@@ -280,6 +280,8 @@ export interface AggregatorOptions {
   qwencloudWebBaxiaTokenSource?: QwenBaxiaTokenSource;
   enableDeepseekProvider?: boolean;
   deepseekBaseUrl?: string;
+  enableMimoProvider?: boolean;
+  mimoBaseUrl?: string;
   dynamicModelProviders?: ProviderId[];
   now?: () => number;
 }

@@ -13,6 +13,7 @@ const pastedAnthropicKey = 'test-anthropic-key';
 const pastedZaiKey = 'test-coding-key';
 const pastedSidecarKey = 'test-sidecar-key';
 const pastedDeepseekKey = 'test-deepseek-key';
+const pastedMimoKey = 'mimo-env-key-fixture';
 
 vi.mock('@miaw-token/ai', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@miaw-token/ai')>();
@@ -280,6 +281,29 @@ describe('runSetup deepseek', () => {
   });
 });
 
+describe('runSetup mimo', () => {
+  it('explains the steps, opens the platform, and writes the pasted key', async () => {
+    const ws = await createWorkspace();
+    ws.prompts.confirm.mockResolvedValueOnce(true); // create .env
+    ws.prompts.confirm.mockResolvedValueOnce(true); // open browser
+    ws.prompts.password.mockResolvedValueOnce(pastedMimoKey);
+
+    await runSetup('mimo', {
+      ...baseOverrides(),
+      cwd: ws.dir,
+      prompts: ws.prompts,
+      log: (line) => ws.logs.push(line)
+    });
+
+    expect(openUrlInBrowser).toHaveBeenCalledWith('https://platform.xiaomimimo.com');
+    expect(ws.logs.some((line) => line.includes('API Keys'))).toBe(true);
+    expect(await readEnvFile(ws.envFilePath)).toMatchObject({
+      MIMO_API_KEY: pastedMimoKey,
+      ENABLE_MIMO_PROVIDER: 'true'
+    });
+  });
+});
+
 describe('runSetup zai-web', () => {
   it('reports the unreachable sidecar, writes the sidecar key, and enables the provider', async () => {
     const ws = await createWorkspace();
@@ -420,8 +444,8 @@ describe('runSetup all', () => {
       log: (line) => ws.logs.push(line)
     });
 
-    // create .env + 12 flow confirmations
-    expect(ws.prompts.confirm.mock.calls.length).toBe(13);
+    // create .env + 13 flow confirmations
+    expect(ws.prompts.confirm.mock.calls.length).toBe(14);
     expect(ws.logs.some((line) => line.includes('Claude (Anthropic OAuth)'))).toBe(true);
     expect(ws.logs.some((line) => line.includes('Setup summary'))).toBe(true);
     expect(ws.logs.some((line) => line.includes('miaw-token status'))).toBe(true);

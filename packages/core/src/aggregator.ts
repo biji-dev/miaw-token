@@ -7,6 +7,7 @@ import { QWEN_WEB_PROVIDER_ID } from './qwen-web-provider.js';
 import { QWENCLOUD_PROVIDER_ID } from './qwencloud-provider.js';
 import { QWENCLOUD_WEB_PROVIDER_ID } from './qwencloud-web-provider.js';
 import { DEEPSEEK_PROVIDER_ID } from './deepseek-provider.js';
+import { MIMO_PROVIDER_ID } from './mimo-provider.js';
 import { CHATGPT_WEB_PROVIDER_ID } from './chatgpt-web-provider.js';
 import { GEMINI_WEB_PROVIDER_ID } from './gemini-web-provider.js';
 import type {
@@ -67,7 +68,8 @@ export class Aggregator {
           enableGeminiWebProvider: options.enableGeminiWebProvider,
           enableQwencloudProvider: options.enableQwencloudProvider,
           enableQwencloudWebProvider: options.enableQwencloudWebProvider,
-          enableDeepseekProvider: options.enableDeepseekProvider
+          enableDeepseekProvider: options.enableDeepseekProvider,
+          enableMimoProvider: options.enableMimoProvider
         }));
     this.gatewayAuthenticator =
       options.gatewayAuthenticator ?? new LocalApiKeyAuthenticator(options.gatewayApiKeys);
@@ -101,7 +103,9 @@ export class Aggregator {
         qwencloudWebFetch: options.qwencloudWebFetch,
         qwencloudWebBaxiaTokenSource: options.qwencloudWebBaxiaTokenSource,
         enableDeepseekProvider: options.enableDeepseekProvider,
-        deepseekBaseUrl: options.deepseekBaseUrl
+        deepseekBaseUrl: options.deepseekBaseUrl,
+        enableMimoProvider: options.enableMimoProvider,
+        mimoBaseUrl: options.mimoBaseUrl
       }),
       ...options.providers
     };
@@ -115,6 +119,7 @@ export class Aggregator {
       GEMINI_WEB_PROVIDER_ID,
       QWENCLOUD_PROVIDER_ID,
       DEEPSEEK_PROVIDER_ID,
+      MIMO_PROVIDER_ID,
       'codex',
       'openai-subscription'
     ];
@@ -187,6 +192,14 @@ export class Aggregator {
           if (providerId === DEEPSEEK_PROVIDER_ID) {
             providerModels = providerModels.filter(
               (id) => !/image|audio|tts|realtime|embedding|video/i.test(id) && !/^deepseek-v4-flash/.test(id)
+            );
+          }
+          // MiMo's /models still lists the V2.5 series ("Offline Soon") plus
+          // asr/tts voices; requesting stale ids risks upstream enforcement,
+          // so keep the dynamic catalog to the curated V2.6 chat ids.
+          if (providerId === MIMO_PROVIDER_ID) {
+            providerModels = providerModels.filter((id) =>
+              /^(mimo-v2\.6-flash|mimo-v2\.6-pro|mimo-v2\.6-pro-ultraspeed)$/.test(id)
             );
           }
 

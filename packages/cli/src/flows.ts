@@ -299,6 +299,39 @@ export async function setupDeepseekApiKey(deps: FlowDeps): Promise<void> {
   deps.log('(UTC nights + weekends) discount the same rates by 50%.');
 }
 
+export const MIMO_PLATFORM_URL = 'https://platform.xiaomimimo.com';
+
+export async function setupMimoApiKey(deps: FlowDeps): Promise<void> {
+  const env = await readMergedEnv(deps);
+
+  if (env.MIMO_API_KEY) {
+    deps.log(`A MiMo API key is already set (${maskKey(env.MIMO_API_KEY)}).`);
+    if (!(await deps.prompts.confirm('Replace it?', { default: false }))) {
+      return;
+    }
+  }
+
+  deps.log('How to get a MiMo API key:');
+  deps.log(`  1. Sign in at ${MIMO_PLATFORM_URL} with a Xiaomi account.`);
+  deps.log('  2. Open the console and create an API key under API Keys.');
+  deps.log('  3. New accounts get a small pay-as-you-go credit (~¥10); once it runs');
+  deps.log('     out, requests answer 402 Insufficient Balance until you top up.');
+
+  if (await deps.prompts.confirm('Open the MiMo platform in your browser now?', { default: true })) {
+    deps.openBrowser(MIMO_PLATFORM_URL);
+    deps.log(`If nothing opens, visit ${MIMO_PLATFORM_URL} manually.`);
+  }
+
+  const key = await deps.prompts.password('Paste your MiMo API key');
+  await updateEnvFile(deps.envFilePath, {
+    MIMO_API_KEY: key,
+    ENABLE_MIMO_PROVIDER: 'true'
+  });
+  deps.log(`Saved MIMO_API_KEY and ENABLE_MIMO_PROVIDER=true to ${deps.envFilePath}.`);
+  deps.log('Requests are billed per token against your account balance. Curated models:');
+  deps.log('mimo-v2.6-flash, mimo-v2.6-pro, mimo-v2.6-pro-ultraspeed (V2.5 is offline soon).');
+}
+
 export async function setupQwencloudWeb(deps: FlowDeps): Promise<void> {
   const env = await readMergedEnv(deps);
 
