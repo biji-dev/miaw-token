@@ -10,13 +10,67 @@ const BRANDS = new Map([
 ]);
 
 /**
+ * Vendor slugs from aggregator catalogs (openrouter/vendor/model) rendered
+ * with their proper casing; unknown slugs fall back to word capitalization.
+ */
+const VENDORS = new Map([
+  ['openai', 'OpenAI'],
+  ['anthropic', 'Anthropic'],
+  ['google', 'Google'],
+  ['qwen', 'Qwen'],
+  ['deepseek', 'DeepSeek'],
+  ['z-ai', 'Z.AI'],
+  ['x-ai', 'xAI'],
+  ['mistralai', 'Mistral AI'],
+  ['meta-llama', 'Meta Llama'],
+  ['meta', 'Meta'],
+  ['moonshotai', 'Moonshot AI'],
+  ['minimax', 'MiniMax'],
+  ['nvidia', 'NVIDIA'],
+  ['tencent', 'Tencent'],
+  ['xiaomi', 'Xiaomi'],
+  ['cohere', 'Cohere'],
+  ['perplexity', 'Perplexity'],
+  ['amazon', 'Amazon'],
+  ['bytedance-seed', 'ByteDance Seed'],
+  ['inclusionai', 'InclusionAI'],
+  ['thinkingmachines', 'Thinking Machines'],
+  ['poolside', 'Poolside'],
+  ['dots-studio', 'Dots Studio'],
+  ['liquid', 'Liquid'],
+  ['aion-labs', 'Aion Labs'],
+  ['stealth', 'Stealth'],
+  ['openrouter', 'OpenRouter']
+]);
+
+/** Vendor display name from a catalog slug (z-ai → Z.AI, sakana → Sakana). */
+function vendorName(slug: string): string {
+  const known = VENDORS.get(slug);
+  if (known) {
+    return known;
+  }
+  return slug
+    .split(/[-_]+/)
+    .filter(Boolean)
+    .map((word) => (UPPERCASE.has(word) ? word.toUpperCase() : word[0].toUpperCase() + word.slice(1)))
+    .join(' ');
+}
+
+/**
  * Model family: the display name with version numbers stripped, so every
  * model in a line shares one family — "Claude Opus 4.8" → "Claude Opus",
  * "GPT 6 Astra" → "GPT Astra", "GLM 5.3 Flash" → "GLM Flash". Version-ish
  * tokens (5.3, 6, 4o, 5v, V4) drop out; trailing versions inside a word
- * collapse it (Qwen3.8 → Qwen).
+ * collapse it (Qwen3.8 → Qwen). Aggregator ids (openrouter/vendor/model)
+ * group by their vendor segment instead — one family per vendor keeps a
+ * ~500-model catalog usable in the family picker.
  */
 export function modelFamily(modelId: string): string {
+  const segments = modelId.split('/');
+  if (segments.length > 2) {
+    return vendorName(segments[1]);
+  }
+
   const humanized = humanizeModelName(modelId);
   const words = humanized
     .split(' ')
@@ -40,11 +94,32 @@ export function modelFamily(modelId: string): string {
 /**
  * Human-readable model name from a provider-prefixed id: "zai/glm-5.3-flash"
  * → "GLM 5.3 Flash". Snapshot/date suffixes (claude-opus-4-5-20251101) are
- * dropped — the raw id stays available as the row tooltip.
+ * dropped — the raw id stays available as the row tooltip. Aggregator ids
+ * carry a vendor slug (openrouter/deepseek/deepseek-v4.1-flash): a vendor
+ * that repeats in the model name ("deepseek/deepseek-…") is dropped, one
+ * that doesn't ("z-ai/glm-…") becomes a brand prefix — "Z.AI GLM 5.3 Flash".
  */
 export function humanizeModelName(modelId: string): string {
   const raw = modelId.includes('/') ? modelId.slice(modelId.indexOf('/') + 1) : modelId;
-  const parts = raw
+
+  let vendorPrefix = '';
+  let body = raw;
+  const slash = body.indexOf('/');
+  if (slash !== -1) {
+    const vendor = body.slice(0, slash);
+    const rest = body.slice(slash + 1);
+    const compact = (value: string) => value.toLowerCase().replace(/[-_.]/g, '');
+    vendorPrefix = compact(rest).startsWith(compact(vendor)) ? '' : `${vendorName(vendor)} `;
+    body = rest;
+  }
+
+  // Upstream variants ride a ":free"/":nitro" suffix on the model id.
+  const variant = /:([a-z]+)$/i.exec(body)?.[1];
+  if (variant) {
+    body = body.slice(0, body.length - variant.length - 1);
+  }
+
+  const parts = body
     .toLowerCase()
     .split(/[-_]+/)
     .filter(Boolean);
@@ -73,5 +148,9 @@ export function humanizeModelName(modelId: string): string {
     }
     words.push(part);
   }
-  return words.join(' ') || raw;
+
+  const label = `${vendorPrefix}${words.join(' ')}${
+    variant ? ` ${variant[0].toUpperCase()}${variant.slice(1)}` : ''
+  }`;
+  return label.trim() || raw;
 }

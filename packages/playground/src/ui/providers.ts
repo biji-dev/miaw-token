@@ -7,7 +7,15 @@ import type { ProviderId } from '@miaw-token/ai';
  * filtering. Distinct hues belong to companies. Class strings are static
  * literals so Tailwind can see them.
  */
-export type ProviderHue = 'emerald' | 'orange' | 'violet' | 'cyan' | 'blue' | 'indigo' | 'xiaomi';
+export type ProviderHue =
+  | 'emerald'
+  | 'orange'
+  | 'violet'
+  | 'cyan'
+  | 'blue'
+  | 'indigo'
+  | 'xiaomi'
+  | 'openrouter';
 export type ProviderBilling = 'subs' | 'metered';
 
 interface CompanyMeta {
@@ -23,7 +31,9 @@ const COMPANIES: Record<string, CompanyMeta> = {
   qwen: { displayName: 'Qwen', monogram: 'QW', hue: 'cyan' },
   google: { displayName: 'Google', monogram: 'GO', hue: 'blue' },
   deepseek: { displayName: 'DeepSeek', monogram: 'DS', hue: 'indigo' },
-  xiaomi: { displayName: 'Xiaomi', monogram: 'MI', hue: 'xiaomi' }
+  xiaomi: { displayName: 'Xiaomi', monogram: 'MI', hue: 'xiaomi' },
+  // OpenRouter is its own group: it's an aggregator, not a model vendor.
+  openrouter: { displayName: 'OpenRouter', monogram: 'OR', hue: 'openrouter' }
 };
 
 interface PlatformMeta {
@@ -46,7 +56,8 @@ const META: Record<string, PlatformMeta> = {
   'qwencloud-web': { displayName: 'QwenCloud Web', company: 'qwen', billing: 'subs', monogram: 'QN' },
   'gemini-web': { displayName: 'Gemini Web', company: 'google', billing: 'subs', monogram: 'GW' },
   deepseek: { displayName: 'DeepSeek API', company: 'deepseek', billing: 'metered', monogram: 'DS' },
-  mimo: { displayName: 'MiMo API', company: 'xiaomi', billing: 'metered', monogram: 'MI' }
+  mimo: { displayName: 'MiMo API', company: 'xiaomi', billing: 'metered', monogram: 'MI' },
+  openrouter: { displayName: 'OpenRouter', company: 'openrouter', billing: 'metered', monogram: 'OR' }
 };
 
 const HUE_AVATAR_CLASSES: Record<ProviderHue, string> = {
@@ -56,7 +67,8 @@ const HUE_AVATAR_CLASSES: Record<ProviderHue, string> = {
   cyan: 'bg-cyan-500/15 text-cyan-700 dark:text-cyan-300 ring-cyan-400/30',
   blue: 'bg-blue-500/15 text-blue-700 dark:text-blue-300 ring-blue-400/30',
   indigo: 'bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 ring-indigo-400/30',
-  xiaomi: 'bg-[#ff6900]/15 text-[#c2410c] dark:text-[#ff8a3d] ring-[#ff6900]/30'
+  xiaomi: 'bg-[#ff6900]/15 text-[#c2410c] dark:text-[#ff8a3d] ring-[#ff6900]/30',
+  openrouter: 'bg-[#6467f2]/15 text-[#4447d1] dark:text-[#9b9dfa] ring-[#6467f2]/30'
 };
 
 const HUE_CHIP_CLASSES: Record<ProviderHue, string> = {
@@ -66,7 +78,8 @@ const HUE_CHIP_CLASSES: Record<ProviderHue, string> = {
   cyan: 'border-cyan-500/40 bg-cyan-500/10 text-cyan-700 dark:text-cyan-300',
   blue: 'border-blue-500/40 bg-blue-500/10 text-blue-700 dark:text-blue-300',
   indigo: 'border-indigo-500/40 bg-indigo-500/10 text-indigo-700 dark:text-indigo-300',
-  xiaomi: 'border-[#ff6900]/40 bg-[#ff6900]/10 text-[#c2410c] dark:text-[#ff8a3d]'
+  xiaomi: 'border-[#ff6900]/40 bg-[#ff6900]/10 text-[#c2410c] dark:text-[#ff8a3d]',
+  openrouter: 'border-[#6467f2]/40 bg-[#6467f2]/10 text-[#4447d1] dark:text-[#9b9dfa]'
 };
 
 const fallbackPlatform = (id: string): PlatformMeta => ({
@@ -150,6 +163,8 @@ export function providerEnableVar(provider: ProviderId | string): string {
       return 'ENABLE_DEEPSEEK_PROVIDER';
     case 'mimo':
       return 'ENABLE_MIMO_PROVIDER';
+    case 'openrouter':
+      return 'ENABLE_OPENROUTER_PROVIDER';
     default:
       return '';
   }
@@ -267,6 +282,11 @@ const LINKS: Record<string, ProviderLinks> = {
     docs: '/docs/mimo',
     cli: 'npm run setup mimo',
     setup: { label: 'Create a MiMo API key', url: 'https://platform.xiaomimimo.com' }
+  },
+  openrouter: {
+    docs: '/docs/openrouter',
+    cli: 'npm run setup openrouter',
+    setup: { label: 'Create an OpenRouter API key', url: 'https://openrouter.ai/keys' }
   }
 };
 
