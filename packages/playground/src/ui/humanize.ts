@@ -2,7 +2,12 @@
 const UPPERCASE = new Set(['gpt', 'glm', 'ai', 'llm', 'wm', 'api']);
 
 /** Multi-word brands rendered with their internal capitalization. */
-const BRANDS = new Map([['chatgpt', 'ChatGPT'], ['deepseek', 'DeepSeek']]);
+const BRANDS = new Map([
+  ['chatgpt', 'ChatGPT'],
+  ['deepseek', 'DeepSeek'],
+  ['mimo', 'MiMo'],
+  ['ultraspeed', 'UltraSpeed']
+]);
 
 /**
  * Model family: the display name with version numbers stripped, so every

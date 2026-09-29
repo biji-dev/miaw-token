@@ -21,6 +21,8 @@ describe('humanizeModelName', () => {
     expect(humanizeModelName('openai/chatgpt-image-latest')).toBe('ChatGPT Image Latest');
     expect(humanizeModelName('zai-web/GLM-5-Turbo')).toBe('GLM 5 Turbo');
     expect(humanizeModelName('openai/gpt-image-2.5-sunburst')).toBe('GPT Image 2.5 Sunburst');
+    expect(humanizeModelName('mimo/mimo-v2.6-flash')).toBe('MiMo V2.6 Flash');
+    expect(humanizeModelName('mimo/mimo-v2.6-pro-ultraspeed')).toBe('MiMo V2.6 Pro UltraSpeed');
   });
 });
 
@@ -32,6 +34,7 @@ describe('modelFamily', () => {
     expect(modelFamily('zai/glm-5.3')).toBe('GLM');
     expect(modelFamily('qwen-web/qwen3.8-max')).toBe('Qwen Max');
     expect(modelFamily('qwencloud/deepseek-v4-pro')).toBe('DeepSeek Pro');
+    expect(modelFamily('mimo/mimo-v2.6-pro-ultraspeed')).toBe('MiMo Pro UltraSpeed');
     expect(modelFamily('openai/gpt-4o')).toBe('GPT');
   });
 
