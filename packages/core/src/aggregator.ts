@@ -8,6 +8,7 @@ import { QWENCLOUD_PROVIDER_ID } from './qwencloud-provider.js';
 import { QWENCLOUD_WEB_PROVIDER_ID } from './qwencloud-web-provider.js';
 import { DEEPSEEK_PROVIDER_ID } from './deepseek-provider.js';
 import { MIMO_PROVIDER_ID } from './mimo-provider.js';
+import { OPENROUTER_PROVIDER_ID } from './openrouter-provider.js';
 import { CHATGPT_WEB_PROVIDER_ID } from './chatgpt-web-provider.js';
 import { GEMINI_WEB_PROVIDER_ID } from './gemini-web-provider.js';
 import type {
@@ -69,7 +70,8 @@ export class Aggregator {
           enableQwencloudProvider: options.enableQwencloudProvider,
           enableQwencloudWebProvider: options.enableQwencloudWebProvider,
           enableDeepseekProvider: options.enableDeepseekProvider,
-          enableMimoProvider: options.enableMimoProvider
+          enableMimoProvider: options.enableMimoProvider,
+          enableOpenrouterProvider: options.enableOpenrouterProvider
         }));
     this.gatewayAuthenticator =
       options.gatewayAuthenticator ?? new LocalApiKeyAuthenticator(options.gatewayApiKeys);
@@ -105,7 +107,9 @@ export class Aggregator {
         enableDeepseekProvider: options.enableDeepseekProvider,
         deepseekBaseUrl: options.deepseekBaseUrl,
         enableMimoProvider: options.enableMimoProvider,
-        mimoBaseUrl: options.mimoBaseUrl
+        mimoBaseUrl: options.mimoBaseUrl,
+        enableOpenrouterProvider: options.enableOpenrouterProvider,
+        openrouterBaseUrl: options.openrouterBaseUrl
       }),
       ...options.providers
     };
@@ -120,6 +124,7 @@ export class Aggregator {
       QWENCLOUD_PROVIDER_ID,
       DEEPSEEK_PROVIDER_ID,
       MIMO_PROVIDER_ID,
+      OPENROUTER_PROVIDER_ID,
       'codex',
       'openai-subscription'
     ];
@@ -200,6 +205,14 @@ export class Aggregator {
           if (providerId === MIMO_PROVIDER_ID) {
             providerModels = providerModels.filter((id) =>
               /^(mimo-v2\.6-flash|mimo-v2\.6-pro|mimo-v2\.6-pro-ultraspeed)$/.test(id)
+            );
+          }
+          // OpenRouter's ~460-model catalog mixes image-generation and audio
+          // models this chat surface cannot serve; keep the dynamic list to
+          // text chat (the vendor/grouping UX lives in the playground).
+          if (providerId === OPENROUTER_PROVIDER_ID) {
+            providerModels = providerModels.filter(
+              (id) => !/image|audio|tts|realtime|embedding|video/i.test(id)
             );
           }
 
