@@ -17,7 +17,8 @@ const ALL_FLAGS_ON = {
   enableQwencloudProvider: true,
   enableQwencloudWebProvider: true,
   enableDeepseekProvider: true,
-  enableMimoProvider: true
+  enableMimoProvider: true,
+  enableOpenrouterProvider: true
 };
 
 const emptyFallbackStore: CredentialStore = { getCredential: () => undefined };
@@ -118,6 +119,12 @@ const PROVIDER_CASES = [
     model: 'mimo/mimo-v2.6-flash',
     providerModel: 'mimo-v2.6-flash',
     flags: { enableMimoProvider: true }
+  },
+  {
+    id: 'openrouter',
+    model: 'openrouter/deepseek/deepseek-v4.1-flash',
+    providerModel: 'deepseek/deepseek-v4.1-flash',
+    flags: { enableOpenrouterProvider: true }
   }
 ] as const;
 
