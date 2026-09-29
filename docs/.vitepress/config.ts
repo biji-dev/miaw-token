@@ -40,7 +40,8 @@ export default defineConfig({
     'GEMINI-WEB-GUIDE.md': 'gemini-web.md',
     'QWENCLOUD-GUIDE.md': 'qwencloud.md',
     'QWENCLOUD-WEB-GUIDE.md': 'qwencloud-web.md',
-    'DEEPSEEK-GUIDE.md': 'deepseek.md'
+    'DEEPSEEK-GUIDE.md': 'deepseek.md',
+    'MIMO-GUIDE.md': 'mimo.md'
   },
 
   head: [['link', { rel: 'icon', type: 'image/svg+xml', href: '/docs/favicon.svg' }]],
@@ -99,7 +100,8 @@ export default defineConfig({
           { text: 'Gemini Web Bridge', link: '/gemini-web' },
           { text: 'QwenCloud API', link: '/qwencloud' },
           { text: 'QwenCloud Web Bridge', link: '/qwencloud-web' },
-          { text: 'DeepSeek API', link: '/deepseek' }
+          { text: 'DeepSeek API', link: '/deepseek' },
+          { text: 'MiMo API', link: '/mimo' }
         ]
       }
     ],
