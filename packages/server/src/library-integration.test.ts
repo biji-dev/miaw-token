@@ -105,7 +105,10 @@ const CASES: ProviderCase[] = [
   // deepseek-flash thinks by default, so the budget needs generous headroom.
   { id: 'deepseek', model: 'deepseek/deepseek-flash', maxTokens: 4096, timeoutMs: 120_000 },
   // mimo-v2.6-* also think by default.
-  { id: 'mimo', model: 'mimo/mimo-v2.6-flash', maxTokens: 4096, timeoutMs: 120_000 }
+  { id: 'mimo', model: 'mimo/mimo-v2.6-flash', maxTokens: 4096, timeoutMs: 120_000 },
+  // OpenRouter's :free variants cost nothing; nemotron-3-ultra thinks, so it
+  // needs the same generous budget as the other reasoning defaults.
+  { id: 'openrouter', model: 'openrouter/qwen/qwen3.8-27b:free', maxTokens: 4096, timeoutMs: 120_000 }
 ];
 
 /**
@@ -185,7 +188,13 @@ const IDENTITY_CASES: IdentityCase[] = [
   // what the V2.6 self-reports look like.
   { id: 'mimo/mimo-v2.6-flash', provider: 'mimo', providerModel: 'mimo-v2.6-flash', family: /mimo|xiaomi/i, selfReportUnreliable: true, maxTokens: 4096 },
   { id: 'mimo/mimo-v2.6-pro', provider: 'mimo', providerModel: 'mimo-v2.6-pro', family: /mimo|xiaomi/i, selfReportUnreliable: true, maxTokens: 1024 },
-  { id: 'mimo/mimo-v2.6-pro-ultraspeed', provider: 'mimo', providerModel: 'mimo-v2.6-pro-ultraspeed', family: /mimo|xiaomi/i, selfReportUnreliable: true, maxTokens: 1024 }
+  { id: 'mimo/mimo-v2.6-pro-ultraspeed', provider: 'mimo', providerModel: 'mimo-v2.6-pro-ultraspeed', family: /mimo|xiaomi/i, selfReportUnreliable: true, maxTokens: 1024 },
+  // OpenRouter aggregator: the :free case costs nothing; the paid case rides
+  // deepseek-v4.1-flash (flash-class, thinking on by default → 4096 budget,
+  // a fraction of a cent). Echo-only asserts until live runs confirm the
+  // self-reports (and OpenRouter's exact model echo format).
+  { id: 'openrouter/nvidia/nemotron-3-ultra-550b-a55b:free', provider: 'openrouter', providerModel: 'nvidia/nemotron-3-ultra-550b-a55b:free', family: /nvidia|nemotron/i, selfReportUnreliable: true, maxTokens: 4096 },
+  { id: 'openrouter/deepseek/deepseek-v4.1-flash', provider: 'openrouter', providerModel: 'deepseek/deepseek-v4.1-flash', family: /deepseek/i, selfReportUnreliable: true, maxTokens: 4096 }
 ];
 
 async function prepare(): Promise<{
@@ -240,6 +249,7 @@ async function prepare(): Promise<{
     enableQwencloudWebProvider: true,
     enableDeepseekProvider: true,
     enableMimoProvider: true,
+    enableOpenrouterProvider: true,
     zaiWebBaseUrl: process.env.ZAI_WEB_BASE_URL,
     qwenWebBaxiaTokenSource: createQwenBaxiaHarvester(),
     qwencloudWebBaxiaTokenSource: createQwenBaxiaHarvester({
@@ -278,7 +288,8 @@ async function prepare(): Promise<{
     qwencloud: configured.get('qwencloud') === true,
     'qwencloud-web': configured.get('qwencloud-web') === true,
     deepseek: configured.get('deepseek') === true,
-    mimo: configured.get('mimo') === true
+    mimo: configured.get('mimo') === true,
+    openrouter: configured.get('openrouter') === true
   };
 
   for (const provider of CASES) {

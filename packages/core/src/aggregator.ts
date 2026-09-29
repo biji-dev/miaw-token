@@ -32,6 +32,7 @@ import type {
   ProviderAdapter,
   ProviderCredential,
   ProviderId,
+  ProviderKeyStatus,
   ProviderTextResult,
   GatewayAuthenticator,
   ProviderStreamEvent
@@ -243,6 +244,20 @@ export class Aggregator {
 
   getProvider(id: string): ProviderAdapter | undefined {
     return this.providers[id];
+  }
+
+  /**
+   * Per-key credit/usage snapshot for providers that expose one (OpenRouter's
+   * GET /api/v1/key). Undefined when the provider has no key-status surface.
+   */
+  async keyStatus(providerId: string): Promise<ProviderKeyStatus | undefined> {
+    const provider = this.providers[providerId];
+    if (!provider?.keyStatus) {
+      return undefined;
+    }
+
+    const credential = await this.getProviderCredential(providerId);
+    return provider.keyStatus({ credential });
   }
 
   listOpenAIModels(): OpenAIModelList {

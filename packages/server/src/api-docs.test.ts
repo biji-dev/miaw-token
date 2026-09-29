@@ -18,6 +18,7 @@ const expectedOperations: Record<string, string[]> = {
   '/v1/ai/credentials/{provider}': ['put', 'delete'],
   '/v1/ai/providers/{provider}/login': ['post'],
   '/v1/ai/providers/{provider}/browser-login': ['post'],
+  '/v1/ai/providers/{provider}/key-status': ['get'],
   '/v1/ai/auth/callback': ['get']
 };
 
