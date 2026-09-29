@@ -332,6 +332,44 @@ export async function setupMimoApiKey(deps: FlowDeps): Promise<void> {
   deps.log('mimo-v2.6-flash, mimo-v2.6-pro, mimo-v2.6-pro-ultraspeed (V2.5 is offline soon).');
 }
 
+export const OPENROUTER_KEYS_URL = 'https://openrouter.ai/keys';
+export const OPENROUTER_CREDITS_URL = 'https://openrouter.ai/credits';
+
+export async function setupOpenrouterApiKey(deps: FlowDeps): Promise<void> {
+  const env = await readMergedEnv(deps);
+
+  if (env.OPENROUTER_API_KEY) {
+    deps.log(`An OpenRouter API key is already set (${maskKey(env.OPENROUTER_API_KEY)}).`);
+    if (!(await deps.prompts.confirm('Replace it?', { default: false }))) {
+      return;
+    }
+  }
+
+  deps.log('How to get an OpenRouter API key:');
+  deps.log('  1. Sign in at openrouter.ai and create a key at openrouter.ai/keys.');
+  deps.log('  2. Keys are Bearer sk-or-v1-… tokens with optional per-key credit limits');
+  deps.log('     (one-time/daily/weekly/monthly caps) you can set or clear per key.');
+  deps.log('  3. OpenRouter is usage-based: top up credits at openrouter.ai/credits and');
+  deps.log('     spend them on any of the 500+ routed models. Models with a ":free"');
+  deps.log('     suffix cost nothing (20 req/min, 50/day; 1000/day after $10 lifetime).');
+  deps.log('  4. miaw-token sends attribution headers and defaults to routing');
+  deps.log("     { data_collection: 'deny' } — prompts never train upstream models.");
+
+  if (await deps.prompts.confirm('Open the OpenRouter API keys page in your browser now?', { default: true })) {
+    deps.openBrowser(OPENROUTER_KEYS_URL);
+    deps.log(`If nothing opens, visit ${OPENROUTER_KEYS_URL} manually.`);
+  }
+
+  const key = await deps.prompts.password('Paste your OpenRouter API key');
+  await updateEnvFile(deps.envFilePath, {
+    OPENROUTER_API_KEY: key,
+    ENABLE_OPENROUTER_PROVIDER: 'true'
+  });
+  deps.log(`Saved OPENROUTER_API_KEY and ENABLE_OPENROUTER_PROVIDER=true to ${deps.envFilePath}.`);
+  deps.log('Requests are billed per token against your credit balance. Try a ":free"');
+  deps.log('model first (e.g. openrouter/qwen/qwen3.8-27b:free) — it costs nothing.');
+}
+
 export async function setupQwencloudWeb(deps: FlowDeps): Promise<void> {
   const env = await readMergedEnv(deps);
 
