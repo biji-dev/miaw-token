@@ -510,8 +510,11 @@ and lacks `streamChatCompletion` (same call as deepseek/mimo).**
 
 ### Verified live (2026-09-30)
 
-- Catalog: **464 models, 16 `:free` variants**; ~453 chat-suitable ids
-  flow into the dynamic catalog after the image/audio filter. Curated
+- Catalog: **464 models, 16 `:free` variants**; the dynamic catalog keeps
+  everything except audio/realtime/embedding families — image-output
+  models (Gemini "nano banana" image family, gpt-5-image; 11 in the live
+  catalog per `architecture.output_modalities`) are kept and surface
+  under the playground's image filter. Curated
   top-20 ids (the "rankings table" this section used to reference never
   existed as a table — these are the shipped ones, mirroring the
   weekly-token prose + big-vendor flagships): `deepseek/deepseek-v4.1-flash`,

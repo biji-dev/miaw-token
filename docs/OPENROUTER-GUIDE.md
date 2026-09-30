@@ -70,7 +70,7 @@ To connect third-party clients to this provider through Miaw Token, see [THIRD-P
 
 ## Models
 
-OpenRouter exposes ~500 models — the full list is fetched live from `GET /api/v1/models` (60s TTL) and joined into the unified catalog; ids that are clearly not text chat (image/audio/embeddings) are filtered out. Model ids are `vendor/model` pairs under the `openrouter/` provider prefix, so the playground's family picker groups them by vendor (DeepSeek, Z.AI, OpenAI, Anthropic, Google, Qwen, Moonshot, …).
+OpenRouter exposes ~500 models — the full list is fetched live from `GET /api/v1/models` (60s TTL) and joined into the unified catalog; only audio/realtime/embedding families are filtered out, while image-output models (the Gemini "nano banana" image family, `openai/gpt-5-image`) are kept — the playground's **image** filter classifies them from the id. Model ids are `vendor/model` pairs under the `openrouter/` provider prefix, so the playground's family picker groups them by vendor (DeepSeek, Z.AI, OpenAI, Anthropic, Google, Qwen, Moonshot, …).
 
 The curated static set (top-20 from the live catalog on 2026-09-30, mirroring the provider roadmap's rankings) keeps the sidebar usable before the first live sync:
 
@@ -154,6 +154,7 @@ curl http://127.0.0.1:3000/v1/ai/providers/openrouter/key-status \
 ## Tradeoffs
 
 - One key covers 500+ models, but requests pay OpenRouter's platform fee on top of upstream pricing — for a single vendor used heavily, a native connector (DeepSeek, MiMo, …) is cheaper.
+- Image-output models (nano banana family) appear in the catalog and handle text chat fine, but actual image *generation* is not wired yet: OpenRouter serves it over chat completions via a `modalities: ["image", "text"]` request parameter, replying with `message.images[]` data URLs — the adapter forwards neither the parameter nor the images array today.
 - Mid-stream upstream failures arrive as an SSE chunk with a top-level `error` object and `finish_reason: "error"` — the adapter surfaces it as a stream error instead of hanging. It can be the first and only event.
 - Upstream SSE streams carry keep-alive comment lines (`: OPENROUTER PROCESSING`); usage arrives on a trailing content-free chunk just before `data: [DONE]`.
 - Streaming reasoning deltas (`reasoning_content`) are forwarded when the routed model emits them.

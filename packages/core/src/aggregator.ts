@@ -208,12 +208,15 @@ export class Aggregator {
               /^(mimo-v2\.6-flash|mimo-v2\.6-pro|mimo-v2\.6-pro-ultraspeed)$/.test(id)
             );
           }
-          // OpenRouter's ~460-model catalog mixes image-generation and audio
-          // models this chat surface cannot serve; keep the dynamic list to
-          // text chat (the vendor/grouping UX lives in the playground).
+          // OpenRouter's ~460-model catalog rides a single /chat/completions
+          // surface, so image-output models (the Gemini "nano banana" family,
+          // gpt-5-image) serve through this connector — keep them, like the
+          // openai filter keeps image ids; the playground classifies image
+          // support from the id. Only audio/realtime/embedding families are
+          // non-chat here.
           if (providerId === OPENROUTER_PROVIDER_ID) {
             providerModels = providerModels.filter(
-              (id) => !/image|audio|tts|realtime|embedding|video/i.test(id)
+              (id) => !/audio|tts|realtime|embedding|video/i.test(id)
             );
           }
 
