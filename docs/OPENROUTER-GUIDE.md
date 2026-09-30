@@ -29,7 +29,10 @@ Free models — ids ending in `:free` — cost nothing and are the natural way t
 - 20 requests/minute and 50 requests/day, or
 - 1,000 requests/day once your account has purchased ≥ 10 credits (lifetime).
 
-Verified against openrouter.ai/docs/api-reference/limits on 2026-09-30 (numbers re-checked after the Stripe acquisition announcement of 2026-09-19).
+Two `:free` realities (both probed live 2026-09-30, after the Stripe acquisition announcement of 2026-09-19):
+
+- **Shared pools**: popular `:free` models ride a daily pool shared across all OpenRouter users of that upstream provider — expect `429 "temporarily rate-limited upstream"` (`limit_source: upstream_provider_shared_pool`) at peak times even when your own key is fresh. Retry later or pick another `:free` id.
+- **Data policy**: some `:free` variants are only hosted on endpoints that train on free-model traffic. With miaw-token's `data_collection: 'deny'` routing default they answer `404 "No endpoints found matching your data policy (Free model training)"` — that is the privacy default working, not a bug. Verified-serving free ids include `dots-studio/dots-3-note-preview:free`, `inclusionai/ling-3.0-flash-sante:free`, and `cohere/north-mini-code:free`; the nemotron/liquid/poolside `:free` variants are training-only.
 
 ## Setup
 
@@ -165,6 +168,8 @@ curl http://127.0.0.1:3000/v1/ai/providers/openrouter/key-status \
 | 401 `missing_provider_credentials` | `OPENROUTER_API_KEY` is unset or empty. | Set it to a key from [openrouter.ai/keys](https://openrouter.ai/keys). |
 | 401 `No auth credentials found` / invalid key | Key invalid or revoked. | Create a fresh key at openrouter.ai/keys. |
 | 402 `Insufficient credits` | Credit balance is spent or the key's credit cap is hit. | Top up at openrouter.ai/credits or raise the per-key limit. |
+| 404 `No endpoints found matching your data policy (Free model training)` | The `:free` variant only exists on endpoints that train on free-model traffic; `data_collection: 'deny'` filters them out. | Expected under the privacy default — pick a data-policy-serving `:free` id (e.g. `dots-studio/dots-3-note-preview:free`) or a paid model. |
+| 429 `temporarily rate-limited upstream` (`upstream_provider_shared_pool`) | The `:free` shared pool for that upstream is exhausted. | Transient — retry later or pick another `:free` id. |
 | 429 | Free-model quota (20 RPM / 50 per day) or rate limit. | Back off; buy credits for the 1,000/day free tier. |
 | 502 / 503 `no available providers` | All upstreams for the model are down or filtered. | Retry, or pick a different model/provider suffix. |
 | Stream dies mid-answer with an error | Upstream `finish_reason: "error"` chunk. | The error message surfaces verbatim — retry or reroute. |
