@@ -152,18 +152,21 @@ describe('server compatibility endpoints', () => {
     expect(defaults.enableZaiSubscriptionProvider).toBe(true);
     expect(defaults.enableZaiWebProvider).toBe(true);
     expect(defaults.enableOpenAISubscriptionImageProvider).toBe(false);
+    expect(defaults.enableOpenrouterProvider).toBe(true);
 
     const optedOut = readServerOptionsFromEnv({
       AGGREGATOR_API_KEYS: 'local-key',
       ENABLE_CODEX_PROVIDER: 'false',
       ENABLE_OPENAI_SUBSCRIPTION_PROVIDER: 'false',
       ENABLE_ZAI_SUBSCRIPTION_PROVIDER: 'false',
-      ENABLE_ZAI_WEB_PROVIDER: 'false'
+      ENABLE_ZAI_WEB_PROVIDER: 'false',
+      ENABLE_OPENROUTER_PROVIDER: 'false'
     });
     expect(optedOut.enableCodexProvider).toBe(false);
     expect(optedOut.enableOpenAISubscriptionProvider).toBe(false);
     expect(optedOut.enableZaiSubscriptionProvider).toBe(false);
     expect(optedOut.enableZaiWebProvider).toBe(false);
+    expect(optedOut.enableOpenrouterProvider).toBe(false);
   });
 
   it('reads ENABLE_OPENAI_SUBSCRIPTION_PROVIDER from environment options', () => {
@@ -222,6 +225,70 @@ describe('server compatibility endpoints', () => {
         zaiWebBaseUrl: 'http://127.0.0.1:9099/v1'
       })
     );
+  });
+
+  it('reads ENABLE_OPENROUTER_PROVIDER and OPENROUTER_BASE_URL from environment options', () => {
+    expect(
+      readServerOptionsFromEnv({
+        AGGREGATOR_API_KEYS: 'local-key',
+        ENABLE_OPENROUTER_PROVIDER: 'true',
+        OPENROUTER_BASE_URL: 'https://openrouter.test/api/v1'
+      })
+    ).toEqual(
+      expect.objectContaining({
+        gatewayApiKeys: ['local-key'],
+        enableOpenrouterProvider: true,
+        openrouterBaseUrl: 'https://openrouter.test/api/v1'
+      })
+    );
+  });
+
+  it('serves per-provider key credit status', async () => {
+    const app = buildServer({
+      gatewayApiKeys: ['local-key'],
+      providers: {
+        openrouter: {
+          id: 'openrouter',
+          keyStatus: async () => ({ label: 'fixture-label', usage: 1.25, limit: 10, isFreeTier: false })
+        }
+      }
+    });
+
+    const denied = await app.inject({
+      method: 'GET',
+      url: '/v1/ai/providers/openrouter/key-status'
+    });
+    expect(denied.statusCode).toBe(401);
+
+    const response = await app.inject({
+      method: 'GET',
+      url: '/v1/ai/providers/openrouter/key-status',
+      headers: { authorization: 'Bearer local-key' }
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({
+      provider: 'openrouter',
+      keyStatus: { label: 'fixture-label', usage: 1.25, limit: 10, isFreeTier: false }
+    });
+  });
+
+  it('answers 501 for providers without a key-status surface and 404 for unknown ones', async () => {
+    const app = buildServer({ gatewayApiKeys: ['local-key'] });
+
+    const unsupported = await app.inject({
+      method: 'GET',
+      url: '/v1/ai/providers/openai/key-status',
+      headers: { authorization: 'Bearer local-key' }
+    });
+    expect(unsupported.statusCode).toBe(501);
+
+    const unknown = await app.inject({
+      method: 'GET',
+      url: '/v1/ai/providers/not-a-provider/key-status',
+      headers: { authorization: 'Bearer local-key' }
+    });
+    expect(unknown.statusCode).toBe(404);
   });
 
   it.each(latestOpenAIModelIds)('serves OpenAI-compatible chat completions for %s', async (model) => {

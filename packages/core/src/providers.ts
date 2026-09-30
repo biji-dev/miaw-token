@@ -14,6 +14,7 @@ import { CodexCliProvider } from './codex-provider.js';
 import { ChatgptWebProvider, CHATGPT_WEB_PROVIDER_ID } from './chatgpt-web-provider.js';
 import { DeepseekProvider, DEEPSEEK_PROVIDER_ID } from './deepseek-provider.js';
 import { MimoProvider, MIMO_PROVIDER_ID } from './mimo-provider.js';
+import { OpenrouterProvider, OPENROUTER_PROVIDER_ID } from './openrouter-provider.js';
 import { GeminiWebProvider, GEMINI_WEB_PROVIDER_ID } from './gemini-web-provider.js';
 import { OpenAIChatGPTSubscriptionProvider } from './openai-subscription-provider.js';
 import { QwenWebProvider, QWEN_WEB_PROVIDER_ID } from './qwen-web-provider.js';
@@ -306,6 +307,8 @@ export function createDefaultProviders(
     deepseekBaseUrl?: string;
     enableMimoProvider?: boolean;
     mimoBaseUrl?: string;
+    enableOpenrouterProvider?: boolean;
+    openrouterBaseUrl?: string;
   } = {}
 ): Partial<Record<string, ProviderAdapter>> {
   const providers: Partial<Record<string, ProviderAdapter>> = {
@@ -366,6 +369,12 @@ export function createDefaultProviders(
   if (options.enableMimoProvider) {
     providers[MIMO_PROVIDER_ID] = new MimoProvider({
       baseUrl: options.mimoBaseUrl
+    });
+  }
+
+  if (options.enableOpenrouterProvider) {
+    providers[OPENROUTER_PROVIDER_ID] = new OpenrouterProvider({
+      baseUrl: options.openrouterBaseUrl
     });
   }
 

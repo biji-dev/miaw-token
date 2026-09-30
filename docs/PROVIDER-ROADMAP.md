@@ -32,11 +32,13 @@ stubs):
 | `gemini-web` | Resident Chrome (default) / node (PSIDTS window) | `gemini-web` |
 | `deepseek` | API key — DeepSeek platform (`api.deepseek.com`), pay-as-you-go | `deepseek` |
 | `mimo` | API key — Xiaomi MiMo platform (`api.xiaomimimo.com/v1`), pay-as-you-go | `mimo` |
+| `openrouter` | API key — OpenRouter aggregator (`openrouter.ai/api/v1`), usage-based credits | `openrouter` |
 
 Covered vendors: OpenAI, Anthropic, Google, Z.ai (Zhipu), Qwen (Alibaba),
-DeepSeek, Xiaomi.
+DeepSeek, Xiaomi — plus every OpenRouter-routed vendor via the `openrouter`
+aggregator.
 Everything else is a gap — `grok`, `kimi`, `minimax`,
-`hunyuan`, `mistral`, `openrouter`, and the open-weight hosts have **zero
+`hunyuan`, `mistral`, and the open-weight hosts have **zero
 occurrences in code or docs** as connectors (`deepseek`/`mimo` also appear
 as QwenCloud-hosted upstream models, but both now have direct connectors
 of their own).
@@ -81,7 +83,7 @@ and its web/subscription connector together, ordered by usage share.
 | **Tier 1** | | | |
 | 1 | DeepSeek | `deepseek` ✅ shipped 2026-09-28 + `deepseek-web` pending | #1 vendor by requests (24.4%); web chat is free; API is OpenAI + Anthropic compatible |
 | 2 | Xiaomi MiMo | `mimo` ✅ shipped 2026-09-30 + `mimo-web` pending | Fastest-growing vendor (+32% WoW); OpenAI-compatible API + Token Plan; simple cookie-replay web |
-| 3 | OpenRouter | `openrouter` | One key covers every remaining vendor (Tencent Hy4, Nemotron, Meta, Stealth, …); OpenAI-compatible |
+| 3 | OpenRouter | `openrouter` ✅ shipped + live-verified 2026-09-30 | One key covers every remaining vendor (Tencent Hy4, Nemotron, Meta, Stealth, …); OpenAI-compatible |
 | **Tier 2** | | | |
 | 4 | xAI Grok | `grok` + `grok-web` | Flagship grok-4.7; web flagship gated to SuperGrok $30/Heavy $300 subscriptions |
 | 5 | Moonshot Kimi | `kimi` + `kimi-web` | Kimi K3 — best open-source on Arena; API + Anthropic endpoint; web token replay |
@@ -460,7 +462,7 @@ ban policy; Token-Plan base URL unverified.
 
 ---
 
-## 3. OpenRouter (`openrouter`) — Tier 1
+## 3. OpenRouter (`openrouter`) — Tier 1 ✅ shipped + live-verified 2026-09-30
 
 **Why:** one Bearer key = 500+ models / 90+ providers, including every
 vendor we don't plan to build natively (Tencent Hy4, NVIDIA Nemotron,
@@ -502,30 +504,85 @@ headers, the `provider` routing object, and the SSE
 `finish_reason: 'error'` pass-through; live `/models` in
 `dynamicModelProviders` (large list — dedupe/group by vendor prefix in
 the playground humanizer). Effort **S–M** (mostly catalog UX).
+**Shipped as a self-contained `OpenrouterProvider` instead of an
+`OpenAIProvider` override — OpenAIProvider sends `max_completion_tokens`
+and lacks `streamChatCompletion` (same call as deepseek/mimo).**
+
+### Verified live (2026-09-30)
+
+- Catalog: **464 models, 16 `:free` variants**; the dynamic catalog keeps
+  everything except audio/realtime/embedding families — image-output
+  models (Gemini "nano banana" image family, gpt-5-image; 11 in the live
+  catalog per `architecture.output_modalities`) are kept and surface
+  under the playground's image filter. Curated
+  top-20 ids (the "rankings table" this section used to reference never
+  existed as a table — these are the shipped ones, mirroring the
+  weekly-token prose + big-vendor flagships): `deepseek/deepseek-v4.1-flash`,
+  `deepseek/deepseek-v4-pro`, `z-ai/glm-5.3-flash`,
+  `stealth/space-bunny-alpha`, `tencent/hy4-preview`,
+  `openai/gpt-5.6-luna`, `openai/gpt-6-luna`, `anthropic/claude-opus-5.5`,
+  `anthropic/claude-sonnet-5.5`, `google/gemini-3.8-flash`,
+  `nvidia/nemotron-3-ultra-550b-a55b:free`, `xiaomi/mimo-v2.6-flash`,
+  `xiaomi/mimo-v2.6-pro`, `moonshotai/kimi-k3`, `qwen/qwen3.8-max-prime`,
+  `x-ai/grok-4.7`, `minimax/minimax-m3`, `mistralai/mistral-large-2512`,
+  `meta-llama/llama-4-maverick`, `qwen/qwen3.8-27b:free`.
+- SSE: mid-stream upstream failures arrive as one chunk with a
+  top-level `error: {code, message}` **and** `choices[0].finish_reason:
+  "error"` — it can be the first and only event; the adapter throws with
+  the upstream message. Keep-alive comment lines (`: OPENROUTER
+  PROCESSING`) precede data lines. Usage rides a trailing content-free
+  chunk just before `[DONE]` (finish_reason repeated) — the adapter
+  defers its closing chunk, MiMo-style. Model echo is exact, including
+  the `:free` suffix and full `vendor/model` id.
+- Free tier re-checked post-Stripe-acquisition: unchanged — 20 RPM,
+  50 req/day, 1,000/day at ≥10 lifetime credits. New live findings:
+  (1) popular `:free` ids share an upstream daily pool → `429
+  "temporarily rate-limited upstream"` (`upstream_provider_shared_pool`)
+  is pool exhaustion, not key quota; (2) with the shipped
+  `data_collection: 'deny'` default, `:free` variants that only exist on
+  training-required endpoints (nemotron/liquid/poolside families) answer
+  `404 "No endpoints found matching your data policy (Free model
+  training)"` — verified-serving free ids: `dots-studio/dots-3-note-preview:free`,
+  `inclusionai/ling-3.0-flash-sante:free`, `cohere/north-mini-code:free`.
+- `GET /api/v1/key` → `{ data: { label, usage, limit, is_free_tier,
+  rate_limit } }` (limit `null` = uncapped); surfaced via
+  `GET /v1/ai/providers/openrouter/key-status` and the playground Test
+  action's credits line. Live read: usage $0.0019, no limit, non-free tier.
+- Live verification: library integration 4/4 (generate + stream through
+  `dots-3-note-preview:free`, identity echoes exact on two free ids +
+  paid `deepseek-v4.1-flash` with correct self-reports), mimo regression
+  4/4; gateway API non-stream + both SSE framings; playground Test ✓ +
+  credits line + streaming compare round-trip (41.7 tok/s rendered).
 
 ### Reference implementations
 
 CLIProxyAPI/new-api/gpt-load (see Ecosystem status) all treat OpenRouter
 as a base-URL+key channel — nothing to reverse-engineer; official docs
-are the spec. Watch item: **Stripe announced an OpenRouter acquisition
-(~$8B) on 2026-09-19**; terms/roadmap unknown — re-check pricing and
-free tier at implementation time.
+are the spec. Watch item resolved: **Stripe announced an OpenRouter
+acquisition (~$8B) on 2026-09-19** — pricing and the free tier were
+re-checked at implementation time (2026-09-30) and are unchanged.
 
 ### Requirements beyond the standard footprint
 
 - Env: `OPENROUTER_API_KEY`, `ENABLE_OPENROUTER_PROVIDER`; optional
   `OPENROUTER_BASE_URL` (regional override), ignored-providers env.
+  (Shipped: the first three; the ignore-list env folded into the future
+  routing-params work.)
 - Playground: company group `openrouter`; humanizer must group
   `vendor/model` ids by vendor for the family picker; a "routing
   preferences" params surface is a later playground iteration.
-- Curated static models: the current top-20 OpenRouter models (from
-  this roadmap's rankings table) so the sidebar works before the live
+  (Shipped: own aggregator group + `'openrouter'` hue + hand-drawn icon;
+  humanizer groups by the vendor segment — 41 vendor families across
+  the live catalog.)
+- Curated static models: the current top-20 OpenRouter models (see the
+  verified-live id list above) so the sidebar works before the live
   catalog sync lands; `dynamicModelProviders` handles the rest.
 - Guide: `OPENROUTER-GUIDE.md` (published) — key acquisition, credit
   limits, free-tier notes, routing prefs, regional gateways, privacy
   flags.
 - Integration: live case hitting one `:free` model + one paid model
-  (skip when no key).
+  (skip when no key). (Shipped + verified 2026-09-30; free picks are
+  data-policy-serving ids, see the verified-live block.)
 
 **Effort:** **S–M**. **Risks:** catalog size in the UI; Stripe
 acquisition fallout; `finish_reason: "error"` mid-stream semantics.

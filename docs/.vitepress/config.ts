@@ -41,7 +41,8 @@ export default defineConfig({
     'QWENCLOUD-GUIDE.md': 'qwencloud.md',
     'QWENCLOUD-WEB-GUIDE.md': 'qwencloud-web.md',
     'DEEPSEEK-GUIDE.md': 'deepseek.md',
-    'MIMO-GUIDE.md': 'mimo.md'
+    'MIMO-GUIDE.md': 'mimo.md',
+    'OPENROUTER-GUIDE.md': 'openrouter.md'
   },
 
   head: [['link', { rel: 'icon', type: 'image/svg+xml', href: '/docs/favicon.svg' }]],
@@ -101,7 +102,8 @@ export default defineConfig({
           { text: 'QwenCloud API', link: '/qwencloud' },
           { text: 'QwenCloud Web Bridge', link: '/qwencloud-web' },
           { text: 'DeepSeek API', link: '/deepseek' },
-          { text: 'MiMo API', link: '/mimo' }
+          { text: 'MiMo API', link: '/mimo' },
+          { text: 'OpenRouter', link: '/openrouter' }
         ]
       }
     ],

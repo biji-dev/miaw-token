@@ -439,6 +439,94 @@ describe('createDefaultProviders mimo registration', () => {
   });
 });
 
+describe('createDefaultProviders openrouter registration', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('omits the openrouter provider unless enabled', () => {
+    expect(createDefaultProviders()).not.toHaveProperty('openrouter');
+    expect(createDefaultProviders({ enableZaiSubscriptionProvider: true })).not.toHaveProperty(
+      'openrouter'
+    );
+  });
+
+  it('registers openrouter against the official API base URL when enabled', async () => {
+    const fetchMock = vi.fn(async () => {
+      return new Response(
+        JSON.stringify({
+          id: 'chatcmpl_or',
+          model: 'deepseek/deepseek-v4.1-flash',
+          choices: [{ message: { content: 'pong' } }]
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const providers = createDefaultProviders({ enableOpenrouterProvider: true });
+    const provider = providers['openrouter'];
+    expect(provider).toBeDefined();
+    // The aggregator emulates Responses requests through chat completions.
+    expect(provider!.responses).toBeUndefined();
+    expect(provider!.chatCompletion).toBeDefined();
+    expect(provider!.streamChatCompletion).toBeDefined();
+
+    const response = await provider!.chatCompletion!({
+      model: 'openrouter/deepseek/deepseek-v4.1-flash',
+      providerModel: 'deepseek/deepseek-v4.1-flash',
+      credential: { provider: 'openrouter', type: 'api-key', value: 'or-fixture-key' },
+      messages: [{ role: 'user', content: 'hello' }]
+    });
+
+    expect(response.content).toBe('pong');
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(String(init.body)).provider).toEqual({ data_collection: 'deny' });
+    expect(fetchMock).toHaveBeenCalledWith(
+      'https://openrouter.ai/api/v1/chat/completions',
+      expect.objectContaining({
+        method: 'POST',
+        headers: expect.objectContaining({
+          authorization: 'Bearer or-fixture-key',
+          'content-type': 'application/json'
+        })
+      })
+    );
+  });
+
+  it('honors a custom openrouterBaseUrl', async () => {
+    const fetchMock = vi.fn(async () => {
+      return new Response(
+        JSON.stringify({
+          id: 'chatcmpl_or',
+          model: 'deepseek/deepseek-v4.1-flash',
+          choices: [{ message: { content: 'pong' } }]
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const providers = createDefaultProviders({
+      enableOpenrouterProvider: true,
+      openrouterBaseUrl: 'https://openrouter.test/api/v1'
+    });
+
+    await providers['openrouter']!.chatCompletion!({
+      model: 'openrouter/deepseek/deepseek-v4.1-flash',
+      providerModel: 'deepseek/deepseek-v4.1-flash',
+      credential: { provider: 'openrouter', type: 'api-key', value: 'or-fixture-key' },
+      messages: [{ role: 'user', content: 'hello' }]
+    });
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      'https://openrouter.test/api/v1/chat/completions',
+      expect.anything()
+    );
+  });
+});
+
 describe('AnthropicProvider', () => {
   afterEach(() => {
     vi.restoreAllMocks();

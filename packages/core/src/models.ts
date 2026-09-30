@@ -36,6 +36,7 @@ export function createDefaultModelRegistry(
     enableQwencloudWebProvider?: boolean;
     enableDeepseekProvider?: boolean;
     enableMimoProvider?: boolean;
+    enableOpenrouterProvider?: boolean;
   } = {}
 ): ModelRegistry {
   const models: ModelDefinition[] = [
@@ -360,6 +361,135 @@ export function createDefaultModelRegistry(
         provider: 'mimo',
         providerModel: 'mimo-v2.6-pro-ultraspeed',
         displayName: 'MiMo V2.6 Pro UltraSpeed via Xiaomi MiMo API'
+      }
+    );
+  }
+
+  if (options.enableOpenrouterProvider) {
+    // Curated top-20 from the live openrouter.ai catalog (verified 2026-09-30)
+    // — the weekly-token leaders from the provider roadmap plus the big-vendor
+    // flagships — so the sidebar works before the dynamic /models sync lands.
+    // providerModel is the full vendor/model id OpenRouter routes on.
+    models.push(
+      {
+        id: 'openrouter/deepseek/deepseek-v4.1-flash',
+        provider: 'openrouter',
+        providerModel: 'deepseek/deepseek-v4.1-flash',
+        displayName: 'DeepSeek V4.1 Flash via OpenRouter'
+      },
+      {
+        id: 'openrouter/deepseek/deepseek-v4-pro',
+        provider: 'openrouter',
+        providerModel: 'deepseek/deepseek-v4-pro',
+        displayName: 'DeepSeek V4 Pro via OpenRouter'
+      },
+      {
+        id: 'openrouter/z-ai/glm-5.3-flash',
+        provider: 'openrouter',
+        providerModel: 'z-ai/glm-5.3-flash',
+        displayName: 'Z.AI GLM 5.3 Flash via OpenRouter'
+      },
+      {
+        id: 'openrouter/stealth/space-bunny-alpha',
+        provider: 'openrouter',
+        providerModel: 'stealth/space-bunny-alpha',
+        displayName: 'Space Bunny Alpha via OpenRouter'
+      },
+      {
+        id: 'openrouter/tencent/hy4-preview',
+        provider: 'openrouter',
+        providerModel: 'tencent/hy4-preview',
+        displayName: 'Tencent Hy4 Preview via OpenRouter'
+      },
+      {
+        id: 'openrouter/openai/gpt-5.6-luna',
+        provider: 'openrouter',
+        providerModel: 'openai/gpt-5.6-luna',
+        displayName: 'OpenAI GPT 5.6 Luna via OpenRouter'
+      },
+      {
+        id: 'openrouter/openai/gpt-6-luna',
+        provider: 'openrouter',
+        providerModel: 'openai/gpt-6-luna',
+        displayName: 'OpenAI GPT 6 Luna via OpenRouter'
+      },
+      {
+        id: 'openrouter/anthropic/claude-opus-5.5',
+        provider: 'openrouter',
+        providerModel: 'anthropic/claude-opus-5.5',
+        displayName: 'Anthropic Claude Opus 5.5 via OpenRouter'
+      },
+      {
+        id: 'openrouter/anthropic/claude-sonnet-5.5',
+        provider: 'openrouter',
+        providerModel: 'anthropic/claude-sonnet-5.5',
+        displayName: 'Anthropic Claude Sonnet 5.5 via OpenRouter'
+      },
+      {
+        id: 'openrouter/google/gemini-3.8-flash',
+        provider: 'openrouter',
+        providerModel: 'google/gemini-3.8-flash',
+        displayName: 'Google Gemini 3.8 Flash via OpenRouter'
+      },
+      {
+        id: 'openrouter/nvidia/nemotron-3-ultra-550b-a55b:free',
+        provider: 'openrouter',
+        providerModel: 'nvidia/nemotron-3-ultra-550b-a55b:free',
+        displayName: 'NVIDIA Nemotron 3 Ultra Free via OpenRouter'
+      },
+      {
+        id: 'openrouter/xiaomi/mimo-v2.6-flash',
+        provider: 'openrouter',
+        providerModel: 'xiaomi/mimo-v2.6-flash',
+        displayName: 'Xiaomi MiMo V2.6 Flash via OpenRouter'
+      },
+      {
+        id: 'openrouter/xiaomi/mimo-v2.6-pro',
+        provider: 'openrouter',
+        providerModel: 'xiaomi/mimo-v2.6-pro',
+        displayName: 'Xiaomi MiMo V2.6 Pro via OpenRouter'
+      },
+      {
+        id: 'openrouter/moonshotai/kimi-k3',
+        provider: 'openrouter',
+        providerModel: 'moonshotai/kimi-k3',
+        displayName: 'Moonshot Kimi K3 via OpenRouter'
+      },
+      {
+        id: 'openrouter/qwen/qwen3.8-max-prime',
+        provider: 'openrouter',
+        providerModel: 'qwen/qwen3.8-max-prime',
+        displayName: 'Qwen3.8 Max via OpenRouter'
+      },
+      {
+        id: 'openrouter/x-ai/grok-4.7',
+        provider: 'openrouter',
+        providerModel: 'x-ai/grok-4.7',
+        displayName: 'xAI Grok 4.7 via OpenRouter'
+      },
+      {
+        id: 'openrouter/minimax/minimax-m3',
+        provider: 'openrouter',
+        providerModel: 'minimax/minimax-m3',
+        displayName: 'MiniMax M3 via OpenRouter'
+      },
+      {
+        id: 'openrouter/mistralai/mistral-large-2512',
+        provider: 'openrouter',
+        providerModel: 'mistralai/mistral-large-2512',
+        displayName: 'Mistral Large via OpenRouter'
+      },
+      {
+        id: 'openrouter/meta-llama/llama-4-maverick',
+        provider: 'openrouter',
+        providerModel: 'meta-llama/llama-4-maverick',
+        displayName: 'Meta Llama 4 Maverick via OpenRouter'
+      },
+      {
+        id: 'openrouter/qwen/qwen3.8-27b:free',
+        provider: 'openrouter',
+        providerModel: 'qwen/qwen3.8-27b:free',
+        displayName: 'Qwen3.8 27B Free via OpenRouter'
       }
     );
   }

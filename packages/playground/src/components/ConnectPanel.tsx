@@ -1,11 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { CredentialInfo, ProviderId, ProviderInfo } from '@miaw-token/ai';
-import { GatewayClient, type CredentialsPersistence } from '../api/client';
+import { GatewayClient, type CredentialsPersistence, type ProviderKeyStatus } from '../api/client';
 import { CompanyIcon } from '../ui/brand-icons';
 import { providerCompany, type Company } from '../ui/providers';
 import { ProviderCard, type TestState } from './ProviderCard';
 
 const CONNECT_COLLAPSED_STORAGE = 'miaw.playground.connectCollapsed';
+
+/** Providers whose Test action also reports per-key credit status. */
+const KEY_STATUS_PROVIDERS = new Set(['openrouter']);
 
 /** localStorage is absent under SSR render tests. */
 function peekStored(key: string): string | null {
@@ -152,7 +155,17 @@ export function ConnectPanel({
     }
   };
 
-  /** Runs a tiny real generation through the provider and reports the outcome. */
+  /** Test-state detail line for a per-key credit snapshot. */
+function formatKeyStatus(status: ProviderKeyStatus): string {
+  const credits = (value: number) => `$${value.toFixed(2)}`;
+  const core =
+    status.limit !== undefined
+      ? `${credits(Math.max(status.limit - status.usage, 0))} of ${credits(status.limit)} credits left`
+      : `${credits(status.usage)} credits used`;
+  return status.isFreeTier ? `${core} · free tier` : core;
+}
+
+/** Runs a tiny real generation through the provider and reports the outcome. */
   const runTest = async (provider: ProviderInfo) => {
     const model = provider.models.find((candidate) => !candidate.id.includes('image'));
     if (!model) {
@@ -180,6 +193,20 @@ export function ConnectPanel({
           message: result.content.trim().slice(0, 40) || undefined
         }
       }));
+      if (KEY_STATUS_PROVIDERS.has(provider.id)) {
+        try {
+          const { keyStatus } = await client.getKeyStatus(provider.id);
+          setTests((current) => ({
+            ...current,
+            [provider.id]:
+              current[provider.id]?.status === 'ok'
+                ? { ...current[provider.id], detail: formatKeyStatus(keyStatus) }
+                : current[provider.id]
+          }));
+        } catch {
+          // Credit surface unavailable (501/transient) — the chat result stands alone.
+        }
+      }
     } catch (failure) {
       setTests((current) => ({
         ...current,

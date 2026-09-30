@@ -304,6 +304,14 @@ export async function collectStatus(options: StatusOptions = {}): Promise<Status
       hint: env.MIMO_API_KEY ? maskCredentialValue(env.MIMO_API_KEY) : undefined
     },
     {
+      id: 'openrouter',
+      displayName: 'OpenRouter (usage-based aggregator)',
+      configured: Boolean(env.OPENROUTER_API_KEY),
+      enabled: env.ENABLE_OPENROUTER_PROVIDER !== 'false',
+      source: env.OPENROUTER_API_KEY ? 'env OPENROUTER_API_KEY' : undefined,
+      hint: env.OPENROUTER_API_KEY ? maskCredentialValue(env.OPENROUTER_API_KEY) : undefined
+    },
+    {
       id: 'chatgpt-web',
       displayName: 'ChatGPT Web (native bridge)',
       configured: Boolean(env.CHATGPT_WEB_SESSION || chatgptTokenFile?.session),

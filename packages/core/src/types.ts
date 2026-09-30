@@ -197,6 +197,15 @@ export interface ProviderAdapter {
   imageGeneration?(request: ProviderImageGenerationRequest): Promise<OpenAIImagesResponse>;
   imageEdit?(request: ProviderImageEditRequest): Promise<OpenAIImagesResponse>;
   listModels?(request: ProviderModelListRequest): Promise<string[]>;
+  keyStatus?(request: ProviderModelListRequest): Promise<ProviderKeyStatus>;
+}
+
+/** Per-key credit/usage snapshot (e.g. OpenRouter GET /api/v1/key). */
+export interface ProviderKeyStatus {
+  label?: string;
+  usage: number;
+  limit?: number;
+  isFreeTier?: boolean;
 }
 
 export interface ModelDefinition {
@@ -282,6 +291,8 @@ export interface AggregatorOptions {
   deepseekBaseUrl?: string;
   enableMimoProvider?: boolean;
   mimoBaseUrl?: string;
+  enableOpenrouterProvider?: boolean;
+  openrouterBaseUrl?: string;
   dynamicModelProviders?: ProviderId[];
   now?: () => number;
 }

@@ -272,6 +272,63 @@ export function buildServer(options: ServerOptions = {}): FastifyInstance {
       }
     );
 
+    gateway.get<{ Params: { provider: string } }>(
+      '/v1/ai/providers/:provider/key-status',
+      {
+        schema: {
+          tags: ['Unified AI'],
+          summary: 'Fetch per-key credit status.',
+          description:
+            'Per-key credit/usage snapshot for providers that expose one (currently OpenRouter, via GET /api/v1/key): usage against the key limit, free-tier flag. 501 for providers without a key-status surface, 404 for unknown providers.',
+          response: {
+            200: {
+              type: 'object',
+              required: ['provider', 'keyStatus'],
+              properties: {
+                provider: { type: 'string' },
+                keyStatus: {
+                  type: 'object',
+                  required: ['usage'],
+                  properties: {
+                    label: { type: 'string' },
+                    usage: { type: 'number' },
+                    limit: { type: 'number' },
+                    isFreeTier: { type: 'boolean' }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      async (request, reply) => {
+        await aggregator.assertAuthenticated(extractGatewayToken(request.headers));
+        const provider = request.params.provider;
+        if (!aggregator.getProvider(provider)) {
+          return reply.code(404).send({
+            error: {
+              message: `Unknown provider: ${provider}`,
+              type: 'invalid_request_error',
+              code: 'provider_not_found'
+            }
+          });
+        }
+
+        const status = await aggregator.keyStatus(provider);
+        if (!status) {
+          return reply.code(501).send({
+            error: {
+              message: `Provider ${provider} does not expose key status`,
+              type: 'not_implemented_error',
+              code: 'key_status_unsupported'
+            }
+          });
+        }
+
+        return { provider, keyStatus: status };
+      }
+    );
+
     gateway.get<{ Querystring: { provider?: string } }>(
       '/v1/ai/models',
       {
@@ -670,7 +727,9 @@ export function readServerOptionsFromEnv(env: NodeJS.ProcessEnv = process.env): 
     enableDeepseekProvider: env.ENABLE_DEEPSEEK_PROVIDER !== 'false',
     deepseekBaseUrl: env.DEEPSEEK_BASE_URL,
     enableMimoProvider: env.ENABLE_MIMO_PROVIDER !== 'false',
-    mimoBaseUrl: env.MIMO_BASE_URL
+    mimoBaseUrl: env.MIMO_BASE_URL,
+    enableOpenrouterProvider: env.ENABLE_OPENROUTER_PROVIDER !== 'false',
+    openrouterBaseUrl: env.OPENROUTER_BASE_URL
   };
 }
 

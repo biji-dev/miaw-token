@@ -6,6 +6,8 @@ import { providerEnableVar, providerLinks, providerMethodLabel } from '../ui/pro
 export interface TestState {
   status: 'testing' | 'ok' | 'error';
   message?: string;
+  /** Extra success line (e.g. OpenRouter per-key credit status). */
+  detail?: string;
   elapsedMs?: number;
 }
 
@@ -228,6 +230,11 @@ export function ProviderCard({
             <p className="truncate text-xs text-emerald-600 dark:text-emerald-400" title={test.message}>
               ✓ works · {elapsedText(test.elapsedMs)}
               {test.message ? ` · "${test.message}"` : ''}
+            </p>
+          )}
+          {test?.status === 'ok' && test.detail && (
+            <p className="truncate text-2xs text-ink-faint" title={test.detail}>
+              {test.detail}
             </p>
           )}
           {test?.status === 'error' && (

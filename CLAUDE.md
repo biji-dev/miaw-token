@@ -136,9 +136,11 @@ ENABLE_QWENCLOUD_PROVIDER=true           # QwenCloud official API (QWENCLOUD_API
 ENABLE_QWENCLOUD_WEB_PROVIDER=true       # qwencloud.com /try-ai bridge (QWENCLOUD_WEB_SESSION)
 ENABLE_DEEPSEEK_PROVIDER=true            # DeepSeek official API (DEEPSEEK_API_KEY)
 ENABLE_MIMO_PROVIDER=true                # Xiaomi MiMo official API (MIMO_API_KEY)
+ENABLE_OPENROUTER_PROVIDER=true          # OpenRouter aggregator (OPENROUTER_API_KEY)
 QWENCLOUD_API_KEY=                       # sk-… pay-as-you-go or sk-sp-… Token Plan; routed by prefix
 DEEPSEEK_API_KEY=                        # pay-as-you-go; balance must be topped up (402 otherwise)
 MIMO_API_KEY=                            # pay-as-you-go; platform.xiaomimimo.com (402 when credit empties)
+OPENROUTER_API_KEY=                      # sk-or-v1-… usage-based aggregator; openrouter.ai/keys (per-key credit caps)
 MIAW_CREDENTIALS_DB_PATH=            # default ~/.miaw-token/credentials.db
 MIAW_CREDENTIALS_DB_PASSPHRASE=      # unset = API-set credentials stay in memory
 ```
@@ -156,4 +158,5 @@ The `docs/` directory doubles as the source of the VitePress developer-guides si
 - `docs/QWENCLOUD-GUIDE.md`, `docs/QWENCLOUD-WEB-GUIDE.md` — QwenCloud API and /try-ai bridge
 - `docs/DEEPSEEK-GUIDE.md` — DeepSeek official API (pay-as-you-go)
 - `docs/MIMO-GUIDE.md` — Xiaomi MiMo official API (pay-as-you-go, V2.6 ids only)
+- `docs/OPENROUTER-GUIDE.md` — OpenRouter aggregator (usage-based credits, 500+ models, free-tier notes, routing prefs)
 - `docs/requirements.md`, `docs/research.md` — design background

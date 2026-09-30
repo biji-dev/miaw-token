@@ -8,6 +8,7 @@ import { QWENCLOUD_PROVIDER_ID } from './qwencloud-provider.js';
 import { QWENCLOUD_WEB_PROVIDER_ID } from './qwencloud-web-provider.js';
 import { DEEPSEEK_PROVIDER_ID } from './deepseek-provider.js';
 import { MIMO_PROVIDER_ID } from './mimo-provider.js';
+import { OPENROUTER_PROVIDER_ID } from './openrouter-provider.js';
 import { CHATGPT_WEB_PROVIDER_ID } from './chatgpt-web-provider.js';
 import { GEMINI_WEB_PROVIDER_ID } from './gemini-web-provider.js';
 import type {
@@ -31,6 +32,7 @@ import type {
   ProviderAdapter,
   ProviderCredential,
   ProviderId,
+  ProviderKeyStatus,
   ProviderTextResult,
   GatewayAuthenticator,
   ProviderStreamEvent
@@ -69,7 +71,8 @@ export class Aggregator {
           enableQwencloudProvider: options.enableQwencloudProvider,
           enableQwencloudWebProvider: options.enableQwencloudWebProvider,
           enableDeepseekProvider: options.enableDeepseekProvider,
-          enableMimoProvider: options.enableMimoProvider
+          enableMimoProvider: options.enableMimoProvider,
+          enableOpenrouterProvider: options.enableOpenrouterProvider
         }));
     this.gatewayAuthenticator =
       options.gatewayAuthenticator ?? new LocalApiKeyAuthenticator(options.gatewayApiKeys);
@@ -105,7 +108,9 @@ export class Aggregator {
         enableDeepseekProvider: options.enableDeepseekProvider,
         deepseekBaseUrl: options.deepseekBaseUrl,
         enableMimoProvider: options.enableMimoProvider,
-        mimoBaseUrl: options.mimoBaseUrl
+        mimoBaseUrl: options.mimoBaseUrl,
+        enableOpenrouterProvider: options.enableOpenrouterProvider,
+        openrouterBaseUrl: options.openrouterBaseUrl
       }),
       ...options.providers
     };
@@ -120,6 +125,7 @@ export class Aggregator {
       QWENCLOUD_PROVIDER_ID,
       DEEPSEEK_PROVIDER_ID,
       MIMO_PROVIDER_ID,
+      OPENROUTER_PROVIDER_ID,
       'codex',
       'openai-subscription'
     ];
@@ -202,6 +208,17 @@ export class Aggregator {
               /^(mimo-v2\.6-flash|mimo-v2\.6-pro|mimo-v2\.6-pro-ultraspeed)$/.test(id)
             );
           }
+          // OpenRouter's ~460-model catalog rides a single /chat/completions
+          // surface, so image-output models (the Gemini "nano banana" family,
+          // gpt-5-image) serve through this connector — keep them, like the
+          // openai filter keeps image ids; the playground classifies image
+          // support from the id. Only audio/realtime/embedding families are
+          // non-chat here.
+          if (providerId === OPENROUTER_PROVIDER_ID) {
+            providerModels = providerModels.filter(
+              (id) => !/audio|tts|realtime|embedding|video/i.test(id)
+            );
+          }
 
           this.dynamicModelSnapshots.set(
             providerId,
@@ -230,6 +247,20 @@ export class Aggregator {
 
   getProvider(id: string): ProviderAdapter | undefined {
     return this.providers[id];
+  }
+
+  /**
+   * Per-key credit/usage snapshot for providers that expose one (OpenRouter's
+   * GET /api/v1/key). Undefined when the provider has no key-status surface.
+   */
+  async keyStatus(providerId: string): Promise<ProviderKeyStatus | undefined> {
+    const provider = this.providers[providerId];
+    if (!provider?.keyStatus) {
+      return undefined;
+    }
+
+    const credential = await this.getProviderCredential(providerId);
+    return provider.keyStatus({ credential });
   }
 
   listOpenAIModels(): OpenAIModelList {

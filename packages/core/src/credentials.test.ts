@@ -11,6 +11,7 @@ const fixtureZaiSubscriptionKey = 'zai-key';
 const fixtureZaiWebKey = 'sidecar-key';
 const fixtureDeepseekKey = 'deepseek-key';
 const fixtureMimoKey = 'mimo-env-key-fixture';
+const fixtureOpenrouterKey = 'openrouter-env-key-fixture';
 
 describe('EnvCredentialStore OpenAI API credentials', () => {
   afterEach(() => {
@@ -460,6 +461,26 @@ describe('EnvCredentialStore MiMo API credentials', () => {
     const store = new EnvCredentialStore({});
 
     expect(store.getCredential('mimo')).toBeUndefined();
+  });
+});
+
+describe('EnvCredentialStore OpenRouter credentials', () => {
+  it('uses OPENROUTER_API_KEY for openrouter calls', () => {
+    const store = new EnvCredentialStore({
+      OPENROUTER_API_KEY: fixtureOpenrouterKey
+    });
+
+    expect(store.getCredential('openrouter')).toEqual({
+      provider: 'openrouter',
+      type: 'api-key',
+      value: fixtureOpenrouterKey
+    });
+  });
+
+  it('returns undefined when OPENROUTER_API_KEY is absent', () => {
+    const store = new EnvCredentialStore({});
+
+    expect(store.getCredential('openrouter')).toBeUndefined();
   });
 });
 

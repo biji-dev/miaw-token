@@ -24,6 +24,14 @@ export interface BrowserLoginStartResult {
   loginUrl?: string;
 }
 
+/** Per-key credit/usage snapshot (OpenRouter's GET /api/v1/key via the gateway). */
+export interface ProviderKeyStatus {
+  label?: string;
+  usage: number;
+  limit?: number;
+  isFreeTier?: boolean;
+}
+
 /**
  * Error carrying the gateway's HTTP status with its message already extracted.
  * A 401 here may be a provider-side auth failure (e.g. missing Z.AI key) —
@@ -180,6 +188,17 @@ export class GatewayClient {
 
   deleteCredential(provider: ProviderId): Promise<void> {
     return this.request<void>('DELETE', `/v1/ai/credentials/${provider}`);
+  }
+
+  /**
+   * Per-key credit/usage for providers that expose one (currently OpenRouter).
+   * Unsupported providers answer 501, which surfaces as a GatewayError.
+   */
+  getKeyStatus(provider: ProviderId): Promise<{ provider: string; keyStatus: ProviderKeyStatus }> {
+    return this.request<{ provider: string; keyStatus: ProviderKeyStatus }>(
+      'GET',
+      `/v1/ai/providers/${provider}/key-status`
+    );
   }
 
   /**

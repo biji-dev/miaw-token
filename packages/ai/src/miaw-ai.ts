@@ -73,6 +73,7 @@ type EnableOptions = Pick<
   | 'enableQwencloudWebProvider'
   | 'enableDeepseekProvider'
   | 'enableMimoProvider'
+  | 'enableOpenrouterProvider'
 >;
 
 /**
@@ -104,7 +105,8 @@ export class MiawAI {
       enableQwencloudProvider: options.enableQwencloudProvider,
       enableQwencloudWebProvider: options.enableQwencloudWebProvider,
       enableDeepseekProvider: options.enableDeepseekProvider,
-      enableMimoProvider: options.enableMimoProvider
+      enableMimoProvider: options.enableMimoProvider,
+      enableOpenrouterProvider: options.enableOpenrouterProvider
     };
 
     this.runtimeManager = new RuntimeCredentialManager(runtimeCredentials);

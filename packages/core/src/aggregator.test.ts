@@ -508,6 +508,43 @@ describe('Aggregator', () => {
     expect(dynamicIds).toEqual(['openai/gpt-5.6', 'openai/gpt-image-2']);
   });
 
+  it('syncs the OpenRouter catalog keeping image-output models, dropping audio families', async () => {
+    const aggregator = new Aggregator({
+      registry: [],
+      providers: {
+        openrouter: {
+          id: 'openrouter',
+          async listModels() {
+            // Live-verified 2026-09-30: 464 ids, of which the Gemini image
+            // family ("nano banana") and gpt-5-image carry image output and
+            // gpt-audio* are the only non-chat audio ids.
+            return [
+              'deepseek/deepseek-v4.1-flash',
+              'google/gemini-2.5-flash-image',
+              'google/gemini-3-pro-image',
+              'openai/gpt-5-image',
+              'openai/gpt-audio',
+              'openai/gpt-audio-mini'
+            ];
+          }
+        } as never
+      }
+    });
+
+    await aggregator.refreshDynamicModels();
+    const ids = aggregator.listModels().map((model) => model.id);
+
+    expect(ids).toEqual(
+      expect.arrayContaining([
+        'openrouter/deepseek/deepseek-v4.1-flash',
+        'openrouter/google/gemini-2.5-flash-image',
+        'openrouter/google/gemini-3-pro-image',
+        'openrouter/openai/gpt-5-image'
+      ])
+    );
+    expect(ids.filter((id) => id.includes('audio'))).toEqual([]);
+  });
+
   it('refreshes dynamic models at most once per TTL window', async () => {
     let clock = 1_000_000;
     let fetches = 0;

@@ -24,6 +24,21 @@ describe('humanizeModelName', () => {
     expect(humanizeModelName('mimo/mimo-v2.6-flash')).toBe('MiMo V2.6 Flash');
     expect(humanizeModelName('mimo/mimo-v2.6-pro-ultraspeed')).toBe('MiMo V2.6 Pro UltraSpeed');
   });
+
+  it('groups aggregator vendor/model ids by their vendor prefix', () => {
+    // A vendor that repeats in the model name is dropped…
+    expect(humanizeModelName('openrouter/deepseek/deepseek-v4.1-flash')).toBe('DeepSeek V4.1 Flash');
+    expect(humanizeModelName('openrouter/xiaomi/mimo-v2.6-flash')).toBe('Xiaomi MiMo V2.6 Flash');
+    expect(humanizeModelName('openrouter/qwen/qwen3.8-27b:free')).toBe('Qwen3.8 27b Free');
+    // …one that doesn't becomes a brand prefix.
+    expect(humanizeModelName('openrouter/z-ai/glm-5.3-flash')).toBe('Z.AI GLM 5.3 Flash');
+    expect(humanizeModelName('openrouter/x-ai/grok-4.7')).toBe('xAI Grok 4.7');
+    expect(humanizeModelName('openrouter/moonshotai/kimi-k3')).toBe('Moonshot AI Kimi K3');
+    expect(humanizeModelName('openrouter/stealth/space-bunny-alpha')).toBe('Stealth Space Bunny Alpha');
+    expect(humanizeModelName('openrouter/nvidia/nemotron-3-ultra-550b-a55b:free')).toBe(
+      'NVIDIA Nemotron 3 Ultra 550b A55b Free'
+    );
+  });
 });
 
 describe('modelFamily', () => {
@@ -41,5 +56,14 @@ describe('modelFamily', () => {
   it('falls back to the humanized name when nothing version-like remains', () => {
     expect(modelFamily('chatgpt-web/research')).toBe('Research');
     expect(modelFamily('gemini-web/flash-lite')).toBe('Flash Lite');
+  });
+
+  it('uses the vendor segment as the family for aggregator ids', () => {
+    expect(modelFamily('openrouter/deepseek/deepseek-v4.1-flash')).toBe('DeepSeek');
+    expect(modelFamily('openrouter/deepseek/deepseek-v4-pro')).toBe('DeepSeek');
+    expect(modelFamily('openrouter/z-ai/glm-5.3-flash')).toBe('Z.AI');
+    expect(modelFamily('openrouter/openai/gpt-5.6-luna')).toBe('OpenAI');
+    expect(modelFamily('openrouter/meta-llama/llama-4-maverick')).toBe('Meta Llama');
+    expect(modelFamily('openrouter/nvidia/nemotron-3-ultra-550b-a55b:free')).toBe('NVIDIA');
   });
 });

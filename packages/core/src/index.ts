@@ -109,6 +109,15 @@ export {
 } from './mimo-provider.js';
 export type { MimoProviderOptions } from './mimo-provider.js';
 export {
+  OpenrouterProvider,
+  OPENROUTER_DEFAULT_BASE_URL,
+  OPENROUTER_HTTP_REFERER,
+  OPENROUTER_PROVIDER_ID,
+  OPENROUTER_X_TITLE,
+  createOpenrouterHeaders
+} from './openrouter-provider.js';
+export type { OpenrouterProviderOptions } from './openrouter-provider.js';
+export {
   QwencloudWebProvider,
   QwencloudWebRiskControlError,
   QwencloudWebSessionExpiredError,

@@ -218,6 +218,26 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
     capabilities: ['chat', 'stream'],
     defaultEnabled: false,
     enableEnvVar: 'ENABLE_MIMO_PROVIDER'
+  },
+  {
+    id: 'openrouter',
+    displayName: 'OpenRouter',
+    description:
+      'The OpenRouter aggregator — one OpenAI-compatible API (openrouter.ai/api/v1) routing to ' +
+      '500+ models across 60+ vendors (DeepSeek, Z.AI, OpenAI, Anthropic, Google, Qwen, ' +
+      'Moonshot, MiniMax, NVIDIA, Tencent, Meta, the mysterious Stealth lab and the rest of ' +
+      "the long tail). Usage-based credits from openrouter.ai/keys with per-key limits; " +
+      "':free' model variants make trying it free (50 req/day). Requests send attribution " +
+      "headers and default to provider routing { data_collection: 'deny' }. " +
+      'Set OPENROUTER_API_KEY to a key from openrouter.ai/keys. See docs/OPENROUTER-GUIDE.md.',
+    auth: {
+      methods: ['api-key'],
+      preferred: 'api-key',
+      envVars: ['OPENROUTER_API_KEY']
+    },
+    capabilities: ['chat', 'stream'],
+    defaultEnabled: false,
+    enableEnvVar: 'ENABLE_OPENROUTER_PROVIDER'
   }
 ];
 
@@ -240,6 +260,7 @@ export function isProviderEnabled(
     enableQwencloudWebProvider?: boolean;
     enableDeepseekProvider?: boolean;
     enableMimoProvider?: boolean;
+    enableOpenrouterProvider?: boolean;
   } = {}
 ): boolean {
   if (descriptor.defaultEnabled) {
@@ -272,6 +293,8 @@ export function isProviderEnabled(
       return options.enableDeepseekProvider === true;
     case 'mimo':
       return options.enableMimoProvider === true;
+    case 'openrouter':
+      return options.enableOpenrouterProvider === true;
     default:
       return false;
   }

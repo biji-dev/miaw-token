@@ -23,6 +23,7 @@ import {
   setupGeminiWeb,
   setupMimoApiKey,
   setupOpenAiKey,
+  setupOpenrouterApiKey,
   setupQwenWeb,
   setupQwencloudApiKey,
   setupQwencloudWeb,
@@ -73,6 +74,7 @@ const FLOW_ORDER: Array<{ target: Exclude<SetupTarget, 'all'>; title: string; ru
   { target: 'qwencloud-web', title: 'QwenCloud web chat (native bridge)', run: setupQwencloudWeb },
   { target: 'deepseek', title: 'DeepSeek API key (pay-as-you-go)', run: setupDeepseekApiKey },
   { target: 'mimo', title: 'Xiaomi MiMo API key (pay-as-you-go)', run: setupMimoApiKey },
+  { target: 'openrouter', title: 'OpenRouter API key (usage-based aggregator)', run: setupOpenrouterApiKey },
   { target: 'openai', title: 'OpenAI API key', run: setupOpenAiKey },
   { target: 'codex', title: 'Codex CLI', run: setupCodex }
 ];
@@ -90,6 +92,7 @@ const TARGET_TO_PROVIDER: Record<Exclude<SetupTarget, 'all'>, string> = {
   'qwencloud-web': 'qwencloud-web',
   deepseek: 'deepseek',
   mimo: 'mimo',
+  openrouter: 'openrouter',
   openai: 'openai',
   codex: 'codex'
 };
