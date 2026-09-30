@@ -106,9 +106,13 @@ const CASES: ProviderCase[] = [
   { id: 'deepseek', model: 'deepseek/deepseek-flash', maxTokens: 4096, timeoutMs: 120_000 },
   // mimo-v2.6-* also think by default.
   { id: 'mimo', model: 'mimo/mimo-v2.6-flash', maxTokens: 4096, timeoutMs: 120_000 },
-  // OpenRouter's :free variants cost nothing; nemotron-3-ultra thinks, so it
-  // needs the same generous budget as the other reasoning defaults.
-  { id: 'openrouter', model: 'openrouter/qwen/qwen3.8-27b:free', maxTokens: 4096, timeoutMs: 120_000 }
+  // OpenRouter's :free variants cost nothing. Curated free picks must serve
+  // under the provider routing default { data_collection: 'deny' } — probed
+  // live 2026-09-30: dots-3-note-preview and ling-3.0-flash-sante do, while
+  // qwen3.8-27b:free rides an exhaustible shared pool and several :free
+  // variants (nemotron/liquid/poolside) only exist on training-required
+  // endpoints and answer 404 "No endpoints found matching your data policy".
+  { id: 'openrouter', model: 'openrouter/dots-studio/dots-3-note-preview:free', maxTokens: 4096, timeoutMs: 120_000 }
 ];
 
 /**
@@ -122,7 +126,11 @@ function isAccountQuotaError(error: unknown): boolean {
     /token_revoked|invalidated oauth token/i.test(message) ||
     /MODEL_CONCURRENCY_LIMIT|currently at capacity/i.test(message) ||
     // The GLM-Free-API sidecar's captcha pool needs `npm run sidecar:collect`.
-    /captcha generation returned empty payload/i.test(message)
+    /captcha generation returned empty payload/i.test(message) ||
+    // OpenRouter :free models share a daily pool per upstream provider —
+    // "temporarily rate-limited upstream" (429, upstream_provider_shared_pool)
+    // is pool exhaustion, not a bug in this connector.
+    /temporarily rate-limited upstream|upstream_provider_shared_pool/i.test(message)
   );
 }
 
@@ -189,11 +197,13 @@ const IDENTITY_CASES: IdentityCase[] = [
   { id: 'mimo/mimo-v2.6-flash', provider: 'mimo', providerModel: 'mimo-v2.6-flash', family: /mimo|xiaomi/i, selfReportUnreliable: true, maxTokens: 4096 },
   { id: 'mimo/mimo-v2.6-pro', provider: 'mimo', providerModel: 'mimo-v2.6-pro', family: /mimo|xiaomi/i, selfReportUnreliable: true, maxTokens: 1024 },
   { id: 'mimo/mimo-v2.6-pro-ultraspeed', provider: 'mimo', providerModel: 'mimo-v2.6-pro-ultraspeed', family: /mimo|xiaomi/i, selfReportUnreliable: true, maxTokens: 1024 },
-  // OpenRouter aggregator: the :free case costs nothing; the paid case rides
-  // deepseek-v4.1-flash (flash-class, thinking on by default → 4096 budget,
-  // a fraction of a cent). Echo-only asserts until live runs confirm the
-  // self-reports (and OpenRouter's exact model echo format).
-  { id: 'openrouter/nvidia/nemotron-3-ultra-550b-a55b:free', provider: 'openrouter', providerModel: 'nvidia/nemotron-3-ultra-550b-a55b:free', family: /nvidia|nemotron/i, selfReportUnreliable: true, maxTokens: 4096 },
+  // OpenRouter aggregator: the :free case costs nothing and is verified to
+  // serve under the data_collection:'deny' routing default; the paid case
+  // rides deepseek-v4.1-flash (flash-class, thinking on by default → 4096
+  // budget, a fraction of a cent). Echo-only asserts until more live runs
+  // confirm the self-reports.
+  { id: 'openrouter/dots-studio/dots-3-note-preview:free', provider: 'openrouter', providerModel: 'dots-studio/dots-3-note-preview:free', family: /dots/i, selfReportUnreliable: true, maxTokens: 4096 },
+  { id: 'openrouter/inclusionai/ling-3.0-flash-sante:free', provider: 'openrouter', providerModel: 'inclusionai/ling-3.0-flash-sante:free', family: /ling|inclusion/i, selfReportUnreliable: true, maxTokens: 4096 },
   { id: 'openrouter/deepseek/deepseek-v4.1-flash', provider: 'openrouter', providerModel: 'deepseek/deepseek-v4.1-flash', family: /deepseek/i, selfReportUnreliable: true, maxTokens: 4096 }
 ];
 
@@ -266,9 +276,10 @@ async function prepare(): Promise<{
     // Read-only credential resolution: env + OS file sources via the fallback
     // store, memory-only runtime store (never opens the encrypted DB).
     runtimeCredentials: { env: {} },
-    // qwencloud on-the-spot <provider>/<id> resolution covers dynamic-only
-    // upstream models (glm-5.3, deepseek-v4.1-flash) in the identity checks.
-    dynamicModelProviders: ['qwencloud']
+    // qwencloud + openrouter on-the-spot <provider>/<id> resolution covers
+    // dynamic-only upstream models (glm-5.3, deepseek-v4.1-flash, the :free
+    // picks) in the identity checks.
+    dynamicModelProviders: ['qwencloud', 'openrouter']
   });
 
   const providers = await ai.listProviders();
