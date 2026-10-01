@@ -633,7 +633,9 @@ Effort **S** (OpenAIProvider; check Responses-API parity against our
 - Model honesty: web free tier ≠ flagship — the models list must
   reflect what the *account tier* can actually reach, and errors must
   surface tier-gating honestly (402-style messaging).
-- Guides: `XAI-GROK-GUIDE.md` + `GROK-WEB-GUIDE.md` + internal
+- Guides: `GROK-GUIDE.md` (served at `/docs/grok`; the Part C prompt block
+  used to say `XAI-GROK-GUIDE.md` — renamed to match the provider id like
+  deepseek/mimo/openrouter) + `GROK-WEB-GUIDE.md` + internal
   research doc. Integration: live API case; web case via resident
   browser.
 
@@ -1215,7 +1217,7 @@ or anything fails, stop unmerged and report what's pending.
   `GROK_WEB_SESSION`, `GROK_WEB_TRANSPORT`,
   `ENABLE_GROK_WEB_PROVIDER`; `.grok-web-profile/` +
   `.grok-web-token.env`
-- `<GUIDES>`: `XAI-GROK-GUIDE.md`, `GROK-WEB-GUIDE.md`
+- `<GUIDES>`: `GROK-GUIDE.md` (at `/docs/grok`), `GROK-WEB-GUIDE.md`
 
 ### 5. `kimi` (API) — Flash / 5b. `kimi-web` — GLM-5.3
 
