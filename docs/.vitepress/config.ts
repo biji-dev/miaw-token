@@ -43,7 +43,8 @@ export default defineConfig({
     'DEEPSEEK-GUIDE.md': 'deepseek.md',
     'MIMO-GUIDE.md': 'mimo.md',
     'OPENROUTER-GUIDE.md': 'openrouter.md',
-    'GROK-GUIDE.md': 'grok.md'
+    'GROK-GUIDE.md': 'grok.md',
+    'KIMI-GUIDE.md': 'kimi.md'
   },
 
   head: [['link', { rel: 'icon', type: 'image/svg+xml', href: '/docs/favicon.svg' }]],
@@ -105,7 +106,8 @@ export default defineConfig({
           { text: 'DeepSeek API', link: '/deepseek' },
           { text: 'MiMo API', link: '/mimo' },
           { text: 'OpenRouter', link: '/openrouter' },
-          { text: 'Grok API (xAI)', link: '/grok' }
+          { text: 'Grok API (xAI)', link: '/grok' },
+          { text: 'Kimi API (Moonshot)', link: '/kimi' }
         ]
       }
     ],

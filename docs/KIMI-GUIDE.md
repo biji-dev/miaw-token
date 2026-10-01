@@ -1,0 +1,147 @@
+# Kimi Provider Guide (`kimi` provider)
+
+This guide explains how to serve Moonshot AI's Kimi models through miaw-token — the official, pay-per-token API surface at `api.moonshot.ai/v1`.
+
+Moonshot's upstream API is OpenAI-compatible (`/chat/completions` + `/models`). Miaw Token rides the chat surface: the same thin dedicated adapter used for the DeepSeek, MiMo, OpenRouter, and Grok connectors, pointed at `https://api.moonshot.ai/v1`.
+
+This is a local, single-user path. Do not expose it as a hosted or multi-user SaaS gateway.
+
+## Important Boundary
+
+Miaw Token only reads the API key you put in `KIMI_API_KEY`. It does not read your Moonshot account, platform session, or billing page for this provider.
+
+Requests are forwarded to the official endpoint:
+
+- OpenAI protocol: `POST https://api.moonshot.ai/v1/chat/completions`
+
+They authenticate with your Kimi key as a Bearer token. Nothing else is attached — the request body is plain OpenAI chat completions (`model`, `messages`, `temperature`, `max_tokens`, `stream`, plus `stream_options: { include_usage: true }` on streams).
+
+## Keys and billing
+
+Keys live at [platform.kimi.ai](https://platform.kimi.ai) (API Keys; platform.moonshot.ai redirects there). Moonshot is **pay-per-token** — requests bill against your account balance.
+
+Reference rates (per platform.kimi.ai pricing, checked 2026-10-01, per 1M tokens in / out):
+
+| Model | Input | Output | Context |
+| --- | --- | --- | --- |
+| kimi-k3 | $3.00 | $15.00 | 1M |
+| kimi-k2.7-code | $0.95 | $4.00 | 262k |
+| kimi-k2.7-code-highspeed | $1.90 | $8.00 | 262k |
+
+**kimi-k3 requires a minimum $1 top-up** on the account before it can be called — fresh pay-as-you-go accounts without a balance get refused on k3 specifically, while kimi-k2.7-code calls work. Cache-hit input bills at a fraction of the input rate (k3: $0.30, k2.7-code: $0.19 per 1M). Check [platform.kimi.ai](https://platform.kimi.ai) pricing for the exact current figures.
+
+## Setup
+
+Quick path — the interactive helper explains the steps, opens the platform, and writes the pasted key:
+
+```bash
+npm run setup kimi
+```
+
+Manual setup: sign in at [platform.kimi.ai](https://platform.kimi.ai), create an API key under API Keys, and paste it into `.env`:
+
+```bash
+KIMI_API_KEY=your-kimi-key
+ENABLE_KIMI_PROVIDER=true
+```
+
+Optional override:
+
+```bash
+# Point the provider at a different OpenAI-compatible base URL
+# (e.g. https://api.moonshot.cn/v1 for the China endpoint)
+KIMI_BASE_URL=https://api.moonshot.ai/v1
+```
+
+Start Miaw Token:
+
+```bash
+npm run dev
+```
+
+To connect third-party clients to this provider through Miaw Token, see [THIRD-PARTY-CLIENTS.md](THIRD-PARTY-CLIENTS.md).
+
+## Models
+
+The curated static set keeps the sidebar usable before the first live sync:
+
+| Model | Curated id |
+| --- | --- |
+| Kimi K3 | `kimi/kimi-k3` |
+| Kimi K2.7 Code | `kimi/kimi-k2.7-code` |
+| Kimi K2.7 Code HighSpeed | `kimi/kimi-k2.7-code-highspeed` |
+
+The dynamic sync from `GET /api.moonshot.ai/v1/models` is allowlisted to the same trio: Moonshot's catalog still lists the deprecated `moonshot-v1-*` series (8k/32k/128k and vision variants) alongside the current kimi ids, and requesting stale ids risks upstream errors, so they stay out of the unified catalog. The curated map is swappable in `packages/core/src/models.ts` when Moonshot ships new ids.
+
+Kimi's thinking models emit reasoning deltas (`reasoning_content`), which are forwarded when the model streams them; like the other thinking-by-default flagships, give `max_tokens` generous headroom (the integration tests use 4096).
+
+This connector rides the OpenAI-compatible surface only. Moonshot also publishes an **Anthropic-compatible endpoint** at `https://api.moonshot.ai/anthropic` (and `api.moonshot.cn/anthropic`) that Claude Code can use directly via `ANTHROPIC_BASE_URL` — it is deliberately out of scope here; a native `/v1/messages` routing onto it is a possible follow-up surface. (Through this gateway, Anthropic-protocol clients already reach kimi models via the gateway's `/v1/messages` translation.)
+
+## Local Integration Test
+
+The integration suite carries a generate + stream case on `kimi/kimi-k2.7-code` (top-up-safe) plus an identity crosscheck; both run only with `MIAW_INTEGRATION=1` and a funded key in `.env`:
+
+```bash
+MIAW_INTEGRATION=1 npx vitest run packages/server/src/library-integration.test.ts
+```
+
+List models through the gateway:
+
+```bash
+curl http://127.0.0.1:3000/v1/models \
+  -H "Authorization: Bearer dev-local-key"
+```
+
+Expected: the response includes the curated `kimi/kimi-k3`, `kimi/kimi-k2.7-code`, and `kimi/kimi-k2.7-code-highspeed` ids.
+
+Call the OpenAI-compatible endpoint:
+
+```bash
+curl http://127.0.0.1:3000/v1/chat/completions \
+  -H "Authorization: Bearer dev-local-key" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "kimi/kimi-k2.7-code",
+    "max_tokens": 4096,
+    "messages": [{ "role": "user", "content": "Reply with exactly: miaw kimi ok" }]
+  }'
+```
+
+Expected: HTTP 200, the reply contains the model answer, and `model` echoes the upstream `kimi-k2.7-code` id. Remember the call bills your Moonshot balance.
+
+## Tradeoffs
+
+- **The Anthropic-compatible upstream endpoint is not wired natively.** Moonshot serves `https://api.moonshot.ai/anthropic`, but this connector only rides the OpenAI-compatible surface; Anthropic clients reach kimi through the gateway's `/v1/messages` chat translation. A native routing onto Moonshot's `/anthropic` endpoint is a documented follow-up surface.
+- **No key-status surface**: Moonshot has no credit/usage endpoint wired here, so the playground's Test action shows the chat result only.
+- kimi models **think by default**: reasoning deltas (`reasoning_content`) stream before the answer and reasoning tokens bill as output even for trivial prompts. Streaming usage is requested via `stream_options: { include_usage: true }` from the first call and rides a trailing choices-empty chunk just before `data: [DONE]` — the closing chunk is deferred to the end of the stream so the usage lands on it.
+- **kimi-k3 is balance-gated**: calling it without the $1 minimum top-up fails even though the key and model id are valid. Use kimi-k2.7-code on fresh accounts.
+- Tool calls and other advanced fields are not forwarded; only messages, system, temperature, and token limits.
+- Model ids rotate: the deprecated `moonshot-v1-*` series shows how fast Moonshot's catalog moves; the roadmap spec pins the curation to what the live `/models` listing confirms.
+
+## Common Failures
+
+| Symptom | Likely cause | Fix |
+| --- | --- | --- |
+| `Provider unavailable: kimi` or model not found | `ENABLE_KIMI_PROVIDER` is `false`. | Set `ENABLE_KIMI_PROVIDER=true` (or remove the opt-out) and restart. |
+| 401 `missing_provider_credentials` | `KIMI_API_KEY` is unset or empty. | Set it to a key from [platform.kimi.ai](https://platform.kimi.ai). |
+| Bad-key upstream error (status + body surfaced verbatim) | Key invalid or revoked. | Create a fresh key at platform.kimi.ai → API Keys; check the playground card shows the right masked value. |
+| 402 / insufficient balance | Account balance spent. | Top up on the platform billing page. |
+| kimi-k3 refused on a funded-looking account | k3 requires the $1 minimum top-up. | Top up at least $1, or use `kimi/kimi-k2.7-code`. |
+| 429 | Rate limit on your account tier. | Back off; check usage/limits on the platform. |
+| `Kimi request failed (4xx): <body>` | Upstream rejected the request — the body is surfaced verbatim. | Read the body; it names the failing field (usually model id or key). |
+| 200 but empty content | `max_tokens` too small for a thinking model. | Raise `max_tokens` (the integration tests use 4096). |
+
+## Automated Coverage
+
+Kimi provider behavior is covered by unit tests:
+
+- [packages/core/src/kimi-provider.test.ts](https://github.com/mdedirudianto/miaw-token/blob/main/packages/core/src/kimi-provider.test.ts)
+- [packages/ai/src/catalog.test.ts](https://github.com/mdedirudianto/miaw-token/blob/main/packages/ai/src/catalog.test.ts)
+- [packages/ai/src/completeness.test.ts](https://github.com/mdedirudianto/miaw-token/blob/main/packages/ai/src/completeness.test.ts)
+
+Run:
+
+```bash
+npm test
+npm run typecheck
+```
