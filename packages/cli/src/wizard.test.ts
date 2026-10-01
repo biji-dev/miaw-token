@@ -17,6 +17,7 @@ const pastedMimoKey = 'mimo-env-key-fixture';
 const pastedOpenrouterKey = 'openrouter-env-key-fixture';
 const pastedGrokKey = 'xai-env-key-fixture';
 const pastedKimiKey = 'kimi-env-key-fixture';
+const pastedHunyuanKey = 'hunyuan-env-key-fixture';
 
 vi.mock('@miaw-token/ai', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@miaw-token/ai')>();
@@ -377,6 +378,32 @@ describe('runSetup kimi', () => {
   });
 });
 
+describe('runSetup hunyuan', () => {
+  it('explains the steps, opens the console, and writes the pasted key', async () => {
+    const ws = await createWorkspace();
+    ws.prompts.confirm.mockResolvedValueOnce(true); // create .env
+    ws.prompts.confirm.mockResolvedValueOnce(true); // open browser
+    ws.prompts.password.mockResolvedValueOnce(pastedHunyuanKey);
+
+    await runSetup('hunyuan', {
+      ...baseOverrides(),
+      cwd: ws.dir,
+      prompts: ws.prompts,
+      log: (line) => ws.logs.push(line)
+    });
+
+    expect(openUrlInBrowser).toHaveBeenCalledWith(
+      'https://console.cloud.tencent.com/hunyuan/api-key'
+    );
+    expect(ws.logs.some((line) => line.includes('pay-per-token'))).toBe(true);
+    expect(ws.logs.some((line) => line.includes('2026-12-21'))).toBe(true);
+    expect(await readEnvFile(ws.envFilePath)).toMatchObject({
+      HUNYUAN_API_KEY: pastedHunyuanKey,
+      ENABLE_HUNYUAN_PROVIDER: 'true'
+    });
+  });
+});
+
 describe('runSetup zai-web', () => {
   it('reports the unreachable sidecar, writes the sidecar key, and enables the provider', async () => {
     const ws = await createWorkspace();
@@ -517,8 +544,8 @@ describe('runSetup all', () => {
       log: (line) => ws.logs.push(line)
     });
 
-    // create .env + 16 flow confirmations
-    expect(ws.prompts.confirm.mock.calls.length).toBe(17);
+    // create .env + 17 flow confirmations
+    expect(ws.prompts.confirm.mock.calls.length).toBe(18);
     expect(ws.logs.some((line) => line.includes('Claude (Anthropic OAuth)'))).toBe(true);
     expect(ws.logs.some((line) => line.includes('Setup summary'))).toBe(true);
     expect(ws.logs.some((line) => line.includes('miaw-token status'))).toBe(true);

@@ -22,6 +22,7 @@ import {
   setupDeepseekApiKey,
   setupGeminiWeb,
   setupGrokApiKey,
+  setupHunyuanApiKey,
   setupKimiApiKey,
   setupMimoApiKey,
   setupOpenAiKey,
@@ -79,6 +80,7 @@ const FLOW_ORDER: Array<{ target: Exclude<SetupTarget, 'all'>; title: string; ru
   { target: 'openrouter', title: 'OpenRouter API key (usage-based aggregator)', run: setupOpenrouterApiKey },
   { target: 'grok', title: 'xAI Grok API key (pay-per-token flagship)', run: setupGrokApiKey },
   { target: 'kimi', title: 'Kimi API key (Moonshot, pay-per-token)', run: setupKimiApiKey },
+  { target: 'hunyuan', title: 'Hunyuan API key (Tencent TokenHub, pay-per-token)', run: setupHunyuanApiKey },
   { target: 'openai', title: 'OpenAI API key', run: setupOpenAiKey },
   { target: 'codex', title: 'Codex CLI', run: setupCodex }
 ];
@@ -99,6 +101,7 @@ const TARGET_TO_PROVIDER: Record<Exclude<SetupTarget, 'all'>, string> = {
   openrouter: 'openrouter',
   grok: 'grok',
   kimi: 'kimi',
+  hunyuan: 'hunyuan',
   openai: 'openai',
   codex: 'codex'
 };

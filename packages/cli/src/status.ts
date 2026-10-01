@@ -328,6 +328,14 @@ export async function collectStatus(options: StatusOptions = {}): Promise<Status
       hint: env.KIMI_API_KEY ? maskCredentialValue(env.KIMI_API_KEY) : undefined
     },
     {
+      id: 'hunyuan',
+      displayName: 'Hunyuan API (Tencent TokenHub, pay-per-token)',
+      configured: Boolean(env.HUNYUAN_API_KEY),
+      enabled: env.ENABLE_HUNYUAN_PROVIDER !== 'false',
+      source: env.HUNYUAN_API_KEY ? 'env HUNYUAN_API_KEY' : undefined,
+      hint: env.HUNYUAN_API_KEY ? maskCredentialValue(env.HUNYUAN_API_KEY) : undefined
+    },
+    {
       id: 'chatgpt-web',
       displayName: 'ChatGPT Web (native bridge)',
       configured: Boolean(env.CHATGPT_WEB_SESSION || chatgptTokenFile?.session),
