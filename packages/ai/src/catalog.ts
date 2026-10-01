@@ -255,6 +255,24 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
     capabilities: ['chat', 'stream'],
     defaultEnabled: false,
     enableEnvVar: 'ENABLE_GROK_PROVIDER'
+  },
+  {
+    id: 'kimi',
+    displayName: 'Kimi API',
+    description:
+      "Moonshot AI's official OpenAI-compatible API at api.moonshot.ai/v1 — pay-as-you-go " +
+      'keys from platform.kimi.ai serve kimi-k3 (the current open-weight flagship; ' +
+      'calling it requires a $1 minimum top-up) and the kimi-k2.7-code pair. The ' +
+      'deprecated moonshot-v1-* ids stay out of the catalog. ' +
+      'Set KIMI_API_KEY to a key from platform.kimi.ai. See docs/KIMI-GUIDE.md.',
+    auth: {
+      methods: ['api-key'],
+      preferred: 'api-key',
+      envVars: ['KIMI_API_KEY']
+    },
+    capabilities: ['chat', 'stream'],
+    defaultEnabled: false,
+    enableEnvVar: 'ENABLE_KIMI_PROVIDER'
   }
 ];
 
@@ -279,6 +297,7 @@ export function isProviderEnabled(
     enableMimoProvider?: boolean;
     enableOpenrouterProvider?: boolean;
     enableGrokProvider?: boolean;
+    enableKimiProvider?: boolean;
   } = {}
 ): boolean {
   if (descriptor.defaultEnabled) {
@@ -315,6 +334,8 @@ export function isProviderEnabled(
       return options.enableOpenrouterProvider === true;
     case 'grok':
       return options.enableGrokProvider === true;
+    case 'kimi':
+      return options.enableKimiProvider === true;
     default:
       return false;
   }

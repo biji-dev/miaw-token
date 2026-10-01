@@ -16,7 +16,8 @@ const ALL_FLAGS_ON = {
   enableDeepseekProvider: true,
   enableMimoProvider: true,
   enableOpenrouterProvider: true,
-  enableGrokProvider: true
+  enableGrokProvider: true,
+  enableKimiProvider: true
 };
 
 describe('provider catalog', () => {
@@ -82,6 +83,10 @@ describe('provider catalog', () => {
       preferred: 'api-key',
       envVars: ['XAI_API_KEY']
     });
+    expect(getProviderDescriptor('kimi')?.auth).toMatchObject({
+      preferred: 'api-key',
+      envVars: ['KIMI_API_KEY']
+    });
   });
 
   it('returns undefined for unknown providers', () => {
@@ -136,6 +141,10 @@ describe('provider catalog', () => {
     const grok = getProviderDescriptor('grok')!;
     expect(isProviderEnabled(grok)).toBe(false);
     expect(isProviderEnabled(grok, { enableGrokProvider: true })).toBe(true);
+
+    const kimi = getProviderDescriptor('kimi')!;
+    expect(isProviderEnabled(kimi)).toBe(false);
+    expect(isProviderEnabled(kimi, { enableKimiProvider: true })).toBe(true);
 
     const chatgpt = getProviderDescriptor('openai-subscription')!;
     expect(isProviderEnabled(chatgpt)).toBe(false);
