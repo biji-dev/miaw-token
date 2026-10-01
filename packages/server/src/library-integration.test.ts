@@ -112,7 +112,11 @@ const CASES: ProviderCase[] = [
   // qwen3.8-27b:free rides an exhaustible shared pool and several :free
   // variants (nemotron/liquid/poolside) only exist on training-required
   // endpoints and answer 404 "No endpoints found matching your data policy".
-  { id: 'openrouter', model: 'openrouter/dots-studio/dots-3-note-preview:free', maxTokens: 4096, timeoutMs: 120_000 }
+  { id: 'openrouter', model: 'openrouter/dots-studio/dots-3-note-preview:free', maxTokens: 4096, timeoutMs: 120_000 },
+  // xAI is pay-per-token with no free tier — the flagship at $2/$6 per 1M
+  // keeps this case to a fraction of a cent. Generous thinking budget like
+  // the other reasoning-by-default flagships.
+  { id: 'grok', model: 'grok/grok-4.7', maxTokens: 4096, timeoutMs: 120_000 }
 ];
 
 /**
@@ -204,7 +208,9 @@ const IDENTITY_CASES: IdentityCase[] = [
   // confirm the self-reports.
   { id: 'openrouter/dots-studio/dots-3-note-preview:free', provider: 'openrouter', providerModel: 'dots-studio/dots-3-note-preview:free', family: /dots/i, selfReportUnreliable: true, maxTokens: 4096 },
   { id: 'openrouter/inclusionai/ling-3.0-flash-sante:free', provider: 'openrouter', providerModel: 'inclusionai/ling-3.0-flash-sante:free', family: /ling|inclusion/i, selfReportUnreliable: true, maxTokens: 4096 },
-  { id: 'openrouter/deepseek/deepseek-v4.1-flash', provider: 'openrouter', providerModel: 'deepseek/deepseek-v4.1-flash', family: /deepseek/i, selfReportUnreliable: true, maxTokens: 4096 }
+  { id: 'openrouter/deepseek/deepseek-v4.1-flash', provider: 'openrouter', providerModel: 'deepseek/deepseek-v4.1-flash', family: /deepseek/i, selfReportUnreliable: true, maxTokens: 4096 },
+  // Direct xAI API. Echo-only asserts until live runs confirm the self-report.
+  { id: 'grok/grok-4.7', provider: 'grok', providerModel: 'grok-4.7', family: /grok|xai/i, selfReportUnreliable: true, maxTokens: 4096 }
 ];
 
 async function prepare(): Promise<{
@@ -260,6 +266,7 @@ async function prepare(): Promise<{
     enableDeepseekProvider: true,
     enableMimoProvider: true,
     enableOpenrouterProvider: true,
+    enableGrokProvider: true,
     zaiWebBaseUrl: process.env.ZAI_WEB_BASE_URL,
     qwenWebBaxiaTokenSource: createQwenBaxiaHarvester(),
     qwencloudWebBaxiaTokenSource: createQwenBaxiaHarvester({
@@ -300,7 +307,8 @@ async function prepare(): Promise<{
     'qwencloud-web': configured.get('qwencloud-web') === true,
     deepseek: configured.get('deepseek') === true,
     mimo: configured.get('mimo') === true,
-    openrouter: configured.get('openrouter') === true
+    openrouter: configured.get('openrouter') === true,
+    grok: configured.get('grok') === true
   };
 
   for (const provider of CASES) {
