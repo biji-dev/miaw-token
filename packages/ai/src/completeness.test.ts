@@ -19,7 +19,8 @@ const ALL_FLAGS_ON = {
   enableDeepseekProvider: true,
   enableMimoProvider: true,
   enableOpenrouterProvider: true,
-  enableGrokProvider: true
+  enableGrokProvider: true,
+  enableKimiProvider: true
 };
 
 const emptyFallbackStore: CredentialStore = { getCredential: () => undefined };
@@ -132,6 +133,12 @@ const PROVIDER_CASES = [
     model: 'grok/grok-4.7',
     providerModel: 'grok-4.7',
     flags: { enableGrokProvider: true }
+  },
+  {
+    id: 'kimi',
+    model: 'kimi/kimi-k3',
+    providerModel: 'kimi-k3',
+    flags: { enableKimiProvider: true }
   }
 ] as const;
 

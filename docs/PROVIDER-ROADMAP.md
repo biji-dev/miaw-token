@@ -12,9 +12,9 @@ spec. Connectors ship one by one — `deepseek` and `mimo` are already
 implemented (see the status paragraphs in their sections); every other
 queued provider is still spec-only.
 
-## Current state (2026-09-30)
+## Current state (2026-10-01)
 
-Fifteen connectors exist; every cataloged id has a working adapter (no
+Sixteen connectors exist; every cataloged id has a working adapter (no
 stubs):
 
 | Provider id | Transport | Guide |
@@ -34,11 +34,13 @@ stubs):
 | `mimo` | API key — Xiaomi MiMo platform (`api.xiaomimimo.com/v1`), pay-as-you-go | `mimo` |
 | `openrouter` | API key — OpenRouter aggregator (`openrouter.ai/api/v1`), usage-based credits | `openrouter` |
 | `grok` | API key — xAI official API (`api.x.ai/v1`), pay-per-token | `grok` |
+| `kimi` | API key — Moonshot official API (`api.moonshot.ai/v1`), pay-per-token | `kimi` |
 
 Covered vendors: OpenAI, Anthropic, Google, Z.ai (Zhipu), Qwen (Alibaba),
-DeepSeek, Xiaomi, xAI — plus every OpenRouter-routed vendor via the
+DeepSeek, Xiaomi, xAI, Moonshot — plus every OpenRouter-routed vendor via the
 `openrouter` aggregator.
-Everything else is a gap — `kimi`, `minimax`,
+Everything else is a gap —
+`minimax`,
 `hunyuan`, `mistral`, and the open-weight hosts have **zero
 occurrences in code or docs** as connectors (`deepseek`/`mimo` also appear
 as QwenCloud-hosted upstream models, but both now have direct connectors
@@ -87,7 +89,7 @@ and its web/subscription connector together, ordered by usage share.
 | 3 | OpenRouter | `openrouter` ✅ shipped + live-verified 2026-09-30 | One key covers every remaining vendor (Tencent Hy4, Nemotron, Meta, Stealth, …); OpenAI-compatible |
 | **Tier 2** | | | |
 | 4 | xAI Grok | `grok` ✅ shipped + live-verified 2026-10-01 + `grok-web` pending | Flagship grok-4.7; web flagship gated to SuperGrok $30/Heavy $300 subscriptions |
-| 5 | Moonshot Kimi | `kimi` + `kimi-web` | Kimi K3 — best open-source on Arena; API + Anthropic endpoint; web token replay |
+| 5 | Moonshot Kimi | `kimi` ✅ shipped + live-verified 2026-10-01 + `kimi-web` pending | Kimi K3 — best open-source on Arena; API + Anthropic endpoint; web token replay |
 | 6 | Tencent Hunyuan | `hunyuan` (API only) | #4 weekly / #2 monthly tokens; official OpenAI-compatible API exists now |
 | **Tier 3** | | | |
 | 7 | MiniMax | `minimax` + `minimax-web` | M3 open-weight; official Anthropic endpoint; Token Plan subscription matches zai-subscription pattern |
@@ -723,6 +725,54 @@ and web surfaces are well documented by reverse engineers.
 - PAYG only (subscriptions live on the consumer/Kimi Code side).
 
 Effort **S** (OpenAIProvider; optionally the Anthropic-compat routing).
+
+Implementation (2026-10-01, shipped on `feat/kimi-connector`): a dedicated
+thin `kimi-provider.ts` following the deepseek/mimo/openrouter/grok
+precedent — NOT the plain `OpenAIProvider` reuse the spec first assumed
+(that class sends `max_completion_tokens` and lacks
+`streamChatCompletion`). The adapter sends `max_tokens`, streams real SSE
+with `reasoning_content` deltas forwarded, requests streaming usage via
+`stream_options: {include_usage: true}` from the first call (grok
+precedent), defers its closing chunk to the end of the stream, and
+allowlists the dynamic `/models` sync to the curated trio
+(`KIMI_CURATED_MODELS`). The Anthropic-compatible `/anthropic` upstream
+endpoint was **skipped for v1** — documented follow-up surface in the
+guide; the gateway's `/v1/messages` chat emulation already serves
+Anthropic clients. The `KIMI_BASE_URL` override covers the China endpoint
+(`api.moonshot.cn/v1`). Effort **S** as estimated.
+
+Status 2026-10-01: commits 2cdb7c9 (core) → e5b58bc (ai) → 8affda6
+(server) → 289e752 (cli) → 8ac49bc (playground) → af7cf1a (docs) →
+9186d36 (fix: catalog comments to match the live listing), then live
+verification with a funded key. All three layers pass: offline suites
+(545 passed / 43 skipped, up from 523/41); `MIAW_INTEGRATION=1` kimi
+cases 2/2 (generate 1.5s + stream 13 deltas on kimi-k2.7-code, identity
+echo exact); playground Connect drawer shows the Kimi API card under the
+new Moonshot AI group (Test ✓ 7.9s "ok" with the real key; a fake key
+surfaces the upstream error verbatim), and the compare round-trip streams
+(1.95s, 57.9 tok/s rendered). E2E gotcha: the playground dist also needs
+`npm run playground:build` before UI runs — `npm run dev` rebuilds core
+only.
+
+Live-verified constants (2026-10-01, funded key): `/models` lists exactly
+4 chat ids — the curated `kimi-k3` / `kimi-k2.7-code` /
+`kimi-k2.7-code-highspeed` plus the previous-gen `kimi-k2.6` (262k ctx,
+reasoning) that the allowlist drops; **no `moonshot-v1-*` ids are listed
+upstream anymore**. kimi-k3 metadata confirms 1M context, thinking-only
+(`supports_thinking_type: "only"`), reasoning efforts low/high/max with
+default **max**; **the $1 top-up gate did not fire** on the funded
+account (k3 answered "miaw k3 ok" on the first call). Non-stream
+responses carry `message.reasoning_content` alongside `content`, and
+usage includes `completion_tokens_details.reasoning_tokens` +
+`prompt_tokens_details.cache_write_tokens` (streams also report
+`cached_tokens`). Streaming: role chunk first, `reasoning_content`
+deltas before content, the finish_reason chunk carries usage **inline**,
+and a trailing **choices-empty** usage chunk rides just before `[DONE]`
+(OpenAI convention — the deferred closing chunk lands on it,
+MiMo/grok-style). A bad key answers **401 `invalid_authentication_error`
+"Invalid Authentication"** (not grok's 400), surfaced verbatim. Identity
+self-report: "I was created by Moonshot AI and belong to the Kimi model
+family." (echo exact; family asserted only until more runs confirm).
 
 ### Surface B — web chat (`kimi-web`)
 

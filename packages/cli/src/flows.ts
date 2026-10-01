@@ -405,6 +405,42 @@ export async function setupGrokApiKey(deps: FlowDeps): Promise<void> {
   deps.log('grok-4.7 (500k context) — the id map is swappable when Grok 5 lands.');
 }
 
+export const KIMI_PLATFORM_URL = 'https://platform.kimi.ai';
+
+export async function setupKimiApiKey(deps: FlowDeps): Promise<void> {
+  const env = await readMergedEnv(deps);
+
+  if (env.KIMI_API_KEY) {
+    deps.log(`A Kimi API key is already set (${maskKey(env.KIMI_API_KEY)}).`);
+    if (!(await deps.prompts.confirm('Replace it?', { default: false }))) {
+      return;
+    }
+  }
+
+  deps.log('How to get a Kimi API key:');
+  deps.log(`  1. Sign in at ${KIMI_PLATFORM_URL} (platform.moonshot.ai redirects here).`);
+  deps.log('  2. Create an API key under API Keys — a Bearer token for');
+  deps.log('     api.moonshot.ai/v1.');
+  deps.log('  3. Moonshot is pay-per-token: kimi-k2.7-code bills $0.95/$4 per 1M');
+  deps.log('     tokens (in/out), the highspeed variant 2x. Calling the kimi-k3');
+  deps.log('     flagship ($3/$15 per 1M) requires a $1 minimum top-up on the');
+  deps.log('     account first — kimi-k2.7-code works without one.');
+
+  if (await deps.prompts.confirm('Open the Moonshot platform in your browser now?', { default: true })) {
+    deps.openBrowser(KIMI_PLATFORM_URL);
+    deps.log(`If nothing opens, visit ${KIMI_PLATFORM_URL} manually.`);
+  }
+
+  const key = await deps.prompts.password('Paste your Kimi API key');
+  await updateEnvFile(deps.envFilePath, {
+    KIMI_API_KEY: key,
+    ENABLE_KIMI_PROVIDER: 'true'
+  });
+  deps.log(`Saved KIMI_API_KEY and ENABLE_KIMI_PROVIDER=true to ${deps.envFilePath}.`);
+  deps.log('Requests are billed per token against your account balance. Curated models:');
+  deps.log('kimi-k3, kimi-k2.7-code, kimi-k2.7-code-highspeed.');
+}
+
 export async function setupQwencloudWeb(deps: FlowDeps): Promise<void> {
   const env = await readMergedEnv(deps);
 

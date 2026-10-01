@@ -580,6 +580,43 @@ describe('Aggregator', () => {
     expect(ids.filter((id) => /imagine|voice/.test(id))).toEqual([]);
   });
 
+  it('syncs the kimi catalog allowlisted to the curated kimi chat ids', async () => {
+    const aggregator = new Aggregator({
+      registry: [],
+      providers: {
+        kimi: {
+          id: 'kimi',
+          async listModels() {
+            // platform.kimi.ai (2026-10-01): the live catalog lists the
+            // previous-gen kimi-k2.6 next to the curated trio — and legacy
+            // ids like the retired moonshot-v1-* series must never route.
+            return [
+              'kimi-k3',
+              'kimi-k2.7-code',
+              'kimi-k2.7-code-highspeed',
+              'kimi-k2.6',
+              'kimi-latest',
+              'moonshot-v1-8k',
+              'moonshot-v1-8k-vision-preview'
+            ];
+          }
+        } as never
+      }
+    });
+
+    await aggregator.refreshDynamicModels();
+    const ids = aggregator.listModels().map((model) => model.id);
+
+    expect(ids).toEqual(
+      expect.arrayContaining([
+        'kimi/kimi-k3',
+        'kimi/kimi-k2.7-code',
+        'kimi/kimi-k2.7-code-highspeed'
+      ])
+    );
+    expect(ids.filter((id) => /moonshot-v1|kimi-latest/.test(id))).toEqual([]);
+  });
+
   it('refreshes dynamic models at most once per TTL window', async () => {
     let clock = 1_000_000;
     let fetches = 0;

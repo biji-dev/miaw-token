@@ -16,6 +16,7 @@ const pastedDeepseekKey = 'test-deepseek-key';
 const pastedMimoKey = 'mimo-env-key-fixture';
 const pastedOpenrouterKey = 'openrouter-env-key-fixture';
 const pastedGrokKey = 'xai-env-key-fixture';
+const pastedKimiKey = 'kimi-env-key-fixture';
 
 vi.mock('@miaw-token/ai', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@miaw-token/ai')>();
@@ -352,6 +353,30 @@ describe('runSetup grok', () => {
   });
 });
 
+describe('runSetup kimi', () => {
+  it('explains the steps, opens the platform, and writes the pasted key', async () => {
+    const ws = await createWorkspace();
+    ws.prompts.confirm.mockResolvedValueOnce(true); // create .env
+    ws.prompts.confirm.mockResolvedValueOnce(true); // open browser
+    ws.prompts.password.mockResolvedValueOnce(pastedKimiKey);
+
+    await runSetup('kimi', {
+      ...baseOverrides(),
+      cwd: ws.dir,
+      prompts: ws.prompts,
+      log: (line) => ws.logs.push(line)
+    });
+
+    expect(openUrlInBrowser).toHaveBeenCalledWith('https://platform.kimi.ai');
+    expect(ws.logs.some((line) => line.includes('pay-per-token'))).toBe(true);
+    expect(ws.logs.some((line) => line.includes('$1 minimum top-up'))).toBe(true);
+    expect(await readEnvFile(ws.envFilePath)).toMatchObject({
+      KIMI_API_KEY: pastedKimiKey,
+      ENABLE_KIMI_PROVIDER: 'true'
+    });
+  });
+});
+
 describe('runSetup zai-web', () => {
   it('reports the unreachable sidecar, writes the sidecar key, and enables the provider', async () => {
     const ws = await createWorkspace();
@@ -492,8 +517,8 @@ describe('runSetup all', () => {
       log: (line) => ws.logs.push(line)
     });
 
-    // create .env + 15 flow confirmations
-    expect(ws.prompts.confirm.mock.calls.length).toBe(16);
+    // create .env + 16 flow confirmations
+    expect(ws.prompts.confirm.mock.calls.length).toBe(17);
     expect(ws.logs.some((line) => line.includes('Claude (Anthropic OAuth)'))).toBe(true);
     expect(ws.logs.some((line) => line.includes('Setup summary'))).toBe(true);
     expect(ws.logs.some((line) => line.includes('miaw-token status'))).toBe(true);

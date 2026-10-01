@@ -83,7 +83,9 @@ export function modelFamily(modelId: string): string {
       }
       const alpha = word.match(/^([a-zA-Z]+)\d+(\.\d+)*$/);
       if (alpha) {
-        return alpha[1]; // Qwen3.8 -> Qwen
+        // Qwen3.8 -> Qwen; a single-letter prefix is just a version marker
+        // (Kimi's K3, K2.7) — the brand word already carries the family.
+        return alpha[1].length > 1 ? alpha[1] : null;
       }
       return word;
     })

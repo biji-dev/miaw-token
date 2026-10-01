@@ -731,7 +731,9 @@ export function readServerOptionsFromEnv(env: NodeJS.ProcessEnv = process.env): 
     enableOpenrouterProvider: env.ENABLE_OPENROUTER_PROVIDER !== 'false',
     openrouterBaseUrl: env.OPENROUTER_BASE_URL,
     enableGrokProvider: env.ENABLE_GROK_PROVIDER !== 'false',
-    grokBaseUrl: env.GROK_BASE_URL
+    grokBaseUrl: env.GROK_BASE_URL,
+    enableKimiProvider: env.ENABLE_KIMI_PROVIDER !== 'false',
+    kimiBaseUrl: env.KIMI_BASE_URL
   };
 }
 

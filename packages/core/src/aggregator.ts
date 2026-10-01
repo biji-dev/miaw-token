@@ -10,6 +10,7 @@ import { DEEPSEEK_PROVIDER_ID } from './deepseek-provider.js';
 import { MIMO_PROVIDER_ID } from './mimo-provider.js';
 import { OPENROUTER_PROVIDER_ID } from './openrouter-provider.js';
 import { GROK_PROVIDER_ID } from './grok-provider.js';
+import { KIMI_CURATED_MODELS, KIMI_PROVIDER_ID } from './kimi-provider.js';
 import { CHATGPT_WEB_PROVIDER_ID } from './chatgpt-web-provider.js';
 import { GEMINI_WEB_PROVIDER_ID } from './gemini-web-provider.js';
 import type {
@@ -74,7 +75,8 @@ export class Aggregator {
           enableDeepseekProvider: options.enableDeepseekProvider,
           enableMimoProvider: options.enableMimoProvider,
           enableOpenrouterProvider: options.enableOpenrouterProvider,
-          enableGrokProvider: options.enableGrokProvider
+          enableGrokProvider: options.enableGrokProvider,
+          enableKimiProvider: options.enableKimiProvider
         }));
     this.gatewayAuthenticator =
       options.gatewayAuthenticator ?? new LocalApiKeyAuthenticator(options.gatewayApiKeys);
@@ -114,7 +116,9 @@ export class Aggregator {
         enableOpenrouterProvider: options.enableOpenrouterProvider,
         openrouterBaseUrl: options.openrouterBaseUrl,
         enableGrokProvider: options.enableGrokProvider,
-        grokBaseUrl: options.grokBaseUrl
+        grokBaseUrl: options.grokBaseUrl,
+        enableKimiProvider: options.enableKimiProvider,
+        kimiBaseUrl: options.kimiBaseUrl
       }),
       ...options.providers
     };
@@ -131,6 +135,7 @@ export class Aggregator {
       MIMO_PROVIDER_ID,
       OPENROUTER_PROVIDER_ID,
       GROK_PROVIDER_ID,
+      KIMI_PROVIDER_ID,
       'codex',
       'openai-subscription'
     ];
@@ -230,6 +235,12 @@ export class Aggregator {
             providerModels = providerModels.filter(
               (id) => !/imagine|image|voice|audio|tts|realtime|embedding|video/i.test(id)
             );
+          }
+          // Moonshot's /models also lists the previous-gen kimi-k2.6 next to
+          // the curated trio (verified 2026-10-01); keep the dynamic catalog
+          // to the curated ids so legacy/un-curated churn never routes.
+          if (providerId === KIMI_PROVIDER_ID) {
+            providerModels = providerModels.filter((id) => KIMI_CURATED_MODELS.includes(id));
           }
 
           this.dynamicModelSnapshots.set(

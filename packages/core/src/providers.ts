@@ -16,6 +16,7 @@ import { DeepseekProvider, DEEPSEEK_PROVIDER_ID } from './deepseek-provider.js';
 import { MimoProvider, MIMO_PROVIDER_ID } from './mimo-provider.js';
 import { OpenrouterProvider, OPENROUTER_PROVIDER_ID } from './openrouter-provider.js';
 import { GrokProvider, GROK_PROVIDER_ID } from './grok-provider.js';
+import { KimiProvider, KIMI_PROVIDER_ID } from './kimi-provider.js';
 import { GeminiWebProvider, GEMINI_WEB_PROVIDER_ID } from './gemini-web-provider.js';
 import { OpenAIChatGPTSubscriptionProvider } from './openai-subscription-provider.js';
 import { QwenWebProvider, QWEN_WEB_PROVIDER_ID } from './qwen-web-provider.js';
@@ -312,6 +313,8 @@ export function createDefaultProviders(
     openrouterBaseUrl?: string;
     enableGrokProvider?: boolean;
     grokBaseUrl?: string;
+    enableKimiProvider?: boolean;
+    kimiBaseUrl?: string;
   } = {}
 ): Partial<Record<string, ProviderAdapter>> {
   const providers: Partial<Record<string, ProviderAdapter>> = {
@@ -384,6 +387,12 @@ export function createDefaultProviders(
   if (options.enableGrokProvider) {
     providers[GROK_PROVIDER_ID] = new GrokProvider({
       baseUrl: options.grokBaseUrl
+    });
+  }
+
+  if (options.enableKimiProvider) {
+    providers[KIMI_PROVIDER_ID] = new KimiProvider({
+      baseUrl: options.kimiBaseUrl
     });
   }
 

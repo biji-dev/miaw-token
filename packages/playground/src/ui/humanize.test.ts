@@ -33,6 +33,13 @@ describe('humanizeModelName', () => {
     expect(humanizeModelName('grok/grok-4.6')).toBe('Grok 4.6');
   });
 
+  it('renders kimi ids without a vendor prefix', () => {
+    // Same as grok — generic capitalization already yields the brand casing.
+    expect(humanizeModelName('kimi/kimi-k3')).toBe('Kimi K3');
+    expect(humanizeModelName('kimi/kimi-k2.7-code')).toBe('Kimi K2.7 Code');
+    expect(humanizeModelName('kimi/kimi-k2.7-code-highspeed')).toBe('Kimi K2.7 Code Highspeed');
+  });
+
   it('groups aggregator vendor/model ids by their vendor prefix', () => {
     // A vendor that repeats in the model name is dropped…
     expect(humanizeModelName('openrouter/deepseek/deepseek-v4.1-flash')).toBe('DeepSeek V4.1 Flash');
@@ -61,6 +68,11 @@ describe('modelFamily', () => {
     expect(modelFamily('openai/gpt-4o')).toBe('GPT');
     expect(modelFamily('grok/grok-4.7')).toBe('Grok');
     expect(modelFamily('grok/grok-4.7-fast')).toBe('Grok Fast');
+    // Kimi's single-letter version prefixes drop instead of collapsing to
+    // "K" — same per-variant families as the mimo line.
+    expect(modelFamily('kimi/kimi-k3')).toBe('Kimi');
+    expect(modelFamily('kimi/kimi-k2.7-code')).toBe('Kimi Code');
+    expect(modelFamily('kimi/kimi-k2.7-code-highspeed')).toBe('Kimi Code Highspeed');
   });
 
   it('falls back to the humanized name when nothing version-like remains', () => {

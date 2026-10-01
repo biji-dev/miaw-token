@@ -13,6 +13,7 @@ const fixtureDeepseekKey = 'deepseek-key';
 const fixtureMimoKey = 'mimo-env-key-fixture';
 const fixtureOpenrouterKey = 'openrouter-env-key-fixture';
 const fixtureGrokKey = 'xai-env-key-fixture';
+const fixtureKimiKey = 'kimi-env-key-fixture';
 
 describe('EnvCredentialStore OpenAI API credentials', () => {
   afterEach(() => {
@@ -502,6 +503,26 @@ describe('EnvCredentialStore Grok credentials', () => {
     const store = new EnvCredentialStore({});
 
     expect(store.getCredential('grok')).toBeUndefined();
+  });
+});
+
+describe('EnvCredentialStore Kimi credentials', () => {
+  it('uses KIMI_API_KEY for kimi calls', () => {
+    const store = new EnvCredentialStore({
+      KIMI_API_KEY: fixtureKimiKey
+    });
+
+    expect(store.getCredential('kimi')).toEqual({
+      provider: 'kimi',
+      type: 'api-key',
+      value: fixtureKimiKey
+    });
+  });
+
+  it('returns undefined when KIMI_API_KEY is absent', () => {
+    const store = new EnvCredentialStore({});
+
+    expect(store.getCredential('kimi')).toBeUndefined();
   });
 });
 

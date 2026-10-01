@@ -613,6 +613,92 @@ describe('createDefaultProviders grok registration', () => {
   });
 });
 
+describe('createDefaultProviders kimi registration', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('omits the kimi provider unless enabled', () => {
+    expect(createDefaultProviders()).not.toHaveProperty('kimi');
+    expect(createDefaultProviders({ enableZaiSubscriptionProvider: true })).not.toHaveProperty(
+      'kimi'
+    );
+  });
+
+  it('registers kimi against the official API base URL when enabled', async () => {
+    const fetchMock = vi.fn(async () => {
+      return new Response(
+        JSON.stringify({
+          id: 'chatcmpl_moonshot',
+          model: 'kimi-k2.7-code',
+          choices: [{ message: { content: 'pong' } }]
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const providers = createDefaultProviders({ enableKimiProvider: true });
+    const provider = providers['kimi'];
+    expect(provider).toBeDefined();
+    // The aggregator emulates Responses requests through chat completions.
+    expect(provider!.responses).toBeUndefined();
+    expect(provider!.chatCompletion).toBeDefined();
+    expect(provider!.streamChatCompletion).toBeDefined();
+
+    const response = await provider!.chatCompletion!({
+      model: 'kimi/kimi-k2.7-code',
+      providerModel: 'kimi-k2.7-code',
+      credential: { provider: 'kimi', type: 'api-key', value: 'kimi-fixture-key' },
+      messages: [{ role: 'user', content: 'hello' }]
+    });
+
+    expect(response.content).toBe('pong');
+    expect(fetchMock).toHaveBeenCalledWith(
+      'https://api.moonshot.ai/v1/chat/completions',
+      expect.objectContaining({
+        method: 'POST',
+        headers: expect.objectContaining({
+          authorization: 'Bearer kimi-fixture-key',
+          'content-type': 'application/json'
+        })
+      })
+    );
+  });
+
+  it('honors a custom kimiBaseUrl', async () => {
+    const fetchMock = vi.fn(async () => {
+      return new Response(
+        JSON.stringify({
+          id: 'chatcmpl_moonshot',
+          model: 'kimi-k2.7-code',
+          choices: [{ message: { content: 'pong' } }]
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const providers = createDefaultProviders({
+      enableKimiProvider: true,
+      kimiBaseUrl: 'https://moonshot.test/api/v1'
+    });
+
+    await providers['kimi']!.chatCompletion!({
+      model: 'kimi/kimi-k2.7-code',
+      providerModel: 'kimi-k2.7-code',
+      credential: { provider: 'kimi', type: 'api-key', value: 'kimi-fixture-key' },
+      messages: [{ role: 'user', content: 'hello' }]
+    });
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      'https://moonshot.test/api/v1/chat/completions',
+      expect.anything()
+    );
+  });
+});
+
 describe('AnthropicProvider', () => {
   afterEach(() => {
     vi.restoreAllMocks();

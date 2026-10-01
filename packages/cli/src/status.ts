@@ -320,6 +320,14 @@ export async function collectStatus(options: StatusOptions = {}): Promise<Status
       hint: env.XAI_API_KEY ? maskCredentialValue(env.XAI_API_KEY) : undefined
     },
     {
+      id: 'kimi',
+      displayName: 'Kimi API (Moonshot, pay-per-token)',
+      configured: Boolean(env.KIMI_API_KEY),
+      enabled: env.ENABLE_KIMI_PROVIDER !== 'false',
+      source: env.KIMI_API_KEY ? 'env KIMI_API_KEY' : undefined,
+      hint: env.KIMI_API_KEY ? maskCredentialValue(env.KIMI_API_KEY) : undefined
+    },
+    {
       id: 'chatgpt-web',
       displayName: 'ChatGPT Web (native bridge)',
       configured: Boolean(env.CHATGPT_WEB_SESSION || chatgptTokenFile?.session),
