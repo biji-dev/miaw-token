@@ -879,8 +879,11 @@ here so a future session starts warm.
   account signup caveats.
 - Integration: live chat + stream case.
 
-**Implementation** — shipped on `feat/hunyuan-connector` (6 commits
-`b4ed069..2767951`, unmerged pending the live layer): a dedicated
+**Implementation** — merged to main with `--no-ff` (7 commits
+`b4ed069..21dbaea`, merge `db4a735`, 2026-10-02; merged on the user's
+explicit call with the error-path layer verified and the real-key
+happy path still pending — finish it fix-forward when the key
+arrives): a dedicated
 `HunyuanProvider` cloned from the kimi template (NOT the plain
 `OpenAIProvider` first planned — the same divergence deepseek, mimo,
 openrouter, grok, and kimi all took: `max_tokens` body,
