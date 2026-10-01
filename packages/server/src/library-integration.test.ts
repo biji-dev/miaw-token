@@ -121,10 +121,12 @@ const CASES: ProviderCase[] = [
   // kimi-k3 flagship refuses calls on accounts without the $1 minimum
   // balance. Generous thinking budget like the other reasoning flagships.
   { id: 'kimi', model: 'kimi/kimi-k2.7-code', maxTokens: 4096, timeoutMs: 120_000 },
-  // Tencent TokenHub is pay-per-token. hy4-preview is the flagship; the docs
-  // recommend a ≥16000-token budget because reasoning and the answer share
-  // max_tokens on the thinking-enabled chat ids.
-  { id: 'hunyuan', model: 'hunyuan/hy4-preview', maxTokens: 16384, timeoutMs: 120_000 }
+  // Tencent TokenHub is pay-per-token, hy4-preview flagship. Reasoning and
+  // the answer SHARE max_tokens — with a 16384 budget the high-effort
+  // thinking ran 175-300s+ live (2026-10-02); at 4096 it answers in ~2.5s,
+  // which is plenty for the identity prompt. Note hy3 must be enabled as a
+  // separate Online Inference Service (live: only hy4-preview was).
+  { id: 'hunyuan', model: 'hunyuan/hy4-preview', maxTokens: 4096, timeoutMs: 300_000 }
 ];
 
 /**
