@@ -633,6 +633,16 @@ xAI group (Test ✓ 16.9s then 5.2s "ok"), the compare round-trip streams
 (`streamGenerate`, deltas + tok/s rendered), and a fake key surfaces the
 upstream error verbatim with no silent fallback.
 
+Post-merge crosscheck (2026-10-01, same session): every documented gateway
+surface re-verified with real calls — `/v1/models` (602 ids incl. all 8
+grok ids), `/v1/chat/completions` non-stream + SSE (usage lands), 
+`/v1/messages` non-stream + SSE (Anthropic framing), key-status 501, 
+`/v1/ai/schema` descriptor, CLI `setup:status` render, playground Test
+re-run, and `/docs/grok` after a `docs:site` rebuild (the gateway serves
+the built dist — a stale dist 404s new guide pages). Ops rule recorded in
+CLAUDE.md: `npm run dev` rebuilds only core; packages/ai and the docs
+site need manual rebuilds.
+
 Live-verified constants (2026-10-01, funded key): `/models` lists exactly
 13 ids — 8 chat-servable text ids (`grok-4.7`, `grok-4.6`, `grok-4.5`,
 `grok-4.3`, the dated `grok-4.20-0309-{reasoning,non-reasoning}`,

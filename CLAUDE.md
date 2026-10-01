@@ -23,7 +23,9 @@ npm run clean             # remove dist/ and coverage/
 npm test                  # vitest run (all packages)
 npm run test:watch        # vitest watch mode
 
-npm run dev               # run the server via tsx (no build needed)
+npm run dev               # start the gateway via tsx — rebuilds @miaw-token/core ONLY;
+                          # after changing packages/ai or the guides site also run
+                          # `npm --workspace @miaw-token/ai run build` / `npm run docs:site`
 npm start                 # run the compiled server (requires npm run build first)
 
 npm run setup             # interactive credential setup wizard (@miaw-token/cli)
