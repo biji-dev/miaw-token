@@ -236,9 +236,9 @@ export class Aggregator {
               (id) => !/imagine|image|voice|audio|tts|realtime|embedding|video/i.test(id)
             );
           }
-          // Moonshot's /models still lists the deprecated moonshot-v1-* series
-          // next to the current kimi ids; requesting stale ids risks upstream
-          // errors, so keep the dynamic catalog to the curated kimi chat ids.
+          // Moonshot's /models also lists the previous-gen kimi-k2.6 next to
+          // the curated trio (verified 2026-10-01); keep the dynamic catalog
+          // to the curated ids so legacy/un-curated churn never routes.
           if (providerId === KIMI_PROVIDER_ID) {
             providerModels = providerModels.filter((id) => KIMI_CURATED_MODELS.includes(id));
           }

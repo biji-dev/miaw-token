@@ -263,7 +263,8 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
       "Moonshot AI's official OpenAI-compatible API at api.moonshot.ai/v1 — pay-as-you-go " +
       'keys from platform.kimi.ai serve kimi-k3 (the current open-weight flagship; ' +
       'calling it requires a $1 minimum top-up) and the kimi-k2.7-code pair. The ' +
-      'deprecated moonshot-v1-* ids stay out of the catalog. ' +
+      "catalog is curated to the current kimi ids (the live /models listing also " +
+      'carries the previous-gen kimi-k2.6). ' +
       'Set KIMI_API_KEY to a key from platform.kimi.ai. See docs/KIMI-GUIDE.md.',
     auth: {
       methods: ['api-key'],

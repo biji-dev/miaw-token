@@ -587,13 +587,14 @@ describe('Aggregator', () => {
         kimi: {
           id: 'kimi',
           async listModels() {
-            // platform.kimi.ai (2026-10-01): the current kimi ids share the
-            // catalog with the deprecated moonshot-v1-* series and vision
-            // variants this chat-completions connector must not serve.
+            // platform.kimi.ai (2026-10-01): the live catalog lists the
+            // previous-gen kimi-k2.6 next to the curated trio — and legacy
+            // ids like the retired moonshot-v1-* series must never route.
             return [
               'kimi-k3',
               'kimi-k2.7-code',
               'kimi-k2.7-code-highspeed',
+              'kimi-k2.6',
               'kimi-latest',
               'moonshot-v1-8k',
               'moonshot-v1-8k-vision-preview'

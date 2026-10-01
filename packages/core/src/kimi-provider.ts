@@ -11,8 +11,8 @@ import type {
 export const KIMI_PROVIDER_ID = 'kimi';
 export const KIMI_DEFAULT_BASE_URL = 'https://api.moonshot.ai/v1';
 // Curated to Moonshot's current kimi chat ids; the dynamic /models sync is
-// allowlisted to these because the upstream catalog still lists the
-// deprecated moonshot-v1-* series alongside them.
+// allowlisted to these because the live catalog also lists the previous-gen
+// kimi-k2.6 (verified 2026-10-01), and legacy/un-curated ids stay out.
 export const KIMI_CURATED_MODELS = [
   'kimi-k3',
   'kimi-k2.7-code',

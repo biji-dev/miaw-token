@@ -381,8 +381,8 @@ export function createDefaultModelRegistry(
 
   if (options.enableKimiProvider) {
     // Curated to Moonshot's current kimi chat ids per platform.kimi.ai
-    // (checked 2026-10-01); the deprecated moonshot-v1-* series stays out of
-    // the registry, and the dynamic sync is allowlisted to the same trio.
+    // (checked 2026-10-01); the live catalog's un-curated kimi-k2.6 and any
+    // legacy ids stay out, and the dynamic sync allowlists the same trio.
     models.push(
       {
         id: 'kimi/kimi-k3',
