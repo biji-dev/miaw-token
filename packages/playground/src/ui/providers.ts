@@ -15,7 +15,8 @@ export type ProviderHue =
   | 'blue'
   | 'indigo'
   | 'xiaomi'
-  | 'openrouter';
+  | 'openrouter'
+  | 'xai';
 export type ProviderBilling = 'subs' | 'metered';
 
 interface CompanyMeta {
@@ -33,7 +34,8 @@ const COMPANIES: Record<string, CompanyMeta> = {
   deepseek: { displayName: 'DeepSeek', monogram: 'DS', hue: 'indigo' },
   xiaomi: { displayName: 'Xiaomi', monogram: 'MI', hue: 'xiaomi' },
   // OpenRouter is its own group: it's an aggregator, not a model vendor.
-  openrouter: { displayName: 'OpenRouter', monogram: 'OR', hue: 'openrouter' }
+  openrouter: { displayName: 'OpenRouter', monogram: 'OR', hue: 'openrouter' },
+  xai: { displayName: 'xAI', monogram: 'X', hue: 'xai' }
 };
 
 interface PlatformMeta {
@@ -57,7 +59,8 @@ const META: Record<string, PlatformMeta> = {
   'gemini-web': { displayName: 'Gemini Web', company: 'google', billing: 'subs', monogram: 'GW' },
   deepseek: { displayName: 'DeepSeek API', company: 'deepseek', billing: 'metered', monogram: 'DS' },
   mimo: { displayName: 'MiMo API', company: 'xiaomi', billing: 'metered', monogram: 'MI' },
-  openrouter: { displayName: 'OpenRouter', company: 'openrouter', billing: 'metered', monogram: 'OR' }
+  openrouter: { displayName: 'OpenRouter', company: 'openrouter', billing: 'metered', monogram: 'OR' },
+  grok: { displayName: 'Grok API', company: 'xai', billing: 'metered', monogram: 'GK' }
 };
 
 const HUE_AVATAR_CLASSES: Record<ProviderHue, string> = {
@@ -68,7 +71,9 @@ const HUE_AVATAR_CLASSES: Record<ProviderHue, string> = {
   blue: 'bg-blue-500/15 text-blue-700 dark:text-blue-300 ring-blue-400/30',
   indigo: 'bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 ring-indigo-400/30',
   xiaomi: 'bg-[#ff6900]/15 text-[#c2410c] dark:text-[#ff8a3d] ring-[#ff6900]/30',
-  openrouter: 'bg-[#6467f2]/15 text-[#4447d1] dark:text-[#9b9dfa] ring-[#6467f2]/30'
+  openrouter: 'bg-[#6467f2]/15 text-[#4447d1] dark:text-[#9b9dfa] ring-[#6467f2]/30',
+  // xAI's brand is monochrome — near-black ink in light mode, near-white in dark.
+  xai: 'bg-[#0f0f0f]/10 text-[#27272a] dark:text-[#e4e4e7] ring-[#0f0f0f]/25'
 };
 
 const HUE_CHIP_CLASSES: Record<ProviderHue, string> = {
@@ -79,7 +84,8 @@ const HUE_CHIP_CLASSES: Record<ProviderHue, string> = {
   blue: 'border-blue-500/40 bg-blue-500/10 text-blue-700 dark:text-blue-300',
   indigo: 'border-indigo-500/40 bg-indigo-500/10 text-indigo-700 dark:text-indigo-300',
   xiaomi: 'border-[#ff6900]/40 bg-[#ff6900]/10 text-[#c2410c] dark:text-[#ff8a3d]',
-  openrouter: 'border-[#6467f2]/40 bg-[#6467f2]/10 text-[#4447d1] dark:text-[#9b9dfa]'
+  openrouter: 'border-[#6467f2]/40 bg-[#6467f2]/10 text-[#4447d1] dark:text-[#9b9dfa]',
+  xai: 'border-[#0f0f0f]/30 bg-[#0f0f0f]/10 text-[#27272a] dark:text-[#e4e4e7]'
 };
 
 const fallbackPlatform = (id: string): PlatformMeta => ({
@@ -165,6 +171,8 @@ export function providerEnableVar(provider: ProviderId | string): string {
       return 'ENABLE_MIMO_PROVIDER';
     case 'openrouter':
       return 'ENABLE_OPENROUTER_PROVIDER';
+    case 'grok':
+      return 'ENABLE_GROK_PROVIDER';
     default:
       return '';
   }
@@ -287,6 +295,11 @@ const LINKS: Record<string, ProviderLinks> = {
     docs: '/docs/openrouter',
     cli: 'npm run setup openrouter',
     setup: { label: 'Create an OpenRouter API key', url: 'https://openrouter.ai/keys' }
+  },
+  grok: {
+    docs: '/docs/grok',
+    cli: 'npm run setup grok',
+    setup: { label: 'Create an xAI API key', url: 'https://console.x.ai' }
   }
 };
 
