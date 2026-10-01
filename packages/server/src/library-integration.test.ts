@@ -116,7 +116,11 @@ const CASES: ProviderCase[] = [
   // xAI is pay-per-token with no free tier — the flagship at $2/$6 per 1M
   // keeps this case to a fraction of a cent. Generous thinking budget like
   // the other reasoning-by-default flagships.
-  { id: 'grok', model: 'grok/grok-4.7', maxTokens: 4096, timeoutMs: 120_000 }
+  { id: 'grok', model: 'grok/grok-4.7', maxTokens: 4096, timeoutMs: 120_000 },
+  // Moonshot is pay-per-token. kimi-k2.7-code is the top-up-safe pick — the
+  // kimi-k3 flagship refuses calls on accounts without the $1 minimum
+  // balance. Generous thinking budget like the other reasoning flagships.
+  { id: 'kimi', model: 'kimi/kimi-k2.7-code', maxTokens: 4096, timeoutMs: 120_000 }
 ];
 
 /**
@@ -210,7 +214,9 @@ const IDENTITY_CASES: IdentityCase[] = [
   { id: 'openrouter/inclusionai/ling-3.0-flash-sante:free', provider: 'openrouter', providerModel: 'inclusionai/ling-3.0-flash-sante:free', family: /ling|inclusion/i, selfReportUnreliable: true, maxTokens: 4096 },
   { id: 'openrouter/deepseek/deepseek-v4.1-flash', provider: 'openrouter', providerModel: 'deepseek/deepseek-v4.1-flash', family: /deepseek/i, selfReportUnreliable: true, maxTokens: 4096 },
   // Direct xAI API. Echo-only asserts until live runs confirm the self-report.
-  { id: 'grok/grok-4.7', provider: 'grok', providerModel: 'grok-4.7', family: /grok|xai/i, selfReportUnreliable: true, maxTokens: 4096 }
+  { id: 'grok/grok-4.7', provider: 'grok', providerModel: 'grok-4.7', family: /grok|xai/i, selfReportUnreliable: true, maxTokens: 4096 },
+  // Direct Moonshot API. Echo-only asserts until live runs confirm the self-report.
+  { id: 'kimi/kimi-k2.7-code', provider: 'kimi', providerModel: 'kimi-k2.7-code', family: /kimi|moonshot/i, selfReportUnreliable: true, maxTokens: 4096 }
 ];
 
 async function prepare(): Promise<{
@@ -267,6 +273,7 @@ async function prepare(): Promise<{
     enableMimoProvider: true,
     enableOpenrouterProvider: true,
     enableGrokProvider: true,
+    enableKimiProvider: true,
     zaiWebBaseUrl: process.env.ZAI_WEB_BASE_URL,
     qwenWebBaxiaTokenSource: createQwenBaxiaHarvester(),
     qwencloudWebBaxiaTokenSource: createQwenBaxiaHarvester({
@@ -308,7 +315,8 @@ async function prepare(): Promise<{
     deepseek: configured.get('deepseek') === true,
     mimo: configured.get('mimo') === true,
     openrouter: configured.get('openrouter') === true,
-    grok: configured.get('grok') === true
+    grok: configured.get('grok') === true,
+    kimi: configured.get('kimi') === true
   };
 
   for (const provider of CASES) {
