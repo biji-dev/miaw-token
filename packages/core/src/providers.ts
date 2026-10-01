@@ -17,6 +17,7 @@ import { MimoProvider, MIMO_PROVIDER_ID } from './mimo-provider.js';
 import { OpenrouterProvider, OPENROUTER_PROVIDER_ID } from './openrouter-provider.js';
 import { GrokProvider, GROK_PROVIDER_ID } from './grok-provider.js';
 import { KimiProvider, KIMI_PROVIDER_ID } from './kimi-provider.js';
+import { HunyuanProvider, HUNYUAN_PROVIDER_ID } from './hunyuan-provider.js';
 import { GeminiWebProvider, GEMINI_WEB_PROVIDER_ID } from './gemini-web-provider.js';
 import { OpenAIChatGPTSubscriptionProvider } from './openai-subscription-provider.js';
 import { QwenWebProvider, QWEN_WEB_PROVIDER_ID } from './qwen-web-provider.js';
@@ -315,6 +316,8 @@ export function createDefaultProviders(
     grokBaseUrl?: string;
     enableKimiProvider?: boolean;
     kimiBaseUrl?: string;
+    enableHunyuanProvider?: boolean;
+    hunyuanBaseUrl?: string;
   } = {}
 ): Partial<Record<string, ProviderAdapter>> {
   const providers: Partial<Record<string, ProviderAdapter>> = {
@@ -393,6 +396,12 @@ export function createDefaultProviders(
   if (options.enableKimiProvider) {
     providers[KIMI_PROVIDER_ID] = new KimiProvider({
       baseUrl: options.kimiBaseUrl
+    });
+  }
+
+  if (options.enableHunyuanProvider) {
+    providers[HUNYUAN_PROVIDER_ID] = new HunyuanProvider({
+      baseUrl: options.hunyuanBaseUrl
     });
   }
 

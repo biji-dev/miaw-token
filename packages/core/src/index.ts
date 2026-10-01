@@ -133,6 +133,14 @@ export {
 } from './kimi-provider.js';
 export type { KimiProviderOptions } from './kimi-provider.js';
 export {
+  HunyuanProvider,
+  HUNYUAN_CURATED_MODELS,
+  HUNYUAN_DEFAULT_BASE_URL,
+  HUNYUAN_PROVIDER_ID,
+  createHunyuanHeaders
+} from './hunyuan-provider.js';
+export type { HunyuanProviderOptions } from './hunyuan-provider.js';
+export {
   QwencloudWebProvider,
   QwencloudWebRiskControlError,
   QwencloudWebSessionExpiredError,

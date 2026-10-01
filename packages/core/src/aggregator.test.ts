@@ -617,6 +617,31 @@ describe('Aggregator', () => {
     expect(ids.filter((id) => /moonshot-v1|kimi-latest/.test(id))).toEqual([]);
   });
 
+  it('syncs the hunyuan catalog allowlisted to the curated hunyuan chat ids', async () => {
+    const aggregator = new Aggregator({
+      registry: [],
+      providers: {
+        hunyuan: {
+          id: 'hunyuan',
+          async listModels() {
+            // TokenHub docs (2026-10-01): the Hunyuan catalog mixes in the
+            // translation-only hy-mt2-* and roleplay hy-role / hunyuan-role-*
+            // families — specialized ids must never route as chat models.
+            return ['hy4-preview', 'hy3', 'hy3-preview', 'hy-mt2-pro', 'hunyuan-role-latest'];
+          }
+        } as never
+      }
+    });
+
+    await aggregator.refreshDynamicModels();
+    const ids = aggregator.listModels().map((model) => model.id);
+
+    expect(ids).toEqual(
+      expect.arrayContaining(['hunyuan/hy4-preview', 'hunyuan/hy3', 'hunyuan/hy3-preview'])
+    );
+    expect(ids.filter((id) => /hy-mt2|hy-role|hunyuan-role/.test(id))).toEqual([]);
+  });
+
   it('refreshes dynamic models at most once per TTL window', async () => {
     let clock = 1_000_000;
     let fetches = 0;
