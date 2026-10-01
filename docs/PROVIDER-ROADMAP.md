@@ -879,6 +879,56 @@ here so a future session starts warm.
   account signup caveats.
 - Integration: live chat + stream case.
 
+**Implementation** — shipped on `feat/hunyuan-connector` (6 commits
+`b4ed069..2767951`, unmerged pending the live layer): a dedicated
+`HunyuanProvider` cloned from the kimi template (NOT the plain
+`OpenAIProvider` first planned — the same divergence deepseek, mimo,
+openrouter, grok, and kimi all took: `max_tokens` body,
+`stream_options.include_usage` from the first call, `reasoning_content`
+forwarded, deferred closing chunk, upstream bodies surfaced verbatim).
+Curated trio `hy4-preview` / `hy3` / `hy3-preview` (docs-backed via the
+TokenHub 混元调用指南, cloud.tencent.com/document/product/1823/132252)
+with a `HUNYUAN_CURATED_MODELS` allowlist on the dynamic sync.
+Playground: `tencent` company group with hue `#12b7f5` — Tencent's
+corporate `#0052D9` sits perceptually too close to moonshot's `#0059ff`
+— and the Simple Icons **QQ** mark (Simple Icons has no corporate
+Tencent icon; `tencent`/`tencentqq`/`tencentcloud` slugs all 404).
+Humanize: `hy` version-marker rule (`hunyuan/hy4-preview` → "Hunyuan
+Hy4 Preview", family "Hunyuan Preview"; bare `hy<digit>` ids get the
+Hunyuan brand prefix restored).
+
+**Verification status (2026-10-02)** — offline suites green (567
+passed / 45 skipped vs the 545/43 branch baseline), typecheck clean,
+review gate APPROVE (one P2 guide typo, fixed). **Live-verified without
+a key:** the bad-key shape is 401 `invalid_api_key` (kimi-style, not
+grok's 400) — OpenAI-style body with the key masked and a console URL
+in the message — surfaced verbatim at every layer: direct curl, the
+gateway's `/v1/chat/completions` non-stream AND stream (the stream
+error is raised pre-SSE and returned as the JSON error envelope), and
+the playground Test action (screenshot `hu2b_hunyuan_card_error_state.png`).
+`/v1/models` serves the curated trio through the gateway. **Tencent
+runs two surfaces:** the Hunyuan-console gateway
+(`api.hunyuan.cloud.tencent.com/v1`, OpenAI-style errors, keys at
+console.cloud.tencent.com/hunyuan/api-key) and the TokenHub-platform
+gateway (`tokenhub.tencentmaas.com/v1`, Tencent-gateway-style
+`401001`/`401002` errors, keys at console.cloud.tencent.com/tokenhub/apikey)
+— the connector defaults to the former, `HUNYUAN_BASE_URL` points at
+the latter. TokenHub resolved: it is the 大模型服务平台
+(cloud.tencent.com/product/tokenhub) behind both surfaces, not a
+separate login wall gating the API. Legacy TC3 SecretId/SecretKey
+pairs confirmed NOT to work as Bearer keys (live 401). MIAW_INTEGRATION=1
+ran with the hunyuan cases skipping gracefully (no creds) while the 14
+configured providers passed real generate+stream calls; the one live
+failure (chatgpt-web identity, Cloudflare 403 on a stale
+`cf_clearance`) is environmental and untouched by this branch.
+Playground E2E passed: tencent group + humanized rows in the sidebar,
+QQ icon in the Connect drawer, honest-error Test action, a real kimi
+chat round-trip through the web UI, and `/docs/hunyuan` serving the
+guide. **Pending a funded real key (stop-unmerged per playbook):** the
+live `/models` listing to finalize the curated allowlist, the hunyuan
+generate+stream and identity integration cases, and the happy-path
+round-trip.
+
 **Effort:** **S**. **Risks:** TokenHub migration gating new models;
 CN-console signup friction.
 

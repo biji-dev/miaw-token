@@ -39,6 +39,7 @@ export function createDefaultModelRegistry(
     enableOpenrouterProvider?: boolean;
     enableGrokProvider?: boolean;
     enableKimiProvider?: boolean;
+    enableHunyuanProvider?: boolean;
   } = {}
 ): ModelRegistry {
   const models: ModelDefinition[] = [
@@ -401,6 +402,33 @@ export function createDefaultModelRegistry(
         provider: 'kimi',
         providerModel: 'kimi-k2.7-code-highspeed',
         displayName: 'Kimi K2.7 Code HighSpeed via Moonshot API'
+      }
+    );
+  }
+
+  if (options.enableHunyuanProvider) {
+    // Curated to Tencent's current Hunyuan chat ids per the TokenHub
+    // 混元调用指南 (checked 2026-10-01); translation-only hy-mt2-* and
+    // roleplay hy-role ids stay out, and the dynamic sync allowlists the
+    // same trio.
+    models.push(
+      {
+        id: 'hunyuan/hy4-preview',
+        provider: 'hunyuan',
+        providerModel: 'hy4-preview',
+        displayName: 'Tencent Hy4 Preview via Hunyuan API'
+      },
+      {
+        id: 'hunyuan/hy3',
+        provider: 'hunyuan',
+        providerModel: 'hy3',
+        displayName: 'Tencent Hy3 via Hunyuan API'
+      },
+      {
+        id: 'hunyuan/hy3-preview',
+        provider: 'hunyuan',
+        providerModel: 'hy3-preview',
+        displayName: 'Tencent Hy3 Preview via Hunyuan API'
       }
     );
   }

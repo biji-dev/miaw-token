@@ -733,7 +733,9 @@ export function readServerOptionsFromEnv(env: NodeJS.ProcessEnv = process.env): 
     enableGrokProvider: env.ENABLE_GROK_PROVIDER !== 'false',
     grokBaseUrl: env.GROK_BASE_URL,
     enableKimiProvider: env.ENABLE_KIMI_PROVIDER !== 'false',
-    kimiBaseUrl: env.KIMI_BASE_URL
+    kimiBaseUrl: env.KIMI_BASE_URL,
+    enableHunyuanProvider: env.ENABLE_HUNYUAN_PROVIDER !== 'false',
+    hunyuanBaseUrl: env.HUNYUAN_BASE_URL
   };
 }
 

@@ -699,6 +699,92 @@ describe('createDefaultProviders kimi registration', () => {
   });
 });
 
+describe('createDefaultProviders hunyuan registration', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('omits the hunyuan provider unless enabled', () => {
+    expect(createDefaultProviders()).not.toHaveProperty('hunyuan');
+    expect(createDefaultProviders({ enableZaiSubscriptionProvider: true })).not.toHaveProperty(
+      'hunyuan'
+    );
+  });
+
+  it('registers hunyuan against the official API base URL when enabled', async () => {
+    const fetchMock = vi.fn(async () => {
+      return new Response(
+        JSON.stringify({
+          id: 'chatcmpl_hunyuan',
+          model: 'hy4-preview',
+          choices: [{ message: { content: 'pong' } }]
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const providers = createDefaultProviders({ enableHunyuanProvider: true });
+    const provider = providers['hunyuan'];
+    expect(provider).toBeDefined();
+    // The aggregator emulates Responses requests through chat completions.
+    expect(provider!.responses).toBeUndefined();
+    expect(provider!.chatCompletion).toBeDefined();
+    expect(provider!.streamChatCompletion).toBeDefined();
+
+    const response = await provider!.chatCompletion!({
+      model: 'hunyuan/hy4-preview',
+      providerModel: 'hy4-preview',
+      credential: { provider: 'hunyuan', type: 'api-key', value: 'hunyuan-fixture-key' },
+      messages: [{ role: 'user', content: 'hello' }]
+    });
+
+    expect(response.content).toBe('pong');
+    expect(fetchMock).toHaveBeenCalledWith(
+      'https://api.hunyuan.cloud.tencent.com/v1/chat/completions',
+      expect.objectContaining({
+        method: 'POST',
+        headers: expect.objectContaining({
+          authorization: 'Bearer hunyuan-fixture-key',
+          'content-type': 'application/json'
+        })
+      })
+    );
+  });
+
+  it('honors a custom hunyuanBaseUrl', async () => {
+    const fetchMock = vi.fn(async () => {
+      return new Response(
+        JSON.stringify({
+          id: 'chatcmpl_hunyuan',
+          model: 'hy4-preview',
+          choices: [{ message: { content: 'pong' } }]
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const providers = createDefaultProviders({
+      enableHunyuanProvider: true,
+      hunyuanBaseUrl: 'https://tokenhub.tencentmaas.test/api/v1'
+    });
+
+    await providers['hunyuan']!.chatCompletion!({
+      model: 'hunyuan/hy4-preview',
+      providerModel: 'hy4-preview',
+      credential: { provider: 'hunyuan', type: 'api-key', value: 'hunyuan-fixture-key' },
+      messages: [{ role: 'user', content: 'hello' }]
+    });
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      'https://tokenhub.tencentmaas.test/api/v1/chat/completions',
+      expect.anything()
+    );
+  });
+});
+
 describe('AnthropicProvider', () => {
   afterEach(() => {
     vi.restoreAllMocks();

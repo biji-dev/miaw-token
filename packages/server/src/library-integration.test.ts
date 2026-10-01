@@ -120,7 +120,11 @@ const CASES: ProviderCase[] = [
   // Moonshot is pay-per-token. kimi-k2.7-code is the top-up-safe pick — the
   // kimi-k3 flagship refuses calls on accounts without the $1 minimum
   // balance. Generous thinking budget like the other reasoning flagships.
-  { id: 'kimi', model: 'kimi/kimi-k2.7-code', maxTokens: 4096, timeoutMs: 120_000 }
+  { id: 'kimi', model: 'kimi/kimi-k2.7-code', maxTokens: 4096, timeoutMs: 120_000 },
+  // Tencent TokenHub is pay-per-token. hy4-preview is the flagship; the docs
+  // recommend a ≥16000-token budget because reasoning and the answer share
+  // max_tokens on the thinking-enabled chat ids.
+  { id: 'hunyuan', model: 'hunyuan/hy4-preview', maxTokens: 16384, timeoutMs: 120_000 }
 ];
 
 /**
@@ -216,7 +220,10 @@ const IDENTITY_CASES: IdentityCase[] = [
   // Direct xAI API. Echo-only asserts until live runs confirm the self-report.
   { id: 'grok/grok-4.7', provider: 'grok', providerModel: 'grok-4.7', family: /grok|xai/i, selfReportUnreliable: true, maxTokens: 4096 },
   // Direct Moonshot API. Echo-only asserts until live runs confirm the self-report.
-  { id: 'kimi/kimi-k2.7-code', provider: 'kimi', providerModel: 'kimi-k2.7-code', family: /kimi|moonshot/i, selfReportUnreliable: true, maxTokens: 4096 }
+  { id: 'kimi/kimi-k2.7-code', provider: 'kimi', providerModel: 'kimi-k2.7-code', family: /kimi|moonshot/i, selfReportUnreliable: true, maxTokens: 4096 },
+  // Direct Tencent TokenHub API. Echo-only asserts until live runs confirm
+  // the self-report.
+  { id: 'hunyuan/hy4-preview', provider: 'hunyuan', providerModel: 'hy4-preview', family: /hunyuan|tencent/i, selfReportUnreliable: true, maxTokens: 16384 }
 ];
 
 async function prepare(): Promise<{
@@ -274,6 +281,7 @@ async function prepare(): Promise<{
     enableOpenrouterProvider: true,
     enableGrokProvider: true,
     enableKimiProvider: true,
+    enableHunyuanProvider: true,
     zaiWebBaseUrl: process.env.ZAI_WEB_BASE_URL,
     qwenWebBaxiaTokenSource: createQwenBaxiaHarvester(),
     qwencloudWebBaxiaTokenSource: createQwenBaxiaHarvester({
@@ -316,7 +324,8 @@ async function prepare(): Promise<{
     mimo: configured.get('mimo') === true,
     openrouter: configured.get('openrouter') === true,
     grok: configured.get('grok') === true,
-    kimi: configured.get('kimi') === true
+    kimi: configured.get('kimi') === true,
+    hunyuan: configured.get('hunyuan') === true
   };
 
   for (const provider of CASES) {

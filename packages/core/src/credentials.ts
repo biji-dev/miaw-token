@@ -25,6 +25,7 @@ import { MIMO_PROVIDER_ID } from './mimo-provider.js';
 import { OPENROUTER_PROVIDER_ID } from './openrouter-provider.js';
 import { GROK_PROVIDER_ID } from './grok-provider.js';
 import { KIMI_PROVIDER_ID } from './kimi-provider.js';
+import { HUNYUAN_PROVIDER_ID } from './hunyuan-provider.js';
 import { CHATGPT_WEB_PROVIDER_ID } from './chatgpt-web-provider.js';
 import { GEMINI_WEB_PROVIDER_ID } from './gemini-web-provider.js';
 
@@ -235,6 +236,18 @@ export class EnvCredentialStore implements CredentialStore {
           provider,
           type: 'api-key',
           value: this.env.KIMI_API_KEY
+        };
+      }
+
+      return undefined;
+    }
+
+    if (provider === HUNYUAN_PROVIDER_ID) {
+      if (this.env.HUNYUAN_API_KEY) {
+        return {
+          provider,
+          type: 'api-key',
+          value: this.env.HUNYUAN_API_KEY
         };
       }
 

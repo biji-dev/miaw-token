@@ -14,6 +14,7 @@ const fixtureMimoKey = 'mimo-env-key-fixture';
 const fixtureOpenrouterKey = 'openrouter-env-key-fixture';
 const fixtureGrokKey = 'xai-env-key-fixture';
 const fixtureKimiKey = 'kimi-env-key-fixture';
+const fixtureHunyuanKey = 'hunyuan-env-key-fixture';
 
 describe('EnvCredentialStore OpenAI API credentials', () => {
   afterEach(() => {
@@ -523,6 +524,26 @@ describe('EnvCredentialStore Kimi credentials', () => {
     const store = new EnvCredentialStore({});
 
     expect(store.getCredential('kimi')).toBeUndefined();
+  });
+});
+
+describe('EnvCredentialStore Hunyuan credentials', () => {
+  it('uses HUNYUAN_API_KEY for hunyuan calls', () => {
+    const store = new EnvCredentialStore({
+      HUNYUAN_API_KEY: fixtureHunyuanKey
+    });
+
+    expect(store.getCredential('hunyuan')).toEqual({
+      provider: 'hunyuan',
+      type: 'api-key',
+      value: fixtureHunyuanKey
+    });
+  });
+
+  it('returns undefined when HUNYUAN_API_KEY is absent', () => {
+    const store = new EnvCredentialStore({});
+
+    expect(store.getCredential('hunyuan')).toBeUndefined();
   });
 });
 

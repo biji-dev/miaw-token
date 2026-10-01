@@ -1,4 +1,4 @@
-export const SETUP_TARGETS = ['all', 'claude', 'chatgpt', 'chatgpt-web', 'gemini-web', 'zai', 'zai-web', 'qwen-web', 'qwencloud', 'qwencloud-web', 'deepseek', 'mimo', 'openrouter', 'grok', 'kimi', 'openai', 'codex'] as const;
+export const SETUP_TARGETS = ['all', 'claude', 'chatgpt', 'chatgpt-web', 'gemini-web', 'zai', 'zai-web', 'qwen-web', 'qwencloud', 'qwencloud-web', 'deepseek', 'mimo', 'openrouter', 'grok', 'kimi', 'hunyuan', 'openai', 'codex'] as const;
 export type SetupTarget = (typeof SETUP_TARGETS)[number];
 
 export type CliCommand =
@@ -36,6 +36,7 @@ Setup targets:
   openrouter   OpenRouter API key, usage-based aggregator (opens openrouter.ai/keys)
   grok         xAI Grok API key, pay-per-token flagship (opens console.x.ai)
   kimi         Moonshot Kimi API key, pay-per-token (opens platform.kimi.ai)
+  hunyuan      Tencent Hunyuan API key, pay-per-token (opens the Hunyuan console)
   openai       Official OpenAI API key (paste)
   codex        Codex CLI login + provider flag
 

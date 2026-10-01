@@ -85,7 +85,11 @@ export function modelFamily(modelId: string): string {
       if (alpha) {
         // Qwen3.8 -> Qwen; a single-letter prefix is just a version marker
         // (Kimi's K3, K2.7) — the brand word already carries the family.
-        return alpha[1].length > 1 ? alpha[1] : null;
+        // Tencent's "Hy" (Hy4/Hy3) is the Hunyuan version marker too.
+        if (alpha[1].length === 1 || alpha[1].toLowerCase() === 'hy') {
+          return null;
+        }
+        return alpha[1];
       }
       return word;
     })
@@ -149,6 +153,13 @@ export function humanizeModelName(modelId: string): string {
       continue;
     }
     words.push(part);
+  }
+
+  // Direct Hunyuan ids lead with Tencent's bare version marker (hy3/hy4)
+  // instead of repeating the brand — restore the "Hunyuan" prefix the way
+  // aggregator ids carry their vendor prefix (only when none is present).
+  if (!vendorPrefix && /^hy\d/.test(parts[0] ?? '')) {
+    vendorPrefix = 'Hunyuan ';
   }
 
   const label = `${vendorPrefix}${words.join(' ')}${

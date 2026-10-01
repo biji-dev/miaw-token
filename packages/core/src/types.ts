@@ -297,6 +297,8 @@ export interface AggregatorOptions {
   grokBaseUrl?: string;
   enableKimiProvider?: boolean;
   kimiBaseUrl?: string;
+  enableHunyuanProvider?: boolean;
+  hunyuanBaseUrl?: string;
   dynamicModelProviders?: ProviderId[];
   now?: () => number;
 }

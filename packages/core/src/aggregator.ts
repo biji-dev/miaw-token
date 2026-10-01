@@ -11,6 +11,7 @@ import { MIMO_PROVIDER_ID } from './mimo-provider.js';
 import { OPENROUTER_PROVIDER_ID } from './openrouter-provider.js';
 import { GROK_PROVIDER_ID } from './grok-provider.js';
 import { KIMI_CURATED_MODELS, KIMI_PROVIDER_ID } from './kimi-provider.js';
+import { HUNYUAN_CURATED_MODELS, HUNYUAN_PROVIDER_ID } from './hunyuan-provider.js';
 import { CHATGPT_WEB_PROVIDER_ID } from './chatgpt-web-provider.js';
 import { GEMINI_WEB_PROVIDER_ID } from './gemini-web-provider.js';
 import type {
@@ -76,7 +77,8 @@ export class Aggregator {
           enableMimoProvider: options.enableMimoProvider,
           enableOpenrouterProvider: options.enableOpenrouterProvider,
           enableGrokProvider: options.enableGrokProvider,
-          enableKimiProvider: options.enableKimiProvider
+          enableKimiProvider: options.enableKimiProvider,
+          enableHunyuanProvider: options.enableHunyuanProvider
         }));
     this.gatewayAuthenticator =
       options.gatewayAuthenticator ?? new LocalApiKeyAuthenticator(options.gatewayApiKeys);
@@ -118,7 +120,9 @@ export class Aggregator {
         enableGrokProvider: options.enableGrokProvider,
         grokBaseUrl: options.grokBaseUrl,
         enableKimiProvider: options.enableKimiProvider,
-        kimiBaseUrl: options.kimiBaseUrl
+        kimiBaseUrl: options.kimiBaseUrl,
+        enableHunyuanProvider: options.enableHunyuanProvider,
+        hunyuanBaseUrl: options.hunyuanBaseUrl
       }),
       ...options.providers
     };
@@ -136,6 +140,7 @@ export class Aggregator {
       OPENROUTER_PROVIDER_ID,
       GROK_PROVIDER_ID,
       KIMI_PROVIDER_ID,
+      HUNYUAN_PROVIDER_ID,
       'codex',
       'openai-subscription'
     ];
@@ -241,6 +246,12 @@ export class Aggregator {
           // to the curated ids so legacy/un-curated churn never routes.
           if (providerId === KIMI_PROVIDER_ID) {
             providerModels = providerModels.filter((id) => KIMI_CURATED_MODELS.includes(id));
+          }
+          // TokenHub's /models mixes in translation-only (hy-mt2-*) and
+          // roleplay (hy-role / hunyuan-role-*) families; keep the dynamic
+          // catalog to the curated chat ids so specialized ids never route.
+          if (providerId === HUNYUAN_PROVIDER_ID) {
+            providerModels = providerModels.filter((id) => HUNYUAN_CURATED_MODELS.includes(id));
           }
 
           this.dynamicModelSnapshots.set(

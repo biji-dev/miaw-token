@@ -76,6 +76,7 @@ type EnableOptions = Pick<
   | 'enableOpenrouterProvider'
   | 'enableGrokProvider'
   | 'enableKimiProvider'
+  | 'enableHunyuanProvider'
 >;
 
 /**
@@ -110,7 +111,8 @@ export class MiawAI {
       enableMimoProvider: options.enableMimoProvider,
       enableOpenrouterProvider: options.enableOpenrouterProvider,
       enableGrokProvider: options.enableGrokProvider,
-      enableKimiProvider: options.enableKimiProvider
+      enableKimiProvider: options.enableKimiProvider,
+      enableHunyuanProvider: options.enableHunyuanProvider
     };
 
     this.runtimeManager = new RuntimeCredentialManager(runtimeCredentials);
