@@ -408,11 +408,13 @@ export function createDefaultModelRegistry(
 
   if (options.enableHunyuanProvider) {
     // Curated to the international TokenHub Hy API Guide
-    // (tencentcloud.com/document/product/1300/80695, checked 2026-10-02):
-    // hy4-preview + hy3 are the chat ids there. hy3-preview exists on the
-    // CN surfaces and stays in the dynamic-sync allowlist, so it routes
-    // only when the live catalog actually lists it; translation-only
-    // hy-mt2-* and roleplay hy-role ids stay out either way.
+    // (tencentcloud.com/document/product/1300/80695) — and confirmed by the
+    // live /models listing (2026-10-02): the 86-id multi-vendor TokenHub
+    // catalog carries exactly these two hy* chat ids (no hy3-preview on the
+    // intl surface). hy3-preview exists on CN surfaces and stays in the
+    // dynamic-sync allowlist, so it routes only when the live catalog
+    // actually lists it; translation-only hy-mt2-* and roleplay hy-role ids
+    // stay out either way.
     models.push(
       {
         id: 'hunyuan/hy4-preview',

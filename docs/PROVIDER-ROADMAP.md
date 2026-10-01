@@ -933,26 +933,39 @@ failure (chatgpt-web identity, Cloudflare 403 on a stale
 Playground E2E passed: tencent group + humanized rows in the sidebar,
 QQ icon in the Connect drawer, honest-error Test action, a real kimi
 chat round-trip through the web UI, and `/docs/hunyuan` serving the
-guide. **Real key arrived 2026-10-02 (intl TokenHub, `sk-…`):** the live
-`GET /models` listing is **86 ids spanning every vendor TokenHub intl
-brokers** (deepseek/glm/kimi/mimo/minimax + 3D/video/image/audio/speech
-families) — among hy\* chat ids exactly `hy3` and `hy4-preview` (no
-`hy3-preview` intl, as the docs said); the `HUNYUAN_CURATED_MODELS`
-allowlist filters that multi-vendor catalog down to the Hunyuan pair
-correctly, and the gateway's dynamic sync serves exactly those two with
-the key in `.env`. Real-key transport verified end-to-end: the upstream
-bodies surface verbatim through the gateway (non-stream). **The
-happy-path chat is currently blocked account-side, not in code:** every
-model on the key answers HTTP 402 `401006` `CodeInvalidEndpoint`
-("The service ID does not exist…") — TokenHub gates calls behind
-**Online Inference Services** (activate TokenHub at
-console.tencentcloud.com/tokenhub/models, enable pay-as-you-go per
-model in the Online Inference list, key Accessible Range `Select All`,
-region consistent). Once the user flips that console switch: rerun the
-chat probes, the hunyuan `MIAW_INTEGRATION=1` generate+stream and
-identity cases, the happy-path playground round-trip, and record the
-usage/SSE constants here (the trailing choices-empty usage chunk is
-docs-confirmed, not yet captured live).
+guide. **LIVE-VERIFIED 2026-10-02 (intl TokenHub, funded `sk-…` key,
+Singapore):** the live `GET /models` listing is **86 ids spanning every
+vendor TokenHub intl brokers** (deepseek/glm/kimi/mimo/minimax + 3D/
+video/image/audio/speech families) — among hy\* chat ids exactly `hy3`
+and `hy4-preview` (no `hy3-preview` intl, as the docs said); the
+`HUNYUAN_CURATED_MODELS` allowlist filters that multi-vendor catalog
+down to the Hunyuan pair correctly, and the gateway's dynamic sync
+serves exactly those two. Live chat constants: **non-stream** — model
+echo `hy4-preview`, `reasoning_content` present in the message
+(thinking default **high**), usage with `completion_tokens_details.
+reasoning_tokens` + `prompt_tokens_details.cached_tokens`; **stream** —
+role frame (`delta:{role}` only) → `reasoning_content` deltas → content
+deltas → finish_reason frame → **trailing choices-EMPTY usage chunk**
+(usage rides ONLY there — no inline copy on the finish frame, unlike
+Moonshot's double-report — then `[DONE]`), so the deferred closing
+chunk carries it unchanged. **Thinking latency scales with
+`max_tokens`**: a 16384 budget ran 175-300s+ on trivial prompts; 4096
+answers in ~3-7s (integration cases budgeted 4096 / 300s envelope,
+commit `e8d42fd`). `MIAW_INTEGRATION=1` hunyuan 2/2 (generate+stream
+`in=28 out=79`; identity echo ✓ 5.6-8s; the one-off zai-web sidecar
+race and the recurring chatgpt-web Cloudflare 403 are environmental).
+Playground E2E passed with the real key: Test action "✓ works", real
+streamed chat round-trip through the web UI (screenshots
+`hu5_hunyuan_card_test_ok.png` / `hu6_hunyuan_chat_roundtrip.png`),
+gateway non-stream round-trip with usage mapping. **Operational
+findings worth keeping:** TokenHub gates every model behind a
+separately-enabled **Online Inference Service** — the debug trail was
+402 `401006` `CodeInvalidEndpoint` on all models → the console showed
+the services **Stopped/Insufficient Balance** → after topping up they
+must be **manually re-enabled** ("recharge, then re-enable" per the
+error-codes doc); hy3 stayed gated until separately enabled while
+hy4-preview worked. Bad-key shapes stay as recorded above per surface.
+No follow-ups left open for this connector.
 
 **Effort:** **S**. **Risks:** TokenHub migration gating new models;
 CN-console signup friction.
