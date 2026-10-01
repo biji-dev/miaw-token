@@ -312,6 +312,14 @@ export async function collectStatus(options: StatusOptions = {}): Promise<Status
       hint: env.OPENROUTER_API_KEY ? maskCredentialValue(env.OPENROUTER_API_KEY) : undefined
     },
     {
+      id: 'grok',
+      displayName: 'Grok API (pay-per-token)',
+      configured: Boolean(env.XAI_API_KEY),
+      enabled: env.ENABLE_GROK_PROVIDER !== 'false',
+      source: env.XAI_API_KEY ? 'env XAI_API_KEY' : undefined,
+      hint: env.XAI_API_KEY ? maskCredentialValue(env.XAI_API_KEY) : undefined
+    },
+    {
       id: 'chatgpt-web',
       displayName: 'ChatGPT Web (native bridge)',
       configured: Boolean(env.CHATGPT_WEB_SESSION || chatgptTokenFile?.session),

@@ -370,6 +370,41 @@ export async function setupOpenrouterApiKey(deps: FlowDeps): Promise<void> {
   deps.log('model first (e.g. openrouter/qwen/qwen3.8-27b:free) — it costs nothing.');
 }
 
+export const XAI_CONSOLE_URL = 'https://console.x.ai';
+
+export async function setupGrokApiKey(deps: FlowDeps): Promise<void> {
+  const env = await readMergedEnv(deps);
+
+  if (env.XAI_API_KEY) {
+    deps.log(`An xAI API key is already set (${maskKey(env.XAI_API_KEY)}).`);
+    if (!(await deps.prompts.confirm('Replace it?', { default: false }))) {
+      return;
+    }
+  }
+
+  deps.log('How to get an xAI API key:');
+  deps.log('  1. Sign in at console.x.ai with an X account (or email).');
+  deps.log('  2. Create an API key under API Keys — a Bearer token for api.x.ai/v1.');
+  deps.log('  3. xAI is pay-per-token with no free tier: grok-4.7 bills $2/$6 per');
+  deps.log('     1M tokens (in/out, prompts under 200k). A "fast" variant of the');
+  deps.log('     same model costs 2x. New accounts may include trial credits —');
+  deps.log('     check the console billing page for your balance.');
+
+  if (await deps.prompts.confirm('Open the xAI console in your browser now?', { default: true })) {
+    deps.openBrowser(XAI_CONSOLE_URL);
+    deps.log(`If nothing opens, visit ${XAI_CONSOLE_URL} manually.`);
+  }
+
+  const key = await deps.prompts.password('Paste your xAI API key');
+  await updateEnvFile(deps.envFilePath, {
+    XAI_API_KEY: key,
+    ENABLE_GROK_PROVIDER: 'true'
+  });
+  deps.log(`Saved XAI_API_KEY and ENABLE_GROK_PROVIDER=true to ${deps.envFilePath}.`);
+  deps.log('Requests are billed per token against your account balance. Curated model:');
+  deps.log('grok-4.7 (500k context) — the id map is swappable when Grok 5 lands.');
+}
+
 export async function setupQwencloudWeb(deps: FlowDeps): Promise<void> {
   const env = await readMergedEnv(deps);
 
