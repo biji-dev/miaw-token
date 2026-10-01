@@ -80,7 +80,7 @@ hy4-preview is the flagship (770B total / 49B active parameters, 1M context, age
 
 ## Local Integration Test
 
-The bad-key shape below was crosschecked live on 2026-10-01 (a wrong credential gets `401 invalid_api_key`, OpenAI-style, surfaced verbatim). The remaining surfaces — `GET /v1/models` listing, `/v1/chat/completions` non-stream + SSE usage behavior on a funded key, and the `MIAW_INTEGRATION=1` cases — are pending the live-verification pass recorded in `docs/PROVIDER-ROADMAP.md`. If a page here 404s after editing guides, rebuild the site (`npm run docs:site`) — the gateway serves the built dist.
+The error path is crosschecked live at every layer as of 2026-10-02: a wrong credential gets **401 `invalid_api_key`** (OpenAI-style, the key masked, Tencent's console URL in the message), surfaced **verbatim** through direct calls, the gateway's `/v1/chat/completions` in both non-stream and stream modes (a stream error is raised before SSE framing starts and returned as the JSON error envelope), and the playground's Test action. `/v1/models` serves the curated trio through the gateway, and this page serves at `/docs/hunyuan` (rebuild with `npm run docs:site` after editing guides — the gateway serves the built dist). The happy-path surfaces — the live `GET /v1/models` listing on a funded key, `/v1/chat/completions` non-stream + SSE usage behavior, and the `MIAW_INTEGRATION=1` hunyuan cases — are pending the key recorded in `docs/PROVIDER-ROADMAP.md` §6.
 
 The integration suite carries a generate + stream case on `hunyuan/hy4-preview` plus an identity crosscheck; both run only with `MIAW_INTEGRATION=1` and a funded key in `.env`:
 
