@@ -154,7 +154,9 @@ describe('GrokProvider', () => {
         'data: {"id":"chatcmpl_xai_s","choices":[{"index":0,"delta":{"content":"Hello"},"finish_reason":null}]}\n\n',
         'data: {"id":"chatcmpl_xai_s","choices":[{"index":0,"delta":{"content":" world"},"finish_reason":null}]}\n\n',
         'data: {"id":"chatcmpl_xai_s","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}\n\n',
-        'data: {"id":"chatcmpl_xai_s","choices":[{"index":0,"delta":{},"finish_reason":null}],"usage":{"prompt_tokens":9,"completion_tokens":4}}\n\n',
+        // Live-verified 2026-10-01: with stream_options.include_usage, xAI
+        // sends usage on a trailing choices-EMPTY chunk just before [DONE].
+        'data: {"id":"chatcmpl_xai_s","choices":[],"usage":{"prompt_tokens":9,"completion_tokens":4}}\n\n',
         'data: [DONE]\n\n'
       ])
     );
@@ -185,7 +187,9 @@ describe('GrokProvider', () => {
     expect(chunks[3].usage).toEqual({ prompt_tokens: 9, completion_tokens: 4 });
 
     const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-    expect(JSON.parse(String(init.body)).stream).toBe(true);
+    const body = JSON.parse(String(init.body));
+    expect(body.stream).toBe(true);
+    expect(body.stream_options).toEqual({ include_usage: true });
   });
 
   it('forwards reasoning_content deltas when the model streams them', async () => {

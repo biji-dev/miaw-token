@@ -130,9 +130,10 @@ export class GrokProvider implements ProviderAdapter {
     let buffer = '';
     let lastUsage: GrokSseUsage | undefined;
     let sentRole = false;
-    // xAI sends usage on a trailing content-free chunk AFTER the finish_reason
-    // chunk (just before [DONE]) — the MiMo/openrouter trailing-usage shape —
-    // so the closing chunk is deferred until [DONE] / end of stream.
+    // With stream_options.include_usage requested, xAI sends usage on a
+    // trailing choices-empty chunk AFTER the finish_reason chunk (just before
+    // [DONE]) — live-verified 2026-10-01 — so the closing chunk is deferred
+    // until [DONE] / end of stream.
     let finishReason: 'stop' | 'length' | null = null;
 
     const chunk = (delta: Record<string, unknown>, finish: string | null = null, usage?: unknown) => ({
@@ -238,7 +239,10 @@ function createGrokChatBody(
     messages: request.messages,
     temperature: request.temperature,
     max_tokens: request.maxTokens,
-    stream
+    stream,
+    // xAI omits usage from streams unless asked explicitly (OpenAI's
+    // convention); when requested it rides a trailing choices-empty chunk.
+    ...(stream ? { stream_options: { include_usage: true } } : {})
   };
 }
 
