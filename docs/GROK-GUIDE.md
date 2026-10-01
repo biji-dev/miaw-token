@@ -66,7 +66,7 @@ The curated static set keeps the sidebar usable before the first live sync:
 
 The full live catalog is fetched from `GET /api.x.ai/v1/models` (60s TTL) and joined into the unified catalog as `grok/<model>` ids. The dynamic sync filters out the non-chat families xAI lists alongside the text models — the Imagine image/video family (`grok-imagine-*`) and the voice family (`grok-voice-*`) — because this chat-completions connector cannot serve them. Any text-model id also resolves without a curated entry — `grok/<model>` routes straight through.
 
-A "fast" variant of grok-4.7 (same model, faster infrastructure, higher multiplier) appears in xAI's pricing; it is curated only if the live `/models` listing confirms its exact id — ids are never guessed into the catalog.
+A "fast" serving variant of grok-4.7 (same model, faster infrastructure, higher multiplier) exists in xAI's pricing, but the live `/models` listing (verified 2026-10-01) has **no separate fast/coding model id** — the catalog is 8 text ids (grok-4.7/-4.6/-4.5/-4.3, the dated grok-4.20 family, grok-build-0.1) plus the `grok-imagine-*` image/video family. Only the fast *billing* differs, so nothing extra to curate.
 
 Reasoning deltas (`reasoning_content`) are forwarded when the model emits them; like the other thinking-by-default flagships, give `max_tokens` generous headroom (the integration tests use 4096).
 
@@ -108,7 +108,8 @@ Expected: HTTP 200, the reply contains the model answer, and `model` echoes the 
 
 - **The Responses API is not wired natively.** xAI is Responses-first upstream, but miaw-token serves `/v1/responses` through the gateway's chat-completions emulation (same as every connector since deepseek). A native `responses()` adapter mapping the gateway's `ProviderResponseRequest` onto xAI's `/v1/responses` is a possible follow-up; until then the emulation covers the surface. This mirrors the openrouter connector shipping without image generation.
 - **No key-status surface**: the playground's Test action shows the chat result only (OpenRouter-style credit lines are an OpenRouter-specific feature).
-- Streaming usage rides a trailing content-free chunk just before `data: [DONE]` — the adapter defers its closing chunk to the end of the stream so the usage lands on it (the MiMo/OpenRouter trailing-usage shape).
+- grok-4.7 **thinks by default**: reasoning deltas (`reasoning_content`) stream before the answer and reasoning tokens bill as output even for trivial prompts. Streaming usage is only emitted when the adapter requests `stream_options: { include_usage: true }` (it does) and then rides a trailing choices-empty chunk just before `data: [DONE]` — the closing chunk is deferred to the end of the stream so the usage lands on it.
+- xAI serves a large server-side default system prompt: a trivial prompt reports ~1.2k prompt tokens (mostly cached) regardless of input length.
 - Tool calls and other advanced fields are not forwarded; only messages, system, temperature, and token limits.
 - Model ids rotate: the roadmap spec pins the curation to what the live `/models` listing confirms, and xAI has historically renamed/re-pricing models fast (grok-4.7 replaced grok-4.6 at the same rates in September 2026).
 
@@ -118,7 +119,8 @@ Expected: HTTP 200, the reply contains the model answer, and `model` echoes the 
 | --- | --- | --- |
 | `Provider unavailable: grok` or model not found | `ENABLE_GROK_PROVIDER` is `false`. | Set `ENABLE_GROK_PROVIDER=true` (or remove the opt-out) and restart. |
 | 401 `missing_provider_credentials` | `XAI_API_KEY` is unset or empty. | Set it to a key from [console.x.ai](https://console.x.ai). |
-| 401 `failed to authenticate` / invalid key | Key invalid or revoked. | Create a fresh key at console.x.ai → API Keys. |
+| 401 `failed to authenticate` / 403 | Key invalid or revoked. | Create a fresh key at console.x.ai → API Keys. |
+| 400 `invalid-argument` "Incorrect API key provided…" (live-verified 2026-10-01) | xAI reports a bad key as a 400, not a 401 — the body is surfaced verbatim. | Replace the key (console.x.ai → API Keys); check the playground card shows the right masked value. |
 | 402 / 403 insufficient credits or balance | Account balance spent; no trial credits left. | Top up in the xAI console billing page. |
 | 429 | Rate limit on your account tier. | Back off; check usage/limits in the console. |
 | `Grok request failed (4xx): <body>` | Upstream rejected the request — the body is surfaced verbatim. | Read the body; it names the failing field (usually model id or key). |
