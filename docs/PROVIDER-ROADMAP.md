@@ -774,6 +774,23 @@ MiMo/grok-style). A bad key answers **401 `invalid_authentication_error`
 self-report: "I was created by Moonshot AI and belong to the Kimi model
 family." (echo exact; family asserted only until more runs confirm).
 
+Post-merge crosscheck (2026-10-01, follow-up session): every documented
+gateway surface re-verified with real calls — `/v1/models` (exactly the
+curated kimi ids), `/v1/chat/completions` non-stream + SSE (the
+deferred-close usage chunk lands through the gateway's own SSE
+re-framing), `/v1/messages` non-stream + SSE (full Anthropic event
+framing), key-status 501 `key_status_unsupported`, `/v1/ai/providers` +
+`/v1/ai/schema` descriptor, CLI `setup:status` render, playground Test +
+streamed compare round-trip, and `/docs/kimi` after a `docs:site`
+rebuild. A full `MIAW_INTEGRATION=1` run passed kimi 2/2 (3.2s generate +
+stream, 1.8s identity); the pre-existing web-bridge transients from the
+grok session recurred on unrelated providers (chatgpt-web 403
+cf_clearance — its generate case passed on retry, gemini-web/pro hang
+while gemini-web/auto passed, mimo-v2.6-pro-ultraspeed upstream 500) —
+none touch this connector. Guide gaps closed: the `/v1/messages` client
+example and the key-status 501 row added; the moonshot-v1 trade-off note
+reworded to the kimi-k2.6 reality.
+
 ### Surface B — web chat (`kimi-web`)
 
 - URL `kimi.com` (former kimi.moonshot.cn). Free tier ("Adagio") +
