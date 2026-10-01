@@ -38,6 +38,7 @@ export function createDefaultModelRegistry(
     enableMimoProvider?: boolean;
     enableOpenrouterProvider?: boolean;
     enableGrokProvider?: boolean;
+    enableKimiProvider?: boolean;
   } = {}
 ): ModelRegistry {
   const models: ModelDefinition[] = [
@@ -376,6 +377,32 @@ export function createDefaultModelRegistry(
       providerModel: 'grok-4.7',
       displayName: 'Grok 4.7 via xAI API'
     });
+  }
+
+  if (options.enableKimiProvider) {
+    // Curated to Moonshot's current kimi chat ids per platform.kimi.ai
+    // (checked 2026-10-01); the deprecated moonshot-v1-* series stays out of
+    // the registry, and the dynamic sync is allowlisted to the same trio.
+    models.push(
+      {
+        id: 'kimi/kimi-k3',
+        provider: 'kimi',
+        providerModel: 'kimi-k3',
+        displayName: 'Kimi K3 via Moonshot API'
+      },
+      {
+        id: 'kimi/kimi-k2.7-code',
+        provider: 'kimi',
+        providerModel: 'kimi-k2.7-code',
+        displayName: 'Kimi K2.7 Code via Moonshot API'
+      },
+      {
+        id: 'kimi/kimi-k2.7-code-highspeed',
+        provider: 'kimi',
+        providerModel: 'kimi-k2.7-code-highspeed',
+        displayName: 'Kimi K2.7 Code HighSpeed via Moonshot API'
+      }
+    );
   }
 
   if (options.enableOpenrouterProvider) {

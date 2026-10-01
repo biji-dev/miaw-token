@@ -295,6 +295,8 @@ export interface AggregatorOptions {
   openrouterBaseUrl?: string;
   enableGrokProvider?: boolean;
   grokBaseUrl?: string;
+  enableKimiProvider?: boolean;
+  kimiBaseUrl?: string;
   dynamicModelProviders?: ProviderId[];
   now?: () => number;
 }

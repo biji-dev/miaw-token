@@ -125,6 +125,14 @@ export {
 } from './grok-provider.js';
 export type { GrokProviderOptions } from './grok-provider.js';
 export {
+  KimiProvider,
+  KIMI_CURATED_MODELS,
+  KIMI_DEFAULT_BASE_URL,
+  KIMI_PROVIDER_ID,
+  createKimiHeaders
+} from './kimi-provider.js';
+export type { KimiProviderOptions } from './kimi-provider.js';
+export {
   QwencloudWebProvider,
   QwencloudWebRiskControlError,
   QwencloudWebSessionExpiredError,
