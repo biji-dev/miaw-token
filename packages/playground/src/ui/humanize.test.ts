@@ -25,6 +25,14 @@ describe('humanizeModelName', () => {
     expect(humanizeModelName('mimo/mimo-v2.6-pro-ultraspeed')).toBe('MiMo V2.6 Pro UltraSpeed');
   });
 
+  it('renders grok ids without a vendor prefix', () => {
+    // Generic capitalization already yields the brand casing — no BRANDS
+    // entry needed, unlike deepseek/mimo.
+    expect(humanizeModelName('grok/grok-4.7')).toBe('Grok 4.7');
+    expect(humanizeModelName('grok/grok-4.7-fast')).toBe('Grok 4.7 Fast');
+    expect(humanizeModelName('grok/grok-4.6')).toBe('Grok 4.6');
+  });
+
   it('groups aggregator vendor/model ids by their vendor prefix', () => {
     // A vendor that repeats in the model name is dropped…
     expect(humanizeModelName('openrouter/deepseek/deepseek-v4.1-flash')).toBe('DeepSeek V4.1 Flash');
@@ -51,6 +59,8 @@ describe('modelFamily', () => {
     expect(modelFamily('qwencloud/deepseek-v4-pro')).toBe('DeepSeek Pro');
     expect(modelFamily('mimo/mimo-v2.6-pro-ultraspeed')).toBe('MiMo Pro UltraSpeed');
     expect(modelFamily('openai/gpt-4o')).toBe('GPT');
+    expect(modelFamily('grok/grok-4.7')).toBe('Grok');
+    expect(modelFamily('grok/grok-4.7-fast')).toBe('Grok Fast');
   });
 
   it('falls back to the humanized name when nothing version-like remains', () => {

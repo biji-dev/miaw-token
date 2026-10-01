@@ -14,7 +14,7 @@ queued provider is still spec-only.
 
 ## Current state (2026-09-30)
 
-Thirteen connectors exist; every cataloged id has a working adapter (no
+Fifteen connectors exist; every cataloged id has a working adapter (no
 stubs):
 
 | Provider id | Transport | Guide |
@@ -33,11 +33,12 @@ stubs):
 | `deepseek` | API key — DeepSeek platform (`api.deepseek.com`), pay-as-you-go | `deepseek` |
 | `mimo` | API key — Xiaomi MiMo platform (`api.xiaomimimo.com/v1`), pay-as-you-go | `mimo` |
 | `openrouter` | API key — OpenRouter aggregator (`openrouter.ai/api/v1`), usage-based credits | `openrouter` |
+| `grok` | API key — xAI official API (`api.x.ai/v1`), pay-per-token | `grok` |
 
 Covered vendors: OpenAI, Anthropic, Google, Z.ai (Zhipu), Qwen (Alibaba),
-DeepSeek, Xiaomi — plus every OpenRouter-routed vendor via the `openrouter`
-aggregator.
-Everything else is a gap — `grok`, `kimi`, `minimax`,
+DeepSeek, Xiaomi, xAI — plus every OpenRouter-routed vendor via the
+`openrouter` aggregator.
+Everything else is a gap — `kimi`, `minimax`,
 `hunyuan`, `mistral`, and the open-weight hosts have **zero
 occurrences in code or docs** as connectors (`deepseek`/`mimo` also appear
 as QwenCloud-hosted upstream models, but both now have direct connectors
@@ -85,7 +86,7 @@ and its web/subscription connector together, ordered by usage share.
 | 2 | Xiaomi MiMo | `mimo` ✅ shipped 2026-09-30 + `mimo-web` pending | Fastest-growing vendor (+32% WoW); OpenAI-compatible API + Token Plan; simple cookie-replay web |
 | 3 | OpenRouter | `openrouter` ✅ shipped + live-verified 2026-09-30 | One key covers every remaining vendor (Tencent Hy4, Nemotron, Meta, Stealth, …); OpenAI-compatible |
 | **Tier 2** | | | |
-| 4 | xAI Grok | `grok` + `grok-web` | Flagship grok-4.7; web flagship gated to SuperGrok $30/Heavy $300 subscriptions |
+| 4 | xAI Grok | `grok` ✅ shipped + live-verified 2026-10-01 + `grok-web` pending | Flagship grok-4.7; web flagship gated to SuperGrok $30/Heavy $300 subscriptions |
 | 5 | Moonshot Kimi | `kimi` + `kimi-web` | Kimi K3 — best open-source on Arena; API + Anthropic endpoint; web token replay |
 | 6 | Tencent Hunyuan | `hunyuan` (API only) | #4 weekly / #2 monthly tokens; official OpenAI-compatible API exists now |
 | **Tier 3** | | | |
@@ -607,6 +608,50 @@ behind SuperGrok ($30/mo) and SuperGrok Heavy ($300/mo).
 Effort **S** (OpenAIProvider; check Responses-API parity against our
 `responses` capability shape — codex already models a Responses surface).
 
+Implementation (2026-10-01, shipped on `feat/grok-connector`): a dedicated
+thin `grok-provider.ts` following the deepseek/mimo/openrouter precedent —
+NOT the plain `OpenAIProvider` reuse first planned (that class sends
+`max_completion_tokens` and lacks `streamChatCompletion`). The adapter
+sends `max_tokens`, streams real SSE with `reasoning_content` deltas
+forwarded, requests streaming usage via `stream_options:
+{include_usage: true}` and syncs `/models` via `dynamicModelProviders`
+(imagine/voice families filtered out). The native `responses` capability
+was **skipped for v1** — the gateway's chat emulation covers `/v1/responses`
+(the openrouter image-generation precedent); documented in the guide's
+Trade-offs. Effort **S** as estimated.
+
+Status 2026-10-01: commits e8c630b (core) → 7f3da45 (ai) → 1d09b43
+(server) → 031d2e0 (cli) → df9b17c (playground) → fd8ce30 (docs) →
+6542e66 (fix: stream_options), then live verification with a funded key.
+All three layers pass: offline suites (523 passed / 41 skipped, up from
+501/39); `MIAW_INTEGRATION=1` grok cases 2/2 (generate + stream 2.8s,
+identity echo 2.6s — echo-only asserts; the full-suite first run also had
+transient environment failures on pre-existing web bridges — chatgpt-web
+403 cf_clearance, gemini-web/pro slow — both green on retry, unrelated to
+this connector); playground Connect drawer shows the Grok card under the
+xAI group (Test ✓ 16.9s then 5.2s "ok"), the compare round-trip streams
+(`streamGenerate`, deltas + tok/s rendered), and a fake key surfaces the
+upstream error verbatim with no silent fallback.
+
+Live-verified constants (2026-10-01, funded key): `/models` lists exactly
+13 ids — 8 chat-servable text ids (`grok-4.7`, `grok-4.6`, `grok-4.5`,
+`grok-4.3`, the dated `grok-4.20-0309-{reasoning,non-reasoning}`,
+`grok-4.20-multi-agent-0309`, `grok-build-0.1`) plus 5 `grok-imagine-*`
+image/video ids the dynamic filter drops; **no separate fast/coding model
+id exists** (the pricing page's "Grok 4.7 Fast" is a billing multiplier,
+not an id — nothing extra to curate). grok-4.7 **thinks by default**
+(`reasoning_content` deltas stream; reasoning tokens bill even for 1-token
+answers) and xAI serves a ~1.2k server-side default system prompt (a
+trivial prompt reports ~1249 prompt tokens, mostly cached). Streaming
+usage is omitted unless `stream_options: {include_usage: true}` is sent;
+when requested it rides a trailing **choices-empty** chunk just before
+`[DONE]` (OpenAI convention; the adapter defers its closing chunk,
+MiMo-style). A bad key answers **400 `invalid-argument` "Incorrect API key
+provided…"** (not 401), surfaced verbatim. Identity self-report: "I'm
+Grok, built by xAI." (model echo exact; family asserted only until more
+runs confirm). Pricing re-confirmed on docs.x.ai: grok-4.7 $2/$6 per 1M
+under 200k prompt tokens, cached input $0.50.
+
 ### Surface B — web chat (`grok-web`)
 
 - URL `grok.com`. Free tier = fast/capped model only; flagship gated
@@ -633,7 +678,9 @@ Effort **S** (OpenAIProvider; check Responses-API parity against our
 - Model honesty: web free tier ≠ flagship — the models list must
   reflect what the *account tier* can actually reach, and errors must
   surface tier-gating honestly (402-style messaging).
-- Guides: `XAI-GROK-GUIDE.md` + `GROK-WEB-GUIDE.md` + internal
+- Guides: `GROK-GUIDE.md` (served at `/docs/grok`; the Part C prompt block
+  used to say `XAI-GROK-GUIDE.md` — renamed to match the provider id like
+  deepseek/mimo/openrouter) + `GROK-WEB-GUIDE.md` + internal
   research doc. Integration: live API case; web case via resident
   browser.
 
@@ -1215,7 +1262,7 @@ or anything fails, stop unmerged and report what's pending.
   `GROK_WEB_SESSION`, `GROK_WEB_TRANSPORT`,
   `ENABLE_GROK_WEB_PROVIDER`; `.grok-web-profile/` +
   `.grok-web-token.env`
-- `<GUIDES>`: `XAI-GROK-GUIDE.md`, `GROK-WEB-GUIDE.md`
+- `<GUIDES>`: `GROK-GUIDE.md` (at `/docs/grok`), `GROK-WEB-GUIDE.md`
 
 ### 5. `kimi` (API) — Flash / 5b. `kimi-web` — GLM-5.3
 

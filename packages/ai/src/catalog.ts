@@ -238,6 +238,23 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
     capabilities: ['chat', 'stream'],
     defaultEnabled: false,
     enableEnvVar: 'ENABLE_OPENROUTER_PROVIDER'
+  },
+  {
+    id: 'grok',
+    displayName: 'Grok API',
+    description:
+      "xAI's official OpenAI-compatible API at api.x.ai/v1 — pay-as-you-go keys from " +
+      'console.x.ai serve grok-4.7, the current flagship (500k-token context; a fast ' +
+      'variant of the same model costs 2x). The id map stays swappable for Grok 5. ' +
+      'Set XAI_API_KEY to a key from console.x.ai. See docs/GROK-GUIDE.md.',
+    auth: {
+      methods: ['api-key'],
+      preferred: 'api-key',
+      envVars: ['XAI_API_KEY']
+    },
+    capabilities: ['chat', 'stream'],
+    defaultEnabled: false,
+    enableEnvVar: 'ENABLE_GROK_PROVIDER'
   }
 ];
 
@@ -261,6 +278,7 @@ export function isProviderEnabled(
     enableDeepseekProvider?: boolean;
     enableMimoProvider?: boolean;
     enableOpenrouterProvider?: boolean;
+    enableGrokProvider?: boolean;
   } = {}
 ): boolean {
   if (descriptor.defaultEnabled) {
@@ -295,6 +313,8 @@ export function isProviderEnabled(
       return options.enableMimoProvider === true;
     case 'openrouter':
       return options.enableOpenrouterProvider === true;
+    case 'grok':
+      return options.enableGrokProvider === true;
     default:
       return false;
   }

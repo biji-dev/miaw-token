@@ -37,6 +37,7 @@ export function createDefaultModelRegistry(
     enableDeepseekProvider?: boolean;
     enableMimoProvider?: boolean;
     enableOpenrouterProvider?: boolean;
+    enableGrokProvider?: boolean;
   } = {}
 ): ModelRegistry {
   const models: ModelDefinition[] = [
@@ -363,6 +364,18 @@ export function createDefaultModelRegistry(
         displayName: 'MiMo V2.6 Pro UltraSpeed via Xiaomi MiMo API'
       }
     );
+  }
+
+  if (options.enableGrokProvider) {
+    // Curated to xAI's current flagship per docs.x.ai (checked 2026-10-01);
+    // the id map stays swappable for Grok 5. A fast/coding variant is added
+    // only once the live /models listing confirms its exact id.
+    models.push({
+      id: 'grok/grok-4.7',
+      provider: 'grok',
+      providerModel: 'grok-4.7',
+      displayName: 'Grok 4.7 via xAI API'
+    });
   }
 
   if (options.enableOpenrouterProvider) {

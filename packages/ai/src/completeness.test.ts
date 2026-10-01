@@ -18,7 +18,8 @@ const ALL_FLAGS_ON = {
   enableQwencloudWebProvider: true,
   enableDeepseekProvider: true,
   enableMimoProvider: true,
-  enableOpenrouterProvider: true
+  enableOpenrouterProvider: true,
+  enableGrokProvider: true
 };
 
 const emptyFallbackStore: CredentialStore = { getCredential: () => undefined };
@@ -125,6 +126,12 @@ const PROVIDER_CASES = [
     model: 'openrouter/deepseek/deepseek-v4.1-flash',
     providerModel: 'deepseek/deepseek-v4.1-flash',
     flags: { enableOpenrouterProvider: true }
+  },
+  {
+    id: 'grok',
+    model: 'grok/grok-4.7',
+    providerModel: 'grok-4.7',
+    flags: { enableGrokProvider: true }
   }
 ] as const;
 

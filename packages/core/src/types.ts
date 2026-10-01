@@ -293,6 +293,8 @@ export interface AggregatorOptions {
   mimoBaseUrl?: string;
   enableOpenrouterProvider?: boolean;
   openrouterBaseUrl?: string;
+  enableGrokProvider?: boolean;
+  grokBaseUrl?: string;
   dynamicModelProviders?: ProviderId[];
   now?: () => number;
 }

@@ -15,7 +15,8 @@ const ALL_FLAGS_ON = {
   enableQwencloudWebProvider: true,
   enableDeepseekProvider: true,
   enableMimoProvider: true,
-  enableOpenrouterProvider: true
+  enableOpenrouterProvider: true,
+  enableGrokProvider: true
 };
 
 describe('provider catalog', () => {
@@ -77,6 +78,10 @@ describe('provider catalog', () => {
       preferred: 'api-key',
       envVars: ['OPENROUTER_API_KEY']
     });
+    expect(getProviderDescriptor('grok')?.auth).toMatchObject({
+      preferred: 'api-key',
+      envVars: ['XAI_API_KEY']
+    });
   });
 
   it('returns undefined for unknown providers', () => {
@@ -127,6 +132,10 @@ describe('provider catalog', () => {
     const openrouter = getProviderDescriptor('openrouter')!;
     expect(isProviderEnabled(openrouter)).toBe(false);
     expect(isProviderEnabled(openrouter, { enableOpenrouterProvider: true })).toBe(true);
+
+    const grok = getProviderDescriptor('grok')!;
+    expect(isProviderEnabled(grok)).toBe(false);
+    expect(isProviderEnabled(grok, { enableGrokProvider: true })).toBe(true);
 
     const chatgpt = getProviderDescriptor('openai-subscription')!;
     expect(isProviderEnabled(chatgpt)).toBe(false);

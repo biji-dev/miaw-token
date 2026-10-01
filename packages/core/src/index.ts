@@ -118,6 +118,13 @@ export {
 } from './openrouter-provider.js';
 export type { OpenrouterProviderOptions } from './openrouter-provider.js';
 export {
+  GrokProvider,
+  GROK_DEFAULT_BASE_URL,
+  GROK_PROVIDER_ID,
+  createGrokHeaders
+} from './grok-provider.js';
+export type { GrokProviderOptions } from './grok-provider.js';
+export {
   QwencloudWebProvider,
   QwencloudWebRiskControlError,
   QwencloudWebSessionExpiredError,

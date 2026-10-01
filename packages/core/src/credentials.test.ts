@@ -12,6 +12,7 @@ const fixtureZaiWebKey = 'sidecar-key';
 const fixtureDeepseekKey = 'deepseek-key';
 const fixtureMimoKey = 'mimo-env-key-fixture';
 const fixtureOpenrouterKey = 'openrouter-env-key-fixture';
+const fixtureGrokKey = 'xai-env-key-fixture';
 
 describe('EnvCredentialStore OpenAI API credentials', () => {
   afterEach(() => {
@@ -481,6 +482,26 @@ describe('EnvCredentialStore OpenRouter credentials', () => {
     const store = new EnvCredentialStore({});
 
     expect(store.getCredential('openrouter')).toBeUndefined();
+  });
+});
+
+describe('EnvCredentialStore Grok credentials', () => {
+  it('uses XAI_API_KEY for grok calls', () => {
+    const store = new EnvCredentialStore({
+      XAI_API_KEY: fixtureGrokKey
+    });
+
+    expect(store.getCredential('grok')).toEqual({
+      provider: 'grok',
+      type: 'api-key',
+      value: fixtureGrokKey
+    });
+  });
+
+  it('returns undefined when XAI_API_KEY is absent', () => {
+    const store = new EnvCredentialStore({});
+
+    expect(store.getCredential('grok')).toBeUndefined();
   });
 });
 
