@@ -9,7 +9,12 @@ import type {
 } from './types.js';
 
 export const HUNYUAN_PROVIDER_ID = 'hunyuan';
-export const HUNYUAN_DEFAULT_BASE_URL = 'https://api.hunyuan.cloud.tencent.com/v1';
+// International TokenHub gateway (tencentcloud.com accounts) — the surface
+// this connector targets by default. CN-account surfaces exist too: the CN
+// Hunyuan console (https://api.hunyuan.cloud.tencent.com/v1) and the CN
+// TokenHub gateway (https://tokenhub.tencentmaas.com/v1), both reachable
+// via HUNYUAN_BASE_URL.
+export const HUNYUAN_DEFAULT_BASE_URL = 'https://tokenhub-intl.tencentcloudmaas.com/v1';
 // Curated to Tencent's current Hunyuan chat ids per the TokenHub 混元调用指南
 // (cloud.tencent.com/document/product/1823/132252); the dynamic /models sync
 // is allowlisted to these so translation-only (hy-mt2-*) and roleplay
@@ -260,7 +265,8 @@ function assertHunyuanCredential(credential: ProviderCredential | undefined): Pr
 
   throw new ProviderCredentialMissingError(
     'Hunyuan credentials are missing. Set HUNYUAN_API_KEY to an API key from ' +
-      'the Tencent Cloud Hunyuan console (console.cloud.tencent.com/hunyuan/api-key) ' +
-      'before using this provider (see docs/HUNYUAN-GUIDE.md).'
+      'the TokenHub console (console.tencentcloud.com/tokenhub/apikey; CN ' +
+      'accounts: console.cloud.tencent.com/hunyuan/api-key) before using ' +
+      'this provider (see docs/HUNYUAN-GUIDE.md).'
   );
 }

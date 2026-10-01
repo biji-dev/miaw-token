@@ -742,7 +742,7 @@ describe('createDefaultProviders hunyuan registration', () => {
 
     expect(response.content).toBe('pong');
     expect(fetchMock).toHaveBeenCalledWith(
-      'https://api.hunyuan.cloud.tencent.com/v1/chat/completions',
+      'https://tokenhub-intl.tencentcloudmaas.com/v1/chat/completions',
       expect.objectContaining({
         method: 'POST',
         headers: expect.objectContaining({

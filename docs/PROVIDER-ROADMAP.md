@@ -903,31 +903,37 @@ Hunyuan brand prefix restored).
 **Verification status (2026-10-02)** — offline suites green (567
 passed / 45 skipped vs the 545/43 branch baseline), typecheck clean,
 review gate APPROVE (one P2 guide typo, fixed). **Live-verified without
-a key:** the bad-key shape is 401 `invalid_api_key` (kimi-style, not
-grok's 400) — OpenAI-style body with the key masked and a console URL
-in the message — surfaced verbatim at every layer: direct curl, the
-gateway's `/v1/chat/completions` non-stream AND stream (the stream
-error is raised pre-SSE and returned as the JSON error envelope), and
-the playground Test action (screenshot `hu2b_hunyuan_card_error_state.png`).
-`/v1/models` serves the curated trio through the gateway. **Tencent
-runs two surfaces:** the Hunyuan-console gateway
-(`api.hunyuan.cloud.tencent.com/v1`, OpenAI-style errors, keys at
-console.cloud.tencent.com/hunyuan/api-key) and the TokenHub-platform
-gateway (`tokenhub.tencentmaas.com/v1`, Tencent-gateway-style
-`401001`/`401002` errors, keys at console.cloud.tencent.com/tokenhub/apikey)
-— the connector defaults to the former, `HUNYUAN_BASE_URL` points at
-the latter. TokenHub resolved: it is the 大模型服务平台
-(cloud.tencent.com/product/tokenhub) behind both surfaces, not a
-separate login wall gating the API. Legacy TC3 SecretId/SecretKey
-pairs confirmed NOT to work as Bearer keys (live 401). MIAW_INTEGRATION=1
+a key:** the bad-key shape is 401 (kimi-style, not grok's 400) whose
+body is surfaced verbatim at every layer — direct curl, the gateway's
+`/v1/chat/completions` non-stream AND stream (the stream error is
+raised pre-SSE and returned as the JSON error envelope), and the
+playground Test action (screenshot `hu2b_hunyuan_card_error_state.png`).
+`/v1/models` serves the curated set through the gateway. **International
+correction (2026-10-02, the repo owner's account is on
+tencentcloud.com): the spec's `api.hunyuan.cloud.tencent.com/v1` base is
+the CN Hunyuan-console surface — Tencent actually runs three, tied to
+separate account systems.** The connector now defaults to the
+international TokenHub gateway `tokenhub-intl.tencentcloudmaas.com/v1`
+(intl docs product/1300: keys at console.tencentcloud.com/tokenhub/apikey,
+region-scoped; intl bad key live-verified as gateway-style 401
+`401002` `authentication_error`, `source: "gateway"`). CN surfaces
+(hunyuan-console `api.hunyuan.cloud.tencent.com/v1`, OpenAI-style 401
+`invalid_api_key` — live-verified — and CN TokenHub
+`tokenhub.tencentmaas.com/v1`, gateway-style errors) stay reachable via
+`HUNYUAN_BASE_URL`. The intl docs list hy4-preview (1M ctx, 64k max out)
++ hy3 only — no hy3-preview — and put the thinking default at **high**
+(the CN doc says low for hy3/hy3-preview): the static registry trimmed
+to the intl duo, hy3-preview stays in the dynamic allowlist for CN
+surfaces. Legacy TC3 SecretId/SecretKey pairs confirmed NOT to work as
+Bearer keys on any surface (live 401). MIAW_INTEGRATION=1
 ran with the hunyuan cases skipping gracefully (no creds) while the 14
 configured providers passed real generate+stream calls; the one live
 failure (chatgpt-web identity, Cloudflare 403 on a stale
-`cf_clearance`) is environmental and untouched by this branch.
+`cf_clearance`) is environmental and untouched by this connector.
 Playground E2E passed: tencent group + humanized rows in the sidebar,
 QQ icon in the Connect drawer, honest-error Test action, a real kimi
 chat round-trip through the web UI, and `/docs/hunyuan` serving the
-guide. **Pending a funded real key (stop-unmerged per playbook):** the
+guide. **Pending a funded real key (finish fix-forward):** the
 live `/models` listing to finalize the curated allowlist, the hunyuan
 generate+stream and identity integration cases, and the happy-path
 round-trip.

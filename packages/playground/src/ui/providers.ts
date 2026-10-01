@@ -327,8 +327,8 @@ const LINKS: Record<string, ProviderLinks> = {
     docs: '/docs/hunyuan',
     cli: 'npm run setup hunyuan',
     setup: {
-      label: 'Create a Tencent Cloud Hunyuan API key',
-      url: 'https://console.cloud.tencent.com/hunyuan/api-key'
+      label: 'Create a TokenHub API key (Tencent Cloud)',
+      url: 'https://console.tencentcloud.com/tokenhub/apikey'
     }
   }
 };

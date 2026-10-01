@@ -441,7 +441,7 @@ export async function setupKimiApiKey(deps: FlowDeps): Promise<void> {
   deps.log('kimi-k3, kimi-k2.7-code, kimi-k2.7-code-highspeed.');
 }
 
-export const HUNYUAN_CONSOLE_URL = 'https://console.cloud.tencent.com/hunyuan/api-key';
+export const HUNYUAN_CONSOLE_URL = 'https://console.tencentcloud.com/tokenhub/apikey';
 
 export async function setupHunyuanApiKey(deps: FlowDeps): Promise<void> {
   const env = await readMergedEnv(deps);
@@ -454,16 +454,18 @@ export async function setupHunyuanApiKey(deps: FlowDeps): Promise<void> {
   }
 
   deps.log('How to get a Hunyuan API key:');
-  deps.log('  1. Sign in at the Tencent Cloud console (CN accounts need real-name');
-  deps.log('     verification) and open the Hunyuan service console.');
-  deps.log(`  2. Create an API key under API Key Management — ${HUNYUAN_CONSOLE_URL}`);
-  deps.log('     (a Bearer token for api.hunyuan.cloud.tencent.com/v1).');
+  deps.log('  1. Sign in at the international console (console.tencentcloud.com) —');
+  deps.log('     the CN console (cloud.tencent.com) is a separate account system.');
+  deps.log(`  2. Open the TokenHub API Key page — ${HUNYUAN_CONSOLE_URL}`);
+  deps.log('     — select your region, click Create a Key, and copy it.');
   deps.log('  3. TokenHub is pay-per-token: hy4-preview is the flagship; reasoning');
   deps.log('     and the answer share max_tokens, so budget requests generously.');
   deps.log('  4. Legacy TC3 keys (hunyuan.tencentcloudapi.com SecretId/SecretKey');
   deps.log('     pairs) do NOT work here — that API decommissions 2026-12-21.');
+  deps.log('  5. CN-account alternative: key from console.cloud.tencent.com/hunyuan');
+  deps.log('     /api-key plus HUNYUAN_BASE_URL=https://api.hunyuan.cloud.tencent.com/v1.');
 
-  if (await deps.prompts.confirm('Open the Tencent Cloud Hunyuan console in your browser now?', { default: true })) {
+  if (await deps.prompts.confirm('Open the TokenHub API Key page in your browser now?', { default: true })) {
     deps.openBrowser(HUNYUAN_CONSOLE_URL);
     deps.log(`If nothing opens, visit ${HUNYUAN_CONSOLE_URL} manually.`);
   }
@@ -475,7 +477,7 @@ export async function setupHunyuanApiKey(deps: FlowDeps): Promise<void> {
   });
   deps.log(`Saved HUNYUAN_API_KEY and ENABLE_HUNYUAN_PROVIDER=true to ${deps.envFilePath}.`);
   deps.log('Requests are billed per token against your Tencent Cloud account. Curated models:');
-  deps.log('hy4-preview, hy3, hy3-preview.');
+  deps.log('hy4-preview, hy3 (hy3-preview on CN surfaces via HUNYUAN_BASE_URL).');
 }
 
 export async function setupQwencloudWeb(deps: FlowDeps): Promise<void> {

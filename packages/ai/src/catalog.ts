@@ -279,11 +279,12 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
     id: 'hunyuan',
     displayName: 'Hunyuan API',
     description:
-      "Tencent's official OpenAI-compatible Hunyuan API (TokenHub) at " +
-      'api.hunyuan.cloud.tencent.com/v1 — pay-as-you-go keys from the Hunyuan console ' +
-      'serve the hy4-preview flagship and the hy3 pair. The catalog is curated to the ' +
-      'current chat ids (translation-only and roleplay families stay out). ' +
-      'Set HUNYUAN_API_KEY to a key from console.cloud.tencent.com/hunyuan/api-key. ' +
+      "Tencent's official OpenAI-compatible Hunyuan API (TokenHub) — the " +
+      'international gateway at tokenhub-intl.tencentcloudmaas.com/v1 serves the ' +
+      'hy4-preview flagship and hy3 on pay-as-you-go keys from the TokenHub console ' +
+      '(CN-account surfaces exist via HUNYUAN_BASE_URL). The catalog is curated to ' +
+      'the current chat ids (translation-only and roleplay families stay out). ' +
+      'Set HUNYUAN_API_KEY to a key from console.tencentcloud.com/tokenhub/apikey. ' +
       'See docs/HUNYUAN-GUIDE.md.',
     auth: {
       methods: ['api-key'],

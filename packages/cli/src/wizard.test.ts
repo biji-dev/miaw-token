@@ -393,7 +393,7 @@ describe('runSetup hunyuan', () => {
     });
 
     expect(openUrlInBrowser).toHaveBeenCalledWith(
-      'https://console.cloud.tencent.com/hunyuan/api-key'
+      'https://console.tencentcloud.com/tokenhub/apikey'
     );
     expect(ws.logs.some((line) => line.includes('pay-per-token'))).toBe(true);
     expect(ws.logs.some((line) => line.includes('2026-12-21'))).toBe(true);

@@ -1,8 +1,8 @@
 # Hunyuan Provider Guide (`hunyuan` provider)
 
-This guide explains how to serve Tencent's Hunyuan models through miaw-token — the official, pay-per-token API surface at `api.hunyuan.cloud.tencent.com/v1`.
+This guide explains how to serve Tencent's Hunyuan models through miaw-token — the official, pay-per-token API surface of Tencent's TokenHub platform, defaulting to the **international gateway** at `tokenhub-intl.tencentcloudmaas.com/v1` (tencentcloud.com accounts).
 
-Tencent's upstream API is OpenAI-compatible (`/chat/completions` + `/models`). Miaw Token rides the chat surface: the same thin dedicated adapter used for the DeepSeek, MiMo, OpenRouter, Grok, and Kimi connectors, pointed at `https://api.hunyuan.cloud.tencent.com/v1`.
+Tencent's upstream API is OpenAI-compatible (`/chat/completions` + `/models`). Miaw Token rides the chat surface: the same thin dedicated adapter used for the DeepSeek, MiMo, OpenRouter, Grok, and Kimi connectors, pointed at `https://tokenhub-intl.tencentcloudmaas.com/v1` by default.
 
 This is a local, single-user path. Do not expose it as a hosted or multi-user SaaS gateway.
 
@@ -12,26 +12,25 @@ Miaw Token only reads the API key you put in `HUNYUAN_API_KEY`. It does not read
 
 Requests are forwarded to the official endpoint:
 
-- OpenAI protocol: `POST https://api.hunyuan.cloud.tencent.com/v1/chat/completions`
+- OpenAI protocol: `POST https://tokenhub-intl.tencentcloudmaas.com/v1/chat/completions` (default)
 
 They authenticate with your Hunyuan key as a Bearer token. Nothing else is attached — the request body is plain OpenAI chat completions (`model`, `messages`, `temperature`, `max_tokens`, `stream`, plus `stream_options: { include_usage: true }` on streams).
 
 ## Keys and billing
 
-Keys live in the **Hunyuan console → API Key Management** at [console.cloud.tencent.com/hunyuan/api-key](https://console.cloud.tencent.com/hunyuan/api-key) (the console service is part of Tencent's 大模型服务平台 TokenHub — [cloud.tencent.com/product/tokenhub](https://cloud.tencent.com/product/tokenhub); the bad-key error text points at [console.cloud.tencent.com/hunyuan/start](https://console.cloud.tencent.com/hunyuan/start)). Hunyuan is **pay-per-token** — requests bill against your Tencent Cloud account.
-
-**CN-account caveat:** creating the key requires a Tencent Cloud account with real-name (CN ID) verification; international accounts cannot mint a Hunyuan API key directly (OpenRouter's `tencent/hy4-preview` routing is the usual fallback).
-
-**Legacy TC3 API decommission — 2026-12-21.** The old TC3-signed OpenAPI at `hunyuan.tencentcloudapi.com` (authenticated with a SecretId/SecretKey pair from the CAM console) **decommissions 2026-12-21**. This connector does not use it, and TC3 credential pairs **do not work** as Bearer keys on the new endpoint — live-verified 2026-10-01 (a SecretId/SecretKey pair pasted as a Bearer key gets `401 invalid_api_key`). If you are still on TC3 keys, migrate: create a Hunyuan API key in the console above.
-
-Two console/gateway surfaces exist and use different key consoles:
+Tencent runs **three surfaces** for Hunyuan, tied to separate account systems:
 
 | Surface | Base URL | Key console | Error style |
 | --- | --- | --- | --- |
-| Hunyuan console (default here) | `https://api.hunyuan.cloud.tencent.com/v1` | [console.cloud.tencent.com/hunyuan/api-key](https://console.cloud.tencent.com/hunyuan/api-key) | OpenAI-style (`invalid_api_key`) |
-| TokenHub platform docs | `https://tokenhub.tencentmaas.com/v1` | [console.cloud.tencent.com/tokenhub/apikey](https://console.cloud.tencent.com/tokenhub/apikey) | Tencent gateway style (`401001`/`401002`, `source: "gateway"`) |
+| **TokenHub international (default here)** | `https://tokenhub-intl.tencentcloudmaas.com/v1` | [console.tencentcloud.com/tokenhub/apikey](https://console.tencentcloud.com/tokenhub/apikey) | gateway-style `401001`/`401002`, `source: "gateway"` |
+| CN TokenHub platform | `https://tokenhub.tencentmaas.com/v1` | [console.cloud.tencent.com/tokenhub/apikey](https://console.cloud.tencent.com/tokenhub/apikey) | gateway-style `401001`/`401002` |
+| CN Hunyuan console | `https://api.hunyuan.cloud.tencent.com/v1` | [console.cloud.tencent.com/hunyuan/api-key](https://console.cloud.tencent.com/hunyuan/api-key) | OpenAI-style (`invalid_api_key`) |
 
-The connector defaults to the Hunyuan-console surface. If your key was minted in the TokenHub console, point the provider at that domain with `HUNYUAN_BASE_URL`.
+**International accounts (tencentcloud.com)** — the default path: sign in at [console.tencentcloud.com](https://console.tencentcloud.com), open the [TokenHub API Key page](https://console.tencentcloud.com/tokenhub/apikey), **select your region at the top**, click **Create a Key**, and copy it. Requires the TokenHub service activated on the account. Hunyuan is **pay-per-token** — requests bill against your Tencent Cloud account (TokenHub's tagline: one OpenAI-compatible API, one key, one bill — it also brokers DeepSeek/GLM/Kimi/MiniMax, which this connector deliberately stays out of; those have their own connectors).
+
+**CN accounts (cloud.tencent.com)** are a separate account system needing CN-ID real-name verification; a CN key rides one of the two CN surfaces above via `HUNYUAN_BASE_URL`.
+
+**Legacy TC3 API decommission — 2026-12-21.** The old TC3-signed OpenAPI at `hunyuan.tencentcloudapi.com` (authenticated with a SecretId/SecretKey pair from the CAM console) **decommissions 2026-12-21**. This connector does not use it, and TC3 credential pairs **do not work** as Bearer keys on any of the new endpoints — live-verified 2026-10-01 (a SecretId/SecretKey pair pasted as a Bearer key gets a 401). If you are still on TC3 keys, migrate: create a TokenHub API key as above.
 
 ## Setup
 
@@ -41,18 +40,18 @@ Quick path — the interactive helper explains the steps, opens the console, and
 npm run setup hunyuan
 ```
 
-Manual setup: sign in at the [Hunyuan console](https://console.cloud.tencent.com/hunyuan/api-key), create an API key under API Key Management, and paste it into `.env`:
+Manual setup: sign in at the [TokenHub API Key page](https://console.tencentcloud.com/tokenhub/apikey) (international) or the [CN Hunyuan console](https://console.cloud.tencent.com/hunyuan/api-key), create an API key, and paste it into `.env`:
 
 ```bash
 HUNYUAN_API_KEY=your-hunyuan-key
 ENABLE_HUNYUAN_PROVIDER=true
 ```
 
-Optional override:
+Optional override (required for CN-account keys, which the default international gateway rejects):
 
 ```bash
-# Point the provider at a different OpenAI-compatible base URL
-# (e.g. https://tokenhub.tencentmaas.com/v1 for the TokenHub-platform domain)
+# CN Hunyuan console: https://api.hunyuan.cloud.tencent.com/v1
+# CN TokenHub platform: https://tokenhub.tencentmaas.com/v1
 HUNYUAN_BASE_URL=https://api.hunyuan.cloud.tencent.com/v1
 ```
 
@@ -72,15 +71,14 @@ The curated static set keeps the sidebar usable before the first live sync:
 | --- | --- |
 | Tencent Hy4 Preview | `hunyuan/hy4-preview` |
 | Tencent Hy3 | `hunyuan/hy3` |
-| Tencent Hy3 Preview | `hunyuan/hy3-preview` |
 
-The dynamic sync from `GET /api.hunyuan.cloud.tencent.com/v1/models` is allowlisted to the same trio. TokenHub's catalog also carries translation-only (`hy-mt2-*`) and roleplay (`hy-role` / `hunyuan-role-*`) families, which stay out — the allowlist keeps specialized/un-curated ids from ever routing. The curated map is swappable in `packages/core/src/models.ts` when Tencent ships new ids.
+The dynamic sync from `GET /models` is allowlisted to `hy4-preview`, `hy3`, and `hy3-preview` — the international docs (product/1300 Hy API Guide) list only the first two, while `hy3-preview` exists on the CN surfaces, so it routes only when the live catalog actually lists it. TokenHub's catalog also carries translation-only (`hy-mt2-*`) and roleplay (`hy-role` / `hunyuan-role-*`) families, which stay out. The curated map is swappable in `packages/core/src/models.ts` when Tencent ships new ids.
 
-hy4-preview is the flagship (770B total / 49B active parameters, 1M context, agent/coding-oriented per Tencent's release notes). The chat models think by default (reasoning effort `low`/`high`, default **low** on the TokenHub docs): reasoning deltas stream as `reasoning_content` and are forwarded when present. **Reasoning and the answer share the `max_tokens` budget** — Tencent recommends ≥16000 tokens on thinking-enabled ids (the integration tests use 16384); a small budget truncates or empties the answer.
+hy4-preview is the flagship (770B total / 49B active parameters; 1M context, 960k max input, 64k max output; agent/coding-oriented per Tencent's release notes) and also speaks the OpenAI Responses and Anthropic Messages protocols upstream. hy3 is the balanced workhorse (256k context). The chat models think by default — the international docs put the default reasoning effort at **high** (the CN doc documents `low` for hy3/hy3-preview); reasoning deltas stream as `reasoning_content` and are forwarded when present. **Reasoning and the answer share the `max_tokens` budget** (the CN guide recommends ≥16000 tokens on thinking-enabled ids; the integration tests use 16384) — a small budget truncates or empties the answer.
 
 ## Local Integration Test
 
-The error path is crosschecked live at every layer as of 2026-10-02: a wrong credential gets **401 `invalid_api_key`** (OpenAI-style, the key masked, Tencent's console URL in the message), surfaced **verbatim** through direct calls, the gateway's `/v1/chat/completions` in both non-stream and stream modes (a stream error is raised before SSE framing starts and returned as the JSON error envelope), and the playground's Test action. `/v1/models` serves the curated trio through the gateway, and this page serves at `/docs/hunyuan` (rebuild with `npm run docs:site` after editing guides — the gateway serves the built dist). The happy-path surfaces — the live `GET /v1/models` listing on a funded key, `/v1/chat/completions` non-stream + SSE usage behavior, and the `MIAW_INTEGRATION=1` hunyuan cases — are pending the key recorded in `docs/PROVIDER-ROADMAP.md` §6.
+The error paths are crosschecked live at every layer as of 2026-10-02, per surface: a wrong credential gets a **401** whose shape depends on the gateway — the international default (and the CN TokenHub gateway) answer with the gateway-style body (`authentication_error`, code `401001`/`401002`, `source: "gateway"`, bilingual message; live-verified on the international default), while the CN Hunyuan-console surface answers OpenAI-style (`invalid_api_key`, key masked, console URL in the message; live-verified 2026-10-01). Either way the body is surfaced **verbatim** through direct calls, the gateway's `/v1/chat/completions` in both non-stream and stream modes (a stream error is raised before SSE framing starts and returned as the JSON error envelope), and the playground's Test action. `/v1/models` serves the curated set through the gateway, and this page serves at `/docs/hunyuan` (rebuild with `npm run docs:site` after editing guides — the gateway serves the built dist). The happy-path surfaces — the live `GET /v1/models` listing on a funded key, `/v1/chat/completions` non-stream + SSE usage behavior, and the `MIAW_INTEGRATION=1` hunyuan cases — are pending the key recorded in `docs/PROVIDER-ROADMAP.md` §6.
 
 The integration suite carries a generate + stream case on `hunyuan/hy4-preview` plus an identity crosscheck; both run only with `MIAW_INTEGRATION=1` and a funded key in `.env`:
 
@@ -123,7 +121,7 @@ claude -p "hello" --model hunyuan/hy4-preview
 ## Tradeoffs
 
 - **No key-status surface**: the Hunyuan API has no credit/usage endpoint wired here, so the playground's Test action shows the chat result only.
-- Hunyuan chat models **think by default**: reasoning deltas (`reasoning_content`) stream before the answer and reasoning tokens bill as output. Streaming usage is requested via `stream_options: { include_usage: true }` from the first call; per the TokenHub docs usage rides a trailing choices-empty chunk just before `data: [DONE]` (OpenAI convention), so the closing chunk is deferred to the end of the stream to carry it.
+- Hunyuan chat models **think by default** (reasoning effort defaults to **high** per the international docs; `low` on CN hy3 ids): reasoning deltas (`reasoning_content`) stream before the answer and reasoning tokens bill as output. Streaming usage is requested via `stream_options: { include_usage: true }` from the first call; per the TokenHub docs usage rides a trailing choices-empty chunk just before `data: [DONE]` (OpenAI convention), so the closing chunk is deferred to the end of the stream to carry it.
 - **`max_tokens` is shared** between reasoning and the answer on thinking-enabled ids — budget ≥16000 or answers come back empty/truncated.
 - Tool calls, `reasoning_effort`, and other advanced fields are not forwarded; only messages, system, temperature, and token limits. A per-call effort parameter like deepseek's would be the natural follow-up.
 - Model ids rotate: the curated trio is docs-backed (TokenHub 混元调用指南) and the live `/models` listing is the final word — the roadmap records the live-verified catalog once confirmed.
@@ -134,10 +132,10 @@ claude -p "hello" --model hunyuan/hy4-preview
 | Symptom | Likely cause | Fix |
 | --- | --- | --- |
 | `Provider unavailable: hunyuan` or model not found | `ENABLE_HUNYUAN_PROVIDER` is `false`. | Set `ENABLE_HUNYUAN_PROVIDER=true` (or remove the opt-out) and restart. |
-| 401 `missing_provider_credentials` | `HUNYUAN_API_KEY` is unset or empty. | Set it to a key from the [Hunyuan console](https://console.cloud.tencent.com/hunyuan/api-key). |
-| 401 `invalid_api_key` "Incorrect API key provided" (live-verified 2026-10-01) | Key invalid — including legacy TC3 SecretId/SecretKey pairs, which never work here. | Create a Hunyuan API key (console → API Key Management); check the playground card shows the right masked value. |
-| 401 `401001`/`401002` `source: "gateway"` | Key minted on the other surface (TokenHub console vs Hunyuan console). | Point `HUNYUAN_BASE_URL` at `https://tokenhub.tencentmaas.com/v1` (or vice versa). |
-| Console won't let you create a key | Account lacks CN real-name verification. | Verify CN ID on the account, or use OpenRouter's `tencent/hy4-preview` routing. |
+| 401 `missing_provider_credentials` | `HUNYUAN_API_KEY` is unset or empty. | Set it to a key from the [TokenHub API Key page](https://console.tencentcloud.com/tokenhub/apikey). |
+| 401 `401001`/`401002` `source: "gateway"` (live-verified on the intl default) | Key invalid — including legacy TC3 SecretId/SecretKey pairs, which never work here — or a CN key hitting the international default. | Create a key in the matching console; for a CN-account key set `HUNYUAN_BASE_URL` to that CN surface (see the table above). |
+| 401 `invalid_api_key` "Incorrect API key provided" (live-verified on the CN Hunyuan surface) | CN Hunyuan-console key rejected — invalid, revoked, or used against the wrong surface. | Replace the key (console → API Key Management) or point `HUNYUAN_BASE_URL` at the surface that issued it. |
+| Console won't let you create a key | CN console needs CN-ID real-name verification; intl console needs the TokenHub service activated. | Use the console matching your account system (intl: tencentcloud.com; CN: cloud.tencent.com), or route via OpenRouter's `tencent/hy4-preview`. |
 | 402 / insufficient balance | Account balance spent. | Top up on the Tencent Cloud billing page. |
 | `Hunyuan request failed (4xx): <body>` | Upstream rejected the request — the body is surfaced verbatim. | Read the body; it names the failing field (usually model id or key). |
 | 200 but empty content | `max_tokens` too small for the shared reasoning budget. | Raise `max_tokens` to ≥16000 (the integration tests use 16384). |

@@ -407,10 +407,12 @@ export function createDefaultModelRegistry(
   }
 
   if (options.enableHunyuanProvider) {
-    // Curated to Tencent's current Hunyuan chat ids per the TokenHub
-    // 混元调用指南 (checked 2026-10-01); translation-only hy-mt2-* and
-    // roleplay hy-role ids stay out, and the dynamic sync allowlists the
-    // same trio.
+    // Curated to the international TokenHub Hy API Guide
+    // (tencentcloud.com/document/product/1300/80695, checked 2026-10-02):
+    // hy4-preview + hy3 are the chat ids there. hy3-preview exists on the
+    // CN surfaces and stays in the dynamic-sync allowlist, so it routes
+    // only when the live catalog actually lists it; translation-only
+    // hy-mt2-* and roleplay hy-role ids stay out either way.
     models.push(
       {
         id: 'hunyuan/hy4-preview',
@@ -423,12 +425,6 @@ export function createDefaultModelRegistry(
         provider: 'hunyuan',
         providerModel: 'hy3',
         displayName: 'Tencent Hy3 via Hunyuan API'
-      },
-      {
-        id: 'hunyuan/hy3-preview',
-        provider: 'hunyuan',
-        providerModel: 'hy3-preview',
-        displayName: 'Tencent Hy3 Preview via Hunyuan API'
       }
     );
   }
