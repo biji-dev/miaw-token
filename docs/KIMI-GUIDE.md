@@ -28,7 +28,7 @@ Reference rates (per platform.kimi.ai pricing, checked 2026-10-01, per 1M tokens
 | kimi-k2.7-code | $0.95 | $4.00 | 262k |
 | kimi-k2.7-code-highspeed | $1.90 | $8.00 | 262k |
 
-**kimi-k3 requires a minimum $1 top-up** on the account before it can be called — fresh pay-as-you-go accounts without a balance get refused on k3 specifically, while kimi-k2.7-code calls work. Cache-hit input bills at a fraction of the input rate (k3: $0.30, k2.7-code: $0.19 per 1M). Check [platform.kimi.ai](https://platform.kimi.ai) pricing for the exact current figures.
+**kimi-k3 requires a minimum $1 top-up** on the account before it can be called — fresh pay-as-you-go accounts without a balance get refused on k3 specifically, while kimi-k2.7-code calls work (live check 2026-10-01: on a funded account the gate does not fire and k3 answers immediately). Cache-hit input bills at a fraction of the input rate (k3: $0.30, k2.7-code: $0.19 per 1M); usage reports break out `reasoning_tokens` and `cached_tokens`. Check [platform.kimi.ai](https://platform.kimi.ai) pricing for the exact current figures.
 
 ## Setup
 
@@ -71,13 +71,15 @@ The curated static set keeps the sidebar usable before the first live sync:
 | Kimi K2.7 Code | `kimi/kimi-k2.7-code` |
 | Kimi K2.7 Code HighSpeed | `kimi/kimi-k2.7-code-highspeed` |
 
-The dynamic sync from `GET /api.moonshot.ai/v1/models` is allowlisted to the same trio: Moonshot's catalog still lists the deprecated `moonshot-v1-*` series (8k/32k/128k and vision variants) alongside the current kimi ids, and requesting stale ids risks upstream errors, so they stay out of the unified catalog. The curated map is swappable in `packages/core/src/models.ts` when Moonshot ships new ids.
+The dynamic sync from `GET /api.moonshot.ai/v1/models` is allowlisted to the same trio. The live listing (verified 2026-10-01) carries exactly four chat ids — the curated trio plus the previous-gen `kimi-k2.6` (262k ctx, reasoning), which stays un-curated; no deprecated `moonshot-v1-*` ids are listed upstream anymore, and the allowlist keeps any legacy/un-curated churn from ever routing. The curated map is swappable in `packages/core/src/models.ts` when Moonshot ships new ids.
 
-Kimi's thinking models emit reasoning deltas (`reasoning_content`), which are forwarded when the model streams them; like the other thinking-by-default flagships, give `max_tokens` generous headroom (the integration tests use 4096).
+Kimi's thinking models emit reasoning deltas (`reasoning_content`), which are forwarded when the model streams them; kimi-k3 is thinking-only (`supports_thinking_type: "only"`, reasoning efforts low/high/max with default **max**, 1M context). Like the other thinking-by-default flagships, give `max_tokens` generous headroom (the integration tests use 4096).
 
 This connector rides the OpenAI-compatible surface only. Moonshot also publishes an **Anthropic-compatible endpoint** at `https://api.moonshot.ai/anthropic` (and `api.moonshot.cn/anthropic`) that Claude Code can use directly via `ANTHROPIC_BASE_URL` — it is deliberately out of scope here; a native `/v1/messages` routing onto it is a possible follow-up surface. (Through this gateway, Anthropic-protocol clients already reach kimi models via the gateway's `/v1/messages` translation.)
 
 ## Local Integration Test
+
+All of the kimi surfaces below were crosschecked live with a funded key on 2026-10-01: `GET /v1/models` (exactly the 4 chat ids), `/v1/chat/completions` non-stream on kimi-k3 (usage with `reasoning_tokens`/`cache_write_tokens`), SSE on kimi-k2.7-code (reasoning deltas, inline + trailing usage chunks), the bad-key 401 body, the `MIAW_INTEGRATION=1` cases (2/2), and this page at `/docs/kimi`. If a page here 404s after editing guides, rebuild the site (`npm run docs:site`) — the gateway serves the built dist.
 
 The integration suite carries a generate + stream case on `kimi/kimi-k2.7-code` (top-up-safe) plus an identity crosscheck; both run only with `MIAW_INTEGRATION=1` and a funded key in `.env`:
 
@@ -113,7 +115,7 @@ Expected: HTTP 200, the reply contains the model answer, and `model` echoes the 
 
 - **The Anthropic-compatible upstream endpoint is not wired natively.** Moonshot serves `https://api.moonshot.ai/anthropic`, but this connector only rides the OpenAI-compatible surface; Anthropic clients reach kimi through the gateway's `/v1/messages` chat translation. A native routing onto Moonshot's `/anthropic` endpoint is a documented follow-up surface.
 - **No key-status surface**: Moonshot has no credit/usage endpoint wired here, so the playground's Test action shows the chat result only.
-- kimi models **think by default**: reasoning deltas (`reasoning_content`) stream before the answer and reasoning tokens bill as output even for trivial prompts. Streaming usage is requested via `stream_options: { include_usage: true }` from the first call and rides a trailing choices-empty chunk just before `data: [DONE]` — the closing chunk is deferred to the end of the stream so the usage lands on it.
+- kimi models **think by default**: reasoning deltas (`reasoning_content`) stream before the answer and reasoning tokens bill as output even for trivial prompts. Streaming usage is requested via `stream_options: { include_usage: true }` from the first call; Moonshot then reports usage **twice** — inline on the finish_reason chunk and again on a trailing choices-empty chunk just before `data: [DONE]` (OpenAI convention). The closing chunk is deferred to the end of the stream so the usage lands on it.
 - **kimi-k3 is balance-gated**: calling it without the $1 minimum top-up fails even though the key and model id are valid. Use kimi-k2.7-code on fresh accounts.
 - Tool calls and other advanced fields are not forwarded; only messages, system, temperature, and token limits.
 - Model ids rotate: the deprecated `moonshot-v1-*` series shows how fast Moonshot's catalog moves; the roadmap spec pins the curation to what the live `/models` listing confirms.
@@ -125,6 +127,7 @@ Expected: HTTP 200, the reply contains the model answer, and `model` echoes the 
 | `Provider unavailable: kimi` or model not found | `ENABLE_KIMI_PROVIDER` is `false`. | Set `ENABLE_KIMI_PROVIDER=true` (or remove the opt-out) and restart. |
 | 401 `missing_provider_credentials` | `KIMI_API_KEY` is unset or empty. | Set it to a key from [platform.kimi.ai](https://platform.kimi.ai). |
 | Bad-key upstream error (status + body surfaced verbatim) | Key invalid or revoked. | Create a fresh key at platform.kimi.ai → API Keys; check the playground card shows the right masked value. |
+| 401 `invalid_authentication_error` "Invalid Authentication" (live-verified 2026-10-01) | Moonshot reports a bad key as a plain 401 — the body is surfaced verbatim. | Replace the key (platform.kimi.ai → API Keys); check the playground card shows the right masked value. |
 | 402 / insufficient balance | Account balance spent. | Top up on the platform billing page. |
 | kimi-k3 refused on a funded-looking account | k3 requires the $1 minimum top-up. | Top up at least $1, or use `kimi/kimi-k2.7-code`. |
 | 429 | Rate limit on your account tier. | Back off; check usage/limits on the platform. |
