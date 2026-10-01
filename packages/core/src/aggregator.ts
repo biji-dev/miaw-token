@@ -9,6 +9,7 @@ import { QWENCLOUD_WEB_PROVIDER_ID } from './qwencloud-web-provider.js';
 import { DEEPSEEK_PROVIDER_ID } from './deepseek-provider.js';
 import { MIMO_PROVIDER_ID } from './mimo-provider.js';
 import { OPENROUTER_PROVIDER_ID } from './openrouter-provider.js';
+import { GROK_PROVIDER_ID } from './grok-provider.js';
 import { CHATGPT_WEB_PROVIDER_ID } from './chatgpt-web-provider.js';
 import { GEMINI_WEB_PROVIDER_ID } from './gemini-web-provider.js';
 import type {
@@ -72,7 +73,8 @@ export class Aggregator {
           enableQwencloudWebProvider: options.enableQwencloudWebProvider,
           enableDeepseekProvider: options.enableDeepseekProvider,
           enableMimoProvider: options.enableMimoProvider,
-          enableOpenrouterProvider: options.enableOpenrouterProvider
+          enableOpenrouterProvider: options.enableOpenrouterProvider,
+          enableGrokProvider: options.enableGrokProvider
         }));
     this.gatewayAuthenticator =
       options.gatewayAuthenticator ?? new LocalApiKeyAuthenticator(options.gatewayApiKeys);
@@ -110,7 +112,9 @@ export class Aggregator {
         enableMimoProvider: options.enableMimoProvider,
         mimoBaseUrl: options.mimoBaseUrl,
         enableOpenrouterProvider: options.enableOpenrouterProvider,
-        openrouterBaseUrl: options.openrouterBaseUrl
+        openrouterBaseUrl: options.openrouterBaseUrl,
+        enableGrokProvider: options.enableGrokProvider,
+        grokBaseUrl: options.grokBaseUrl
       }),
       ...options.providers
     };
@@ -126,6 +130,7 @@ export class Aggregator {
       DEEPSEEK_PROVIDER_ID,
       MIMO_PROVIDER_ID,
       OPENROUTER_PROVIDER_ID,
+      GROK_PROVIDER_ID,
       'codex',
       'openai-subscription'
     ];
@@ -217,6 +222,13 @@ export class Aggregator {
           if (providerId === OPENROUTER_PROVIDER_ID) {
             providerModels = providerModels.filter(
               (id) => !/audio|tts|realtime|embedding|video/i.test(id)
+            );
+          }
+          // xAI's /models mixes in the Imagine image/video and voice families,
+          // which this chat-completions connector cannot serve.
+          if (providerId === GROK_PROVIDER_ID) {
+            providerModels = providerModels.filter(
+              (id) => !/imagine|image|voice|audio|tts|realtime|embedding|video/i.test(id)
             );
           }
 
