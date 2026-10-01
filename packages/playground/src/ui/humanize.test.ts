@@ -40,6 +40,13 @@ describe('humanizeModelName', () => {
     expect(humanizeModelName('kimi/kimi-k2.7-code-highspeed')).toBe('Kimi K2.7 Code Highspeed');
   });
 
+  it('renders hunyuan ids with the Hunyuan brand prefix', () => {
+    // hy* ids don't repeat the brand, so the vendor slug becomes a prefix.
+    expect(humanizeModelName('hunyuan/hy4-preview')).toBe('Hunyuan Hy4 Preview');
+    expect(humanizeModelName('hunyuan/hy3')).toBe('Hunyuan Hy3');
+    expect(humanizeModelName('hunyuan/hy3-preview')).toBe('Hunyuan Hy3 Preview');
+  });
+
   it('groups aggregator vendor/model ids by their vendor prefix', () => {
     // A vendor that repeats in the model name is dropped…
     expect(humanizeModelName('openrouter/deepseek/deepseek-v4.1-flash')).toBe('DeepSeek V4.1 Flash');
@@ -73,6 +80,11 @@ describe('modelFamily', () => {
     expect(modelFamily('kimi/kimi-k3')).toBe('Kimi');
     expect(modelFamily('kimi/kimi-k2.7-code')).toBe('Kimi Code');
     expect(modelFamily('kimi/kimi-k2.7-code-highspeed')).toBe('Kimi Code Highspeed');
+    // Tencent's "Hy" version marker drops the same way; the preview variant
+    // word stays, mirroring kimi's -code families.
+    expect(modelFamily('hunyuan/hy4-preview')).toBe('Hunyuan Preview');
+    expect(modelFamily('hunyuan/hy3')).toBe('Hunyuan');
+    expect(modelFamily('hunyuan/hy3-preview')).toBe('Hunyuan Preview');
   });
 
   it('falls back to the humanized name when nothing version-like remains', () => {

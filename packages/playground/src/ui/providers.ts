@@ -17,7 +17,8 @@ export type ProviderHue =
   | 'xiaomi'
   | 'openrouter'
   | 'xai'
-  | 'moonshot';
+  | 'moonshot'
+  | 'tencent';
 export type ProviderBilling = 'subs' | 'metered';
 
 interface CompanyMeta {
@@ -37,7 +38,8 @@ const COMPANIES: Record<string, CompanyMeta> = {
   // OpenRouter is its own group: it's an aggregator, not a model vendor.
   openrouter: { displayName: 'OpenRouter', monogram: 'OR', hue: 'openrouter' },
   xai: { displayName: 'xAI', monogram: 'X', hue: 'xai' },
-  moonshot: { displayName: 'Moonshot AI', monogram: 'K', hue: 'moonshot' }
+  moonshot: { displayName: 'Moonshot AI', monogram: 'K', hue: 'moonshot' },
+  tencent: { displayName: 'Tencent', monogram: 'T', hue: 'tencent' }
 };
 
 interface PlatformMeta {
@@ -63,7 +65,8 @@ const META: Record<string, PlatformMeta> = {
   mimo: { displayName: 'MiMo API', company: 'xiaomi', billing: 'metered', monogram: 'MI' },
   openrouter: { displayName: 'OpenRouter', company: 'openrouter', billing: 'metered', monogram: 'OR' },
   grok: { displayName: 'Grok API', company: 'xai', billing: 'metered', monogram: 'GK' },
-  kimi: { displayName: 'Kimi API', company: 'moonshot', billing: 'metered', monogram: 'KM' }
+  kimi: { displayName: 'Kimi API', company: 'moonshot', billing: 'metered', monogram: 'KM' },
+  hunyuan: { displayName: 'Hunyuan API', company: 'tencent', billing: 'metered', monogram: 'HY' }
 };
 
 const HUE_AVATAR_CLASSES: Record<ProviderHue, string> = {
@@ -78,7 +81,10 @@ const HUE_AVATAR_CLASSES: Record<ProviderHue, string> = {
   // xAI's brand is monochrome — near-black ink in light mode, near-white in dark.
   xai: 'bg-[#0f0f0f]/10 text-[#27272a] dark:text-[#e4e4e7] ring-[#0f0f0f]/25',
   // Kimi's brand blue (kimi.com accent).
-  moonshot: 'bg-[#0059ff]/15 text-[#0047cc] dark:text-[#6b95ff] ring-[#0059ff]/30'
+  moonshot: 'bg-[#0059ff]/15 text-[#0047cc] dark:text-[#6b95ff] ring-[#0059ff]/30',
+  // Tencent's QQ sky blue — the corporate #0052D9 sits too close to Kimi's
+  // brand blue (#0059ff) to tell apart at chip size.
+  tencent: 'bg-[#12b7f5]/15 text-[#0369a1] dark:text-[#7dd3fc] ring-[#12b7f5]/30'
 };
 
 const HUE_CHIP_CLASSES: Record<ProviderHue, string> = {
@@ -91,7 +97,8 @@ const HUE_CHIP_CLASSES: Record<ProviderHue, string> = {
   xiaomi: 'border-[#ff6900]/40 bg-[#ff6900]/10 text-[#c2410c] dark:text-[#ff8a3d]',
   openrouter: 'border-[#6467f2]/40 bg-[#6467f2]/10 text-[#4447d1] dark:text-[#9b9dfa]',
   xai: 'border-[#0f0f0f]/30 bg-[#0f0f0f]/10 text-[#27272a] dark:text-[#e4e4e7]',
-  moonshot: 'border-[#0059ff]/40 bg-[#0059ff]/10 text-[#0047cc] dark:text-[#6b95ff]'
+  moonshot: 'border-[#0059ff]/40 bg-[#0059ff]/10 text-[#0047cc] dark:text-[#6b95ff]',
+  tencent: 'border-[#12b7f5]/40 bg-[#12b7f5]/10 text-[#0369a1] dark:text-[#7dd3fc]'
 };
 
 const fallbackPlatform = (id: string): PlatformMeta => ({
@@ -181,6 +188,8 @@ export function providerEnableVar(provider: ProviderId | string): string {
       return 'ENABLE_GROK_PROVIDER';
     case 'kimi':
       return 'ENABLE_KIMI_PROVIDER';
+    case 'hunyuan':
+      return 'ENABLE_HUNYUAN_PROVIDER';
     default:
       return '';
   }
@@ -313,6 +322,14 @@ const LINKS: Record<string, ProviderLinks> = {
     docs: '/docs/kimi',
     cli: 'npm run setup kimi',
     setup: { label: 'Create a Moonshot API key', url: 'https://platform.kimi.ai' }
+  },
+  hunyuan: {
+    docs: '/docs/hunyuan',
+    cli: 'npm run setup hunyuan',
+    setup: {
+      label: 'Create a Tencent Cloud Hunyuan API key',
+      url: 'https://console.cloud.tencent.com/hunyuan/api-key'
+    }
   }
 };
 
