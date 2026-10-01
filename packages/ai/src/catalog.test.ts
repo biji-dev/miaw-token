@@ -17,7 +17,8 @@ const ALL_FLAGS_ON = {
   enableMimoProvider: true,
   enableOpenrouterProvider: true,
   enableGrokProvider: true,
-  enableKimiProvider: true
+  enableKimiProvider: true,
+  enableHunyuanProvider: true
 };
 
 describe('provider catalog', () => {
@@ -87,6 +88,10 @@ describe('provider catalog', () => {
       preferred: 'api-key',
       envVars: ['KIMI_API_KEY']
     });
+    expect(getProviderDescriptor('hunyuan')?.auth).toMatchObject({
+      preferred: 'api-key',
+      envVars: ['HUNYUAN_API_KEY']
+    });
   });
 
   it('returns undefined for unknown providers', () => {
@@ -145,6 +150,10 @@ describe('provider catalog', () => {
     const kimi = getProviderDescriptor('kimi')!;
     expect(isProviderEnabled(kimi)).toBe(false);
     expect(isProviderEnabled(kimi, { enableKimiProvider: true })).toBe(true);
+
+    const hunyuan = getProviderDescriptor('hunyuan')!;
+    expect(isProviderEnabled(hunyuan)).toBe(false);
+    expect(isProviderEnabled(hunyuan, { enableHunyuanProvider: true })).toBe(true);
 
     const chatgpt = getProviderDescriptor('openai-subscription')!;
     expect(isProviderEnabled(chatgpt)).toBe(false);

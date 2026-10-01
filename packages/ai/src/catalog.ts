@@ -274,6 +274,25 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
     capabilities: ['chat', 'stream'],
     defaultEnabled: false,
     enableEnvVar: 'ENABLE_KIMI_PROVIDER'
+  },
+  {
+    id: 'hunyuan',
+    displayName: 'Hunyuan API',
+    description:
+      "Tencent's official OpenAI-compatible Hunyuan API (TokenHub) at " +
+      'api.hunyuan.cloud.tencent.com/v1 — pay-as-you-go keys from the Hunyuan console ' +
+      'serve the hy4-preview flagship and the hy3 pair. The catalog is curated to the ' +
+      'current chat ids (translation-only and roleplay families stay out). ' +
+      'Set HUNYUAN_API_KEY to a key from console.cloud.tencent.com/hunyuan/api-key. ' +
+      'See docs/HUNYUAN-GUIDE.md.',
+    auth: {
+      methods: ['api-key'],
+      preferred: 'api-key',
+      envVars: ['HUNYUAN_API_KEY']
+    },
+    capabilities: ['chat', 'stream'],
+    defaultEnabled: false,
+    enableEnvVar: 'ENABLE_HUNYUAN_PROVIDER'
   }
 ];
 
@@ -299,6 +318,7 @@ export function isProviderEnabled(
     enableOpenrouterProvider?: boolean;
     enableGrokProvider?: boolean;
     enableKimiProvider?: boolean;
+    enableHunyuanProvider?: boolean;
   } = {}
 ): boolean {
   if (descriptor.defaultEnabled) {
@@ -337,6 +357,8 @@ export function isProviderEnabled(
       return options.enableGrokProvider === true;
     case 'kimi':
       return options.enableKimiProvider === true;
+    case 'hunyuan':
+      return options.enableHunyuanProvider === true;
     default:
       return false;
   }

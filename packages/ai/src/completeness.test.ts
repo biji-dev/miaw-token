@@ -20,7 +20,8 @@ const ALL_FLAGS_ON = {
   enableMimoProvider: true,
   enableOpenrouterProvider: true,
   enableGrokProvider: true,
-  enableKimiProvider: true
+  enableKimiProvider: true,
+  enableHunyuanProvider: true
 };
 
 const emptyFallbackStore: CredentialStore = { getCredential: () => undefined };
@@ -139,6 +140,12 @@ const PROVIDER_CASES = [
     model: 'kimi/kimi-k3',
     providerModel: 'kimi-k3',
     flags: { enableKimiProvider: true }
+  },
+  {
+    id: 'hunyuan',
+    model: 'hunyuan/hy4-preview',
+    providerModel: 'hy4-preview',
+    flags: { enableHunyuanProvider: true }
   }
 ] as const;
 
