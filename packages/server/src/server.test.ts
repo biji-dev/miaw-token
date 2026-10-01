@@ -155,6 +155,7 @@ describe('server compatibility endpoints', () => {
     expect(defaults.enableOpenrouterProvider).toBe(true);
     expect(defaults.enableGrokProvider).toBe(true);
     expect(defaults.enableKimiProvider).toBe(true);
+    expect(defaults.enableHunyuanProvider).toBe(true);
 
     const optedOut = readServerOptionsFromEnv({
       AGGREGATOR_API_KEYS: 'local-key',
@@ -164,7 +165,8 @@ describe('server compatibility endpoints', () => {
       ENABLE_ZAI_WEB_PROVIDER: 'false',
       ENABLE_OPENROUTER_PROVIDER: 'false',
       ENABLE_GROK_PROVIDER: 'false',
-      ENABLE_KIMI_PROVIDER: 'false'
+      ENABLE_KIMI_PROVIDER: 'false',
+      ENABLE_HUNYUAN_PROVIDER: 'false'
     });
     expect(optedOut.enableCodexProvider).toBe(false);
     expect(optedOut.enableOpenAISubscriptionProvider).toBe(false);
@@ -173,6 +175,7 @@ describe('server compatibility endpoints', () => {
     expect(optedOut.enableOpenrouterProvider).toBe(false);
     expect(optedOut.enableGrokProvider).toBe(false);
     expect(optedOut.enableKimiProvider).toBe(false);
+    expect(optedOut.enableHunyuanProvider).toBe(false);
   });
 
   it('reads ENABLE_OPENAI_SUBSCRIPTION_PROVIDER from environment options', () => {
