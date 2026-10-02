@@ -336,6 +336,14 @@ export async function collectStatus(options: StatusOptions = {}): Promise<Status
       hint: env.HUNYUAN_API_KEY ? maskCredentialValue(env.HUNYUAN_API_KEY) : undefined
     },
     {
+      id: 'minimax',
+      displayName: 'MiniMax API (pay-as-you-go M3 flagship)',
+      configured: Boolean(env.MINIMAX_API_KEY),
+      enabled: env.ENABLE_MINIMAX_PROVIDER !== 'false',
+      source: env.MINIMAX_API_KEY ? 'env MINIMAX_API_KEY' : undefined,
+      hint: env.MINIMAX_API_KEY ? maskCredentialValue(env.MINIMAX_API_KEY) : undefined
+    },
+    {
       id: 'chatgpt-web',
       displayName: 'ChatGPT Web (native bridge)',
       configured: Boolean(env.CHATGPT_WEB_SESSION || chatgptTokenFile?.session),

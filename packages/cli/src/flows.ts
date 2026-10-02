@@ -480,6 +480,45 @@ export async function setupHunyuanApiKey(deps: FlowDeps): Promise<void> {
   deps.log('hy4-preview, hy3 (hy3-preview on CN surfaces via HUNYUAN_BASE_URL).');
 }
 
+export const MINIMAX_PLATFORM_URL = 'https://platform.minimax.io';
+
+export async function setupMinimaxApiKey(deps: FlowDeps): Promise<void> {
+  const env = await readMergedEnv(deps);
+
+  if (env.MINIMAX_API_KEY) {
+    deps.log(`A MiniMax API key is already set (${maskKey(env.MINIMAX_API_KEY)}).`);
+    if (!(await deps.prompts.confirm('Replace it?', { default: false }))) {
+      return;
+    }
+  }
+
+  deps.log('How to get a MiniMax API key:');
+  deps.log(`  1. Sign in at ${MINIMAX_PLATFORM_URL} (the international platform —`);
+  deps.log('     CN accounts use the minimaxi.com family, a separate system).');
+  deps.log('  2. Create an API Key under the user center — the pay-as-you-go');
+  deps.log('     key served at api.minimax.io/v1. Do NOT grab the Subscription');
+  deps.log('     Key from Billing → Token Plan: that is the seat key for the');
+  deps.log('     subscription surfaces, not this connector.');
+  deps.log('  3. MiniMax is pay-as-you-go: M3 bills $0.30/$1.20 per 1M tokens');
+  deps.log('     (in/out) up to 512k cumulative input, roughly 2x above that.');
+  deps.log('  4. M3 is a thinking model — reasoning and the answer share');
+  deps.log('     max_tokens, so budget requests generously.');
+
+  if (await deps.prompts.confirm('Open platform.minimax.io in your browser now?', { default: true })) {
+    deps.openBrowser(MINIMAX_PLATFORM_URL);
+    deps.log(`If nothing opens, visit ${MINIMAX_PLATFORM_URL} manually.`);
+  }
+
+  const key = await deps.prompts.password('Paste your MiniMax API key');
+  await updateEnvFile(deps.envFilePath, {
+    MINIMAX_API_KEY: key,
+    ENABLE_MINIMAX_PROVIDER: 'true'
+  });
+  deps.log(`Saved MINIMAX_API_KEY and ENABLE_MINIMAX_PROVIDER=true to ${deps.envFilePath}.`);
+  deps.log('Requests are billed per token against your MiniMax account. Curated models:');
+  deps.log('minimax-m3, minimax-m2.7 (M2.5 is legacy; M3.1-Flash-Preview is Token-Plan-only).');
+}
+
 export async function setupQwencloudWeb(deps: FlowDeps): Promise<void> {
   const env = await readMergedEnv(deps);
 
