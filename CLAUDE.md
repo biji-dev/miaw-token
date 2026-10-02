@@ -142,6 +142,7 @@ ENABLE_OPENROUTER_PROVIDER=true          # OpenRouter aggregator (OPENROUTER_API
 ENABLE_GROK_PROVIDER=true                # xAI Grok official API (XAI_API_KEY)
 ENABLE_KIMI_PROVIDER=true                # Moonshot Kimi official API (KIMI_API_KEY)
 ENABLE_HUNYUAN_PROVIDER=true             # Tencent Hunyuan official API (HUNYUAN_API_KEY)
+ENABLE_MINIMAX_PROVIDER=true             # MiniMax official API (MINIMAX_API_KEY)
 QWENCLOUD_API_KEY=                       # sk-… pay-as-you-go or sk-sp-… Token Plan; routed by prefix
 DEEPSEEK_API_KEY=                        # pay-as-you-go; balance must be topped up (402 otherwise)
 MIMO_API_KEY=                            # pay-as-you-go; platform.xiaomimimo.com (402 when credit empties)
@@ -149,6 +150,7 @@ OPENROUTER_API_KEY=                      # sk-or-v1-… usage-based aggregator; 
 XAI_API_KEY=                             # pay-per-token, no free tier; console.x.ai
 KIMI_API_KEY=                            # pay-per-token; platform.kimi.ai (kimi-k3 needs a $1 top-up)
 HUNYUAN_API_KEY=                         # pay-per-token; console.cloud.tencent.com/hunyuan/api-key (CN-ID accounts; TC3 pairs don't work)
+MINIMAX_API_KEY=                         # pay-as-you-go; platform.minimax.io PAYG API Key (NOT the Token Plan Subscription Key)
 MIAW_CREDENTIALS_DB_PATH=            # default ~/.miaw-token/credentials.db
 MIAW_CREDENTIALS_DB_PASSPHRASE=      # unset = API-set credentials stay in memory
 ```
@@ -170,4 +172,5 @@ The `docs/` directory doubles as the source of the VitePress developer-guides si
 - `docs/GROK-GUIDE.md` — xAI Grok official API (pay-per-token flagship, swappable id map)
 - `docs/KIMI-GUIDE.md` — Moonshot Kimi official API (pay-per-token, kimi-k3 top-up gate, Anthropic-compat follow-up surface)
 - `docs/HUNYUAN-GUIDE.md` — Tencent Hunyuan official API (pay-per-token, TokenHub, TC3 decommission note, two console surfaces)
+- `docs/MINIMAX-GUIDE.md` — MiniMax official API (PAYG API Key vs Token Plan Subscription Key, M3 tiered pricing, Anthropic-compat + Responses follow-up surfaces)
 - `docs/requirements.md`, `docs/research.md` — design background

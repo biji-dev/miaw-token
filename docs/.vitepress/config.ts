@@ -45,7 +45,8 @@ export default defineConfig({
     'OPENROUTER-GUIDE.md': 'openrouter.md',
     'GROK-GUIDE.md': 'grok.md',
     'KIMI-GUIDE.md': 'kimi.md',
-    'HUNYUAN-GUIDE.md': 'hunyuan.md'
+    'HUNYUAN-GUIDE.md': 'hunyuan.md',
+    'MINIMAX-GUIDE.md': 'minimax.md'
   },
 
   head: [['link', { rel: 'icon', type: 'image/svg+xml', href: '/docs/favicon.svg' }]],
@@ -109,7 +110,8 @@ export default defineConfig({
           { text: 'OpenRouter', link: '/openrouter' },
           { text: 'Grok API (xAI)', link: '/grok' },
           { text: 'Kimi API (Moonshot)', link: '/kimi' },
-          { text: 'Hunyuan API (Tencent)', link: '/hunyuan' }
+          { text: 'Hunyuan API (Tencent)', link: '/hunyuan' },
+          { text: 'MiniMax API', link: '/minimax' }
         ]
       }
     ],
