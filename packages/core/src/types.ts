@@ -299,6 +299,8 @@ export interface AggregatorOptions {
   kimiBaseUrl?: string;
   enableHunyuanProvider?: boolean;
   hunyuanBaseUrl?: string;
+  enableMinimaxProvider?: boolean;
+  minimaxBaseUrl?: string;
   dynamicModelProviders?: ProviderId[];
   now?: () => number;
 }

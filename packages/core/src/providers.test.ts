@@ -785,6 +785,92 @@ describe('createDefaultProviders hunyuan registration', () => {
   });
 });
 
+describe('createDefaultProviders minimax registration', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('omits the minimax provider unless enabled', () => {
+    expect(createDefaultProviders()).not.toHaveProperty('minimax');
+    expect(createDefaultProviders({ enableZaiSubscriptionProvider: true })).not.toHaveProperty(
+      'minimax'
+    );
+  });
+
+  it('registers minimax against the official API base URL when enabled', async () => {
+    const fetchMock = vi.fn(async () => {
+      return new Response(
+        JSON.stringify({
+          id: 'chatcmpl_minimax',
+          model: 'minimax-m3',
+          choices: [{ message: { content: 'pong' } }]
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const providers = createDefaultProviders({ enableMinimaxProvider: true });
+    const provider = providers['minimax'];
+    expect(provider).toBeDefined();
+    // The aggregator emulates Responses requests through chat completions.
+    expect(provider!.responses).toBeUndefined();
+    expect(provider!.chatCompletion).toBeDefined();
+    expect(provider!.streamChatCompletion).toBeDefined();
+
+    const response = await provider!.chatCompletion!({
+      model: 'minimax/minimax-m3',
+      providerModel: 'minimax-m3',
+      credential: { provider: 'minimax', type: 'api-key', value: 'minimax-fixture-key' },
+      messages: [{ role: 'user', content: 'hello' }]
+    });
+
+    expect(response.content).toBe('pong');
+    expect(fetchMock).toHaveBeenCalledWith(
+      'https://api.minimax.io/v1/chat/completions',
+      expect.objectContaining({
+        method: 'POST',
+        headers: expect.objectContaining({
+          authorization: 'Bearer minimax-fixture-key',
+          'content-type': 'application/json'
+        })
+      })
+    );
+  });
+
+  it('honors a custom minimaxBaseUrl', async () => {
+    const fetchMock = vi.fn(async () => {
+      return new Response(
+        JSON.stringify({
+          id: 'chatcmpl_minimax',
+          model: 'minimax-m3',
+          choices: [{ message: { content: 'pong' } }]
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const providers = createDefaultProviders({
+      enableMinimaxProvider: true,
+      minimaxBaseUrl: 'https://minimax.test/api/v1'
+    });
+
+    await providers['minimax']!.chatCompletion!({
+      model: 'minimax/minimax-m3',
+      providerModel: 'minimax-m3',
+      credential: { provider: 'minimax', type: 'api-key', value: 'minimax-fixture-key' },
+      messages: [{ role: 'user', content: 'hello' }]
+    });
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      'https://minimax.test/api/v1/chat/completions',
+      expect.anything()
+    );
+  });
+});
+
 describe('AnthropicProvider', () => {
   afterEach(() => {
     vi.restoreAllMocks();

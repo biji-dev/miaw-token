@@ -40,6 +40,7 @@ export function createDefaultModelRegistry(
     enableGrokProvider?: boolean;
     enableKimiProvider?: boolean;
     enableHunyuanProvider?: boolean;
+    enableMinimaxProvider?: boolean;
   } = {}
 ): ModelRegistry {
   const models: ModelDefinition[] = [
@@ -427,6 +428,27 @@ export function createDefaultModelRegistry(
         provider: 'hunyuan',
         providerModel: 'hy3',
         displayName: 'Tencent Hy3 via Hunyuan API'
+      }
+    );
+  }
+
+  if (options.enableMinimaxProvider) {
+    // Curated to MiniMax's current M-series chat ids per platform.minimax.io;
+    // M2.5 is legacy and M3.1-Flash-Preview is Token-Plan-only, so the
+    // dynamic /models sync allowlists the same two ids and any churn/legacy
+    // ids the live catalog adds never route.
+    models.push(
+      {
+        id: 'minimax/minimax-m3',
+        provider: 'minimax',
+        providerModel: 'minimax-m3',
+        displayName: 'MiniMax M3 via MiniMax API'
+      },
+      {
+        id: 'minimax/minimax-m2.7',
+        provider: 'minimax',
+        providerModel: 'minimax-m2.7',
+        displayName: 'MiniMax M2.7 via MiniMax API'
       }
     );
   }

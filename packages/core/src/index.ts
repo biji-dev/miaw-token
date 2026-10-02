@@ -141,6 +141,14 @@ export {
 } from './hunyuan-provider.js';
 export type { HunyuanProviderOptions } from './hunyuan-provider.js';
 export {
+  MinimaxProvider,
+  MINIMAX_CURATED_MODELS,
+  MINIMAX_DEFAULT_BASE_URL,
+  MINIMAX_PROVIDER_ID,
+  createMinimaxHeaders
+} from './minimax-provider.js';
+export type { MinimaxProviderOptions } from './minimax-provider.js';
+export {
   QwencloudWebProvider,
   QwencloudWebRiskControlError,
   QwencloudWebSessionExpiredError,
