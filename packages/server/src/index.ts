@@ -735,7 +735,9 @@ export function readServerOptionsFromEnv(env: NodeJS.ProcessEnv = process.env): 
     enableKimiProvider: env.ENABLE_KIMI_PROVIDER !== 'false',
     kimiBaseUrl: env.KIMI_BASE_URL,
     enableHunyuanProvider: env.ENABLE_HUNYUAN_PROVIDER !== 'false',
-    hunyuanBaseUrl: env.HUNYUAN_BASE_URL
+    hunyuanBaseUrl: env.HUNYUAN_BASE_URL,
+    enableMinimaxProvider: env.ENABLE_MINIMAX_PROVIDER !== 'false',
+    minimaxBaseUrl: env.MINIMAX_BASE_URL
   };
 }
 
