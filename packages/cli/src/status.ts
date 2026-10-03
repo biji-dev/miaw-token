@@ -352,6 +352,14 @@ export async function collectStatus(options: StatusOptions = {}): Promise<Status
       hint: env.MISTRAL_API_KEY ? maskCredentialValue(env.MISTRAL_API_KEY) : undefined
     },
     {
+      id: 'nim',
+      displayName: 'NVIDIA NIM API (Nemotron family)',
+      configured: Boolean(env.NVIDIA_API_KEY),
+      enabled: env.ENABLE_NVIDIA_PROVIDER !== 'false',
+      source: env.NVIDIA_API_KEY ? 'env NVIDIA_API_KEY' : undefined,
+      hint: env.NVIDIA_API_KEY ? maskCredentialValue(env.NVIDIA_API_KEY) : undefined
+    },
+    {
       id: 'chatgpt-web',
       displayName: 'ChatGPT Web (native bridge)',
       configured: Boolean(env.CHATGPT_WEB_SESSION || chatgptTokenFile?.session),
