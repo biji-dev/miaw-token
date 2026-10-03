@@ -22,7 +22,8 @@ const ALL_FLAGS_ON = {
   enableGrokProvider: true,
   enableKimiProvider: true,
   enableHunyuanProvider: true,
-  enableMinimaxProvider: true
+  enableMinimaxProvider: true,
+  enableMistralProvider: true
 };
 
 const emptyFallbackStore: CredentialStore = { getCredential: () => undefined };
@@ -153,6 +154,12 @@ const PROVIDER_CASES = [
     model: 'minimax/MiniMax-M3',
     providerModel: 'MiniMax-M3',
     flags: { enableMinimaxProvider: true }
+  },
+  {
+    id: 'mistral',
+    model: 'mistral/mistral-large-3',
+    providerModel: 'mistral-large-3',
+    flags: { enableMistralProvider: true }
   }
 ] as const;
 
