@@ -8,13 +8,14 @@ constant** — same discipline as `GEMINI-WEB-RESEARCH.md`.
 
 This document is the requirement source for each connector: when an
 implementation session starts for a provider, its section below is the
-spec. Connectors ship one by one — `deepseek` and `mimo` are already
-implemented (see the status paragraphs in their sections); every other
-queued provider is still spec-only.
+spec. Connectors ship one by one — see the status paragraphs in each
+section and the Current state table for what is already implemented
+(through `nim`, everything in Tiers 1-3 is shipped and live-verified;
+Tier 4 is spec-only).
 
-## Current state (2026-10-01)
+## Current state (2026-10-04)
 
-Sixteen connectors exist; every cataloged id has a working adapter (no
+Twenty connectors exist; every cataloged id has a working adapter (no
 stubs):
 
 | Provider id | Transport | Guide |
@@ -38,9 +39,10 @@ stubs):
 | `hunyuan` | API key — Tencent TokenHub intl (`tokenhub-intl.tencentcloudmaas.com/v1`), pay-per-token | `hunyuan` |
 | `minimax` | API key — MiniMax PAYG (`api.minimax.io/v1`), pay-per-token | `minimax` |
 | `mistral` | API key — Mistral La Plateforme (`api.mistral.ai/v1`), pay-per-token | `mistral` |
+| `nim` | API key — NVIDIA NIM (`integrate.api.nvidia.com/v1`), trial credits / PAYG migration | `nim` |
 
 Covered vendors: OpenAI, Anthropic, Google, Z.ai (Zhipu), Qwen (Alibaba),
-DeepSeek, Xiaomi, xAI, Moonshot, Tencent, MiniMax, Mistral — plus every
+DeepSeek, Xiaomi, xAI, Moonshot, Tencent, MiniMax, Mistral, NVIDIA — plus every
 OpenRouter-routed vendor via the
 `openrouter` aggregator.
 Everything else is a gap —
@@ -99,7 +101,7 @@ and its web/subscription connector together, ordered by usage share.
 | 8 | Mistral | `mistral` (API only) | Web reverse scene is dead; API + Vibe Pro $14.99/mo subscription |
 | **Tier 4 / backlog** | | | |
 | 9 | Generic custom endpoint | `openai-compatible` + host presets | One connector covers Groq/Cerebras/Together/Fireworks/DeepInfra/Novita/SiliconFlow |
-| 10 | NVIDIA | `nim` | Free tier NIM API; Nemotron 3 Ultra top-10 on OpenRouter |
+| 10 | NVIDIA | `nim` ✅ shipped + live-verified 2026-10-04 | Free tier NIM API; Nemotron 3 Ultra top-10 on OpenRouter |
 | 11 | Perplexity | `perplexity` | Agent API (Sonar chat completions EOL 2026-09-27) |
 | 12 | Chinese clouds | triage | Doubao (only with CN Volcengine account), StepFun Step Plan (subscription pattern); skip Baidu/Spark/01.AI |
 | — | Watchlist | — | Stealth "Space Bunny Alpha", Meta muse-spark, "Hunter Alpha" (rumored MiMo V2-Pro on OpenRouter) |
@@ -1234,7 +1236,75 @@ is trivial). **Risks:** path drift (Novita), catalog size.
   weights OpenMDW v1.1) — #7 on OpenRouter weekly (free variant).
 - No web RE scene (the free API obviates it). Effort **S**
   (`OpenAIProvider`). Company `nvidia` + icon; guide
-  `NVIDIA-NIM-GUIDE.md`. Integration: live case on a free model.
+  `NIM-GUIDE.md`. Integration: live case on a free model.
+
+**Implementation** (2026-10-04, branch `feat/nim-connector`,
+shipped with live-verified constants; commits c050a5c core → 0030460
+ai → 5644882 server → 6ea158c cli → 1a0e3b9 playground → 7ccbacf
+docs → docs final): a dedicated thin `NimProvider` cloned from the
+kimi-clone lineage (mistral template), NOT the plain
+`OpenAIProvider` first planned — same divergence as every API
+predecessor (`max_tokens` body, real SSE with
+`stream_options.include_usage` from the first call, deferred closing
+chunk, verbatim upstream errors). Env keys use the NVIDIA_ prefix
+despite the `nim` provider id (grok → `XAI_API_KEY` precedent).
+Playground: own `nvidia` hue anchored on the eye-mark brand green
+`#76B900` (the only green hue in the map) + Simple Icons `nvidia`
+eye (CC0); humanize drops the MoE size suffixes (`550b-a55b`,
+`30b-a3b`) so ids render "NVIDIA Nemotron 3 Ultra" / "NVIDIA Nemotron
+3.5 Lightning".
+
+**LIVE-VERIFIED 2026-10-04, all three layers** (working key in
+`.env`): the roadmap's `nvidia/nemotron-3-ultra` id does **not exist
+verbatim** — the live flagship carries the size suffix
+**`nvidia/nemotron-3-ultra-550b-a55b`** (same spelling as OpenRouter's
+gateway id minus `:free`). Curated pair: the flagship + the
+newer-generation fast companion **`nvidia/nemotron-3.5-lightning-30b-a3b`**
+(chat-verified same day; gateway ids `nim/nvidia/…`). `/models` is
+**PUBLIC** — it answers 200 keyless and even with invalid keys (don't
+treat a model list as a key check); the ~80-id catalog mixes in guard
+models, embedders, rerankers, video/OCR adapters, and legacy
+llama-nemotron generations, so the dynamic sync is allowlisted to
+`NVIDIA_CURATED_MODELS`. Chat echoes the requested id exactly.
+**Reasoning is ON by default** (the roadmap's "reasoning toggle"):
+non-stream messages carry `message.reasoning_content` alongside
+`content`; streams emit `reasoning_content` deltas with the role
+frame riding the FIRST reasoning delta
+(`{"role":"assistant","reasoning_content":"…"}`); disable upstream via
+`chat_template_kwargs {"thinking": false}` (live-verified: plain
+content, ~2.5× faster; not plumbed — reasoning forwards as
+`reasoning_content` chunks like Kimi K3). **Stream shape**: role+
+reasoning deltas → content deltas → finish chunk (empty delta) →
+usage rides ONLY the trailing choices-empty chunk → `data: [DONE]`
+is sent; without `stream_options.include_usage` NO usage chunk
+arrives at all, so it is always requested. Reasoning shares the
+`max_tokens` budget (hunyuan/minimax precedent — budget 4096+).
+Bad key: HTTP **403** problem+json
+`{"status":403,"title":"Forbidden","detail":"Authorization failed"}`
+(a new shape — grok 400, kimi/hunyuan/minimax/mistral 401); unknown
+model id: HTTP **404 plain text** `404 page not found` (Go router
+body, no JSON envelope); both surfaced verbatim. Under load the
+shared pool answers intermittent **503**
+`{"error":{"message":"Service temporarily overloaded",…}}` — retry;
+no quota/rate-limit headers exist (only an internal `nvcf-reqid`).
+Verification: offline 639 passed / 51 skipped; `MIAW_INTEGRATION=1`
+nim 2/2 (generate+stream 3.1s, identity echo exact + self-report
+"My name is Nemotron 3 Ultra"); playground Test "✓ works · 1.2 s ·
+ok", streamed round-trip 3.1 s / 34.8 tok/s, fake-key 403 surfaced
+verbatim in the card (screenshots `gui-test-screenshots/n1…n3`).
+
+### Requirements beyond the standard footprint
+
+- Company `nvidia` + icon; humanize (nemotron MoE size-suffix rule).
+  Guide: `NIM-GUIDE.md` (public `/models` note, default-on reasoning,
+  403/404 error shapes, 503 overload mode).
+- Integration: live chat + stream case.
+
+**Effort:** **S**. **Risks:** live id spelling (resolved 2026-10-04 —
+the size-suffixed `nvidia/nemotron-3-ultra-550b-a55b` spelling is
+pinned in the allowlist; re-probe `/models` when NVIDIA ships the
+next generation); free-tier credits state is console-only (no API
+surface).
 
 ## 11. Perplexity (`perplexity`) — Tier 4
 
@@ -1619,7 +1689,8 @@ or anything fails, stop unmerged and report what's pending.
   (~1,000 credits, migrating to PAYG — re-verify); model
   `nvidia/nemotron-3-ultra`
 - `<ENV_VARS>`: `NVIDIA_API_KEY`, `ENABLE_NVIDIA_PROVIDER`
-- `<GUIDES>`: `NVIDIA-NIM-GUIDE.md`
+- `<GUIDES>`: `NIM-GUIDE.md` (renamed to match the provider id like the
+  other guides — grok precedent)
 
 ---
 
@@ -1691,4 +1762,6 @@ Uncertainty flags carried into implementation: MiMo Anthropic endpoint
 DeepSeek Expert Mode V4-Pro gating (secondary source); Kimi
 Anthropic endpoints (community-verified); Kimi K3 web model ids;
 Hunyuan TokenHub migration; Novita base path; Chutes free-tier
-discontinuation; NVIDIA NIM free tier; Perplexity Agent API protocol.
+discontinuation; NVIDIA NIM free tier (RESOLVED 2026-10-04: trial
+credits historically ~1k, catalog migrating to PAYG — state is
+console-only, no API surface); Perplexity Agent API protocol.

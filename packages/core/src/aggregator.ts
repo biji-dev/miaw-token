@@ -14,6 +14,7 @@ import { KIMI_CURATED_MODELS, KIMI_PROVIDER_ID } from './kimi-provider.js';
 import { HUNYUAN_CURATED_MODELS, HUNYUAN_PROVIDER_ID } from './hunyuan-provider.js';
 import { MINIMAX_CURATED_MODELS, MINIMAX_PROVIDER_ID } from './minimax-provider.js';
 import { MISTRAL_CURATED_MODELS, MISTRAL_PROVIDER_ID } from './mistral-provider.js';
+import { NVIDIA_CURATED_MODELS, NIM_PROVIDER_ID } from './nim-provider.js';
 import { CHATGPT_WEB_PROVIDER_ID } from './chatgpt-web-provider.js';
 import { GEMINI_WEB_PROVIDER_ID } from './gemini-web-provider.js';
 import type {
@@ -82,7 +83,8 @@ export class Aggregator {
           enableKimiProvider: options.enableKimiProvider,
           enableHunyuanProvider: options.enableHunyuanProvider,
           enableMinimaxProvider: options.enableMinimaxProvider,
-          enableMistralProvider: options.enableMistralProvider
+          enableMistralProvider: options.enableMistralProvider,
+          enableNvidiaProvider: options.enableNvidiaProvider
         }));
     this.gatewayAuthenticator =
       options.gatewayAuthenticator ?? new LocalApiKeyAuthenticator(options.gatewayApiKeys);
@@ -130,7 +132,9 @@ export class Aggregator {
         enableMinimaxProvider: options.enableMinimaxProvider,
         minimaxBaseUrl: options.minimaxBaseUrl,
         enableMistralProvider: options.enableMistralProvider,
-        mistralBaseUrl: options.mistralBaseUrl
+        mistralBaseUrl: options.mistralBaseUrl,
+        enableNvidiaProvider: options.enableNvidiaProvider,
+        nvidiaBaseUrl: options.nvidiaBaseUrl
       }),
       ...options.providers
     };
@@ -151,6 +155,7 @@ export class Aggregator {
       HUNYUAN_PROVIDER_ID,
       MINIMAX_PROVIDER_ID,
       MISTRAL_PROVIDER_ID,
+      NIM_PROVIDER_ID,
       'codex',
       'openai-subscription'
     ];
@@ -276,6 +281,13 @@ export class Aggregator {
           // deprecated/un-curated ids never route.
           if (providerId === MISTRAL_PROVIDER_ID) {
             providerModels = providerModels.filter((id) => MISTRAL_CURATED_MODELS.includes(id));
+          }
+          // NIM's /models is public and mixes ~80 multi-vendor ids (guard
+          // models, embedders, rerankers, video/ocr adapters, legacy
+          // generations) with the Nemotron chat pair; keep the dynamic
+          // catalog to the curated ids so non-chat ids never route.
+          if (providerId === NIM_PROVIDER_ID) {
+            providerModels = providerModels.filter((id) => NVIDIA_CURATED_MODELS.includes(id));
           }
 
           this.dynamicModelSnapshots.set(

@@ -560,6 +560,45 @@ export async function setupMistralApiKey(deps: FlowDeps): Promise<void> {
   deps.log('mistral-medium-3.5.');
 }
 
+export const NVIDIA_BUILD_URL = 'https://build.nvidia.com';
+
+export async function setupNvidiaApiKey(deps: FlowDeps): Promise<void> {
+  const env = await readMergedEnv(deps);
+
+  if (env.NVIDIA_API_KEY) {
+    deps.log(`An NVIDIA API key is already set (${maskKey(env.NVIDIA_API_KEY)}).`);
+    if (!(await deps.prompts.confirm('Replace it?', { default: false }))) {
+      return;
+    }
+  }
+
+  deps.log('How to get an NVIDIA NIM API key:');
+  deps.log(`  1. Sign in at ${NVIDIA_BUILD_URL} (free NVIDIA account).`);
+  deps.log('  2. Pick a model (e.g. Nemotron 3 Ultra) and press "Get API');
+  deps.log('     Key" — keys are prefixed nvapi- and served at');
+  deps.log('     integrate.api.nvidia.com/v1.');
+  deps.log('  3. New accounts historically get free trial credits; NVIDIA has');
+  deps.log('     been migrating the catalog to pay-as-you-go, so check the');
+  deps.log('     current terms on the model page.');
+  deps.log('  4. The gateway curates the Nemotron chat pair (Ultra 550B-A55B');
+  deps.log('     flagship + 3.5 Lightning fast companion); the ~80-id public');
+  deps.log('     catalog mixes in guard models and embedders.');
+
+  if (await deps.prompts.confirm('Open build.nvidia.com in your browser now?', { default: true })) {
+    deps.openBrowser(NVIDIA_BUILD_URL);
+    deps.log(`If nothing opens, visit ${NVIDIA_BUILD_URL} manually.`);
+  }
+
+  const key = await deps.prompts.password('Paste your NVIDIA API key');
+  await updateEnvFile(deps.envFilePath, {
+    NVIDIA_API_KEY: key,
+    ENABLE_NVIDIA_PROVIDER: 'true'
+  });
+  deps.log(`Saved NVIDIA_API_KEY and ENABLE_NVIDIA_PROVIDER=true to ${deps.envFilePath}.`);
+  deps.log('Requests bill against your NVIDIA account credits. Curated models:');
+  deps.log('nvidia/nemotron-3-ultra-550b-a55b, nvidia/nemotron-3.5-lightning-30b-a3b.');
+}
+
 export async function setupQwencloudWeb(deps: FlowDeps): Promise<void> {
   const env = await readMergedEnv(deps);
 

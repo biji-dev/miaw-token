@@ -20,6 +20,7 @@ import { KimiProvider, KIMI_PROVIDER_ID } from './kimi-provider.js';
 import { HunyuanProvider, HUNYUAN_PROVIDER_ID } from './hunyuan-provider.js';
 import { MinimaxProvider, MINIMAX_PROVIDER_ID } from './minimax-provider.js';
 import { MistralProvider, MISTRAL_PROVIDER_ID } from './mistral-provider.js';
+import { NimProvider, NIM_PROVIDER_ID } from './nim-provider.js';
 import { GeminiWebProvider, GEMINI_WEB_PROVIDER_ID } from './gemini-web-provider.js';
 import { OpenAIChatGPTSubscriptionProvider } from './openai-subscription-provider.js';
 import { QwenWebProvider, QWEN_WEB_PROVIDER_ID } from './qwen-web-provider.js';
@@ -324,6 +325,8 @@ export function createDefaultProviders(
     minimaxBaseUrl?: string;
     enableMistralProvider?: boolean;
     mistralBaseUrl?: string;
+    enableNvidiaProvider?: boolean;
+    nvidiaBaseUrl?: string;
   } = {}
 ): Partial<Record<string, ProviderAdapter>> {
   const providers: Partial<Record<string, ProviderAdapter>> = {
@@ -420,6 +423,12 @@ export function createDefaultProviders(
   if (options.enableMistralProvider) {
     providers[MISTRAL_PROVIDER_ID] = new MistralProvider({
       baseUrl: options.mistralBaseUrl
+    });
+  }
+
+  if (options.enableNvidiaProvider) {
+    providers[NIM_PROVIDER_ID] = new NimProvider({
+      baseUrl: options.nvidiaBaseUrl
     });
   }
 

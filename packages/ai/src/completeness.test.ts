@@ -23,7 +23,8 @@ const ALL_FLAGS_ON = {
   enableKimiProvider: true,
   enableHunyuanProvider: true,
   enableMinimaxProvider: true,
-  enableMistralProvider: true
+  enableMistralProvider: true,
+  enableNvidiaProvider: true
 };
 
 const emptyFallbackStore: CredentialStore = { getCredential: () => undefined };
@@ -160,6 +161,12 @@ const PROVIDER_CASES = [
     model: 'mistral/mistral-large-2512',
     providerModel: 'mistral-large-2512',
     flags: { enableMistralProvider: true }
+  },
+  {
+    id: 'nim',
+    model: 'nim/nvidia/nemotron-3-ultra-550b-a55b',
+    providerModel: 'nvidia/nemotron-3-ultra-550b-a55b',
+    flags: { enableNvidiaProvider: true }
   }
 ] as const;
 

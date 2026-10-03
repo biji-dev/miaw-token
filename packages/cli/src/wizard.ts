@@ -26,6 +26,7 @@ import {
   setupKimiApiKey,
   setupMinimaxApiKey,
   setupMistralApiKey,
+  setupNvidiaApiKey,
   setupMimoApiKey,
   setupOpenAiKey,
   setupOpenrouterApiKey,
@@ -85,6 +86,7 @@ const FLOW_ORDER: Array<{ target: Exclude<SetupTarget, 'all'>; title: string; ru
   { target: 'hunyuan', title: 'Hunyuan API key (Tencent TokenHub, pay-per-token)', run: setupHunyuanApiKey },
   { target: 'minimax', title: 'MiniMax API key (pay-as-you-go M3 flagship)', run: setupMinimaxApiKey },
   { target: 'mistral', title: 'Mistral API key (La Plateforme, pay-as-you-go)', run: setupMistralApiKey },
+  { target: 'nim', title: 'NVIDIA NIM API key (Nemotron family)', run: setupNvidiaApiKey },
   { target: 'openai', title: 'OpenAI API key', run: setupOpenAiKey },
   { target: 'codex', title: 'Codex CLI', run: setupCodex }
 ];
@@ -108,6 +110,7 @@ const TARGET_TO_PROVIDER: Record<Exclude<SetupTarget, 'all'>, string> = {
   hunyuan: 'hunyuan',
   minimax: 'minimax',
   mistral: 'mistral',
+  nim: 'nim',
   openai: 'openai',
   codex: 'codex'
 };

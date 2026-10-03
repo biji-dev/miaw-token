@@ -42,6 +42,7 @@ export function createDefaultModelRegistry(
     enableHunyuanProvider?: boolean;
     enableMinimaxProvider?: boolean;
     enableMistralProvider?: boolean;
+    enableNvidiaProvider?: boolean;
   } = {}
 ): ModelRegistry {
   const models: ModelDefinition[] = [
@@ -480,6 +481,33 @@ export function createDefaultModelRegistry(
         provider: 'mistral',
         providerModel: 'mistral-medium-3.5',
         displayName: 'Mistral Medium 3.5 via Mistral API'
+      }
+    );
+  }
+
+  if (options.enableNvidiaProvider) {
+    // Curated to NVIDIA's Nemotron chat pair — LIVE /models verified
+    // 2026-10-04: the roadmap's `nvidia/nemotron-3-ultra` does not exist
+    // verbatim; the live flagship carries the size suffix
+    // `nvidia/nemotron-3-ultra-550b-a55b` (same id as OpenRouter's gateway),
+    // plus the newer-gen fast companion `nvidia/nemotron-3.5-lightning-30b-a3b`
+    // (chat-verified the same day). The rest of the ~80-id public catalog
+    // (guard models, embedders, the omni reasoning nano, legacy
+    // llama-nemotron generations) stays un-curated. The dynamic /models sync
+    // allowlists the same NVIDIA_CURATED_MODELS ids, so non-chat ids never
+    // route.
+    models.push(
+      {
+        id: 'nim/nvidia/nemotron-3-ultra-550b-a55b',
+        provider: 'nim',
+        providerModel: 'nvidia/nemotron-3-ultra-550b-a55b',
+        displayName: 'Nemotron 3 Ultra via NVIDIA NIM API'
+      },
+      {
+        id: 'nim/nvidia/nemotron-3.5-lightning-30b-a3b',
+        provider: 'nim',
+        providerModel: 'nvidia/nemotron-3.5-lightning-30b-a3b',
+        displayName: 'Nemotron 3.5 Lightning via NVIDIA NIM API'
       }
     );
   }

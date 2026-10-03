@@ -334,6 +334,27 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
     capabilities: ['chat', 'stream'],
     defaultEnabled: false,
     enableEnvVar: 'ENABLE_MISTRAL_PROVIDER'
+  },
+  {
+    id: 'nim',
+    displayName: 'NVIDIA NIM API',
+    description:
+      "NVIDIA's official NIM API at integrate.api.nvidia.com/v1 — OpenAI-compatible " +
+      'chat completions for the Nemotron model family, keyed with nvapi- keys from ' +
+      'build.nvidia.com. The catalog is curated to the Nemotron 3 Ultra 550B-A55B ' +
+      'flagship and the Nemotron 3.5 Lightning fast companion (the ~80-id public ' +
+      'catalog mixes in guard models, embedders and legacy generations). Nemotron ' +
+      'reasoning is on by default and streams as reasoning_content. ' +
+      'Set NVIDIA_API_KEY to an API key from build.nvidia.com. ' +
+      'See docs/NIM-GUIDE.md.',
+    auth: {
+      methods: ['api-key'],
+      preferred: 'api-key',
+      envVars: ['NVIDIA_API_KEY']
+    },
+    capabilities: ['chat', 'stream'],
+    defaultEnabled: false,
+    enableEnvVar: 'ENABLE_NVIDIA_PROVIDER'
   }
 ];
 
@@ -362,6 +383,7 @@ export function isProviderEnabled(
     enableHunyuanProvider?: boolean;
     enableMinimaxProvider?: boolean;
     enableMistralProvider?: boolean;
+    enableNvidiaProvider?: boolean;
   } = {}
 ): boolean {
   if (descriptor.defaultEnabled) {
@@ -406,6 +428,8 @@ export function isProviderEnabled(
       return options.enableMinimaxProvider === true;
     case 'mistral':
       return options.enableMistralProvider === true;
+    case 'nim':
+      return options.enableNvidiaProvider === true;
     default:
       return false;
   }

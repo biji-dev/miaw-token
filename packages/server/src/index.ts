@@ -739,7 +739,9 @@ export function readServerOptionsFromEnv(env: NodeJS.ProcessEnv = process.env): 
     enableMinimaxProvider: env.ENABLE_MINIMAX_PROVIDER !== 'false',
     minimaxBaseUrl: env.MINIMAX_BASE_URL,
     enableMistralProvider: env.ENABLE_MISTRAL_PROVIDER !== 'false',
-    mistralBaseUrl: env.MISTRAL_BASE_URL
+    mistralBaseUrl: env.MISTRAL_BASE_URL,
+    enableNvidiaProvider: env.ENABLE_NVIDIA_PROVIDER !== 'false',
+    nvidiaBaseUrl: env.NVIDIA_BASE_URL
   };
 }
 

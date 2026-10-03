@@ -20,7 +20,8 @@ export type ProviderHue =
   | 'moonshot'
   | 'tencent'
   | 'minimax'
-  | 'mistral';
+  | 'mistral'
+  | 'nvidia';
 export type ProviderBilling = 'subs' | 'metered';
 
 interface CompanyMeta {
@@ -43,7 +44,8 @@ const COMPANIES: Record<string, CompanyMeta> = {
   moonshot: { displayName: 'Moonshot AI', monogram: 'K', hue: 'moonshot' },
   tencent: { displayName: 'Tencent', monogram: 'T', hue: 'tencent' },
   minimax: { displayName: 'MiniMax', monogram: 'MX', hue: 'minimax' },
-  mistral: { displayName: 'Mistral', monogram: 'M', hue: 'mistral' }
+  mistral: { displayName: 'Mistral', monogram: 'M', hue: 'mistral' },
+  nvidia: { displayName: 'NVIDIA', monogram: 'NV', hue: 'nvidia' }
 };
 
 interface PlatformMeta {
@@ -72,7 +74,8 @@ const META: Record<string, PlatformMeta> = {
   kimi: { displayName: 'Kimi API', company: 'moonshot', billing: 'metered', monogram: 'KM' },
   hunyuan: { displayName: 'Hunyuan API', company: 'tencent', billing: 'metered', monogram: 'HY' },
   minimax: { displayName: 'MiniMax API', company: 'minimax', billing: 'metered', monogram: 'MX' },
-  mistral: { displayName: 'Mistral API', company: 'mistral', billing: 'metered', monogram: 'MA' }
+  mistral: { displayName: 'Mistral API', company: 'mistral', billing: 'metered', monogram: 'MA' },
+  nim: { displayName: 'NVIDIA NIM API', company: 'nvidia', billing: 'metered', monogram: 'NV' }
 };
 
 const HUE_AVATAR_CLASSES: Record<ProviderHue, string> = {
@@ -99,7 +102,11 @@ const HUE_AVATAR_CLASSES: Record<ProviderHue, string> = {
   // #FA000F; the deep red stop anchors the hue because Claude's Tailwind
   // orange and Xiaomi's #ff6900 already own the orange band and MiniMax's
   // #ff3763 the rose band — the mid #FA500F would read as a third orange.
-  mistral: 'bg-[#e10500]/15 text-[#b00500] dark:text-[#ff7066] ring-[#e10500]/30'
+  mistral: 'bg-[#e10500]/15 text-[#b00500] dark:text-[#ff7066] ring-[#e10500]/30',
+  // NVIDIA's eye-green brand mark (#76B900) — the only green hue in the map
+  // (Tailwind's emerald-500 #10b981 is a different family), so the brand
+  // value itself anchors it.
+  nvidia: 'bg-[#76b900]/15 text-[#5a8f00] dark:text-[#a3d94a] ring-[#76b900]/30'
 };
 
 const HUE_CHIP_CLASSES: Record<ProviderHue, string> = {
@@ -115,7 +122,8 @@ const HUE_CHIP_CLASSES: Record<ProviderHue, string> = {
   moonshot: 'border-[#0059ff]/40 bg-[#0059ff]/10 text-[#0047cc] dark:text-[#6b95ff]',
   tencent: 'border-[#12b7f5]/40 bg-[#12b7f5]/10 text-[#0369a1] dark:text-[#7dd3fc]',
   minimax: 'border-[#ff3763]/40 bg-[#ff3763]/10 text-[#d61f52] dark:text-[#ff7d9d]',
-  mistral: 'border-[#e10500]/40 bg-[#e10500]/10 text-[#b00500] dark:text-[#ff7066]'
+  mistral: 'border-[#e10500]/40 bg-[#e10500]/10 text-[#b00500] dark:text-[#ff7066]',
+  nvidia: 'border-[#76b900]/40 bg-[#76b900]/10 text-[#5a8f00] dark:text-[#a3d94a]'
 };
 
 const fallbackPlatform = (id: string): PlatformMeta => ({
@@ -211,6 +219,8 @@ export function providerEnableVar(provider: ProviderId | string): string {
       return 'ENABLE_MINIMAX_PROVIDER';
     case 'mistral':
       return 'ENABLE_MISTRAL_PROVIDER';
+    case 'nim':
+      return 'ENABLE_NVIDIA_PROVIDER';
     default:
       return '';
   }
@@ -361,6 +371,11 @@ const LINKS: Record<string, ProviderLinks> = {
     docs: '/docs/mistral',
     cli: 'npm run setup mistral',
     setup: { label: 'Create a Mistral API key (La Plateforme)', url: 'https://console.mistral.ai' }
+  },
+  nim: {
+    docs: '/docs/nim',
+    cli: 'npm run setup nim',
+    setup: { label: 'Create an NVIDIA API key (build.nvidia.com)', url: 'https://build.nvidia.com' }
   }
 };
 

@@ -64,6 +64,19 @@ describe('humanizeModelName', () => {
     expect(humanizeModelName('mistral/mistral-medium-3.5')).toBe('Mistral Medium 3.5');
   });
 
+  it('renders nim ids with the NVIDIA prefix and no MoE size suffixes', () => {
+    // Pinned to the LIVE curated spellings (verified 2026-10-04): the
+    // 550b-a55b / 30b-a3b MoE parameter-count suffixes drop so the display
+    // name reads like the family, while the vendor prefix survives (the
+    // model name doesn't repeat it).
+    expect(humanizeModelName('nim/nvidia/nemotron-3-ultra-550b-a55b')).toBe(
+      'NVIDIA Nemotron 3 Ultra'
+    );
+    expect(humanizeModelName('nim/nvidia/nemotron-3.5-lightning-30b-a3b')).toBe(
+      'NVIDIA Nemotron 3.5 Lightning'
+    );
+  });
+
   it('groups aggregator vendor/model ids by their vendor prefix', () => {
     // A vendor that repeats in the model name is dropped…
     expect(humanizeModelName('openrouter/deepseek/deepseek-v4.1-flash')).toBe('DeepSeek V4.1 Flash');
@@ -75,7 +88,7 @@ describe('humanizeModelName', () => {
     expect(humanizeModelName('openrouter/moonshotai/kimi-k3')).toBe('Moonshot AI Kimi K3');
     expect(humanizeModelName('openrouter/stealth/space-bunny-alpha')).toBe('Stealth Space Bunny Alpha');
     expect(humanizeModelName('openrouter/nvidia/nemotron-3-ultra-550b-a55b:free')).toBe(
-      'NVIDIA Nemotron 3 Ultra 550b A55b Free'
+      'NVIDIA Nemotron 3 Ultra Free'
     );
   });
 });
@@ -109,6 +122,8 @@ describe('modelFamily', () => {
     // Mistral's version suffixes drop, leaving Large/Medium line families.
     expect(modelFamily('mistral/mistral-large-2512')).toBe('Mistral Large');
     expect(modelFamily('mistral/mistral-medium-3.5')).toBe('Mistral Medium');
+    // NVIDIA ids group by their vendor segment (nim/nvidia/… is 3 segments).
+    expect(modelFamily('nim/nvidia/nemotron-3-ultra-550b-a55b')).toBe('NVIDIA');
   });
 
   it('falls back to the humanized name when nothing version-like remains', () => {
