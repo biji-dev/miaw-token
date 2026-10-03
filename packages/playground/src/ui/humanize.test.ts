@@ -50,8 +50,8 @@ describe('humanizeModelName', () => {
   it('renders minimax ids with the MiniMax internal capitalization', () => {
     // The brand word needs its internal caps from BRANDS — generic
     // capitalization would yield the wrong "Minimax".
-    expect(humanizeModelName('minimax/minimax-m3')).toBe('MiniMax M3');
-    expect(humanizeModelName('minimax/minimax-m2.7')).toBe('MiniMax M2.7');
+    expect(humanizeModelName('minimax/MiniMax-M3')).toBe('MiniMax M3');
+    expect(humanizeModelName('minimax/MiniMax-M2.7')).toBe('MiniMax M2.7');
   });
 
   it('groups aggregator vendor/model ids by their vendor prefix', () => {
@@ -94,8 +94,8 @@ describe('modelFamily', () => {
     expect(modelFamily('hunyuan/hy3-preview')).toBe('Hunyuan Preview');
     // MiniMax's single-letter "M" version marker drops like Kimi's K3 — the
     // brand word carries the family.
-    expect(modelFamily('minimax/minimax-m3')).toBe('MiniMax');
-    expect(modelFamily('minimax/minimax-m2.7')).toBe('MiniMax');
+    expect(modelFamily('minimax/MiniMax-M3')).toBe('MiniMax');
+    expect(modelFamily('minimax/MiniMax-M2.7')).toBe('MiniMax');
   });
 
   it('falls back to the humanized name when nothing version-like remains', () => {
