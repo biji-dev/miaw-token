@@ -20,7 +20,8 @@ const ALL_FLAGS_ON = {
   enableKimiProvider: true,
   enableHunyuanProvider: true,
   enableMinimaxProvider: true,
-  enableMistralProvider: true
+  enableMistralProvider: true,
+  enableNvidiaProvider: true
 };
 
 describe('provider catalog', () => {
@@ -102,6 +103,10 @@ describe('provider catalog', () => {
       preferred: 'api-key',
       envVars: ['MISTRAL_API_KEY']
     });
+    expect(getProviderDescriptor('nim')?.auth).toMatchObject({
+      preferred: 'api-key',
+      envVars: ['NVIDIA_API_KEY']
+    });
   });
 
   it('returns undefined for unknown providers', () => {
@@ -172,6 +177,10 @@ describe('provider catalog', () => {
     const mistral = getProviderDescriptor('mistral')!;
     expect(isProviderEnabled(mistral)).toBe(false);
     expect(isProviderEnabled(mistral, { enableMistralProvider: true })).toBe(true);
+
+    const nim = getProviderDescriptor('nim')!;
+    expect(isProviderEnabled(nim)).toBe(false);
+    expect(isProviderEnabled(nim, { enableNvidiaProvider: true })).toBe(true);
 
     const chatgpt = getProviderDescriptor('openai-subscription')!;
     expect(isProviderEnabled(chatgpt)).toBe(false);
