@@ -303,6 +303,8 @@ export interface AggregatorOptions {
   minimaxBaseUrl?: string;
   enableMistralProvider?: boolean;
   mistralBaseUrl?: string;
+  enableNvidiaProvider?: boolean;
+  nvidiaBaseUrl?: string;
   dynamicModelProviders?: ProviderId[];
   now?: () => number;
 }

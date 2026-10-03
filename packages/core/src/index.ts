@@ -157,6 +157,14 @@ export {
 } from './mistral-provider.js';
 export type { MistralProviderOptions } from './mistral-provider.js';
 export {
+  NimProvider,
+  NVIDIA_CURATED_MODELS,
+  NIM_DEFAULT_BASE_URL,
+  NIM_PROVIDER_ID,
+  createNimHeaders
+} from './nim-provider.js';
+export type { NimProviderOptions } from './nim-provider.js';
+export {
   QwencloudWebProvider,
   QwencloudWebRiskControlError,
   QwencloudWebSessionExpiredError,

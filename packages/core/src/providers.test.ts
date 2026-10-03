@@ -957,6 +957,92 @@ describe('createDefaultProviders mistral registration', () => {
   });
 });
 
+describe('createDefaultProviders nim registration', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('omits the nim provider unless enabled', () => {
+    expect(createDefaultProviders()).not.toHaveProperty('nim');
+    expect(createDefaultProviders({ enableZaiSubscriptionProvider: true })).not.toHaveProperty(
+      'nim'
+    );
+  });
+
+  it('registers nim against the official NIM base URL when enabled', async () => {
+    const fetchMock = vi.fn(async () => {
+      return new Response(
+        JSON.stringify({
+          id: 'chatcmpl_nim',
+          model: 'nvidia/nemotron-3-ultra-550b-a55b',
+          choices: [{ message: { content: 'pong' } }]
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const providers = createDefaultProviders({ enableNvidiaProvider: true });
+    const provider = providers['nim'];
+    expect(provider).toBeDefined();
+    // The aggregator emulates Responses requests through chat completions.
+    expect(provider!.responses).toBeUndefined();
+    expect(provider!.chatCompletion).toBeDefined();
+    expect(provider!.streamChatCompletion).toBeDefined();
+
+    const response = await provider!.chatCompletion!({
+      model: 'nim/nvidia/nemotron-3-ultra-550b-a55b',
+      providerModel: 'nvidia/nemotron-3-ultra-550b-a55b',
+      credential: { provider: 'nim', type: 'api-key', value: 'nvidia-env-key-fixture' },
+      messages: [{ role: 'user', content: 'hello' }]
+    });
+
+    expect(response.content).toBe('pong');
+    expect(fetchMock).toHaveBeenCalledWith(
+      'https://integrate.api.nvidia.com/v1/chat/completions',
+      expect.objectContaining({
+        method: 'POST',
+        headers: expect.objectContaining({
+          authorization: 'Bearer nvidia-env-key-fixture',
+          'content-type': 'application/json'
+        })
+      })
+    );
+  });
+
+  it('honors a custom nvidiaBaseUrl', async () => {
+    const fetchMock = vi.fn(async () => {
+      return new Response(
+        JSON.stringify({
+          id: 'chatcmpl_nim',
+          model: 'nvidia/nemotron-3-ultra-550b-a55b',
+          choices: [{ message: { content: 'pong' } }]
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const providers = createDefaultProviders({
+      enableNvidiaProvider: true,
+      nvidiaBaseUrl: 'https://nim.test/api/v1'
+    });
+
+    await providers['nim']!.chatCompletion!({
+      model: 'nim/nvidia/nemotron-3-ultra-550b-a55b',
+      providerModel: 'nvidia/nemotron-3-ultra-550b-a55b',
+      credential: { provider: 'nim', type: 'api-key', value: 'nvidia-env-key-fixture' },
+      messages: [{ role: 'user', content: 'hello' }]
+    });
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      'https://nim.test/api/v1/chat/completions',
+      expect.anything()
+    );
+  });
+});
+
 describe('AnthropicProvider', () => {
   afterEach(() => {
     vi.restoreAllMocks();

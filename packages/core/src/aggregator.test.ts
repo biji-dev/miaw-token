@@ -706,6 +706,41 @@ describe('Aggregator', () => {
     expect(ids.filter((id) => /magistral|devstral|pixtral|2411/.test(id))).toEqual([]);
   });
 
+  it('syncs the nim catalog allowlisted to the curated Nemotron chat ids', async () => {
+    const aggregator = new Aggregator({
+      registry: [],
+      providers: {
+        nim: {
+          id: 'nim',
+          async listModels() {
+            // The live /models catalog is public and carries ~80 multi-vendor
+            // ids (guard models, embedders, rerankers, video/ocr adapters,
+            // legacy generations) — only the curated chat pair may route.
+            return [
+              'nvidia/nemotron-3-ultra-550b-a55b',
+              'nvidia/nemotron-3.5-lightning-30b-a3b',
+              'nvidia/llama-3.1-nemoguard-8b-content-safety',
+              'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning',
+              'nvidia/embed-qa-4',
+              'nvidia/llama-3.1-nemotron-70b-instruct'
+            ];
+          }
+        } as never
+      }
+    });
+
+    await aggregator.refreshDynamicModels();
+    const ids = aggregator.listModels().map((model) => model.id);
+
+    expect(ids).toEqual(
+      expect.arrayContaining([
+        'nim/nvidia/nemotron-3-ultra-550b-a55b',
+        'nim/nvidia/nemotron-3.5-lightning-30b-a3b'
+      ])
+    );
+    expect(ids.filter((id) => /nemoguard|omni|embed|70b-instruct/.test(id))).toEqual([]);
+  });
+
   it('refreshes dynamic models at most once per TTL window', async () => {
     let clock = 1_000_000;
     let fetches = 0;

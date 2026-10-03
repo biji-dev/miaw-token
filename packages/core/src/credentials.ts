@@ -28,6 +28,7 @@ import { KIMI_PROVIDER_ID } from './kimi-provider.js';
 import { HUNYUAN_PROVIDER_ID } from './hunyuan-provider.js';
 import { MINIMAX_PROVIDER_ID } from './minimax-provider.js';
 import { MISTRAL_PROVIDER_ID } from './mistral-provider.js';
+import { NIM_PROVIDER_ID } from './nim-provider.js';
 import { CHATGPT_WEB_PROVIDER_ID } from './chatgpt-web-provider.js';
 import { GEMINI_WEB_PROVIDER_ID } from './gemini-web-provider.js';
 
@@ -274,6 +275,20 @@ export class EnvCredentialStore implements CredentialStore {
           provider,
           type: 'api-key',
           value: this.env.MISTRAL_API_KEY
+        };
+      }
+
+      return undefined;
+    }
+
+    if (provider === NIM_PROVIDER_ID) {
+      // NVIDIA's keys use the NVIDIA_ prefix even though the provider id is
+      // `nim` (same split as grok → XAI_API_KEY).
+      if (this.env.NVIDIA_API_KEY) {
+        return {
+          provider,
+          type: 'api-key',
+          value: this.env.NVIDIA_API_KEY
         };
       }
 

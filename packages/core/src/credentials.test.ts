@@ -17,6 +17,7 @@ const fixtureKimiKey = 'kimi-env-key-fixture';
 const fixtureHunyuanKey = 'hunyuan-env-key-fixture';
 const fixtureMinimaxKey = 'minimax-env-key-fixture';
 const fixtureMistralKey = 'mistral-env-key-fixture';
+const fixtureNvidiaKey = 'nvidia-env-key-fixture';
 
 describe('EnvCredentialStore OpenAI API credentials', () => {
   afterEach(() => {
@@ -586,6 +587,26 @@ describe('EnvCredentialStore Mistral credentials', () => {
     const store = new EnvCredentialStore({});
 
     expect(store.getCredential('mistral')).toBeUndefined();
+  });
+});
+
+describe('EnvCredentialStore nim credentials', () => {
+  it('uses NVIDIA_API_KEY for nim calls', () => {
+    const store = new EnvCredentialStore({
+      NVIDIA_API_KEY: fixtureNvidiaKey
+    });
+
+    expect(store.getCredential('nim')).toEqual({
+      provider: 'nim',
+      type: 'api-key',
+      value: fixtureNvidiaKey
+    });
+  });
+
+  it('returns undefined when NVIDIA_API_KEY is absent', () => {
+    const store = new EnvCredentialStore({});
+
+    expect(store.getCredential('nim')).toBeUndefined();
   });
 });
 
