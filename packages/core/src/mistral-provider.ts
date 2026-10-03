@@ -10,11 +10,15 @@ import type {
 
 export const MISTRAL_PROVIDER_ID = 'mistral';
 export const MISTRAL_DEFAULT_BASE_URL = 'https://api.mistral.ai/v1';
-// Curated to Mistral's current generalist chat ids per the provider roadmap
-// (Large 3 flagship + Medium 3.5): Magistral/Devstral/Pixtral are deprecated
-// and stay un-curated. The live /models listing pins the exact id strings —
-// widen or re-case this allowlist if the catalog spells them differently.
-export const MISTRAL_CURATED_MODELS = ['mistral-large-3', 'mistral-medium-3.5'];
+// Curated to Mistral's current generalist pair — LIVE /models verified
+// 2026-10-03: the Large 3 flagship is the dated `mistral-large-2512`
+// (roadmap's `mistral-large-3` does not exist; `mistral-large-latest` and
+// `mistral-medium-latest`/`-3-5`/`-2604`/`-3` are aliases resolving to the
+// same models). Medium 3.5 is listed verbatim with the dot. Chat echoes the
+// requested id exactly, so the curated spellings are stable. Deprecated
+// Magistral/Devstral/Pixtral families and the embed/ocr/voxtral/moderation/
+// codestral/ministral/labs entries stay un-curated.
+export const MISTRAL_CURATED_MODELS = ['mistral-large-2512', 'mistral-medium-3.5'];
 
 type FetchLike = typeof fetch;
 
@@ -140,11 +144,12 @@ export class MistralProvider implements ProviderAdapter {
     let buffer = '';
     let lastUsage: MistralSseUsage | undefined;
     let sentRole = false;
-    // Streams request usage via stream_options.include_usage; when the
-    // upstream honors it, usage rides a trailing choices-empty chunk after
-    // the finish_reason chunk — so the closing chunk is deferred until
-    // [DONE] / end of stream (minimax precedent: the stream may end without
-    // a [DONE] terminator at all).
+    // Live shape (2026-10-03): role frame → fine-grained content deltas →
+    // usage rides INLINE on the finish_reason chunk → `data: [DONE]`. The
+    // trailing choices-empty chunk and a missing [DONE] (kimi/minimax
+    // shapes) are handled defensively; chunks also carry an undocumented
+    // rolling `"p"` field that is ignored. The closing chunk is deferred to
+    // [DONE] / end of stream so usage lands either way.
     let finishReason: 'stop' | 'length' | null = null;
 
     const chunk = (delta: Record<string, unknown>, finish: string | null = null, usage?: unknown) => ({

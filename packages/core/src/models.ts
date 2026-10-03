@@ -459,16 +459,20 @@ export function createDefaultModelRegistry(
   }
 
   if (options.enableMistralProvider) {
-    // Curated to Mistral's current generalist pair per the provider roadmap —
-    // Large 3 (open-weight flagship) + Medium 3.5. Magistral/Devstral/Pixtral
-    // are deprecated upstream and stay un-curated. The dynamic /models sync
-    // allowlists the same MISTRAL_CURATED_MODELS ids, so deprecated/un-curated
-    // catalog entries never route.
+    // Curated to Mistral's current generalist pair — LIVE /models verified
+    // 2026-10-03: `mistral-large-2512` (the Large 3 flagship; the roadmap's
+    // `mistral-large-3` id does not exist) + `mistral-medium-3.5` (listed
+    // verbatim with the dot; `-latest`/`-3-5`/`-2604`/`-3` are aliases).
+    // Magistral/Devstral/Pixtral are deprecated upstream and stay un-curated,
+    // as do the embed/ocr/voxtral/moderation/codestral/ministral/labs
+    // entries. The dynamic /models sync allowlists the same
+    // MISTRAL_CURATED_MODELS ids, so aliases and un-curated entries never
+    // route.
     models.push(
       {
-        id: 'mistral/mistral-large-3',
+        id: 'mistral/mistral-large-2512',
         provider: 'mistral',
-        providerModel: 'mistral-large-3',
+        providerModel: 'mistral-large-2512',
         displayName: 'Mistral Large 3 via Mistral API'
       },
       {

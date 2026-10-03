@@ -889,7 +889,7 @@ describe('createDefaultProviders mistral registration', () => {
       return new Response(
         JSON.stringify({
           id: 'chatcmpl_mistral',
-          model: 'mistral-large-3',
+          model: 'mistral-large-2512',
           choices: [{ message: { content: 'pong' } }]
         }),
         { status: 200, headers: { 'content-type': 'application/json' } }
@@ -906,8 +906,8 @@ describe('createDefaultProviders mistral registration', () => {
     expect(provider!.streamChatCompletion).toBeDefined();
 
     const response = await provider!.chatCompletion!({
-      model: 'mistral/mistral-large-3',
-      providerModel: 'mistral-large-3',
+      model: 'mistral/mistral-large-2512',
+      providerModel: 'mistral-large-2512',
       credential: { provider: 'mistral', type: 'api-key', value: 'mistral-fixture-key' },
       messages: [{ role: 'user', content: 'hello' }]
     });
@@ -930,7 +930,7 @@ describe('createDefaultProviders mistral registration', () => {
       return new Response(
         JSON.stringify({
           id: 'chatcmpl_mistral',
-          model: 'mistral-large-3',
+          model: 'mistral-large-2512',
           choices: [{ message: { content: 'pong' } }]
         }),
         { status: 200, headers: { 'content-type': 'application/json' } }
@@ -944,8 +944,8 @@ describe('createDefaultProviders mistral registration', () => {
     });
 
     await providers['mistral']!.chatCompletion!({
-      model: 'mistral/mistral-large-3',
-      providerModel: 'mistral-large-3',
+      model: 'mistral/mistral-large-2512',
+      providerModel: 'mistral-large-2512',
       credential: { provider: 'mistral', type: 'api-key', value: 'mistral-fixture-key' },
       messages: [{ role: 'user', content: 'hello' }]
     });

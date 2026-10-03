@@ -56,9 +56,11 @@ describe('humanizeModelName', () => {
 
   it('renders mistral ids without a vendor prefix', () => {
     // Same as grok/kimi — generic capitalization already yields the brand
-    // casing. Pinned to the curated id spellings; live-id casing changes
-    // land here first.
-    expect(humanizeModelName('mistral/mistral-large-3')).toBe('Mistral Large 3');
+    // casing. Pinned to the LIVE curated spellings (verified 2026-10-03):
+    // the dated `2512` suffix drops like a snapshot suffix, so the Large
+    // flagship renders generation-agnostic while Medium 3.5 keeps its
+    // version.
+    expect(humanizeModelName('mistral/mistral-large-2512')).toBe('Mistral Large');
     expect(humanizeModelName('mistral/mistral-medium-3.5')).toBe('Mistral Medium 3.5');
   });
 
@@ -105,7 +107,7 @@ describe('modelFamily', () => {
     expect(modelFamily('minimax/MiniMax-M3')).toBe('MiniMax');
     expect(modelFamily('minimax/MiniMax-M2.7')).toBe('MiniMax');
     // Mistral's version suffixes drop, leaving Large/Medium line families.
-    expect(modelFamily('mistral/mistral-large-3')).toBe('Mistral Large');
+    expect(modelFamily('mistral/mistral-large-2512')).toBe('Mistral Large');
     expect(modelFamily('mistral/mistral-medium-3.5')).toBe('Mistral Medium');
   });
 

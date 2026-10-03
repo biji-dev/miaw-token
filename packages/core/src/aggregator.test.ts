@@ -685,7 +685,7 @@ describe('Aggregator', () => {
             // every deprecated generation (Magistral/Devstral/Pixtral, dated
             // legacy ids) — only the curated pair may route.
             return [
-              'mistral-large-3',
+              'mistral-large-2512',
               'mistral-medium-3.5',
               'magistral-medium-2509',
               'devstral-2512',
@@ -701,7 +701,7 @@ describe('Aggregator', () => {
     const ids = aggregator.listModels().map((model) => model.id);
 
     expect(ids).toEqual(
-      expect.arrayContaining(['mistral/mistral-large-3', 'mistral/mistral-medium-3.5'])
+      expect.arrayContaining(['mistral/mistral-large-2512', 'mistral/mistral-medium-3.5'])
     );
     expect(ids.filter((id) => /magistral|devstral|pixtral|2411/.test(id))).toEqual([]);
   });

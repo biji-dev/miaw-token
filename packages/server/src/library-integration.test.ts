@@ -137,7 +137,7 @@ const CASES: ProviderCase[] = [
   // $0.5/$1.5 per 1M so the case is a fraction of a cent. Generalist pair
   // (no thinking-default precedent) — budget bumped to the PAYG-flagship
   // pattern anyway until the live run confirms plain content streaming.
-  { id: 'mistral', model: 'mistral/mistral-large-3', maxTokens: 4096, timeoutMs: 120_000 }
+  { id: 'mistral', model: 'mistral/mistral-large-2512', maxTokens: 4096, timeoutMs: 120_000 }
 ];
 
 /**
@@ -242,7 +242,7 @@ const IDENTITY_CASES: IdentityCase[] = [
   { id: 'minimax/MiniMax-M3', provider: 'minimax', providerModel: 'MiniMax-M3', family: /minimax/i, selfReportUnreliable: true, maxTokens: 16384 },
   // Direct Mistral API. Echo-only asserts until live runs confirm the
   // self-report.
-  { id: 'mistral/mistral-large-3', provider: 'mistral', providerModel: 'mistral-large-3', family: /mistral/i, selfReportUnreliable: true, maxTokens: 4096 }
+  { id: 'mistral/mistral-large-2512', provider: 'mistral', providerModel: 'mistral-large-2512', family: /mistral/i, selfReportUnreliable: true, maxTokens: 4096 }
 ];
 
 async function prepare(): Promise<{

@@ -157,8 +157,8 @@ const PROVIDER_CASES = [
   },
   {
     id: 'mistral',
-    model: 'mistral/mistral-large-3',
-    providerModel: 'mistral-large-3',
+    model: 'mistral/mistral-large-2512',
+    providerModel: 'mistral-large-2512',
     flags: { enableMistralProvider: true }
   }
 ] as const;

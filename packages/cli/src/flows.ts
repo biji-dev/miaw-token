@@ -556,7 +556,7 @@ export async function setupMistralApiKey(deps: FlowDeps): Promise<void> {
   });
   deps.log(`Saved MISTRAL_API_KEY and ENABLE_MISTRAL_PROVIDER=true to ${deps.envFilePath}.`);
   deps.log('Requests are billed per token against your La Plateforme account');
-  deps.log('(or your Vibe credits). Curated models: mistral-large-3,');
+  deps.log('(or your Vibe credits). Curated models: mistral-large-2512,');
   deps.log('mistral-medium-3.5.');
 }
 
