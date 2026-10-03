@@ -47,7 +47,8 @@ export default defineConfig({
     'KIMI-GUIDE.md': 'kimi.md',
     'HUNYUAN-GUIDE.md': 'hunyuan.md',
     'MINIMAX-GUIDE.md': 'minimax.md',
-    'MISTRAL-GUIDE.md': 'mistral.md'
+    'MISTRAL-GUIDE.md': 'mistral.md',
+    'NIM-GUIDE.md': 'nim.md'
   },
 
   head: [['link', { rel: 'icon', type: 'image/svg+xml', href: '/docs/favicon.svg' }]],
@@ -113,7 +114,8 @@ export default defineConfig({
           { text: 'Kimi API (Moonshot)', link: '/kimi' },
           { text: 'Hunyuan API (Tencent)', link: '/hunyuan' },
           { text: 'MiniMax API', link: '/minimax' },
-          { text: 'Mistral API', link: '/mistral' }
+          { text: 'Mistral API', link: '/mistral' },
+          { text: 'NVIDIA NIM API', link: '/nim' }
         ]
       }
     ],

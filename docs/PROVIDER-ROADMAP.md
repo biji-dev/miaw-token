@@ -1619,7 +1619,8 @@ or anything fails, stop unmerged and report what's pending.
   (~1,000 credits, migrating to PAYG — re-verify); model
   `nvidia/nemotron-3-ultra`
 - `<ENV_VARS>`: `NVIDIA_API_KEY`, `ENABLE_NVIDIA_PROVIDER`
-- `<GUIDES>`: `NVIDIA-NIM-GUIDE.md`
+- `<GUIDES>`: `NIM-GUIDE.md` (renamed to match the provider id like the
+  other guides — grok precedent)
 
 ---
 
