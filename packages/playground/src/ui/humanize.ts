@@ -133,6 +133,14 @@ export function humanizeModelName(modelId: string): string {
   while (parts.length > 1 && /^\d{3,}$/.test(parts[parts.length - 1])) {
     parts.pop();
   }
+  // Nemotron MoE ids carry their parameter counts as trailing size suffixes
+  // (nemotron-3-ultra-550b-a55b, nemotron-3.5-lightning-30b-a3b) — drop
+  // them so the display name reads like the family ("Nemotron 3 Ultra").
+  if (body.startsWith('nemotron')) {
+    while (parts.length > 1 && /^(?:[a-z]\d{1,4}b|\d{1,4}b)$/.test(parts[parts.length - 1])) {
+      parts.pop();
+    }
+  }
   const words: string[] = [];
   for (let i = 0; i < parts.length; i++) {
     const part = parts[i];
