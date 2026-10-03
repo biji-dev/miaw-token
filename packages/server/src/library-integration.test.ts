@@ -132,7 +132,12 @@ const CASES: ProviderCase[] = [
   // back finish_reason "length" with only reasoning tokens), so budget
   // generously like the other reasoning flagships; the 300s envelope
   // matches the hunyuan thinking-latency precedent.
-  { id: 'minimax', model: 'minimax/MiniMax-M3', maxTokens: 4096, timeoutMs: 300_000 }
+  { id: 'minimax', model: 'minimax/MiniMax-M3', maxTokens: 4096, timeoutMs: 300_000 },
+  // Mistral La Plateforme is pay-per-token; the Large 3 flagship runs
+  // $0.5/$1.5 per 1M so the case is a fraction of a cent. Live 2026-10-03:
+  // the flagship is the dated mistral-large-2512 and neither curated model
+  // thinks by default — plain content streams, so 4096 is pure headroom.
+  { id: 'mistral', model: 'mistral/mistral-large-2512', maxTokens: 4096, timeoutMs: 120_000 }
 ];
 
 /**
@@ -234,7 +239,11 @@ const IDENTITY_CASES: IdentityCase[] = [
   { id: 'hunyuan/hy4-preview', provider: 'hunyuan', providerModel: 'hy4-preview', family: /hunyuan|tencent/i, selfReportUnreliable: true, maxTokens: 16384 },
   // Direct MiniMax API. Echo-only asserts until live runs confirm the
   // self-report; 16384 is the thinking-model budget precedent (hunyuan).
-  { id: 'minimax/MiniMax-M3', provider: 'minimax', providerModel: 'MiniMax-M3', family: /minimax/i, selfReportUnreliable: true, maxTokens: 16384 }
+  { id: 'minimax/MiniMax-M3', provider: 'minimax', providerModel: 'MiniMax-M3', family: /minimax/i, selfReportUnreliable: true, maxTokens: 16384 },
+  // Direct Mistral API. Identity live-verified 2026-10-03: echo exact +
+  // self-report "created by Mistral AI, Mistral model family"; keep the
+  // family-only assert until more runs confirm.
+  { id: 'mistral/mistral-large-2512', provider: 'mistral', providerModel: 'mistral-large-2512', family: /mistral/i, selfReportUnreliable: true, maxTokens: 4096 }
 ];
 
 async function prepare(): Promise<{
@@ -294,6 +303,7 @@ async function prepare(): Promise<{
     enableKimiProvider: true,
     enableHunyuanProvider: true,
     enableMinimaxProvider: true,
+    enableMistralProvider: true,
     zaiWebBaseUrl: process.env.ZAI_WEB_BASE_URL,
     qwenWebBaxiaTokenSource: createQwenBaxiaHarvester(),
     qwencloudWebBaxiaTokenSource: createQwenBaxiaHarvester({
@@ -338,7 +348,8 @@ async function prepare(): Promise<{
     grok: configured.get('grok') === true,
     kimi: configured.get('kimi') === true,
     hunyuan: configured.get('hunyuan') === true,
-    minimax: configured.get('minimax') === true
+    minimax: configured.get('minimax') === true,
+    mistral: configured.get('mistral') === true
   };
 
   for (const provider of CASES) {

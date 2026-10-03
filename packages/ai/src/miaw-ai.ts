@@ -78,6 +78,7 @@ type EnableOptions = Pick<
   | 'enableKimiProvider'
   | 'enableHunyuanProvider'
   | 'enableMinimaxProvider'
+  | 'enableMistralProvider'
 >;
 
 /**
@@ -114,7 +115,8 @@ export class MiawAI {
       enableGrokProvider: options.enableGrokProvider,
       enableKimiProvider: options.enableKimiProvider,
       enableHunyuanProvider: options.enableHunyuanProvider,
-      enableMinimaxProvider: options.enableMinimaxProvider
+      enableMinimaxProvider: options.enableMinimaxProvider,
+      enableMistralProvider: options.enableMistralProvider
     };
 
     this.runtimeManager = new RuntimeCredentialManager(runtimeCredentials);

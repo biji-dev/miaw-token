@@ -35,13 +35,16 @@ stubs):
 | `openrouter` | API key — OpenRouter aggregator (`openrouter.ai/api/v1`), usage-based credits | `openrouter` |
 | `grok` | API key — xAI official API (`api.x.ai/v1`), pay-per-token | `grok` |
 | `kimi` | API key — Moonshot official API (`api.moonshot.ai/v1`), pay-per-token | `kimi` |
+| `hunyuan` | API key — Tencent TokenHub intl (`tokenhub-intl.tencentcloudmaas.com/v1`), pay-per-token | `hunyuan` |
+| `minimax` | API key — MiniMax PAYG (`api.minimax.io/v1`), pay-per-token | `minimax` |
+| `mistral` | API key — Mistral La Plateforme (`api.mistral.ai/v1`), pay-per-token | `mistral` |
 
 Covered vendors: OpenAI, Anthropic, Google, Z.ai (Zhipu), Qwen (Alibaba),
-DeepSeek, Xiaomi, xAI, Moonshot — plus every OpenRouter-routed vendor via the
+DeepSeek, Xiaomi, xAI, Moonshot, Tencent, MiniMax, Mistral — plus every
+OpenRouter-routed vendor via the
 `openrouter` aggregator.
 Everything else is a gap —
-`minimax`,
-`hunyuan`, `mistral`, and the open-weight hosts have **zero
+the open-weight hosts and the rest of the queue have **zero
 occurrences in code or docs** as connectors (`deepseek`/`mimo` also appear
 as QwenCloud-hosted upstream models, but both now have direct connectors
 of their own).
@@ -1115,13 +1118,65 @@ API-only is the honest scope.
 - SDK: official `mistralai` SDK exists, but OpenAI-compat makes it
   unnecessary — `OpenAIProvider` (effort **S**).
 
+**Implementation** (2026-10-03, branch `feat/mistral-connector`,
+shipped with live-verified constants; commits 96edf31 core → cbbae9e
+ai → 9c5bd5f server → 82948fd cli → 0a5622f playground → bab8652
+docs → 6e3da34 live-constant fix → docs final): a dedicated thin
+`MistralProvider` cloned from the kimi-clone lineage (minimax
+template), NOT the plain `OpenAIProvider` first planned — same
+divergence as every API predecessor (`max_tokens` body, real SSE with
+`stream_options.include_usage` from the first call, deferred closing
+chunk, verbatim upstream errors). Playground: own `mistral` hue
+anchored on the M-mark gradient's deep red stop `#e10500` (Claude's
+Tailwind orange + xiaomi `#ff6900` own the orange band, minimax
+`#ff3763` the rose band) + Simple Icons `mistralai` pixel-M (CC0);
+humanize needs no rule (generic capitalization yields Mistral
+casing; the dated `2512` suffix drops like a snapshot suffix, so the
+flagship renders "Mistral Large").
+
+**LIVE-VERIFIED 2026-10-03, all three layers** (funded key in
+`.env`): the roadmap's `mistral-large-3` id does **not exist** — the
+live `/models` listing is alias-heavy and the Large 3 flagship is the
+**dated `mistral-large-2512`** (`mistral-large-latest` alias);
+Medium 3.5 is listed **verbatim with the dot** (`mistral-medium-3.5`,
+with `-latest`/`-3-5`/`-2604`/`-3` aliases resolving to the same
+model). Curated pair: `mistral-large-2512` + `mistral-medium-3.5`
+(gateway ids `mistral/mistral-large-2512`, `mistral/mistral-medium-3.5`);
+the allowlist drops the deprecated Magistral/Devstral/Pixtral
+families, Ministral smalls, Codestral, Voxtral, embed/OCR/moderation
+entries, and the third-party Z.AI GLM listings; un-curated aliases
+still route via the aggregator's prefix resolution. Chat echoes the
+requested id exactly. **No reasoning by default** on either model —
+Large 3 advertises `reasoning: false`, Medium 3.5's `reasoning: true`
+capability does not fire on plain chat; both stream plain content
+(the `reasoning_content` passthrough stays dormant). Usage carries
+`prompt_tokens`/`completion_tokens`/`total_tokens` +
+`prompt_tokens_details.cached_tokens` + `service_tier`. **Stream
+shape**: role frame → fine-grained content deltas → usage rides
+**INLINE on the finish_reason chunk** → `data: [DONE]` is sent — the
+inverse of minimax (no trailing choices-empty chunk, no missing
+terminator; the parser handles those defensively anyway) — and
+chunks carry an undocumented rolling `"p"` field (ignored). Bad key:
+HTTP 401 FastAPI-style `{"detail":"Invalid API Key"}` (kimi/hunyuan
+401 family, not grok's 400), surfaced verbatim. Verification:
+offline 616 passed / 49 skipped; `MIAW_INTEGRATION=1` mistral 2/2
+(generate 0.8s + stream 7 deltas; identity echo
+`mistral-large-2512` exact + self-report "created by Mistral AI,
+Mistral model family"); playground Test "✓ works · 1.1 s · ok", real
+streamed compare round-trips on both curated ids (1.05s / 16.2 tok/s
+and 1.17s / 14.5 tok/s), gateway non-stream + SSE + `/v1/messages`
+(Anthropic translation) all clean with real calls. No follow-ups
+left open for this connector.
+
 ### Requirements beyond the standard footprint
 
 - Company `mistral` + icon; humanize. Guide: `MISTRAL-GUIDE.md` (key
   acquisition, Vibe credits note, deprecated-model warning).
 - Integration: live chat + stream case.
 
-**Effort:** **S**. **Risks:** none notable.
+**Effort:** **S**. **Risks:** live id casing (resolved 2026-10-03 —
+the dated `mistral-large-2512` spelling is pinned in the allowlist;
+re-probe `/models` when Mistral ships the next generation).
 
 ---
 

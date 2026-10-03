@@ -1,10 +1,10 @@
 /**
  * Brand icons for the model-provider companies, rendered as monochrome
- * `currentColor` SVGs. OpenAI, Anthropic, Qwen, Gemini, DeepSeek, Xiaomi, and
- * the Tencent QQ mark paths are from the Simple Icons collection (CC0); the
- * Z.AI mark, the OpenRouter mark, the xAI X mark, the Kimi K mark, and the
- * MiniMax M mark are hand-drawn (no official icons were available). Keyed by
- * company id from ui/providers.ts.
+ * `currentColor` SVGs. OpenAI, Anthropic, Qwen, Gemini, DeepSeek, Xiaomi, the
+ * Tencent QQ mark, and the Mistral pixel-M are from the Simple Icons
+ * collection (CC0); the Z.AI mark, the OpenRouter mark, the xAI X mark, the
+ * Kimi K mark, and the MiniMax M mark are hand-drawn (no official icons were
+ * available). Keyed by company id from ui/providers.ts.
  */
 import { providerAvatarClass, providerCompany, providerMonogram } from './providers';
 
@@ -39,7 +39,10 @@ const BRAND_PATHS: Record<string, string> = {
   // Hand-drawn bold M (the MiniMax mark) — no MiniMax icon was available in
   // Simple Icons; square stems with a tapered center V stay in family with
   // the other hand-drawn marks.
-  minimax: 'M4 3h4v18H4Zm12 0h4v18h-4ZM8 3l4 11 4-11h-3.2L12 11.4 11.2 3H8Z'
+  minimax: 'M4 3h4v18H4Zm12 0h4v18h-4ZM8 3l4 11 4-11h-3.2L12 11.4 11.2 3H8Z',
+  // Simple Icons' Mistral pixel-M (CC0) — the stacked-bar mark.
+  mistral:
+    'M17.143 3.429v3.428h-3.429v3.429h-3.428V6.857H6.857V3.43H3.43v13.714H0v3.428h10.286v-3.428H6.857v-3.429h3.429v3.429h3.429v-3.429h3.428v3.429h-3.428v3.428H24v-3.428h-3.43V3.429z'
 };
 
 export function CompanyIcon({ company, className }: { company: string; className?: string }) {

@@ -46,7 +46,8 @@ export default defineConfig({
     'GROK-GUIDE.md': 'grok.md',
     'KIMI-GUIDE.md': 'kimi.md',
     'HUNYUAN-GUIDE.md': 'hunyuan.md',
-    'MINIMAX-GUIDE.md': 'minimax.md'
+    'MINIMAX-GUIDE.md': 'minimax.md',
+    'MISTRAL-GUIDE.md': 'mistral.md'
   },
 
   head: [['link', { rel: 'icon', type: 'image/svg+xml', href: '/docs/favicon.svg' }]],
@@ -111,7 +112,8 @@ export default defineConfig({
           { text: 'Grok API (xAI)', link: '/grok' },
           { text: 'Kimi API (Moonshot)', link: '/kimi' },
           { text: 'Hunyuan API (Tencent)', link: '/hunyuan' },
-          { text: 'MiniMax API', link: '/minimax' }
+          { text: 'MiniMax API', link: '/minimax' },
+          { text: 'Mistral API', link: '/mistral' }
         ]
       }
     ],

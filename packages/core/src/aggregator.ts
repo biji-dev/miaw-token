@@ -13,6 +13,7 @@ import { GROK_PROVIDER_ID } from './grok-provider.js';
 import { KIMI_CURATED_MODELS, KIMI_PROVIDER_ID } from './kimi-provider.js';
 import { HUNYUAN_CURATED_MODELS, HUNYUAN_PROVIDER_ID } from './hunyuan-provider.js';
 import { MINIMAX_CURATED_MODELS, MINIMAX_PROVIDER_ID } from './minimax-provider.js';
+import { MISTRAL_CURATED_MODELS, MISTRAL_PROVIDER_ID } from './mistral-provider.js';
 import { CHATGPT_WEB_PROVIDER_ID } from './chatgpt-web-provider.js';
 import { GEMINI_WEB_PROVIDER_ID } from './gemini-web-provider.js';
 import type {
@@ -80,7 +81,8 @@ export class Aggregator {
           enableGrokProvider: options.enableGrokProvider,
           enableKimiProvider: options.enableKimiProvider,
           enableHunyuanProvider: options.enableHunyuanProvider,
-          enableMinimaxProvider: options.enableMinimaxProvider
+          enableMinimaxProvider: options.enableMinimaxProvider,
+          enableMistralProvider: options.enableMistralProvider
         }));
     this.gatewayAuthenticator =
       options.gatewayAuthenticator ?? new LocalApiKeyAuthenticator(options.gatewayApiKeys);
@@ -126,7 +128,9 @@ export class Aggregator {
         enableHunyuanProvider: options.enableHunyuanProvider,
         hunyuanBaseUrl: options.hunyuanBaseUrl,
         enableMinimaxProvider: options.enableMinimaxProvider,
-        minimaxBaseUrl: options.minimaxBaseUrl
+        minimaxBaseUrl: options.minimaxBaseUrl,
+        enableMistralProvider: options.enableMistralProvider,
+        mistralBaseUrl: options.mistralBaseUrl
       }),
       ...options.providers
     };
@@ -146,6 +150,7 @@ export class Aggregator {
       KIMI_PROVIDER_ID,
       HUNYUAN_PROVIDER_ID,
       MINIMAX_PROVIDER_ID,
+      MISTRAL_PROVIDER_ID,
       'codex',
       'openai-subscription'
     ];
@@ -264,6 +269,13 @@ export class Aggregator {
           // curated exact-cased pair so churn/legacy ids never route.
           if (providerId === MINIMAX_PROVIDER_ID) {
             providerModels = providerModels.filter((id) => MINIMAX_CURATED_MODELS.includes(id));
+          }
+          // Mistral's /models mixes the current generalist pair with every
+          // deprecated generation (Magistral/Devstral/Pixtral families, dated
+          // legacy ids); keep the dynamic catalog to the curated chat ids so
+          // deprecated/un-curated ids never route.
+          if (providerId === MISTRAL_PROVIDER_ID) {
+            providerModels = providerModels.filter((id) => MISTRAL_CURATED_MODELS.includes(id));
           }
 
           this.dynamicModelSnapshots.set(

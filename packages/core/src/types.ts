@@ -301,6 +301,8 @@ export interface AggregatorOptions {
   hunyuanBaseUrl?: string;
   enableMinimaxProvider?: boolean;
   minimaxBaseUrl?: string;
+  enableMistralProvider?: boolean;
+  mistralBaseUrl?: string;
   dynamicModelProviders?: ProviderId[];
   now?: () => number;
 }

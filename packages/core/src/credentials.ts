@@ -27,6 +27,7 @@ import { GROK_PROVIDER_ID } from './grok-provider.js';
 import { KIMI_PROVIDER_ID } from './kimi-provider.js';
 import { HUNYUAN_PROVIDER_ID } from './hunyuan-provider.js';
 import { MINIMAX_PROVIDER_ID } from './minimax-provider.js';
+import { MISTRAL_PROVIDER_ID } from './mistral-provider.js';
 import { CHATGPT_WEB_PROVIDER_ID } from './chatgpt-web-provider.js';
 import { GEMINI_WEB_PROVIDER_ID } from './gemini-web-provider.js';
 
@@ -261,6 +262,18 @@ export class EnvCredentialStore implements CredentialStore {
           provider,
           type: 'api-key',
           value: this.env.MINIMAX_API_KEY
+        };
+      }
+
+      return undefined;
+    }
+
+    if (provider === MISTRAL_PROVIDER_ID) {
+      if (this.env.MISTRAL_API_KEY) {
+        return {
+          provider,
+          type: 'api-key',
+          value: this.env.MISTRAL_API_KEY
         };
       }
 

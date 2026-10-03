@@ -520,6 +520,46 @@ export async function setupMinimaxApiKey(deps: FlowDeps): Promise<void> {
   deps.log('M2/M2.1/M2.5 generations and the highspeed variants stay un-curated).');
 }
 
+export const MISTRAL_PLATFORM_URL = 'https://console.mistral.ai';
+
+export async function setupMistralApiKey(deps: FlowDeps): Promise<void> {
+  const env = await readMergedEnv(deps);
+
+  if (env.MISTRAL_API_KEY) {
+    deps.log(`A Mistral API key is already set (${maskKey(env.MISTRAL_API_KEY)}).`);
+    if (!(await deps.prompts.confirm('Replace it?', { default: false }))) {
+      return;
+    }
+  }
+
+  deps.log('How to get a Mistral API key:');
+  deps.log(`  1. Sign in at ${MISTRAL_PLATFORM_URL} (La Plateforme —`);
+  deps.log('     the same account powers the Vibe consumer app).');
+  deps.log('  2. Create a key under API Keys (the "api" kind, served at');
+  deps.log('     api.mistral.ai/v1).');
+  deps.log('  3. Mistral is pay-as-you-go: Large 3 bills $0.50/$1.50 per 1M');
+  deps.log('     tokens (in/out), Medium 3.5 $1.50/$7.50. A Vibe Pro');
+  deps.log('     subscription ($14.99/mo) includes $30/month of API credits');
+  deps.log('     that spend from this same key.');
+  deps.log('  4. The catalog is curated to the current generalist pair — the');
+  deps.log('     deprecated Magistral/Devstral/Pixtral families stay out.');
+
+  if (await deps.prompts.confirm('Open console.mistral.ai in your browser now?', { default: true })) {
+    deps.openBrowser(MISTRAL_PLATFORM_URL);
+    deps.log(`If nothing opens, visit ${MISTRAL_PLATFORM_URL} manually.`);
+  }
+
+  const key = await deps.prompts.password('Paste your Mistral API key');
+  await updateEnvFile(deps.envFilePath, {
+    MISTRAL_API_KEY: key,
+    ENABLE_MISTRAL_PROVIDER: 'true'
+  });
+  deps.log(`Saved MISTRAL_API_KEY and ENABLE_MISTRAL_PROVIDER=true to ${deps.envFilePath}.`);
+  deps.log('Requests are billed per token against your La Plateforme account');
+  deps.log('(or your Vibe credits). Curated models: mistral-large-2512,');
+  deps.log('mistral-medium-3.5.');
+}
+
 export async function setupQwencloudWeb(deps: FlowDeps): Promise<void> {
   const env = await readMergedEnv(deps);
 

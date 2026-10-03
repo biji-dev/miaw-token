@@ -314,6 +314,26 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
     capabilities: ['chat', 'stream'],
     defaultEnabled: false,
     enableEnvVar: 'ENABLE_MINIMAX_PROVIDER'
+  },
+  {
+    id: 'mistral',
+    displayName: 'Mistral API',
+    description:
+      "Mistral AI's official OpenAI-compatible API at api.mistral.ai/v1 (La Plateforme) — " +
+      'pay-as-you-go API keys from console.mistral.ai serve the open-weight Large 3 ' +
+      'flagship and Medium 3.5. The catalog is curated to the current generalist pair ' +
+      '(the deprecated Magistral/Devstral/Pixtral families stay out). A Vibe Pro ' +
+      "subscription ($14.99/mo) includes $30/mo of API credits that spend from the same " +
+      'key. Set MISTRAL_API_KEY to an API key from console.mistral.ai. ' +
+      'See docs/MISTRAL-GUIDE.md.',
+    auth: {
+      methods: ['api-key'],
+      preferred: 'api-key',
+      envVars: ['MISTRAL_API_KEY']
+    },
+    capabilities: ['chat', 'stream'],
+    defaultEnabled: false,
+    enableEnvVar: 'ENABLE_MISTRAL_PROVIDER'
   }
 ];
 
@@ -341,6 +361,7 @@ export function isProviderEnabled(
     enableKimiProvider?: boolean;
     enableHunyuanProvider?: boolean;
     enableMinimaxProvider?: boolean;
+    enableMistralProvider?: boolean;
   } = {}
 ): boolean {
   if (descriptor.defaultEnabled) {
@@ -383,6 +404,8 @@ export function isProviderEnabled(
       return options.enableHunyuanProvider === true;
     case 'minimax':
       return options.enableMinimaxProvider === true;
+    case 'mistral':
+      return options.enableMistralProvider === true;
     default:
       return false;
   }
