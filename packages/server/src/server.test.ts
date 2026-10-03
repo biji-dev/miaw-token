@@ -158,6 +158,7 @@ describe('server compatibility endpoints', () => {
     expect(defaults.enableHunyuanProvider).toBe(true);
     expect(defaults.enableMinimaxProvider).toBe(true);
     expect(defaults.enableMistralProvider).toBe(true);
+    expect(defaults.enableNvidiaProvider).toBe(true);
 
     const optedOut = readServerOptionsFromEnv({
       AGGREGATOR_API_KEYS: 'local-key',
@@ -170,7 +171,8 @@ describe('server compatibility endpoints', () => {
       ENABLE_KIMI_PROVIDER: 'false',
       ENABLE_HUNYUAN_PROVIDER: 'false',
       ENABLE_MINIMAX_PROVIDER: 'false',
-      ENABLE_MISTRAL_PROVIDER: 'false'
+      ENABLE_MISTRAL_PROVIDER: 'false',
+      ENABLE_NVIDIA_PROVIDER: 'false'
     });
     expect(optedOut.enableCodexProvider).toBe(false);
     expect(optedOut.enableOpenAISubscriptionProvider).toBe(false);
@@ -182,6 +184,7 @@ describe('server compatibility endpoints', () => {
     expect(optedOut.enableHunyuanProvider).toBe(false);
     expect(optedOut.enableMinimaxProvider).toBe(false);
     expect(optedOut.enableMistralProvider).toBe(false);
+    expect(optedOut.enableNvidiaProvider).toBe(false);
   });
 
   it('reads ENABLE_OPENAI_SUBSCRIPTION_PROVIDER from environment options', () => {

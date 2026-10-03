@@ -137,7 +137,17 @@ const CASES: ProviderCase[] = [
   // $0.5/$1.5 per 1M so the case is a fraction of a cent. Live 2026-10-03:
   // the flagship is the dated mistral-large-2512 and neither curated model
   // thinks by default — plain content streams, so 4096 is pure headroom.
-  { id: 'mistral', model: 'mistral/mistral-large-2512', maxTokens: 4096, timeoutMs: 120_000 }
+  { id: 'mistral', model: 'mistral/mistral-large-2512', maxTokens: 4096, timeoutMs: 120_000 },
+  // NVIDIA NIM. Reasoning is ON by default (reasoning_content deltas, live
+  // 2026-10-04) so budget generously like the other reasoning flagships;
+  // thinking latency scales with the budget (hunyuan/minimax precedents),
+  // hence the 300s envelope even though a short round-trip ran in ~2s.
+  {
+    id: 'nim',
+    model: 'nim/nvidia/nemotron-3-ultra-550b-a55b',
+    maxTokens: 4096,
+    timeoutMs: 300_000
+  }
 ];
 
 /**
@@ -243,7 +253,18 @@ const IDENTITY_CASES: IdentityCase[] = [
   // Direct Mistral API. Identity live-verified 2026-10-03: echo exact +
   // self-report "created by Mistral AI, Mistral model family"; keep the
   // family-only assert until more runs confirm.
-  { id: 'mistral/mistral-large-2512', provider: 'mistral', providerModel: 'mistral-large-2512', family: /mistral/i, selfReportUnreliable: true, maxTokens: 4096 }
+  { id: 'mistral/mistral-large-2512', provider: 'mistral', providerModel: 'mistral-large-2512', family: /mistral/i, selfReportUnreliable: true, maxTokens: 4096 },
+  // Direct NVIDIA NIM API. Identity live-verified 2026-10-04: echoes the
+  // exact id + self-report "My name is Nemotron 3 Ultra"; keep the
+  // family-only assert until more runs confirm.
+  {
+    id: 'nim/nvidia/nemotron-3-ultra-550b-a55b',
+    provider: 'nim',
+    providerModel: 'nvidia/nemotron-3-ultra-550b-a55b',
+    family: /nemotron/i,
+    selfReportUnreliable: true,
+    maxTokens: 4096
+  }
 ];
 
 async function prepare(): Promise<{
@@ -304,6 +325,7 @@ async function prepare(): Promise<{
     enableHunyuanProvider: true,
     enableMinimaxProvider: true,
     enableMistralProvider: true,
+    enableNvidiaProvider: true,
     zaiWebBaseUrl: process.env.ZAI_WEB_BASE_URL,
     qwenWebBaxiaTokenSource: createQwenBaxiaHarvester(),
     qwencloudWebBaxiaTokenSource: createQwenBaxiaHarvester({
@@ -349,7 +371,8 @@ async function prepare(): Promise<{
     kimi: configured.get('kimi') === true,
     hunyuan: configured.get('hunyuan') === true,
     minimax: configured.get('minimax') === true,
-    mistral: configured.get('mistral') === true
+    mistral: configured.get('mistral') === true,
+    nim: configured.get('nim') === true
   };
 
   for (const provider of CASES) {
