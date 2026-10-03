@@ -35,7 +35,7 @@ The **Subscription Key does not work** here: this connector speaks the PAYG API 
 | **M2.7** | $0.30 in / $1.20 out | — |
 | **M2.7-highspeed** | $0.60 in / $2.40 out | — |
 
-M3's list price is $0.60/$2.40 with a "permanent 50% off" tag bringing it to $0.30/$1.20; `service_tier: priority` costs 1.5× when you need it. Miaw Token passes pricing through untouched — there is no client-side tiering; your invoice reflects the tier your cumulative input lands in. M2.5 is legacy. **M3.1-Flash-Preview is Token-Plan/MiniMax-Code-only** and stays out of this connector.
+M3's list price is $0.60/$2.40 with a "permanent 50% off" tag bringing it to $0.30/$1.20; `service_tier: priority` costs 1.5× when you need it. Miaw Token passes pricing through untouched — there is no client-side tiering; your invoice reflects the tier your cumulative input lands in. M2.5 and below are the previous generations (still listed on the live catalog, un-curated here). M3.1-Flash-Preview is Token-Plan/MiniMax-Code-only and does not appear on the PAYG catalog at all.
 
 CN accounts (`minimaxi.com` family) are a separate account system with separate surfaces and are out of scope for this connector.
 
@@ -75,16 +75,18 @@ The curated static set keeps the sidebar usable before the first live sync:
 
 | Model | Curated id |
 | --- | --- |
-| MiniMax M3 | `minimax/minimax-m3` |
-| MiniMax M2.7 | `minimax/minimax-m2.7` |
+| MiniMax M3 | `minimax/MiniMax-M3` |
+| MiniMax M2.7 | `minimax/MiniMax-M2.7` |
 
-The dynamic sync from `GET /models` is allowlisted to `minimax-m3` and `minimax-m2.7`, so churn ids (new previews, relabels, legacy revivals) never route automatically. M2.5 is legacy and stays out; M3.1-Flash-Preview is Token-Plan-only and stays out. The curated map is swappable in `packages/core/src/models.ts` when MiniMax ships new ids.
+**Live-verified 2026-10-02:** the PAYG `/models` listing carries 8 ids and the canonical casing is **capitalized** — `MiniMax-M2`, `MiniMax-M2.1`, `MiniMax-M2.1-highspeed`, `MiniMax-M2.5`, `MiniMax-M2.5-highspeed`, `MiniMax-M2.7`, `MiniMax-M2.7-highspeed`, `MiniMax-M3`. The chat endpoint accepts ids case-insensitively (a lowercase `minimax-m3` works) but echoes canonical casing, so the dynamic sync is allowlisted to the exact-cased curated pair — the still-listed M2/M2.1/M2.5 generations and the highspeed variants never route (widen the allowlist in `packages/core/src/minimax-provider.ts` to serve them). The curated map is swappable in `packages/core/src/models.ts` when MiniMax ships new ids.
 
-M3 is a **thinking model**: reasoning deltas stream as `reasoning_content` and are forwarded when present. Reasoning and the answer budget: budget `max_tokens` generously (the integration cases use 4096 for short prompts and 16384 for the identity crosscheck, following the Hunyuan thinking-model precedent); the exact sharing behavior gets recorded here after the live integration run.
+M3 is a **thinking model with a twist**: MiniMax sends **no `reasoning_content` field** — the reasoning arrives INLINE in the content, wrapped in a leading `<think>…</think>` block. The adapter splits it back out: streaming reasoning rides `reasoning_content` deltas (the kimi/hunyuan convention; tags split across chunk boundaries are handled) and non-stream content is stripped to the answer-only text. Reasoning tokens bill as output and are broken out in `usage.completion_tokens_details.reasoning_tokens` (with `prompt_tokens_details.cached_tokens` on the input side). **Reasoning shares the `max_tokens` budget** — live: a 64-token cap came back `finish_reason: "length"` with all 64 tokens spent on reasoning and an empty answer, so budget ≥4096 for anything real (the integration cases use 4096 and 16384).
 
 ## Local Integration Test
 
-The integration suite carries a generate + stream case on `minimax/minimax-m3` plus an identity crosscheck; both run only with `MIAW_INTEGRATION=1` and a funded key in `.env`:
+**All MiniMax surfaces below were crosschecked live with a funded key on 2026-10-02:** `GET /v1/models` (the 8-id capitalized catalog; the allowlist carves out exactly the curated pair), `/v1/chat/completions` non-stream on MiniMax-M3 (model echo, `<think>` block inside the message content, usage with `completion_tokens_details.reasoning_tokens` + `prompt_tokens_details.cached_tokens`, `service_tier`, and MiniMax's legacy `base_resp: {status_code: 0}` envelope), SSE on MiniMax-M3 (role frame → content deltas carrying the `<think>` block → trailing **choices-empty usage chunk** with `usage: null` on the content chunks → **stream ends without `data: [DONE]`**; chunking is coarse — the whole think block and answer arrive in a few large deltas), the bad-key 401 body, the `MIAW_INTEGRATION=1` cases (generate 2.3s + stream + the identity crosscheck: echo `MiniMax-M3`, self-report "created by MiniMax, MiniMax-M3 model family"), the playground Test action ("✓ works · 3.3 s"), and a real streamed chat round-trip through the web UI (2.3s, clean answer — the `<think>` splitter keeps reasoning out of the answer text) plus the gateway's non-stream and `/v1/messages` (Anthropic translation) paths. If a page here 404s after editing guides, rebuild the site (`npm run docs:site`) — the gateway serves the built dist.
+
+The integration suite carries a generate + stream case on `minimax/MiniMax-M3` plus an identity crosscheck; both run only with `MIAW_INTEGRATION=1` and a funded key in `.env`:
 
 ```bash
 MIAW_INTEGRATION=1 npx vitest run packages/server/src/library-integration.test.ts
@@ -97,7 +99,7 @@ curl http://127.0.0.1:3000/v1/models \
   -H "Authorization: Bearer dev-local-key"
 ```
 
-Expected: the response includes the curated `minimax/minimax-m3` and `minimax/minimax-m2.7` ids.
+Expected: the response includes the curated `minimax/MiniMax-M3` and `minimax/MiniMax-M2.7` ids.
 
 Call the OpenAI-compatible endpoint:
 
@@ -106,31 +108,33 @@ curl http://127.0.0.1:3000/v1/chat/completions \
   -H "Authorization: Bearer dev-local-key" \
   -H "Content-Type: application/json" \
   -d '{
-    "model": "minimax/minimax-m3",
+    "model": "minimax/MiniMax-M3",
     "max_tokens": 4096,
     "messages": [{ "role": "user", "content": "Reply with exactly: miaw minimax ok" }]
   }'
 ```
 
-Expected: HTTP 200, the reply contains the model answer, and `model` echoes the upstream `minimax-m3` id. Remember the call bills your MiniMax account.
+Expected: HTTP 200, the reply contains the model answer, and `model` echoes the upstream `MiniMax-M3` id. Remember the call bills your MiniMax account.
 
 Both `/v1/chat/completions` (OpenAI clients) and `/v1/messages` (Anthropic clients, translated through the chat endpoint) work:
 
 ```bash
 ANTHROPIC_BASE_URL=http://127.0.0.1:3000 \
 ANTHROPIC_API_KEY=dev-local-key \
-claude -p "hello" --model minimax/minimax-m3
+claude -p "hello" --model minimax/MiniMax-M3
 ```
 
 ## Tradeoffs
 
 - **No key-status surface**: the MiniMax API has no credit/usage endpoint wired here, so the playground's Test action shows the chat result only.
-- M3 **thinks by default**: reasoning deltas (`reasoning_content`) stream before the answer and reasoning tokens bill as output. Streaming usage is requested via `stream_options: { include_usage: true }` from the first call; per the OpenAI convention usage rides a trailing choices-empty chunk just before `data: [DONE]`, so the closing chunk is deferred to the end of the stream to carry it. The parser keeps the **last usage seen** — if MiniMax's surface copies usage inline on earlier chunks (the Moonshot pattern) as well as trailing, the trailing value wins.
+- M3 **thinks by default and inline**: MiniMax exposes **no `reasoning_content` field** — reasoning arrives wrapped in `<think>…</think>` inside the content. The adapter splits it out (stream → `reasoning_content` deltas, non-stream → answer-only content); reasoning tokens bill as output and are broken out in `completion_tokens_details.reasoning_tokens`.
+- **Reasoning shares `max_tokens`**: a budget smaller than the thinking need returns `finish_reason: "length"` with an empty answer (live-verified at a 64 cap). Keep budgets ≥4096; **thinking latency scales with the budget** (hunyuan precedent — a 16384 budget can run minutes; the integration cases use 4096 with a 300s envelope).
+- Streaming usage is requested via `stream_options: { include_usage: true }` from the first call. **Live-verified 2026-10-02:** usage rides ONLY the trailing choices-empty chunk (content chunks carry `usage: null` — no inline copy, unlike Moonshot), and the stream ends **without `data: [DONE]`**, so the closing chunk is emitted after the stream ends.
+- Streams arrive in **coarse chunks** (whole reasoning + answer in a few large deltas, ~2-3s for trivial prompts at a 4096 budget) — don't expect token-by-token latency.
 - **Tiered M3 pricing is passed through untouched** — no client-side tiering, no cost estimation. Document your cumulative-input tier before large runs.
+- Upstream responses carry MiniMax's legacy `base_resp: {status_code, status_msg}` envelope plus `service_tier`/sensitivity fields — ignored; errors are surfaced verbatim: `Minimax request failed (<status>): <body>`.
 - Tool calls, `service_tier`, and other advanced fields are not forwarded; only messages, system, temperature, and token limits. A per-call effort/quality parameter would be the natural follow-up.
-- Model ids rotate: the curated pair is docs-backed (platform.minimax.io pricing/quickstart) and the live `/models` listing is the final word — the roadmap records the live-verified catalog once confirmed.
-- **Follow-up surfaces, deliberately out of scope v1**: MiniMax publishes an official **Anthropic-compatible endpoint** at `https://api.minimax.io/anthropic` (full surface incl. prompt caching + model list — the kimi/grok precedent) and a **Responses endpoint** on the OpenAI-compatible base. Both are documented here as follow-ups; the chat surface covers the gateway's `/v1/messages` translation meanwhile. The **Token Plan subscription** ($22/$55/$132 per month, 5-hour rolling + weekly windows — the zai-subscription shape) is a separate sub-connector decision; web-bridge (`agent.minimax.io`) is clean-room-only and deferred.
-- Upstream errors are surfaced verbatim: `Minimax request failed (<status>): <body>`.
+- **Follow-up surfaces, deliberately out of scope v1**: MiniMax publishes an official **Anthropic-compatible endpoint** at `https://api.minimax.io/anthropic` (full surface incl. prompt caching + model list — the kimi/grok precedent) and a **Responses endpoint** on the OpenAI-compatible base. Both are documented here as follow-ups; the gateway's `/v1/messages` translation covers Anthropic clients meanwhile. The **Token Plan subscription** ($22/$55/$132 per month, 5-hour rolling + weekly windows — the zai-subscription shape) is a separate sub-connector decision; web-bridge (`agent.minimax.io`) is clean-room-only and deferred.
 
 ## Common Failures
 
@@ -138,10 +142,10 @@ claude -p "hello" --model minimax/minimax-m3
 | --- | --- | --- |
 | `Provider unavailable: minimax` or model not found | `ENABLE_MINIMAX_PROVIDER` is `false`. | Set `ENABLE_MINIMAX_PROVIDER=true` (or remove the opt-out) and restart. |
 | 401 `missing_provider_credentials` | `MINIMAX_API_KEY` is unset or empty. | Set it to a PAYG API Key from [platform.minimax.io](https://platform.minimax.io). |
-| Key rejected with an auth error | A **Subscription Key** (Token Plan seat key) was pasted instead of the API Key, or the key is invalid/revoked. | Copy the **API Key** from the user center (not Billing → Token Plan); create a fresh key if revoked. |
+| Key rejected with an auth error (live-verified body) | A **Subscription Key** (Token Plan seat key) was pasted instead of the API Key, or the key is invalid/revoked. | Copy the **API Key** from the user center (not Billing → Token Plan); create a fresh key if revoked. The upstream body is surfaced verbatim: `Minimax request failed (401): {"type":"error","error":{"type":"authorized_error","message":"login fail: Please carry the API secret key in the 'Authorization' field of the request header (1004)","http_code":"401"},"request_id":…}` — note `http_code` is a **string** inside the body and the envelope is MiniMax's own, not OpenAI's. |
 | 402 / insufficient balance | Account balance spent. | Top up on the MiniMax billing page. |
 | `Minimax request failed (4xx): <body>` | Upstream rejected the request — the body is surfaced verbatim. | Read the body; it names the failing field (usually model id or key). |
-| 200 but empty/truncated content | `max_tokens` too small for the thinking budget. | Raise `max_tokens` (the integration cases use 4096–16384). |
+| 200 but empty/truncated content | `max_tokens` smaller than the thinking need — reasoning ate the whole budget (live: a 64 cap returns `finish_reason: "length"` with an empty answer). | Raise `max_tokens` (the integration cases use 4096–16384). |
 
 ## Automated Coverage
 

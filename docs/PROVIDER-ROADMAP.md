@@ -997,7 +997,54 @@ the exact zai-subscription shape; topped OpenRouter mid-2026.
   windows (the GLM Coding Plan model); vendor guides exist for Claude
   Code, Cursor, TRAE, OpenClaw, Hermes Agent.
 
-Implementation: PAYG via `OpenAIProvider` (**S**). The Token Plan maps
+Implementation: PAYG via a thin `MinimaxProvider` (**S**) — the
+kimi-clone lineage (hunyuan pattern), NOT `OpenAIProvider` reuse; the
+roadmap's original OpenAIProvider note was wrong for the same reason as
+deepseek's (per-adapter SSE/usage/reasoning handling is the point).
+**LIVE-VERIFIED 2026-10-02, all three layers** (funded key ***3NhU
+in `.env`; commits aee2153..e72fecb + docs):
+
+- `/models` (PAYG intl): 8 ids, canonical casing **CAPITALIZED** —
+  `MiniMax-M2`, `M2.1`, `M2.1-highspeed`, `M2.5`, `M2.5-highspeed`,
+  `M2.7`, `M2.7-highspeed`, `M3`. Chat accepts ids
+  case-insensitively (lowercase works) but echoes canonical casing —
+  the allowlist must be exact-cased. Curated pair: `MiniMax-M3` +
+  `MiniMax-M2.7` (gateway ids `minimax/MiniMax-M3`,
+  `minimax/MiniMax-M2.7`); M2/M2.1/M2.5 + highspeed variants stay
+  un-curated. **No `GroupId` needed** on this surface (the roadmap's
+  "verify" is resolved: bare Bearer key suffices). M3.1-Flash-Preview
+  does not appear on the PAYG catalog (Token-Plan-only, as suspected).
+- **Reasoning format differs from kimi/hunyuan**: NO upstream
+  `reasoning_content` field — reasoning rides INLINE in `content`
+  wrapped in a leading `<think>…</think>` block. The adapter splits it
+  (stream → `reasoning_content` deltas with a tag-splitting holdback
+  buffer; non-stream → answer-only content). **Reasoning SHARES
+  `max_tokens`**: a 64 cap returned `finish_reason: "length"` with all
+  tokens spent on reasoning (empty answer) — cases budgeted 4096/300s
+  envelope + 16384 identity, hunyuan precedent.
+- **SSE shape**: role frame → coarse content deltas (whole think +
+  answer in a few large chunks, ~2-3s trivial prompts at 4096) →
+  finish_reason rides the last content delta → usage rides ONLY the
+  trailing choices-empty chunk (content chunks carry `usage: null`) →
+  **stream ends WITHOUT `data: [DONE]`** (post-loop deferred close
+  carries usage). Usage: `prompt_tokens`/`completion_tokens` +
+  `completion_tokens_details.reasoning_tokens` +
+  `prompt_tokens_details.cached_tokens`; responses also carry
+  `service_tier` and MiniMax's legacy `base_resp: {status_code: 0}`
+  envelope (ignored).
+- **Bad key**: HTTP 401, MiniMax's OWN envelope (not OpenAI's):
+  `{"type":"error","error":{"type":"authorized_error","message":"login
+  fail: Please carry the API secret key in the 'Authorization' field of
+  the request header (1004)","http_code":"401"},"request_id":…}` —
+  `http_code` is a STRING in the body; surfaced verbatim.
+- Verification: offline 592 passed / 47 skipped (22 minimax tests);
+  `MIAW_INTEGRATION=1` minimax generate (2.3s) + stream + identity
+  (echo `MiniMax-M3`, self-report "created by MiniMax, MiniMax-M3 model
+  family") all pass; playground Test "✓ works · 3.3 s", real streamed
+  web-UI round-trip (2.3s, 12.6 tok/s, clean answer), gateway non-stream
+  + `/v1/messages` translation clean.
+
+The Token Plan maps
 to the **zai-subscription pattern** (Anthropic-compatible base +
 subscription billing) — second sub-connector or a key-type-aware
 routing in one provider; decide at implementation (**M**).
@@ -1031,9 +1078,9 @@ routing in one provider; decide at implementation (**M**).
 
 ### Requirements beyond the standard footprint
 
-- Env: `MINIMAX_API_KEY` (+ `MINIMAX_GROUP_ID` if the API needs it —
-  verify), `MINIMAX_TOKEN_PLAN_KEY` if split, enable flags. Company
-  `minimax` + icon; humanize `minimax-m*`.
+- Env: `MINIMAX_API_KEY` (no GroupId needed — live-verified
+  2026-10-02), `MINIMAX_TOKEN_PLAN_KEY` if split, enable flags. Company
+  `minimax` + icon; humanize `MiniMax-M*` (live ids capitalized).
 - If `minimax-web` ever ships: JS-bundle signature extractor module
   (swappable, churn-ready), region-aware routing (CN/intl), overseas
   exit-IP documentation.
