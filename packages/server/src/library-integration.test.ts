@@ -127,10 +127,12 @@ const CASES: ProviderCase[] = [
   // which is plenty for the identity prompt. Note hy3 must be enabled as a
   // separate Online Inference Service (live: only hy4-preview was).
   { id: 'hunyuan', model: 'hunyuan/hy4-preview', maxTokens: 4096, timeoutMs: 300_000 },
-  // MiniMax PAYG, minimax-m3 thinking flagship. Reasoning is budgeted
-  // generously like the other reasoning flagships; the 300s envelope matches
-  // the hunyuan thinking-latency precedent pending live measurement.
-  { id: 'minimax', model: 'minimax/minimax-m3', maxTokens: 4096, timeoutMs: 300_000 }
+  // MiniMax PAYG, MiniMax-M3 thinking flagship (live ids are capitalized).
+  // Reasoning SHARES the max_tokens budget (live 2026-10-02: a 64 cap came
+  // back finish_reason "length" with only reasoning tokens), so budget
+  // generously like the other reasoning flagships; the 300s envelope
+  // matches the hunyuan thinking-latency precedent.
+  { id: 'minimax', model: 'minimax/MiniMax-M3', maxTokens: 4096, timeoutMs: 300_000 }
 ];
 
 /**
@@ -232,7 +234,7 @@ const IDENTITY_CASES: IdentityCase[] = [
   { id: 'hunyuan/hy4-preview', provider: 'hunyuan', providerModel: 'hy4-preview', family: /hunyuan|tencent/i, selfReportUnreliable: true, maxTokens: 16384 },
   // Direct MiniMax API. Echo-only asserts until live runs confirm the
   // self-report; 16384 is the thinking-model budget precedent (hunyuan).
-  { id: 'minimax/minimax-m3', provider: 'minimax', providerModel: 'minimax-m3', family: /minimax/i, selfReportUnreliable: true, maxTokens: 16384 }
+  { id: 'minimax/MiniMax-M3', provider: 'minimax', providerModel: 'MiniMax-M3', family: /minimax/i, selfReportUnreliable: true, maxTokens: 16384 }
 ];
 
 async function prepare(): Promise<{

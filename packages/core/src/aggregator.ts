@@ -258,9 +258,10 @@ export class Aggregator {
           if (providerId === HUNYUAN_PROVIDER_ID) {
             providerModels = providerModels.filter((id) => HUNYUAN_CURATED_MODELS.includes(id));
           }
-          // MiniMax's /models mixes in the legacy M2.5 and (Token-Plan-gated)
-          // M3.1-Flash-Preview ids next to the curated pair; keep the dynamic
-          // catalog to the curated chat ids so churn/legacy ids never route.
+          // MiniMax's /models (live 2026-10-02: 8 ids, canonical casing
+          // capitalized) mixes in the still-listed M2/M2.1/M2.5 generations
+          // and the highspeed variants; keep the dynamic catalog to the
+          // curated exact-cased pair so churn/legacy ids never route.
           if (providerId === MINIMAX_PROVIDER_ID) {
             providerModels = providerModels.filter((id) => MINIMAX_CURATED_MODELS.includes(id));
           }

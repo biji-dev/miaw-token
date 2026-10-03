@@ -150,8 +150,8 @@ const PROVIDER_CASES = [
   },
   {
     id: 'minimax',
-    model: 'minimax/minimax-m3',
-    providerModel: 'minimax-m3',
+    model: 'minimax/MiniMax-M3',
+    providerModel: 'MiniMax-M3',
     flags: { enableMinimaxProvider: true }
   }
 ] as const;

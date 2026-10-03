@@ -17,7 +17,7 @@ function createChatCompletionResponse(): Response {
   return new Response(
     JSON.stringify({
       id: 'chatcmpl_minimax_123',
-      model: 'minimax-m3',
+      model: 'MiniMax-M3',
       choices: [
         {
           index: 0,
@@ -65,8 +65,8 @@ describe('MinimaxProvider', () => {
     const provider = new MinimaxProvider({ fetch: fetchMock });
 
     const response = await provider.chatCompletion({
-      model: 'minimax/minimax-m3',
-      providerModel: 'minimax-m3',
+      model: 'minimax/MiniMax-M3',
+      providerModel: 'MiniMax-M3',
       credential: fixtureCredential,
       messages: [
         { role: 'system', content: 'You are helpful.' },
@@ -78,7 +78,7 @@ describe('MinimaxProvider', () => {
 
     expect(response).toEqual({
       id: 'chatcmpl_minimax_123',
-      model: 'minimax-m3',
+      model: 'MiniMax-M3',
       content: 'Hello from MiniMax',
       usage: { inputTokens: 11, outputTokens: 7 }
     });
@@ -94,7 +94,7 @@ describe('MinimaxProvider', () => {
     );
     const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(JSON.parse(String(init.body))).toEqual({
-      model: 'minimax-m3',
+      model: 'MiniMax-M3',
       messages: [
         { role: 'system', content: 'You are helpful.' },
         { role: 'user', content: 'Say hello.' }
@@ -113,8 +113,8 @@ describe('MinimaxProvider', () => {
     });
 
     await provider.chatCompletion({
-      model: 'minimax/minimax-m3',
-      providerModel: 'minimax-m3',
+      model: 'minimax/MiniMax-M3',
+      providerModel: 'MiniMax-M3',
       credential: fixtureCredential,
       messages: [{ role: 'user', content: 'hello' }]
     });
@@ -127,8 +127,8 @@ describe('MinimaxProvider', () => {
 
     await expect(
       provider.chatCompletion({
-        model: 'minimax/minimax-m3',
-        providerModel: 'minimax-m3',
+        model: 'minimax/MiniMax-M3',
+        providerModel: 'MiniMax-M3',
         messages: [{ role: 'user', content: 'hello' }]
       })
     ).rejects.toThrow('MINIMAX_API_KEY');
@@ -143,8 +143,8 @@ describe('MinimaxProvider', () => {
 
     await expect(
       provider.chatCompletion({
-        model: 'minimax/minimax-m3',
-        providerModel: 'minimax-m3',
+        model: 'minimax/MiniMax-M3',
+        providerModel: 'MiniMax-M3',
         credential: fixtureCredential,
         messages: [{ role: 'user', content: 'hello' }]
       })
@@ -154,7 +154,7 @@ describe('MinimaxProvider', () => {
   it('streams SSE chunks and defers usage to the trailing pre-DONE chunk', async () => {
     const fetchMock = vi.fn(async () =>
       sseResponse([
-        'data: {"id":"chatcmpl_minimax_s","model":"minimax-m3","choices":[{"index":0,"delta":{"role":"assistant","content":""},"finish_reason":null}]}\n\n',
+        'data: {"id":"chatcmpl_minimax_s","model":"MiniMax-M3","choices":[{"index":0,"delta":{"role":"assistant","content":""},"finish_reason":null}]}\n\n',
         'data: {"id":"chatcmpl_minimax_s","choices":[{"index":0,"delta":{"content":"Hello"},"finish_reason":null}]}\n\n',
         'data: {"id":"chatcmpl_minimax_s","choices":[{"index":0,"delta":{"content":" world"},"finish_reason":null}]}\n\n',
         'data: {"id":"chatcmpl_minimax_s","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}\n\n',
@@ -167,8 +167,8 @@ describe('MinimaxProvider', () => {
     const provider = new MinimaxProvider({ fetch: fetchMock });
 
     const events = await collectStream(provider, {
-      model: 'minimax/minimax-m3',
-      providerModel: 'minimax-m3',
+      model: 'minimax/MiniMax-M3',
+      providerModel: 'MiniMax-M3',
       credential: fixtureCredential,
       messages: [{ role: 'user', content: 'hello' }]
     });
@@ -208,14 +208,107 @@ describe('MinimaxProvider', () => {
     const provider = new MinimaxProvider({ fetch: fetchMock });
 
     const events = await collectStream(provider, {
-      model: 'minimax/minimax-m3',
-      providerModel: 'minimax-m3',
+      model: 'minimax/MiniMax-M3',
+      providerModel: 'MiniMax-M3',
       credential: fixtureCredential,
       messages: [{ role: 'user', content: 'hello' }]
     });
 
     const chunks = events.map((event) => event.data as Record<string, unknown>);
     expect(chunks.at(-1)?.usage).toEqual({ prompt_tokens: 9, completion_tokens: 4 });
+  });
+
+  it('splits the inline <think> block into reasoning_content deltas across chunk boundaries', async () => {
+    // Live-verified shape (2026-10-02): M3 streams reasoning INSIDE content
+    // wrapped in <think>…</think>, the closing tag can split across chunk
+    // boundaries, and the stream ends after the trailing usage chunk with no
+    // `data: [DONE]`.
+    const fetchMock = vi.fn(async () =>
+      sseResponse([
+        'data: {"id":"chatcmpl_minimax_s","choices":[{"index":0,"delta":{"role":"assistant","content":"<think>\\nThinking"},"finish_reason":null}]}\n\n',
+        'data: {"id":"chatcmpl_minimax_s","choices":[{"index":0,"delta":{"content":" hard</th"},"finish_reason":null}]}\n\n',
+        'data: {"id":"chatcmpl_minimax_s","choices":[{"index":0,"delta":{"content":"ink>\\nanswer text"},"finish_reason":"stop"}]}\n\n',
+        'data: {"id":"chatcmpl_minimax_s","choices":[],"usage":{"prompt_tokens":10,"completion_tokens":5}}\n\n'
+      ])
+    );
+    const provider = new MinimaxProvider({ fetch: fetchMock });
+
+    const events = await collectStream(provider, {
+      model: 'minimax/MiniMax-M3',
+      providerModel: 'MiniMax-M3',
+      credential: fixtureCredential,
+      messages: [{ role: 'user', content: 'hello' }]
+    });
+
+    const chunks = events.map((event) => event.data as Record<string, unknown>);
+    expect(chunks[0].choices).toEqual([
+      { index: 0, delta: { role: 'assistant', content: '' }, finish_reason: null }
+    ]);
+    expect(chunks[1].choices).toEqual([
+      { index: 0, delta: { reasoning_content: '\nThinking' }, finish_reason: null }
+    ]);
+    expect(chunks[2].choices).toEqual([
+      { index: 0, delta: { reasoning_content: ' hard' }, finish_reason: null }
+    ]);
+    expect(chunks[3].choices).toEqual([
+      { index: 0, delta: { content: '\nanswer text' }, finish_reason: null }
+    ]);
+    // The deferred closing chunk still carries the trailing usage + finish.
+    expect(chunks[4].choices).toEqual([{ index: 0, delta: {}, finish_reason: 'stop' }]);
+    expect(chunks[4].usage).toEqual({ prompt_tokens: 10, completion_tokens: 5 });
+  });
+
+  it('keeps an unterminated <think> block as reasoning when the budget cuts the stream', async () => {
+    const fetchMock = vi.fn(async () =>
+      sseResponse([
+        'data: {"id":"chatcmpl_minimax_s","choices":[{"index":0,"delta":{"content":"<think>only reasoning so far"},"finish_reason":null}]}\n\n',
+        'data: {"id":"chatcmpl_minimax_s","choices":[{"index":0,"delta":{},"finish_reason":"length"}]}\n\n'
+      ])
+    );
+    const provider = new MinimaxProvider({ fetch: fetchMock });
+
+    const events = await collectStream(provider, {
+      model: 'minimax/MiniMax-M3',
+      providerModel: 'MiniMax-M3',
+      credential: fixtureCredential,
+      messages: [{ role: 'user', content: 'hello' }]
+    });
+
+    const chunks = events.map((event) => event.data as Record<string, unknown>);
+    expect(chunks[1].choices).toEqual([
+      { index: 0, delta: { reasoning_content: 'only reasoning so far' }, finish_reason: null }
+    ]);
+    expect(chunks.at(-1)?.choices).toEqual([{ index: 0, delta: {}, finish_reason: 'length' }]);
+  });
+
+  it('strips the leading <think> block from non-stream content', async () => {
+    const fetchMock = vi.fn(async () =>
+      new Response(
+        JSON.stringify({
+          id: 'chatcmpl_minimax_123',
+          model: 'MiniMax-M3',
+          choices: [
+            {
+              index: 0,
+              message: { role: 'assistant', content: '<think>internal reasoning</think>\nFinal answer' },
+              finish_reason: 'stop'
+            }
+          ],
+          usage: { prompt_tokens: 11, completion_tokens: 7 }
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      )
+    );
+    const provider = new MinimaxProvider({ fetch: fetchMock });
+
+    const response = await provider.chatCompletion({
+      model: 'minimax/MiniMax-M3',
+      providerModel: 'MiniMax-M3',
+      credential: fixtureCredential,
+      messages: [{ role: 'user', content: 'hello' }]
+    });
+
+    expect(response.content).toBe('Final answer');
   });
 
   it('forwards reasoning_content deltas when the model streams them', async () => {
@@ -229,8 +322,8 @@ describe('MinimaxProvider', () => {
     const provider = new MinimaxProvider({ fetch: fetchMock });
 
     const events = await collectStream(provider, {
-      model: 'minimax/minimax-m3',
-      providerModel: 'minimax-m3',
+      model: 'minimax/MiniMax-M3',
+      providerModel: 'MiniMax-M3',
       credential: fixtureCredential,
       messages: [{ role: 'user', content: 'hello' }]
     });
@@ -253,8 +346,8 @@ describe('MinimaxProvider', () => {
     const provider = new MinimaxProvider({ fetch: fetchMock });
 
     const events = await collectStream(provider, {
-      model: 'minimax/minimax-m3',
-      providerModel: 'minimax-m3',
+      model: 'minimax/MiniMax-M3',
+      providerModel: 'MiniMax-M3',
       credential: fixtureCredential,
       messages: [{ role: 'user', content: 'hello' }]
     });
@@ -277,8 +370,8 @@ describe('MinimaxProvider', () => {
 
     await expect(
       collectStream(provider, {
-        model: 'minimax/minimax-m3',
-        providerModel: 'minimax-m3',
+        model: 'minimax/MiniMax-M3',
+        providerModel: 'MiniMax-M3',
         credential: fixtureCredential,
         messages: [{ role: 'user', content: 'hello' }]
       })
@@ -291,8 +384,8 @@ describe('MinimaxProvider', () => {
         JSON.stringify({
           object: 'list',
           data: [
-            { id: 'minimax-m3', object: 'model' },
-            { id: 'minimax-m2.7', object: 'model' },
+            { id: 'MiniMax-M3', object: 'model' },
+            { id: 'MiniMax-M2.7', object: 'model' },
             { id: '', object: 'model' }
           ]
         }),
@@ -303,7 +396,7 @@ describe('MinimaxProvider', () => {
 
     const models = await provider.listModels({ credential: fixtureCredential });
 
-    expect(models).toEqual(['minimax-m3', 'minimax-m2.7']);
+    expect(models).toEqual(['MiniMax-M3', 'MiniMax-M2.7']);
     expect(fetchMock.mock.calls[0][0]).toBe(`${MINIMAX_DEFAULT_BASE_URL}/models`);
     const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect((init.headers as Record<string, string>)['authorization']).toBe(

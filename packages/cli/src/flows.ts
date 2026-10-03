@@ -516,7 +516,8 @@ export async function setupMinimaxApiKey(deps: FlowDeps): Promise<void> {
   });
   deps.log(`Saved MINIMAX_API_KEY and ENABLE_MINIMAX_PROVIDER=true to ${deps.envFilePath}.`);
   deps.log('Requests are billed per token against your MiniMax account. Curated models:');
-  deps.log('minimax-m3, minimax-m2.7 (M2.5 is legacy; M3.1-Flash-Preview is Token-Plan-only).');
+  deps.log('MiniMax-M3, MiniMax-M2.7 (live ids are capitalized; the still-listed');
+  deps.log('M2/M2.1/M2.5 generations and the highspeed variants stay un-curated).');
 }
 
 export async function setupQwencloudWeb(deps: FlowDeps): Promise<void> {

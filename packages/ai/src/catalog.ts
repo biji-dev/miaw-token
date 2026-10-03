@@ -302,8 +302,8 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
       "MiniMax's official OpenAI-compatible API at api.minimax.io/v1 — pay-as-you-go " +
       'API keys from platform.minimax.io serve the M3 thinking flagship (tiered ' +
       'pricing above and below 512k input tokens) and M2.7. The catalog is curated ' +
-      'to the current M-series chat ids (legacy M2.5 and the Token-Plan-only ' +
-      'M3.1-Flash-Preview stay out). ' +
+      'to the live MiniMax-M3 and MiniMax-M2.7 ids (canonical casing is capitalized; ' +
+      'the still-listed M2/M2.1/M2.5 generations and highspeed variants stay out). ' +
       'Set MINIMAX_API_KEY to a PAYG API key from platform.minimax.io (not the ' +
       'Token Plan Subscription Key). See docs/MINIMAX-GUIDE.md.',
     auth: {

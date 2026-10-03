@@ -649,10 +649,17 @@ describe('Aggregator', () => {
         minimax: {
           id: 'minimax',
           async listModels() {
-            // platform.minimax.io docs (2026-10-02): the live catalog also
-            // carries the legacy M2.5 and the Token-Plan-gated
-            // M3.1-Flash-Preview ids — un-curated ids must never route.
-            return ['minimax-m3', 'minimax-m2.7', 'minimax-m2.5', 'minimax-m3.1-flash-preview'];
+            // Live /models (2026-10-02): 8 ids, canonical casing capitalized —
+            // the still-listed M2/M2.1/M2.5 generations and the highspeed
+            // variants must never route; only the curated pair does.
+            return [
+              'MiniMax-M3',
+              'MiniMax-M2.7',
+              'MiniMax-M2.7-highspeed',
+              'MiniMax-M2.5',
+              'MiniMax-M2.1',
+              'MiniMax-M2'
+            ];
           }
         } as never
       }
@@ -662,9 +669,9 @@ describe('Aggregator', () => {
     const ids = aggregator.listModels().map((model) => model.id);
 
     expect(ids).toEqual(
-      expect.arrayContaining(['minimax/minimax-m3', 'minimax/minimax-m2.7'])
+      expect.arrayContaining(['minimax/MiniMax-M3', 'minimax/MiniMax-M2.7'])
     );
-    expect(ids.filter((id) => /m2\.5|flash-preview/.test(id))).toEqual([]);
+    expect(ids.filter((id) => /highspeed|M2\.5|M2\.1|MiniMax-M2$/.test(id))).toEqual([]);
   });
 
   it('refreshes dynamic models at most once per TTL window', async () => {

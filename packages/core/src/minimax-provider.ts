@@ -15,11 +15,15 @@ export const MINIMAX_PROVIDER_ID = 'minimax';
 // https://api.minimax.io/anthropic and a Responses endpoint — both documented
 // as follow-up surfaces in docs/MINIMAX-GUIDE.md, not wired here.
 export const MINIMAX_DEFAULT_BASE_URL = 'https://api.minimax.io/v1';
-// Curated to MiniMax's current M-series chat ids per platform.minimax.io
-// pricing/quickstart docs; confirmed against the live /models listing during
-// integration (2026-10-02). M2.5 is legacy and M3.1-Flash-Preview is
-// Token-Plan-only — neither routes through this connector.
-export const MINIMAX_CURATED_MODELS = ['minimax-m3', 'minimax-m2.7'];
+// Curated to MiniMax's current M-series chat ids — live /models verified
+// 2026-10-02: the catalog carries 8 CAPITALIZED ids (MiniMax-M2, M2.1,
+// M2.1-highspeed, M2.5, M2.5-highspeed, M2.7, M2.7-highspeed, M3). The
+// chat endpoint accepts ids case-insensitively but echoes canonical casing,
+// so the allowlist must match exactly or the dynamic sync filters everything
+// out. M2.5 and below stay un-curated (legacy generations); the highspeed
+// variants stay out too (the curated pair is the task scope — widen the
+// allowlist to serve them).
+export const MINIMAX_CURATED_MODELS = ['MiniMax-M3', 'MiniMax-M2.7'];
 
 type FetchLike = typeof fetch;
 
@@ -79,7 +83,7 @@ export class MinimaxProvider implements ProviderAdapter {
     return {
       id: data.id ?? `chatcmpl_${crypto.randomUUID()}`,
       model: data.model ?? request.providerModel,
-      content: data.choices?.[0]?.message?.content ?? '',
+      content: stripThinkBlock(data.choices?.[0]?.message?.content ?? ''),
       usage: {
         inputTokens: data.usage?.prompt_tokens,
         outputTokens: data.usage?.completion_tokens
@@ -143,12 +147,22 @@ export class MinimaxProvider implements ProviderAdapter {
     let buffer = '';
     let lastUsage: MinimaxSseUsage | undefined;
     let sentRole = false;
-    // M3 is a thinking model whose stream follows the OpenAI convention: with
-    // stream_options.include_usage the usage rides a trailing choices-empty
-    // chunk AFTER the finish_reason chunk (just before [DONE]), and some
-    // surfaces also copy usage inline on earlier chunks — the last value seen
-    // wins, and the closing chunk is deferred until [DONE] / end of stream.
+    // Live-verified 2026-10-02: with stream_options.include_usage the usage
+    // rides ONLY a trailing choices-empty chunk AFTER the finish_reason chunk
+    // (content chunks carry usage: null), and the stream ENDS without
+    // `data: [DONE]` — the post-loop closing chunk below carries the usage.
+    // Some content chunks also merge the finish_reason into their last delta.
     let finishReason: 'stop' | 'length' | null = null;
+    // M3 has no upstream reasoning_content field: reasoning arrives INLINE in
+    // the content deltas wrapped in a leading <think>…</think> block. Split it
+    // out into reasoning_content deltas the way the kimi/hunyuan surfaces
+    // stream it. Tags may split across chunk boundaries, so a holdback tail
+    // waits for the next delta before being classified.
+    const thinkOpen = '<think>';
+    const thinkClose = '</think>';
+    let inThink = false;
+    let contentStarted = false;
+    let pending = '';
 
     const chunk = (delta: Record<string, unknown>, finish: string | null = null, usage?: unknown) => ({
       type: 'chat.completion.chunk' as const,
@@ -218,19 +232,78 @@ export class MinimaxProvider implements ProviderAdapter {
           yield chunk({ role: 'assistant', content: '' });
         }
 
-        // M3 streams its reasoning separately from the answer content;
-        // forward the deltas when MiniMax exposes them.
+        // M3 sends no upstream reasoning_content field — this only fires if a
+        // future surface adds it. The real reasoning rides inline in content
+        // wrapped in <think>…</think>, split out below.
         if (typeof delta?.reasoning_content === 'string' && delta.reasoning_content.length > 0) {
           yield chunk({ reasoning_content: delta.reasoning_content });
         }
         if (typeof delta?.content === 'string' && delta.content.length > 0) {
-          yield chunk({ content: delta.content });
+          pending += delta.content;
+          while (true) {
+            if (!contentStarted && !inThink) {
+              if (pending.startsWith(thinkOpen)) {
+                pending = pending.slice(thinkOpen.length);
+                inThink = true;
+                continue;
+              }
+              if (pending.length < thinkOpen.length && thinkOpen.startsWith(pending)) {
+                break; // could still become "<think>" — wait for the next delta
+              }
+              contentStarted = true; // plain answer from the first char on
+              continue;
+            }
+            if (inThink) {
+              const closeAt = pending.indexOf(thinkClose);
+              if (closeAt !== -1) {
+                if (closeAt > 0) {
+                  yield chunk({ reasoning_content: pending.slice(0, closeAt) });
+                }
+                pending = pending.slice(closeAt + thinkClose.length);
+                inThink = false;
+                contentStarted = true;
+                continue;
+              }
+              let held = 0;
+              for (
+                let len = Math.min(thinkClose.length - 1, pending.length);
+                len > 0;
+                len--
+              ) {
+                if (thinkClose.startsWith(pending.slice(-len))) {
+                  held = len;
+                  break;
+                }
+              }
+              const emitLen = pending.length - held;
+              if (emitLen > 0) {
+                yield chunk({ reasoning_content: pending.slice(0, emitLen) });
+                pending = pending.slice(emitLen);
+              }
+              break;
+            }
+            // Content mode: everything pending is answer text.
+            if (pending.length > 0) {
+              yield chunk({ content: pending });
+              pending = '';
+            }
+            break;
+          }
         }
 
         if (choice?.finish_reason === 'stop' || choice?.finish_reason === 'length') {
           finishReason = choice.finish_reason === 'length' ? 'length' : 'stop';
         }
       }
+    }
+
+    // Flush whatever the splitter was still holding — a partial closing tag,
+    // or an unterminated <think> block when the stream was cut at the
+    // max_tokens cap (live: MiniMax force-closes the tag, but a hard cut
+    // may not leave one).
+    if (pending.length > 0) {
+      yield chunk(inThink ? { reasoning_content: pending } : { content: pending });
+      pending = '';
     }
 
     yield closingChunk();
@@ -242,6 +315,14 @@ export function createMinimaxHeaders(credential: ProviderCredential): Record<str
     authorization: `Bearer ${credential.value}`,
     'content-type': 'application/json'
   };
+}
+
+// M3 wraps its reasoning in a leading <think>…</think> inside the message
+// content (live-verified 2026-10-02); return the answer-only text the way the
+// kimi/hunyuan non-stream surfaces do. An unclosed block (budget fully eaten
+// by reasoning at the max_tokens cap) yields an empty answer.
+function stripThinkBlock(content: string): string {
+  return content.replace(/^<think>[\s\S]*?(?:<\/think>\s*|$)/, '');
 }
 
 function createMinimaxChatBody(

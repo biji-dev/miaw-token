@@ -433,21 +433,25 @@ export function createDefaultModelRegistry(
   }
 
   if (options.enableMinimaxProvider) {
-    // Curated to MiniMax's current M-series chat ids per platform.minimax.io;
-    // M2.5 is legacy and M3.1-Flash-Preview is Token-Plan-only, so the
-    // dynamic /models sync allowlists the same two ids and any churn/legacy
-    // ids the live catalog adds never route.
+    // Curated to MiniMax's current M-series chat ids — live /models verified
+    // 2026-10-02 (8-id catalog, canonical ids capitalized): MiniMax-M3 is the
+    // thinking flagship, MiniMax-M2.7 the previous-gen pair partner. The
+    // dynamic /models sync allowlists the same two exact-cased ids, so the
+    // still-listed M2/M2.1/M2.5 generations (and the highspeed variants —
+    // widen the allowlist to serve them) never route. The chat endpoint
+    // accepts ids case-insensitively but the gateway id mirrors the canonical
+    // casing the dynamic sync generates.
     models.push(
       {
-        id: 'minimax/minimax-m3',
+        id: 'minimax/MiniMax-M3',
         provider: 'minimax',
-        providerModel: 'minimax-m3',
+        providerModel: 'MiniMax-M3',
         displayName: 'MiniMax M3 via MiniMax API'
       },
       {
-        id: 'minimax/minimax-m2.7',
+        id: 'minimax/MiniMax-M2.7',
         provider: 'minimax',
-        providerModel: 'minimax-m2.7',
+        providerModel: 'MiniMax-M2.7',
         displayName: 'MiniMax M2.7 via MiniMax API'
       }
     );

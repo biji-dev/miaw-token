@@ -803,7 +803,7 @@ describe('createDefaultProviders minimax registration', () => {
       return new Response(
         JSON.stringify({
           id: 'chatcmpl_minimax',
-          model: 'minimax-m3',
+          model: 'MiniMax-M3',
           choices: [{ message: { content: 'pong' } }]
         }),
         { status: 200, headers: { 'content-type': 'application/json' } }
@@ -820,8 +820,8 @@ describe('createDefaultProviders minimax registration', () => {
     expect(provider!.streamChatCompletion).toBeDefined();
 
     const response = await provider!.chatCompletion!({
-      model: 'minimax/minimax-m3',
-      providerModel: 'minimax-m3',
+      model: 'minimax/MiniMax-M3',
+      providerModel: 'MiniMax-M3',
       credential: { provider: 'minimax', type: 'api-key', value: 'minimax-fixture-key' },
       messages: [{ role: 'user', content: 'hello' }]
     });
@@ -844,7 +844,7 @@ describe('createDefaultProviders minimax registration', () => {
       return new Response(
         JSON.stringify({
           id: 'chatcmpl_minimax',
-          model: 'minimax-m3',
+          model: 'MiniMax-M3',
           choices: [{ message: { content: 'pong' } }]
         }),
         { status: 200, headers: { 'content-type': 'application/json' } }
@@ -858,8 +858,8 @@ describe('createDefaultProviders minimax registration', () => {
     });
 
     await providers['minimax']!.chatCompletion!({
-      model: 'minimax/minimax-m3',
-      providerModel: 'minimax-m3',
+      model: 'minimax/MiniMax-M3',
+      providerModel: 'MiniMax-M3',
       credential: { provider: 'minimax', type: 'api-key', value: 'minimax-fixture-key' },
       messages: [{ role: 'user', content: 'hello' }]
     });
