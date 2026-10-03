@@ -65,16 +65,16 @@ The curated static set keeps the sidebar usable before the first live sync:
 
 | Model | Curated id |
 | --- | --- |
-| Mistral Large 3 | `mistral/mistral-large-3` |
+| Mistral Large 3 | `mistral/mistral-large-2512` |
 | Mistral Medium 3.5 | `mistral/mistral-medium-3.5` |
 
-The dynamic `/models` sync is allowlisted to `MISTRAL_CURATED_MODELS` (`packages/core/src/mistral-provider.ts`) so the deprecated Magistral/Devstral/Pixtral families and dated legacy ids (`mistral-large-2411`, …) never route. **The exact live id spelling is the first thing to check when a funded key lands** — Mistral's docs use dated slugs for some generations, and a casing/id mismatch would empty the dynamic sync (the MiniMax connector hit exactly this). Constants are centralized in `mistral-provider.ts` + `models.ts` for a one-line fix.
+**Live-verified 2026-10-03:** the `/models` listing carries the generalist pair plus aliases and specialized families — the Large 3 flagship is the **dated `mistral-large-2512`** (`mistral-large-latest` is an alias; a literal `mistral-large-3` id does **not** exist), and Medium 3.5 is listed **verbatim with the dot** (`mistral-medium-3.5`, alongside `-latest`/`-3-5`/`-2604`/`-3` aliases resolving to the same model). Chat echoes the requested id exactly, so the curated spellings are stable. The dynamic sync is allowlisted to `MISTRAL_CURATED_MODELS` in `packages/core/src/mistral-provider.ts` — the deprecated Magistral/Devstral/Pixtral families, the Ministral smalls, Codestral, Voxtral, embed/OCR/moderation entries, and the third-party Z.AI GLM listings never route (widen the allowlist to serve them). The curated map is swappable in `packages/core/src/models.ts` when Mistral ships new ids.
 
-The generalist pair streams plain content (no reasoning-default precedent like the kimi/grok/minimax flagships); if a future reasoning surface appears, `reasoning_content` deltas are forwarded when the upstream exposes them.
+Neither curated model **thinks by default**: Large 3 advertises `reasoning: false`, and Medium 3.5's `reasoning: true` capability does not fire on plain chat completions — both stream plain content with no `reasoning_content` field (live-verified on trivial and identity prompts). Usage reports `prompt_tokens`/`completion_tokens`/`total_tokens` with `prompt_tokens_details.cached_tokens` and a `service_tier` field.
 
 ## Local Integration Test
 
-**Live-verified 2026-10-03 (error path):** a wrong key answers **HTTP 401** with Mistral's FastAPI-style envelope `{"detail":"Invalid API Key"}` on both `/models` and `/chat/completions` — the body is surfaced verbatim as `Mistral request failed (401): {"detail":"Invalid API Key"}` at every layer (adapter, gateway, playground Test action). The funded-key happy path (live `/models` listing, chat + stream round-trip, usage placement) verifies through the same suite when a key is in `.env`.
+**All Mistral surfaces below were crosschecked live with a funded key on 2026-10-03:** `GET /v1/models` (the alias-heavy catalog; the allowlist carves out exactly the curated pair), `/v1/chat/completions` non-stream on both curated ids (exact model echo, plain content, usage with `prompt_tokens_details.cached_tokens` + `service_tier`), SSE on `mistral-large-2512` (role frame → fine-grained content deltas → **usage rides INLINE on the finish_reason chunk** → `data: [DONE]`; chunks carry an undocumented rolling `"p"` field, ignored — the trailing choices-empty and missing-`[DONE]` shapes from the kimi/minimax lineage are handled defensively), the bad-key 401 body, the `MIAW_INTEGRATION=1` cases (generate 0.8s + stream 7 deltas + the identity crosscheck: echo `mistral-large-2512` exact, self-report "created by Mistral AI, Mistral model family"), the playground Test action ("✓ works · 1.1 s · ok"), and real streamed compare round-trips through the web UI on both curated ids (1.05s / 16.2 tok/s and 1.17s / 14.5 tok/s) plus the gateway's non-stream, SSE, and `/v1/messages` (Anthropic translation) paths. If a page here 404s after editing guides, rebuild the site (`npm run docs:site`) — the gateway serves the built dist.
 
 The integration suite carries a generate + stream case on `mistral/mistral-large-3` plus an identity crosscheck; both run only with `MIAW_INTEGRATION=1` and a funded key in `.env` (they skip gracefully otherwise):
 
@@ -98,20 +98,20 @@ curl http://127.0.0.1:3000/v1/chat/completions \
   -H "Authorization: Bearer dev-local-key" \
   -H "Content-Type: application/json" \
   -d '{
-    "model": "mistral/mistral-large-3",
+    "model": "mistral/mistral-large-2512",
     "max_tokens": 256,
     "messages": [{ "role": "user", "content": "Reply with exactly: miaw mistral ok" }]
   }'
 ```
 
-Expected: HTTP 200, the reply contains the model answer, and `model` echoes the upstream id. Remember the call bills your La Plateforme account (or your Vibe credits).
+Expected: HTTP 200, the reply contains the model answer, and `model` echoes the upstream `mistral-large-2512` id. Remember the call bills your La Plateforme account (or your Vibe credits).
 
 Both `/v1/chat/completions` (OpenAI clients) and `/v1/messages` (Anthropic clients, translated through the chat endpoint) work.
 
 ## Tradeoffs
 
 - **No key-status surface**: the Mistral API has no credit/usage endpoint wired here, so the playground's Test action shows the chat result only. Vibe credit balances live on the console.
-- Streaming usage is requested via `stream_options: { include_usage: true }` from the first call; the closing chunk is deferred to the end of the stream, so streams terminate correctly whether or not the upstream sends `data: [DONE]`.
+- Streaming usage is requested via `stream_options: { include_usage: true }` from the first call. **Live-verified 2026-10-03:** usage rides **inline on the finish_reason chunk** and the stream ends with `data: [DONE]` — the deferred closing chunk lands on [DONE]. Surfaces that instead send a trailing choices-empty chunk or omit [DONE] entirely (the kimi/minimax shapes) are handled by the same parser.
 - Tool calls, `safe_prompt`, `random_seed`, and other advanced Mistral fields are not forwarded; only messages, system, temperature, and token limits.
 - The official `mistralai` SDK is unnecessary — the surface is OpenAI-compatible, same as every other API-key connector here.
 - Upstream errors are surfaced verbatim: `Mistral request failed (<status>): <body>`. A wrong key reads `Mistral request failed (401): {"detail":"Invalid API Key"}` — note the `detail` envelope is Mistral's own, not OpenAI's error object.
@@ -126,7 +126,7 @@ Both `/v1/chat/completions` (OpenAI clients) and `/v1/messages` (Anthropic clien
 | Key rejected with an auth error (live-verified body) | The key is invalid/revoked, or the wrong key kind was pasted. | Create a fresh key on the API Keys page. The upstream body is surfaced verbatim: `Mistral request failed (401): {"detail":"Invalid API Key"}`. |
 | 402 / credits exhausted | PAYG balance spent (or Vibe monthly credits used up). | Top up on the La Plateforme billing page; Vibe credits refresh monthly. |
 | `Mistral request failed (4xx): <body>` | Upstream rejected the request — the body is surfaced verbatim. | Read the body; it names the failing field (usually model id or key). |
-| Model not found despite being listed | Live catalog spells the id differently than the curated allowlist. | Check `GET https://api.mistral.ai/v1/models` with your key and update `MISTRAL_CURATED_MODELS` / `models.ts` (one-line fix). |
+| Model not found despite being listed | Live catalog spells the id differently than the curated allowlist. | Check `GET https://api.mistral.ai/v1/models` with your key and update `MISTRAL_CURATED_MODELS` / `models.ts` (one-line fix). Live note: the flagship is the dated `mistral-large-2512`; aliases (`mistral-large-latest`, `mistral-medium-2604`, …) still route through the gateway's prefix resolution even though only the curated pair is listed. |
 
 ## Automated Coverage
 

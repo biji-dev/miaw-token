@@ -134,9 +134,9 @@ const CASES: ProviderCase[] = [
   // matches the hunyuan thinking-latency precedent.
   { id: 'minimax', model: 'minimax/MiniMax-M3', maxTokens: 4096, timeoutMs: 300_000 },
   // Mistral La Plateforme is pay-per-token; the Large 3 flagship runs
-  // $0.5/$1.5 per 1M so the case is a fraction of a cent. Generalist pair
-  // (no thinking-default precedent) — budget bumped to the PAYG-flagship
-  // pattern anyway until the live run confirms plain content streaming.
+  // $0.5/$1.5 per 1M so the case is a fraction of a cent. Live 2026-10-03:
+  // the flagship is the dated mistral-large-2512 and neither curated model
+  // thinks by default — plain content streams, so 4096 is pure headroom.
   { id: 'mistral', model: 'mistral/mistral-large-2512', maxTokens: 4096, timeoutMs: 120_000 }
 ];
 
@@ -240,8 +240,9 @@ const IDENTITY_CASES: IdentityCase[] = [
   // Direct MiniMax API. Echo-only asserts until live runs confirm the
   // self-report; 16384 is the thinking-model budget precedent (hunyuan).
   { id: 'minimax/MiniMax-M3', provider: 'minimax', providerModel: 'MiniMax-M3', family: /minimax/i, selfReportUnreliable: true, maxTokens: 16384 },
-  // Direct Mistral API. Echo-only asserts until live runs confirm the
-  // self-report.
+  // Direct Mistral API. Identity live-verified 2026-10-03: echo exact +
+  // self-report "created by Mistral AI, Mistral model family"; keep the
+  // family-only assert until more runs confirm.
   { id: 'mistral/mistral-large-2512', provider: 'mistral', providerModel: 'mistral-large-2512', family: /mistral/i, selfReportUnreliable: true, maxTokens: 4096 }
 ];
 
