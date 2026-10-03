@@ -18,6 +18,7 @@ import { OpenrouterProvider, OPENROUTER_PROVIDER_ID } from './openrouter-provide
 import { GrokProvider, GROK_PROVIDER_ID } from './grok-provider.js';
 import { KimiProvider, KIMI_PROVIDER_ID } from './kimi-provider.js';
 import { HunyuanProvider, HUNYUAN_PROVIDER_ID } from './hunyuan-provider.js';
+import { MinimaxProvider, MINIMAX_PROVIDER_ID } from './minimax-provider.js';
 import { GeminiWebProvider, GEMINI_WEB_PROVIDER_ID } from './gemini-web-provider.js';
 import { OpenAIChatGPTSubscriptionProvider } from './openai-subscription-provider.js';
 import { QwenWebProvider, QWEN_WEB_PROVIDER_ID } from './qwen-web-provider.js';
@@ -318,6 +319,8 @@ export function createDefaultProviders(
     kimiBaseUrl?: string;
     enableHunyuanProvider?: boolean;
     hunyuanBaseUrl?: string;
+    enableMinimaxProvider?: boolean;
+    minimaxBaseUrl?: string;
   } = {}
 ): Partial<Record<string, ProviderAdapter>> {
   const providers: Partial<Record<string, ProviderAdapter>> = {
@@ -402,6 +405,12 @@ export function createDefaultProviders(
   if (options.enableHunyuanProvider) {
     providers[HUNYUAN_PROVIDER_ID] = new HunyuanProvider({
       baseUrl: options.hunyuanBaseUrl
+    });
+  }
+
+  if (options.enableMinimaxProvider) {
+    providers[MINIMAX_PROVIDER_ID] = new MinimaxProvider({
+      baseUrl: options.minimaxBaseUrl
     });
   }
 

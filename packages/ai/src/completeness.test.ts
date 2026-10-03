@@ -21,7 +21,8 @@ const ALL_FLAGS_ON = {
   enableOpenrouterProvider: true,
   enableGrokProvider: true,
   enableKimiProvider: true,
-  enableHunyuanProvider: true
+  enableHunyuanProvider: true,
+  enableMinimaxProvider: true
 };
 
 const emptyFallbackStore: CredentialStore = { getCredential: () => undefined };
@@ -146,6 +147,12 @@ const PROVIDER_CASES = [
     model: 'hunyuan/hy4-preview',
     providerModel: 'hy4-preview',
     flags: { enableHunyuanProvider: true }
+  },
+  {
+    id: 'minimax',
+    model: 'minimax/MiniMax-M3',
+    providerModel: 'MiniMax-M3',
+    flags: { enableMinimaxProvider: true }
   }
 ] as const;
 

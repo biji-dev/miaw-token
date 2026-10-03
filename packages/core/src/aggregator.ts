@@ -12,6 +12,7 @@ import { OPENROUTER_PROVIDER_ID } from './openrouter-provider.js';
 import { GROK_PROVIDER_ID } from './grok-provider.js';
 import { KIMI_CURATED_MODELS, KIMI_PROVIDER_ID } from './kimi-provider.js';
 import { HUNYUAN_CURATED_MODELS, HUNYUAN_PROVIDER_ID } from './hunyuan-provider.js';
+import { MINIMAX_CURATED_MODELS, MINIMAX_PROVIDER_ID } from './minimax-provider.js';
 import { CHATGPT_WEB_PROVIDER_ID } from './chatgpt-web-provider.js';
 import { GEMINI_WEB_PROVIDER_ID } from './gemini-web-provider.js';
 import type {
@@ -78,7 +79,8 @@ export class Aggregator {
           enableOpenrouterProvider: options.enableOpenrouterProvider,
           enableGrokProvider: options.enableGrokProvider,
           enableKimiProvider: options.enableKimiProvider,
-          enableHunyuanProvider: options.enableHunyuanProvider
+          enableHunyuanProvider: options.enableHunyuanProvider,
+          enableMinimaxProvider: options.enableMinimaxProvider
         }));
     this.gatewayAuthenticator =
       options.gatewayAuthenticator ?? new LocalApiKeyAuthenticator(options.gatewayApiKeys);
@@ -122,7 +124,9 @@ export class Aggregator {
         enableKimiProvider: options.enableKimiProvider,
         kimiBaseUrl: options.kimiBaseUrl,
         enableHunyuanProvider: options.enableHunyuanProvider,
-        hunyuanBaseUrl: options.hunyuanBaseUrl
+        hunyuanBaseUrl: options.hunyuanBaseUrl,
+        enableMinimaxProvider: options.enableMinimaxProvider,
+        minimaxBaseUrl: options.minimaxBaseUrl
       }),
       ...options.providers
     };
@@ -141,6 +145,7 @@ export class Aggregator {
       GROK_PROVIDER_ID,
       KIMI_PROVIDER_ID,
       HUNYUAN_PROVIDER_ID,
+      MINIMAX_PROVIDER_ID,
       'codex',
       'openai-subscription'
     ];
@@ -252,6 +257,13 @@ export class Aggregator {
           // catalog to the curated chat ids so specialized ids never route.
           if (providerId === HUNYUAN_PROVIDER_ID) {
             providerModels = providerModels.filter((id) => HUNYUAN_CURATED_MODELS.includes(id));
+          }
+          // MiniMax's /models (live 2026-10-02: 8 ids, canonical casing
+          // capitalized) mixes in the still-listed M2/M2.1/M2.5 generations
+          // and the highspeed variants; keep the dynamic catalog to the
+          // curated exact-cased pair so churn/legacy ids never route.
+          if (providerId === MINIMAX_PROVIDER_ID) {
+            providerModels = providerModels.filter((id) => MINIMAX_CURATED_MODELS.includes(id));
           }
 
           this.dynamicModelSnapshots.set(

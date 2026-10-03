@@ -126,7 +126,13 @@ const CASES: ProviderCase[] = [
   // thinking ran 175-300s+ live (2026-10-02); at 4096 it answers in ~2.5s,
   // which is plenty for the identity prompt. Note hy3 must be enabled as a
   // separate Online Inference Service (live: only hy4-preview was).
-  { id: 'hunyuan', model: 'hunyuan/hy4-preview', maxTokens: 4096, timeoutMs: 300_000 }
+  { id: 'hunyuan', model: 'hunyuan/hy4-preview', maxTokens: 4096, timeoutMs: 300_000 },
+  // MiniMax PAYG, MiniMax-M3 thinking flagship (live ids are capitalized).
+  // Reasoning SHARES the max_tokens budget (live 2026-10-02: a 64 cap came
+  // back finish_reason "length" with only reasoning tokens), so budget
+  // generously like the other reasoning flagships; the 300s envelope
+  // matches the hunyuan thinking-latency precedent.
+  { id: 'minimax', model: 'minimax/MiniMax-M3', maxTokens: 4096, timeoutMs: 300_000 }
 ];
 
 /**
@@ -225,7 +231,10 @@ const IDENTITY_CASES: IdentityCase[] = [
   { id: 'kimi/kimi-k2.7-code', provider: 'kimi', providerModel: 'kimi-k2.7-code', family: /kimi|moonshot/i, selfReportUnreliable: true, maxTokens: 4096 },
   // Direct Tencent TokenHub API. Echo-only asserts until live runs confirm
   // the self-report.
-  { id: 'hunyuan/hy4-preview', provider: 'hunyuan', providerModel: 'hy4-preview', family: /hunyuan|tencent/i, selfReportUnreliable: true, maxTokens: 16384 }
+  { id: 'hunyuan/hy4-preview', provider: 'hunyuan', providerModel: 'hy4-preview', family: /hunyuan|tencent/i, selfReportUnreliable: true, maxTokens: 16384 },
+  // Direct MiniMax API. Echo-only asserts until live runs confirm the
+  // self-report; 16384 is the thinking-model budget precedent (hunyuan).
+  { id: 'minimax/MiniMax-M3', provider: 'minimax', providerModel: 'MiniMax-M3', family: /minimax/i, selfReportUnreliable: true, maxTokens: 16384 }
 ];
 
 async function prepare(): Promise<{
@@ -284,6 +293,7 @@ async function prepare(): Promise<{
     enableGrokProvider: true,
     enableKimiProvider: true,
     enableHunyuanProvider: true,
+    enableMinimaxProvider: true,
     zaiWebBaseUrl: process.env.ZAI_WEB_BASE_URL,
     qwenWebBaxiaTokenSource: createQwenBaxiaHarvester(),
     qwencloudWebBaxiaTokenSource: createQwenBaxiaHarvester({
@@ -327,7 +337,8 @@ async function prepare(): Promise<{
     openrouter: configured.get('openrouter') === true,
     grok: configured.get('grok') === true,
     kimi: configured.get('kimi') === true,
-    hunyuan: configured.get('hunyuan') === true
+    hunyuan: configured.get('hunyuan') === true,
+    minimax: configured.get('minimax') === true
   };
 
   for (const provider of CASES) {

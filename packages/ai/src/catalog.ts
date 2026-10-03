@@ -294,6 +294,26 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
     capabilities: ['chat', 'stream'],
     defaultEnabled: false,
     enableEnvVar: 'ENABLE_HUNYUAN_PROVIDER'
+  },
+  {
+    id: 'minimax',
+    displayName: 'MiniMax API',
+    description:
+      "MiniMax's official OpenAI-compatible API at api.minimax.io/v1 — pay-as-you-go " +
+      'API keys from platform.minimax.io serve the M3 thinking flagship (tiered ' +
+      'pricing above and below 512k input tokens) and M2.7. The catalog is curated ' +
+      'to the live MiniMax-M3 and MiniMax-M2.7 ids (canonical casing is capitalized; ' +
+      'the still-listed M2/M2.1/M2.5 generations and highspeed variants stay out). ' +
+      'Set MINIMAX_API_KEY to a PAYG API key from platform.minimax.io (not the ' +
+      'Token Plan Subscription Key). See docs/MINIMAX-GUIDE.md.',
+    auth: {
+      methods: ['api-key'],
+      preferred: 'api-key',
+      envVars: ['MINIMAX_API_KEY']
+    },
+    capabilities: ['chat', 'stream'],
+    defaultEnabled: false,
+    enableEnvVar: 'ENABLE_MINIMAX_PROVIDER'
   }
 ];
 
@@ -320,6 +340,7 @@ export function isProviderEnabled(
     enableGrokProvider?: boolean;
     enableKimiProvider?: boolean;
     enableHunyuanProvider?: boolean;
+    enableMinimaxProvider?: boolean;
   } = {}
 ): boolean {
   if (descriptor.defaultEnabled) {
@@ -360,6 +381,8 @@ export function isProviderEnabled(
       return options.enableKimiProvider === true;
     case 'hunyuan':
       return options.enableHunyuanProvider === true;
+    case 'minimax':
+      return options.enableMinimaxProvider === true;
     default:
       return false;
   }

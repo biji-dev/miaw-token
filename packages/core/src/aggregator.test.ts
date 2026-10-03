@@ -642,6 +642,38 @@ describe('Aggregator', () => {
     expect(ids.filter((id) => /hy-mt2|hy-role|hunyuan-role/.test(id))).toEqual([]);
   });
 
+  it('syncs the minimax catalog allowlisted to the curated minimax chat ids', async () => {
+    const aggregator = new Aggregator({
+      registry: [],
+      providers: {
+        minimax: {
+          id: 'minimax',
+          async listModels() {
+            // Live /models (2026-10-02): 8 ids, canonical casing capitalized —
+            // the still-listed M2/M2.1/M2.5 generations and the highspeed
+            // variants must never route; only the curated pair does.
+            return [
+              'MiniMax-M3',
+              'MiniMax-M2.7',
+              'MiniMax-M2.7-highspeed',
+              'MiniMax-M2.5',
+              'MiniMax-M2.1',
+              'MiniMax-M2'
+            ];
+          }
+        } as never
+      }
+    });
+
+    await aggregator.refreshDynamicModels();
+    const ids = aggregator.listModels().map((model) => model.id);
+
+    expect(ids).toEqual(
+      expect.arrayContaining(['minimax/MiniMax-M3', 'minimax/MiniMax-M2.7'])
+    );
+    expect(ids.filter((id) => /highspeed|M2\.5|M2\.1|MiniMax-M2$/.test(id))).toEqual([]);
+  });
+
   it('refreshes dynamic models at most once per TTL window', async () => {
     let clock = 1_000_000;
     let fetches = 0;

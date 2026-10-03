@@ -15,6 +15,7 @@ const fixtureOpenrouterKey = 'openrouter-env-key-fixture';
 const fixtureGrokKey = 'xai-env-key-fixture';
 const fixtureKimiKey = 'kimi-env-key-fixture';
 const fixtureHunyuanKey = 'hunyuan-env-key-fixture';
+const fixtureMinimaxKey = 'minimax-env-key-fixture';
 
 describe('EnvCredentialStore OpenAI API credentials', () => {
   afterEach(() => {
@@ -544,6 +545,26 @@ describe('EnvCredentialStore Hunyuan credentials', () => {
     const store = new EnvCredentialStore({});
 
     expect(store.getCredential('hunyuan')).toBeUndefined();
+  });
+});
+
+describe('EnvCredentialStore Minimax credentials', () => {
+  it('uses MINIMAX_API_KEY for minimax calls', () => {
+    const store = new EnvCredentialStore({
+      MINIMAX_API_KEY: fixtureMinimaxKey
+    });
+
+    expect(store.getCredential('minimax')).toEqual({
+      provider: 'minimax',
+      type: 'api-key',
+      value: fixtureMinimaxKey
+    });
+  });
+
+  it('returns undefined when MINIMAX_API_KEY is absent', () => {
+    const store = new EnvCredentialStore({});
+
+    expect(store.getCredential('minimax')).toBeUndefined();
   });
 });
 

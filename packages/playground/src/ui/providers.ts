@@ -18,7 +18,8 @@ export type ProviderHue =
   | 'openrouter'
   | 'xai'
   | 'moonshot'
-  | 'tencent';
+  | 'tencent'
+  | 'minimax';
 export type ProviderBilling = 'subs' | 'metered';
 
 interface CompanyMeta {
@@ -39,7 +40,8 @@ const COMPANIES: Record<string, CompanyMeta> = {
   openrouter: { displayName: 'OpenRouter', monogram: 'OR', hue: 'openrouter' },
   xai: { displayName: 'xAI', monogram: 'X', hue: 'xai' },
   moonshot: { displayName: 'Moonshot AI', monogram: 'K', hue: 'moonshot' },
-  tencent: { displayName: 'Tencent', monogram: 'T', hue: 'tencent' }
+  tencent: { displayName: 'Tencent', monogram: 'T', hue: 'tencent' },
+  minimax: { displayName: 'MiniMax', monogram: 'MX', hue: 'minimax' }
 };
 
 interface PlatformMeta {
@@ -66,7 +68,8 @@ const META: Record<string, PlatformMeta> = {
   openrouter: { displayName: 'OpenRouter', company: 'openrouter', billing: 'metered', monogram: 'OR' },
   grok: { displayName: 'Grok API', company: 'xai', billing: 'metered', monogram: 'GK' },
   kimi: { displayName: 'Kimi API', company: 'moonshot', billing: 'metered', monogram: 'KM' },
-  hunyuan: { displayName: 'Hunyuan API', company: 'tencent', billing: 'metered', monogram: 'HY' }
+  hunyuan: { displayName: 'Hunyuan API', company: 'tencent', billing: 'metered', monogram: 'HY' },
+  minimax: { displayName: 'MiniMax API', company: 'minimax', billing: 'metered', monogram: 'MX' }
 };
 
 const HUE_AVATAR_CLASSES: Record<ProviderHue, string> = {
@@ -84,7 +87,11 @@ const HUE_AVATAR_CLASSES: Record<ProviderHue, string> = {
   moonshot: 'bg-[#0059ff]/15 text-[#0047cc] dark:text-[#6b95ff] ring-[#0059ff]/30',
   // Tencent's QQ sky blue — the corporate #0052D9 sits too close to Kimi's
   // brand blue (#0059ff) to tell apart at chip size.
-  tencent: 'bg-[#12b7f5]/15 text-[#0369a1] dark:text-[#7dd3fc] ring-[#12b7f5]/30'
+  tencent: 'bg-[#12b7f5]/15 text-[#0369a1] dark:text-[#7dd3fc] ring-[#12b7f5]/30',
+  // MiniMax's coral rose — the leading half of their official brand gradient
+  // (#FF3763 → #FF7038, minimax.io/brand-vi); the solid #FF6452 is muddier
+  // and #9A0010 is too dark to tint with.
+  minimax: 'bg-[#ff3763]/15 text-[#d61f52] dark:text-[#ff7d9d] ring-[#ff3763]/30'
 };
 
 const HUE_CHIP_CLASSES: Record<ProviderHue, string> = {
@@ -98,7 +105,8 @@ const HUE_CHIP_CLASSES: Record<ProviderHue, string> = {
   openrouter: 'border-[#6467f2]/40 bg-[#6467f2]/10 text-[#4447d1] dark:text-[#9b9dfa]',
   xai: 'border-[#0f0f0f]/30 bg-[#0f0f0f]/10 text-[#27272a] dark:text-[#e4e4e7]',
   moonshot: 'border-[#0059ff]/40 bg-[#0059ff]/10 text-[#0047cc] dark:text-[#6b95ff]',
-  tencent: 'border-[#12b7f5]/40 bg-[#12b7f5]/10 text-[#0369a1] dark:text-[#7dd3fc]'
+  tencent: 'border-[#12b7f5]/40 bg-[#12b7f5]/10 text-[#0369a1] dark:text-[#7dd3fc]',
+  minimax: 'border-[#ff3763]/40 bg-[#ff3763]/10 text-[#d61f52] dark:text-[#ff7d9d]'
 };
 
 const fallbackPlatform = (id: string): PlatformMeta => ({
@@ -190,6 +198,8 @@ export function providerEnableVar(provider: ProviderId | string): string {
       return 'ENABLE_KIMI_PROVIDER';
     case 'hunyuan':
       return 'ENABLE_HUNYUAN_PROVIDER';
+    case 'minimax':
+      return 'ENABLE_MINIMAX_PROVIDER';
     default:
       return '';
   }
@@ -330,6 +340,11 @@ const LINKS: Record<string, ProviderLinks> = {
       label: 'Create a TokenHub API key (Tencent Cloud)',
       url: 'https://console.tencentcloud.com/tokenhub/apikey'
     }
+  },
+  minimax: {
+    docs: '/docs/minimax',
+    cli: 'npm run setup minimax',
+    setup: { label: 'Create a MiniMax API key (PAYG)', url: 'https://platform.minimax.io' }
   }
 };
 

@@ -18,7 +18,8 @@ const ALL_FLAGS_ON = {
   enableOpenrouterProvider: true,
   enableGrokProvider: true,
   enableKimiProvider: true,
-  enableHunyuanProvider: true
+  enableHunyuanProvider: true,
+  enableMinimaxProvider: true
 };
 
 describe('provider catalog', () => {
@@ -92,6 +93,10 @@ describe('provider catalog', () => {
       preferred: 'api-key',
       envVars: ['HUNYUAN_API_KEY']
     });
+    expect(getProviderDescriptor('minimax')?.auth).toMatchObject({
+      preferred: 'api-key',
+      envVars: ['MINIMAX_API_KEY']
+    });
   });
 
   it('returns undefined for unknown providers', () => {
@@ -154,6 +159,10 @@ describe('provider catalog', () => {
     const hunyuan = getProviderDescriptor('hunyuan')!;
     expect(isProviderEnabled(hunyuan)).toBe(false);
     expect(isProviderEnabled(hunyuan, { enableHunyuanProvider: true })).toBe(true);
+
+    const minimax = getProviderDescriptor('minimax')!;
+    expect(isProviderEnabled(minimax)).toBe(false);
+    expect(isProviderEnabled(minimax, { enableMinimaxProvider: true })).toBe(true);
 
     const chatgpt = getProviderDescriptor('openai-subscription')!;
     expect(isProviderEnabled(chatgpt)).toBe(false);
