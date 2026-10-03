@@ -344,6 +344,14 @@ export async function collectStatus(options: StatusOptions = {}): Promise<Status
       hint: env.MINIMAX_API_KEY ? maskCredentialValue(env.MINIMAX_API_KEY) : undefined
     },
     {
+      id: 'mistral',
+      displayName: 'Mistral API (La Plateforme, pay-as-you-go)',
+      configured: Boolean(env.MISTRAL_API_KEY),
+      enabled: env.ENABLE_MISTRAL_PROVIDER !== 'false',
+      source: env.MISTRAL_API_KEY ? 'env MISTRAL_API_KEY' : undefined,
+      hint: env.MISTRAL_API_KEY ? maskCredentialValue(env.MISTRAL_API_KEY) : undefined
+    },
+    {
       id: 'chatgpt-web',
       displayName: 'ChatGPT Web (native bridge)',
       configured: Boolean(env.CHATGPT_WEB_SESSION || chatgptTokenFile?.session),
