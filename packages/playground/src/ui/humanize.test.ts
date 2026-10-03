@@ -54,6 +54,14 @@ describe('humanizeModelName', () => {
     expect(humanizeModelName('minimax/MiniMax-M2.7')).toBe('MiniMax M2.7');
   });
 
+  it('renders mistral ids without a vendor prefix', () => {
+    // Same as grok/kimi — generic capitalization already yields the brand
+    // casing. Pinned to the curated id spellings; live-id casing changes
+    // land here first.
+    expect(humanizeModelName('mistral/mistral-large-3')).toBe('Mistral Large 3');
+    expect(humanizeModelName('mistral/mistral-medium-3.5')).toBe('Mistral Medium 3.5');
+  });
+
   it('groups aggregator vendor/model ids by their vendor prefix', () => {
     // A vendor that repeats in the model name is dropped…
     expect(humanizeModelName('openrouter/deepseek/deepseek-v4.1-flash')).toBe('DeepSeek V4.1 Flash');
@@ -96,6 +104,9 @@ describe('modelFamily', () => {
     // brand word carries the family.
     expect(modelFamily('minimax/MiniMax-M3')).toBe('MiniMax');
     expect(modelFamily('minimax/MiniMax-M2.7')).toBe('MiniMax');
+    // Mistral's version suffixes drop, leaving Large/Medium line families.
+    expect(modelFamily('mistral/mistral-large-3')).toBe('Mistral Large');
+    expect(modelFamily('mistral/mistral-medium-3.5')).toBe('Mistral Medium');
   });
 
   it('falls back to the humanized name when nothing version-like remains', () => {

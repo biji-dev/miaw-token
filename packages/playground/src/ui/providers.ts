@@ -19,7 +19,8 @@ export type ProviderHue =
   | 'xai'
   | 'moonshot'
   | 'tencent'
-  | 'minimax';
+  | 'minimax'
+  | 'mistral';
 export type ProviderBilling = 'subs' | 'metered';
 
 interface CompanyMeta {
@@ -41,7 +42,8 @@ const COMPANIES: Record<string, CompanyMeta> = {
   xai: { displayName: 'xAI', monogram: 'X', hue: 'xai' },
   moonshot: { displayName: 'Moonshot AI', monogram: 'K', hue: 'moonshot' },
   tencent: { displayName: 'Tencent', monogram: 'T', hue: 'tencent' },
-  minimax: { displayName: 'MiniMax', monogram: 'MX', hue: 'minimax' }
+  minimax: { displayName: 'MiniMax', monogram: 'MX', hue: 'minimax' },
+  mistral: { displayName: 'Mistral', monogram: 'M', hue: 'mistral' }
 };
 
 interface PlatformMeta {
@@ -69,7 +71,8 @@ const META: Record<string, PlatformMeta> = {
   grok: { displayName: 'Grok API', company: 'xai', billing: 'metered', monogram: 'GK' },
   kimi: { displayName: 'Kimi API', company: 'moonshot', billing: 'metered', monogram: 'KM' },
   hunyuan: { displayName: 'Hunyuan API', company: 'tencent', billing: 'metered', monogram: 'HY' },
-  minimax: { displayName: 'MiniMax API', company: 'minimax', billing: 'metered', monogram: 'MX' }
+  minimax: { displayName: 'MiniMax API', company: 'minimax', billing: 'metered', monogram: 'MX' },
+  mistral: { displayName: 'Mistral API', company: 'mistral', billing: 'metered', monogram: 'MA' }
 };
 
 const HUE_AVATAR_CLASSES: Record<ProviderHue, string> = {
@@ -91,7 +94,12 @@ const HUE_AVATAR_CLASSES: Record<ProviderHue, string> = {
   // MiniMax's coral rose — the leading half of their official brand gradient
   // (#FF3763 → #FF7038, minimax.io/brand-vi); the solid #FF6452 is muddier
   // and #9A0010 is too dark to tint with.
-  minimax: 'bg-[#ff3763]/15 text-[#d61f52] dark:text-[#ff7d9d] ring-[#ff3763]/30'
+  minimax: 'bg-[#ff3763]/15 text-[#d61f52] dark:text-[#ff7d9d] ring-[#ff3763]/30',
+  // Mistral's M-mark gradient runs #FFD800 → #FF8205 → #FA500F → #E10500 →
+  // #FA000F; the deep red stop anchors the hue because Claude's Tailwind
+  // orange and Xiaomi's #ff6900 already own the orange band and MiniMax's
+  // #ff3763 the rose band — the mid #FA500F would read as a third orange.
+  mistral: 'bg-[#e10500]/15 text-[#b00500] dark:text-[#ff7066] ring-[#e10500]/30'
 };
 
 const HUE_CHIP_CLASSES: Record<ProviderHue, string> = {
@@ -106,7 +114,8 @@ const HUE_CHIP_CLASSES: Record<ProviderHue, string> = {
   xai: 'border-[#0f0f0f]/30 bg-[#0f0f0f]/10 text-[#27272a] dark:text-[#e4e4e7]',
   moonshot: 'border-[#0059ff]/40 bg-[#0059ff]/10 text-[#0047cc] dark:text-[#6b95ff]',
   tencent: 'border-[#12b7f5]/40 bg-[#12b7f5]/10 text-[#0369a1] dark:text-[#7dd3fc]',
-  minimax: 'border-[#ff3763]/40 bg-[#ff3763]/10 text-[#d61f52] dark:text-[#ff7d9d]'
+  minimax: 'border-[#ff3763]/40 bg-[#ff3763]/10 text-[#d61f52] dark:text-[#ff7d9d]',
+  mistral: 'border-[#e10500]/40 bg-[#e10500]/10 text-[#b00500] dark:text-[#ff7066]'
 };
 
 const fallbackPlatform = (id: string): PlatformMeta => ({
@@ -200,6 +209,8 @@ export function providerEnableVar(provider: ProviderId | string): string {
       return 'ENABLE_HUNYUAN_PROVIDER';
     case 'minimax':
       return 'ENABLE_MINIMAX_PROVIDER';
+    case 'mistral':
+      return 'ENABLE_MISTRAL_PROVIDER';
     default:
       return '';
   }
@@ -345,6 +356,11 @@ const LINKS: Record<string, ProviderLinks> = {
     docs: '/docs/minimax',
     cli: 'npm run setup minimax',
     setup: { label: 'Create a MiniMax API key (PAYG)', url: 'https://platform.minimax.io' }
+  },
+  mistral: {
+    docs: '/docs/mistral',
+    cli: 'npm run setup mistral',
+    setup: { label: 'Create a Mistral API key (La Plateforme)', url: 'https://console.mistral.ai' }
   }
 };
 
