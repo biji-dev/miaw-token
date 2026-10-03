@@ -871,6 +871,92 @@ describe('createDefaultProviders minimax registration', () => {
   });
 });
 
+describe('createDefaultProviders mistral registration', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('omits the mistral provider unless enabled', () => {
+    expect(createDefaultProviders()).not.toHaveProperty('mistral');
+    expect(createDefaultProviders({ enableZaiSubscriptionProvider: true })).not.toHaveProperty(
+      'mistral'
+    );
+  });
+
+  it('registers mistral against the official API base URL when enabled', async () => {
+    const fetchMock = vi.fn(async () => {
+      return new Response(
+        JSON.stringify({
+          id: 'chatcmpl_mistral',
+          model: 'mistral-large-3',
+          choices: [{ message: { content: 'pong' } }]
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const providers = createDefaultProviders({ enableMistralProvider: true });
+    const provider = providers['mistral'];
+    expect(provider).toBeDefined();
+    // The aggregator emulates Responses requests through chat completions.
+    expect(provider!.responses).toBeUndefined();
+    expect(provider!.chatCompletion).toBeDefined();
+    expect(provider!.streamChatCompletion).toBeDefined();
+
+    const response = await provider!.chatCompletion!({
+      model: 'mistral/mistral-large-3',
+      providerModel: 'mistral-large-3',
+      credential: { provider: 'mistral', type: 'api-key', value: 'mistral-fixture-key' },
+      messages: [{ role: 'user', content: 'hello' }]
+    });
+
+    expect(response.content).toBe('pong');
+    expect(fetchMock).toHaveBeenCalledWith(
+      'https://api.mistral.ai/v1/chat/completions',
+      expect.objectContaining({
+        method: 'POST',
+        headers: expect.objectContaining({
+          authorization: 'Bearer mistral-fixture-key',
+          'content-type': 'application/json'
+        })
+      })
+    );
+  });
+
+  it('honors a custom mistralBaseUrl', async () => {
+    const fetchMock = vi.fn(async () => {
+      return new Response(
+        JSON.stringify({
+          id: 'chatcmpl_mistral',
+          model: 'mistral-large-3',
+          choices: [{ message: { content: 'pong' } }]
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const providers = createDefaultProviders({
+      enableMistralProvider: true,
+      mistralBaseUrl: 'https://mistral.test/api/v1'
+    });
+
+    await providers['mistral']!.chatCompletion!({
+      model: 'mistral/mistral-large-3',
+      providerModel: 'mistral-large-3',
+      credential: { provider: 'mistral', type: 'api-key', value: 'mistral-fixture-key' },
+      messages: [{ role: 'user', content: 'hello' }]
+    });
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      'https://mistral.test/api/v1/chat/completions',
+      expect.anything()
+    );
+  });
+});
+
 describe('AnthropicProvider', () => {
   afterEach(() => {
     vi.restoreAllMocks();

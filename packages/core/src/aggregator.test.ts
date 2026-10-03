@@ -674,6 +674,38 @@ describe('Aggregator', () => {
     expect(ids.filter((id) => /highspeed|M2\.5|M2\.1|MiniMax-M2$/.test(id))).toEqual([]);
   });
 
+  it('syncs the mistral catalog allowlisted to the curated mistral chat ids', async () => {
+    const aggregator = new Aggregator({
+      registry: [],
+      providers: {
+        mistral: {
+          id: 'mistral',
+          async listModels() {
+            // The live catalog carries the current generalist pair next to
+            // every deprecated generation (Magistral/Devstral/Pixtral, dated
+            // legacy ids) — only the curated pair may route.
+            return [
+              'mistral-large-3',
+              'mistral-medium-3.5',
+              'magistral-medium-2509',
+              'devstral-2512',
+              'pixtral-large-2411',
+              'mistral-large-2411'
+            ];
+          }
+        } as never
+      }
+    });
+
+    await aggregator.refreshDynamicModels();
+    const ids = aggregator.listModels().map((model) => model.id);
+
+    expect(ids).toEqual(
+      expect.arrayContaining(['mistral/mistral-large-3', 'mistral/mistral-medium-3.5'])
+    );
+    expect(ids.filter((id) => /magistral|devstral|pixtral|2411/.test(id))).toEqual([]);
+  });
+
   it('refreshes dynamic models at most once per TTL window', async () => {
     let clock = 1_000_000;
     let fetches = 0;

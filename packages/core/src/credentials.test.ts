@@ -16,6 +16,7 @@ const fixtureGrokKey = 'xai-env-key-fixture';
 const fixtureKimiKey = 'kimi-env-key-fixture';
 const fixtureHunyuanKey = 'hunyuan-env-key-fixture';
 const fixtureMinimaxKey = 'minimax-env-key-fixture';
+const fixtureMistralKey = 'mistral-env-key-fixture';
 
 describe('EnvCredentialStore OpenAI API credentials', () => {
   afterEach(() => {
@@ -565,6 +566,26 @@ describe('EnvCredentialStore Minimax credentials', () => {
     const store = new EnvCredentialStore({});
 
     expect(store.getCredential('minimax')).toBeUndefined();
+  });
+});
+
+describe('EnvCredentialStore Mistral credentials', () => {
+  it('uses MISTRAL_API_KEY for mistral calls', () => {
+    const store = new EnvCredentialStore({
+      MISTRAL_API_KEY: fixtureMistralKey
+    });
+
+    expect(store.getCredential('mistral')).toEqual({
+      provider: 'mistral',
+      type: 'api-key',
+      value: fixtureMistralKey
+    });
+  });
+
+  it('returns undefined when MISTRAL_API_KEY is absent', () => {
+    const store = new EnvCredentialStore({});
+
+    expect(store.getCredential('mistral')).toBeUndefined();
   });
 });
 

@@ -149,6 +149,14 @@ export {
 } from './minimax-provider.js';
 export type { MinimaxProviderOptions } from './minimax-provider.js';
 export {
+  MistralProvider,
+  MISTRAL_CURATED_MODELS,
+  MISTRAL_DEFAULT_BASE_URL,
+  MISTRAL_PROVIDER_ID,
+  createMistralHeaders
+} from './mistral-provider.js';
+export type { MistralProviderOptions } from './mistral-provider.js';
+export {
   QwencloudWebProvider,
   QwencloudWebRiskControlError,
   QwencloudWebSessionExpiredError,

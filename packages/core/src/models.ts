@@ -41,6 +41,7 @@ export function createDefaultModelRegistry(
     enableKimiProvider?: boolean;
     enableHunyuanProvider?: boolean;
     enableMinimaxProvider?: boolean;
+    enableMistralProvider?: boolean;
   } = {}
 ): ModelRegistry {
   const models: ModelDefinition[] = [
@@ -453,6 +454,28 @@ export function createDefaultModelRegistry(
         provider: 'minimax',
         providerModel: 'MiniMax-M2.7',
         displayName: 'MiniMax M2.7 via MiniMax API'
+      }
+    );
+  }
+
+  if (options.enableMistralProvider) {
+    // Curated to Mistral's current generalist pair per the provider roadmap —
+    // Large 3 (open-weight flagship) + Medium 3.5. Magistral/Devstral/Pixtral
+    // are deprecated upstream and stay un-curated. The dynamic /models sync
+    // allowlists the same MISTRAL_CURATED_MODELS ids, so deprecated/un-curated
+    // catalog entries never route.
+    models.push(
+      {
+        id: 'mistral/mistral-large-3',
+        provider: 'mistral',
+        providerModel: 'mistral-large-3',
+        displayName: 'Mistral Large 3 via Mistral API'
+      },
+      {
+        id: 'mistral/mistral-medium-3.5',
+        provider: 'mistral',
+        providerModel: 'mistral-medium-3.5',
+        displayName: 'Mistral Medium 3.5 via Mistral API'
       }
     );
   }
