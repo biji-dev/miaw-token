@@ -1115,13 +1115,60 @@ API-only is the honest scope.
 - SDK: official `mistralai` SDK exists, but OpenAI-compat makes it
   unnecessary — `OpenAIProvider` (effort **S**).
 
+**Implementation** (2026-10-03, branch `feat/mistral-connector`,
+**UNMERGED — live layer pending key**): a dedicated thin
+`MistralProvider` cloned from the kimi-clone lineage (minimax
+template), NOT the plain `OpenAIProvider` first planned — same
+divergence as every API predecessor (`max_tokens` body, real SSE with
+`stream_options.include_usage` from the first call, deferred closing
+chunk that survives a missing `[DONE]`, verbatim upstream errors).
+Curated pair `mistral-large-3` + `mistral-medium-3.5` behind
+`MISTRAL_CURATED_MODELS` on the dynamic sync (deprecated
+Magistral/Devstral/Pixtral families never route). Playground: own
+`mistral` hue anchored on the M-mark gradient's deep red stop
+`#e10500` (Claude's Tailwind orange + xiaomi `#ff6900` own the orange
+band, minimax `#ff3763` the rose band) + Simple Icons `mistralai`
+pixel-M (CC0); humanize needs no rule (generic capitalization yields
+Mistral casing). Commits 96edf31 (core) → cbbae9e (ai) → 9c5bd5f
+(server) → 82948fd (cli) → 0a5622f (playground) → docs.
+
+**Verification status (2026-10-03):** offline suites green (615
+passed / 49 skipped, up from 592/47) + typecheck clean.
+**LIVE-VERIFIED, error path (no key needed):** a wrong key answers
+**HTTP 401** with Mistral's FastAPI-style envelope
+`{"detail":"Invalid API Key"}` on both `/models` and
+`/chat/completions` — surfaced verbatim (`Mistral request failed
+(401): …`, kimi/hunyuan-style 401, not grok's 400); the gateway's
+no-key path answers the honest `missing_provider_credentials` error
+naming `MISTRAL_API_KEY` + the guide. Playground error-path E2E
+passed: sidebar Not-connected row, Connect drawer card (pixel-M icon,
+key input, `npm run setup mistral`, Guide link, console.mistral.ai
+setup link), `/docs/mistral` 200 after a `docs:site` rebuild, curated
+`mistral/*` ids served by the gateway's `/v1/models`.
+**PENDING (needs `MISTRAL_API_KEY` in `.env`):** the live `/models`
+listing — **exact id casing UNVERIFIED and the lowercase ids above are
+suspect**: OpenRouter's live catalog spells the same generation
+`mistralai/mistral-large-2512` + `mistralai/mistral-medium-3-5`, and
+Mistral's docs use dated slugs (`mistral-medium-3-5-26-04`) — probe
+`GET /v1/models` FIRST, fix `MISTRAL_CURATED_MODELS` + `models.ts` +
+humanize expectations in one commit if they differ (the minimax trap).
+Also pending: the reasoning/usage/`[DONE]` stream shape probes, the
+`MIAW_INTEGRATION=1` mistral cases (skip gracefully today), and the
+playground Test ✓ + real streamed round-trip. Per Part C the branch
+stays unmerged until the live layer passes; full-suite runs in this
+session showed only the known environmental failures elsewhere
+(chatgpt-web expired session, gemini-web profile lock while the dev
+gateway holds the login profile, hunyuan 300s thinking-latency
+timeout) — none touch this connector.
+
 ### Requirements beyond the standard footprint
 
 - Company `mistral` + icon; humanize. Guide: `MISTRAL-GUIDE.md` (key
   acquisition, Vibe credits note, deprecated-model warning).
 - Integration: live chat + stream case.
 
-**Effort:** **S**. **Risks:** none notable.
+**Effort:** **S**. **Risks:** live id casing unverified (the minimax
+trap — probe `/models` before trusting the curated constants).
 
 ---
 
