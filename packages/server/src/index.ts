@@ -737,7 +737,9 @@ export function readServerOptionsFromEnv(env: NodeJS.ProcessEnv = process.env): 
     enableHunyuanProvider: env.ENABLE_HUNYUAN_PROVIDER !== 'false',
     hunyuanBaseUrl: env.HUNYUAN_BASE_URL,
     enableMinimaxProvider: env.ENABLE_MINIMAX_PROVIDER !== 'false',
-    minimaxBaseUrl: env.MINIMAX_BASE_URL
+    minimaxBaseUrl: env.MINIMAX_BASE_URL,
+    enableMistralProvider: env.ENABLE_MISTRAL_PROVIDER !== 'false',
+    mistralBaseUrl: env.MISTRAL_BASE_URL
   };
 }
 
