@@ -71,7 +71,7 @@ The curated static set keeps the sidebar usable before the first live sync:
 
 **The NIM surfaces below were crosschecked live with a working key on 2026-10-04:** `GET /v1/models` (public — it answers 200 even without a key; ~80 ids, the allowlist carves out exactly the curated pair), `/v1/chat/completions` non-stream on both curated ids (exact model echo, `reasoning_content` + `content`, usage inline), SSE on the flagship (role frame riding the **first reasoning delta** → reasoning_content deltas → content deltas → finish chunk → **usage rides only the trailing choices-empty chunk** → `data: [DONE]`; without `stream_options.include_usage` no usage chunk arrives at all), the bad-key **403** body, and the unknown-model **404** plain-text body.
 
-The integration suite carries a generate + stream case on `nim/nvidia/nemotron-3-ultra-550b-a55b` plus an identity crosscheck; both run only with `MIAW_INTEGRATION=1` and a working key in `.env` (they skip gracefully otherwise):
+The integration suite carries a generate + stream case on `nim/nvidia/nemotron-3-ultra-550b-a55b` plus an identity crosscheck; both run only with `MIAW_INTEGRATION=1` and a working key in `.env` (they skip gracefully otherwise). **Live-verified 2026-10-04, nim 2/2:** generate+stream 3.1s; identity echo exact + self-report "My name is Nemotron 3 Ultra". The flagship's shared pool answers intermittent `503 {"error":{"message":"Service temporarily overloaded",…}}` under load — retry the suite if a case trips it; the error surfaces verbatim either way:
 
 ```bash
 MIAW_INTEGRATION=1 npx vitest run packages/server/src/library-integration.test.ts -t nim
@@ -103,6 +103,8 @@ Expected: HTTP 200, the reply contains the model answer (after reasoning, which 
 
 Both `/v1/chat/completions` (OpenAI clients) and `/v1/messages` (Anthropic clients, translated through the chat endpoint) work.
 
+**Playground E2E (2026-10-04):** the Connect drawer's NVIDIA card Tests "✓ works · 1.2 s · ok" against the env key; a saved fake key flips the badge to `api` and the Test surfaces the 403 problem+json body verbatim; the streamed compare round-trip on the flagship ran 3.1 s / 34.8 tok/s with usage riding the trailing chunk (screenshots `gui-test-screenshots/n1_card_test_ok_real_key.png`, `n2_fake_key_honest_error.png`, `n3_chat_stream_roundtrip.png`).
+
 ## Tradeoffs
 
 - **No key-status surface**: the NIM API exposes no credit/usage endpoint (and no rate-limit headers), so the playground's Test action shows the chat result only. Credit balances live on build.nvidia.com.
@@ -122,6 +124,7 @@ Both `/v1/chat/completions` (OpenAI clients) and `/v1/messages` (Anthropic clien
 | Key rejected with an auth error (live-verified body) | The key is invalid/revoked. | Create a fresh key on build.nvidia.com. The upstream body is surfaced verbatim: `Nim request failed (403): {"status":403,"title":"Forbidden","detail":"Authorization failed"}`. |
 | Credits exhausted | Trial credits spent (catalog migrating to PAYG). | Check the balance/terms on the build.nvidia.com model page and top up or generate under current terms. |
 | `Nim request failed (404): 404 page not found` | The model id doesn't exist upstream (live-verified shape). | Check `GET https://integrate.api.nvidia.com/v1/models` and update `NVIDIA_CURATED_MODELS` / `models.ts` (one-line fix). Live note: the flagship is `nvidia/nemotron-3-ultra-550b-a55b` — size suffix included. |
+| `Nim request failed (503): …Service temporarily overloaded…` | The shared pool is capacity-limited under load (intermittent, live-verified). | Retry — the same request typically passes within seconds; the error is surfaced verbatim, never retried silently. |
 | Empty answer with a small `max_tokens` | Reasoning shares the completion budget and starves the answer. | Raise `max_tokens` (the integration cases use 4096) or disable thinking upstream. |
 | `/models` works but chat fails with 403 | `/models` is public (answers 200 keyless, even with bad keys — live-verified). | Don't treat a model list as a key check; use the playground Test action or a chat round-trip. |
 
