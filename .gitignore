@@ -31,3 +31,6 @@ sidecar/glm-free-api/tokens.sqlite*
 .deepseek-web-token.env
 .deepseek-web-profile/
 .deepseek-web-capture-manifest.json
+.grok-web-token.env
+.grok-web-profile/
+.grok-web-capture-manifest.json

@@ -7,6 +7,7 @@ import {
   parseChatgptWebSession,
   type AnthropicMessageRequest,
   type ChatgptWebSession,
+  type GrokWebSession,
   type OpenAIChatCompletionRequest,
   type OpenAIImageEditRequest,
   type OpenAIImageGenerationRequest,
@@ -16,6 +17,7 @@ import { existsSync } from 'node:fs';
 import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { createChatgptWebAgent } from './chatgpt-web-agent.js';
+import { createGrokWebAgent } from './grok-web-agent.js';
 import { createGeminiWebAgent } from './gemini-web-agent.js';
 import { getDecoratedSpec, registerApiReference, registerOpenApi } from './openapi.js';
 import { createQwenBaxiaHarvester } from './qwen-baxia-harvester.js';
@@ -745,6 +747,20 @@ export function readServerOptionsFromEnv(env: NodeJS.ProcessEnv = process.env): 
     openrouterBaseUrl: env.OPENROUTER_BASE_URL,
     enableGrokProvider: env.ENABLE_GROK_PROVIDER !== 'false',
     grokBaseUrl: env.GROK_BASE_URL,
+    enableGrokWebProvider: env.ENABLE_GROK_WEB_PROVIDER !== 'false',
+    grokWebBaseUrl: env.GROK_WEB_BASE_URL,
+    // grok.com's web chat speaks a WebSocket gateway behind Cloudflare, and
+    // node cannot speak it (no browser TLS, no cookie jar, no clearance) —
+    // verified live 2026-10-04. The resident browser IS the transport;
+    // GROK_WEB_TRANSPORT=node says "escape to plain node", which cannot
+    // work, so it warns and stays on the browser rather than pretending.
+    ...(env.GROK_WEB_TRANSPORT === 'node'
+      ? (console.warn(
+          '[grok-web] GROK_WEB_TRANSPORT=node requested, but the node transport is not implemented: the web chat speaks a Cloudflare-fronted WebSocket gateway only a real browser passes (2026-10-04). Staying on the resident browser.'
+        ),
+        {})
+      : {}),
+    ...readGrokWebTransport(env),
     enableKimiProvider: env.ENABLE_KIMI_PROVIDER !== 'false',
     kimiBaseUrl: env.KIMI_BASE_URL,
     enableHunyuanProvider: env.ENABLE_HUNYUAN_PROVIDER !== 'false',
@@ -804,6 +820,54 @@ function parseSessionBlob(env: NodeJS.ProcessEnv): ChatgptWebSession | undefined
     return parseChatgptWebSession(raw);
   } catch {
     // The native transport reports invalid blobs honestly at request time.
+    return undefined;
+  }
+}
+
+/**
+ * grok.com's web chat speaks its WebSocket gateway behind Cloudflare; the
+ * resident browser on the persistent login profile is the only transport
+ * that passes. The agent only mounts when grok-web is actually configured
+ * (a session blob from the capture, or a logged-in profile) — unconfigured
+ * setups and tests never launch a browser.
+ */
+function readGrokWebTransport(env: NodeJS.ProcessEnv) {
+  const session = parseGrokSessionBlob(env);
+  const profileDir =
+    env.GROK_WEB_PROFILE_DIR ??
+    fileURLToPath(new URL('../../../.grok-web-profile', import.meta.url));
+
+  if (!session && !existsSync(profileDir)) {
+    return {};
+  }
+
+  const agent = createGrokWebAgent({
+    session,
+    log: (message) => console.log(`[grok-web] ${message}`)
+  });
+
+  return {
+    grokWebFetch: agent.fetch,
+    // Lets the provider skip model listings while the browser is cold, so
+    // the resident browser only spawns for real requests.
+    grokWebBrowserReady: () => agent.isStarted(),
+    grokWebBrowserTransport: true
+  };
+}
+
+function parseGrokSessionBlob(env: NodeJS.ProcessEnv): GrokWebSession | undefined {
+  const raw = env.GROK_WEB_SESSION?.trim();
+  if (!raw) {
+    return undefined;
+  }
+  try {
+    const parsed = JSON.parse(raw) as GrokWebSession;
+    if (typeof parsed.ssoToken === 'string' && parsed.ssoToken.length > 0) {
+      return parsed;
+    }
+    return undefined;
+  } catch {
+    // The transport reports invalid blobs honestly at request time.
     return undefined;
   }
 }

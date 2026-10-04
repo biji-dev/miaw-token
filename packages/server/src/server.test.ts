@@ -154,6 +154,7 @@ describe('server compatibility endpoints', () => {
     expect(defaults.enableOpenAISubscriptionImageProvider).toBe(false);
     expect(defaults.enableOpenrouterProvider).toBe(true);
     expect(defaults.enableGrokProvider).toBe(true);
+    expect(defaults.enableGrokWebProvider).toBe(true);
     expect(defaults.enableKimiProvider).toBe(true);
     expect(defaults.enableHunyuanProvider).toBe(true);
     expect(defaults.enableMinimaxProvider).toBe(true);
@@ -168,6 +169,7 @@ describe('server compatibility endpoints', () => {
       ENABLE_ZAI_WEB_PROVIDER: 'false',
       ENABLE_OPENROUTER_PROVIDER: 'false',
       ENABLE_GROK_PROVIDER: 'false',
+      ENABLE_GROK_WEB_PROVIDER: 'false',
       ENABLE_KIMI_PROVIDER: 'false',
       ENABLE_HUNYUAN_PROVIDER: 'false',
       ENABLE_MINIMAX_PROVIDER: 'false',
@@ -180,6 +182,7 @@ describe('server compatibility endpoints', () => {
     expect(optedOut.enableZaiWebProvider).toBe(false);
     expect(optedOut.enableOpenrouterProvider).toBe(false);
     expect(optedOut.enableGrokProvider).toBe(false);
+    expect(optedOut.enableGrokWebProvider).toBe(false);
     expect(optedOut.enableKimiProvider).toBe(false);
     expect(optedOut.enableHunyuanProvider).toBe(false);
     expect(optedOut.enableMinimaxProvider).toBe(false);
@@ -259,6 +262,43 @@ describe('server compatibility endpoints', () => {
         openrouterBaseUrl: 'https://openrouter.test/api/v1'
       })
     );
+  });
+
+  it('reads ENABLE_GROK_WEB_PROVIDER and GROK_WEB_BASE_URL from environment options', () => {
+    expect(
+      readServerOptionsFromEnv({
+        AGGREGATOR_API_KEYS: 'local-key',
+        ENABLE_GROK_WEB_PROVIDER: 'true',
+        GROK_WEB_BASE_URL: 'https://grok.example'
+      })
+    ).toEqual(
+      expect.objectContaining({
+        gatewayApiKeys: ['local-key'],
+        enableGrokWebProvider: true,
+        grokWebBaseUrl: 'https://grok.example'
+      })
+    );
+  });
+
+  it('mounts the grok-web resident agent only when a session or profile exists', () => {
+    const unconfigured = readServerOptionsFromEnv({
+      AGGREGATOR_API_KEYS: 'local-key',
+      GROK_WEB_PROFILE_DIR: '/nonexistent/miaw-grok-test-profile'
+    });
+    expect(unconfigured.grokWebBrowserTransport).toBeUndefined();
+    expect(unconfigured.grokWebFetch).toBeUndefined();
+
+    const configured = readServerOptionsFromEnv({
+      AGGREGATOR_API_KEYS: 'local-key',
+      GROK_WEB_PROFILE_DIR: '/nonexistent/miaw-grok-test-profile',
+      GROK_WEB_SESSION: '{"ssoToken":"unit-sso","userId":"00000000-0000-4000-8000-000000000000"}'
+    });
+    expect(configured.grokWebBrowserTransport).toBe(true);
+    expect(typeof configured.grokWebFetch).toBe('function');
+    expect(typeof configured.grokWebBrowserReady).toBe('function');
+    // Constructing the agent never launches a browser; the first real
+    // generation does.
+    expect(configured.grokWebBrowserReady?.()).toBe(false);
   });
 
   it('serves per-provider key credit status', async () => {
