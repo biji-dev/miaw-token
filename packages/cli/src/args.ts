@@ -1,4 +1,4 @@
-export const SETUP_TARGETS = ['all', 'claude', 'chatgpt', 'chatgpt-web', 'gemini-web', 'zai', 'zai-web', 'qwen-web', 'qwencloud', 'qwencloud-web', 'deepseek', 'deepseek-web', 'mimo', 'openrouter', 'grok', 'kimi', 'hunyuan', 'minimax', 'mistral', 'nim', 'openai', 'codex'] as const;
+export const SETUP_TARGETS = ['all', 'claude', 'chatgpt', 'chatgpt-web', 'gemini-web', 'zai', 'zai-web', 'qwen-web', 'qwencloud', 'qwencloud-web', 'deepseek', 'deepseek-web', 'mimo', 'openrouter', 'grok', 'grok-web', 'kimi', 'hunyuan', 'minimax', 'mistral', 'nim', 'openai', 'codex'] as const;
 export type SetupTarget = (typeof SETUP_TARGETS)[number];
 
 export type CliCommand =
@@ -36,6 +36,7 @@ Setup targets:
   mimo         Xiaomi MiMo API key, pay-as-you-go (opens the MiMo platform)
   openrouter   OpenRouter API key, usage-based aggregator (opens openrouter.ai/keys)
   grok         xAI Grok API key, pay-per-token flagship (opens console.x.ai)
+  grok-web     Grok web chat, free resident-browser bridge (browser login capture)
   kimi         Moonshot Kimi API key, pay-per-token (opens platform.kimi.ai)
   hunyuan      Tencent Hunyuan API key, pay-per-token (opens the Hunyuan console)
   minimax      MiniMax API key, pay-as-you-go M3 flagship (opens platform.minimax.io)

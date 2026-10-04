@@ -385,6 +385,100 @@ async function pasteDeepseekWebToken(deps: FlowDeps): Promise<void> {
   deps.log(`Saved to ${path} — the gateway picks it up on start.`);
 }
 
+export async function setupGrokWeb(deps: FlowDeps): Promise<void> {
+  const env = await readMergedEnv(deps);
+
+  deps.log('The grok-web provider bridges grok.com through a resident Chrome — the web chat is');
+  deps.log('officially free. A Chrome window opens on a persistent profile, you sign in by hand,');
+  deps.log('and the session lands in .grok-web-token.env (mode 0600); the same profile powers the');
+  deps.log('gateway\u2019s resident browser (Cloudflare\u2019s clearance binds to it).');
+  deps.log('Models are tier-honest: a free account serves grok-chat-fast and grok-chat-auto; the');
+  deps.log('expert/heavy modes stay subscription-gated and are never pretended to be servable.');
+
+  if (env.GROK_WEB_SESSION) {
+    deps.log('A GROK_WEB_SESSION is already set in the environment.');
+    if (!(await deps.prompts.confirm('Capture a fresh session anyway?', { default: false }))) {
+      if (env.ENABLE_GROK_WEB_PROVIDER !== 'true') {
+        await updateEnvFile(deps.envFilePath, { ENABLE_GROK_WEB_PROVIDER: 'true' });
+        deps.log('Enabled ENABLE_GROK_WEB_PROVIDER=true in .env.');
+      }
+      return;
+    }
+  }
+
+  const action = await deps.prompts.select('How do you want to capture the Grok web session?', [
+    {
+      value: 'browser',
+      label: 'Browser login capture (recommended)',
+      hint: 'runs npm run auth:grok-web; sign in inside the opened window, then send one short message'
+    },
+    {
+      value: 'paste',
+      label: 'Paste a session manually',
+      hint: 'GROK_WEB_SESSION blob (or bare sso token) into .grok-web-token.env'
+    },
+    { value: 'skip', label: 'Skip grok-web setup' }
+  ]);
+
+  if (action === 'skip') {
+    return;
+  }
+
+  if (action === 'browser') {
+    if (
+      await deps.prompts.confirm(
+        'Open a Chrome window and sign in to grok.com now? (up to 10 minutes)',
+        { default: true }
+      )
+    ) {
+      const code = await deps.runCommand('npm', ['run', 'auth:grok-web']);
+      if (code === 0) {
+        deps.log('Session captured into .grok-web-token.env; the gateway picks it up on start.');
+        await updateEnvFile(deps.envFilePath, { ENABLE_GROK_WEB_PROVIDER: 'true' });
+        deps.log('Enabled ENABLE_GROK_WEB_PROVIDER=true.');
+        deps.log('Grok web models appear as grok-web/grok-chat-fast (and -thinking), plus');
+        deps.log('grok-web/grok-chat-auto (and -thinking) on free-tier accounts, after restart.');
+        return;
+      }
+      deps.log('Login capture failed. It needs a Chromium binary (GROK_BROWSER_PATH helps);');
+      deps.log('see docs/GROK-WEB-GUIDE.md, or paste below.');
+      await pasteGrokWebSession(deps);
+    }
+  } else {
+    await pasteGrokWebSession(deps);
+  }
+
+  await updateEnvFile(deps.envFilePath, { ENABLE_GROK_WEB_PROVIDER: 'true' });
+  deps.log('Enabled ENABLE_GROK_WEB_PROVIDER=true.');
+  deps.log('Grok web models appear as grok-web/grok-chat-fast (and -thinking), plus');
+  deps.log('grok-web/grok-chat-auto (and -thinking) on free-tier accounts, after restart.');
+}
+
+/** Pastes go to the 0600 token file rather than .env: tokens belong in the gitignored store. */
+async function pasteGrokWebSession(deps: FlowDeps): Promise<void> {
+  const pasted = await deps.prompts.password(
+    'Paste GROK_WEB_SESSION (the session JSON from npm run auth:grok-web, or a bare sso token)'
+  );
+  const value = pasted.trim();
+  if (!value) {
+    return;
+  }
+
+  // A bare sso token still works: the agent seeds sso + sso-rw cookies from
+  // it. The full capture blob (jar + userAgent + userId) is richer.
+  const sessionValue = value.startsWith('{')
+    ? value
+    : JSON.stringify({ ssoToken: value });
+
+  const { chmod, writeFile } = await import('node:fs/promises');
+  const path = join(deps.envFilePath, '..', '.grok-web-token.env');
+  await writeFile(path, `GROK_WEB_SESSION=${sessionValue}\n`, { mode: 0o600 });
+  await chmod(path, 0o600).catch(() => {
+    // Some filesystems reject chmod; the write already succeeded.
+  });
+  deps.log(`Saved to ${path} — the gateway picks it up on start.`);
+}
+
 export const MIMO_PLATFORM_URL = 'https://platform.xiaomimimo.com';
 
 export async function setupMimoApiKey(deps: FlowDeps): Promise<void> {
