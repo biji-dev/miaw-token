@@ -289,6 +289,9 @@ export interface AggregatorOptions {
   qwencloudWebBaxiaTokenSource?: QwenBaxiaTokenSource;
   enableDeepseekProvider?: boolean;
   deepseekBaseUrl?: string;
+  enableDeepseekWebProvider?: boolean;
+  deepseekWebBaseUrl?: string;
+  deepseekWebFetch?: typeof fetch;
   enableMimoProvider?: boolean;
   mimoBaseUrl?: string;
   enableOpenrouterProvider?: boolean;

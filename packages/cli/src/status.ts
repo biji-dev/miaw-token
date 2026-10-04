@@ -82,6 +82,23 @@ async function readQwencloudTokenFile(envFilePath?: string): Promise<{ session: 
   }
 }
 
+/** Reads DEEPSEEK_WEB_TOKEN from the .deepseek-web-token.env sitting next to .env, if any. */
+async function readDeepseekTokenFile(envFilePath?: string): Promise<{ token: string } | undefined> {
+  if (!envFilePath) {
+    return undefined;
+  }
+
+  try {
+    const { readFile } = await import('node:fs/promises');
+    const { dirname, join } = await import('node:path');
+    const contents = await readFile(join(dirname(envFilePath), '.deepseek-web-token.env'), 'utf8');
+    const token = /^DEEPSEEK_WEB_TOKEN=(.+)$/m.exec(contents)?.[1]?.trim();
+    return token ? { token } : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 function maskChatgptHint(session: string | undefined): string | undefined {
   if (!session) {
     return undefined;
@@ -210,6 +227,7 @@ export async function collectStatus(options: StatusOptions = {}): Promise<Status
   const chatgptTokenFile = await readChatgptTokenFile(options.envFilePath);
   const geminiTokenFile = await readGeminiTokenFile(options.envFilePath);
   const qwencloudTokenFile = await readQwencloudTokenFile(options.envFilePath);
+  const deepseekTokenFile = await readDeepseekTokenFile(options.envFilePath);
   // Optional providers default to enabled (opt out with "false"), matching
   // the gateway's readServerOptionsFromEnv.
   const codexEnabled = env.ENABLE_CODEX_PROVIDER !== 'false';
@@ -294,6 +312,20 @@ export async function collectStatus(options: StatusOptions = {}): Promise<Status
       enabled: env.ENABLE_DEEPSEEK_PROVIDER !== 'false',
       source: env.DEEPSEEK_API_KEY ? 'env DEEPSEEK_API_KEY' : undefined,
       hint: env.DEEPSEEK_API_KEY ? maskCredentialValue(env.DEEPSEEK_API_KEY) : undefined
+    },
+    {
+      id: 'deepseek-web',
+      displayName: 'DeepSeek Web Chat (free, native bridge)',
+      configured: Boolean(env.DEEPSEEK_WEB_TOKEN || deepseekTokenFile?.token),
+      enabled: env.ENABLE_DEEPSEEK_WEB_PROVIDER !== 'false',
+      source: env.DEEPSEEK_WEB_TOKEN
+        ? 'env DEEPSEEK_WEB_TOKEN'
+        : deepseekTokenFile?.token
+          ? '.deepseek-web-token.env'
+          : undefined,
+      hint: (env.DEEPSEEK_WEB_TOKEN ?? deepseekTokenFile?.token)
+        ? maskCredentialValue(env.DEEPSEEK_WEB_TOKEN ?? deepseekTokenFile!.token!)
+        : undefined
     },
     {
       id: 'mimo',

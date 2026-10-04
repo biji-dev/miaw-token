@@ -102,6 +102,34 @@ export {
 } from './deepseek-provider.js';
 export type { DeepseekProviderOptions } from './deepseek-provider.js';
 export {
+  DeepseekWebProvider,
+  DEEPSEEK_WEB_DEFAULT_BASE_URL,
+  DEEPSEEK_WEB_PROVIDER_ID,
+  DEEPSEEK_WEB_THINKING_SUFFIX,
+  DeepseekWebRiskControlError,
+  DeepseekWebSessionExpiredError,
+  flattenDeepseekMessages,
+  parseDeepseekWebSse,
+  splitDeepseekWebModel
+} from './deepseek-web-provider.js';
+export type { DeepseekWebProviderOptions } from './deepseek-web-provider.js';
+export {
+  DeepseekWebPowUnsolvedError,
+  createKeccakDeepseekPowSolver,
+  decodeDeepseekPowResponse,
+  deepseekHashV1,
+  encodeDeepseekPowResponse,
+  getDeepseekPowChallengeExpireAtMs,
+  isDeepseekPowChallengeFresh,
+  keccak256,
+  sha3_256
+} from './deepseek-web-pow.js';
+export type {
+  DeepseekPowAnswer,
+  DeepseekPowChallenge,
+  DeepseekPowSolver
+} from './deepseek-web-pow.js';
+export {
   MimoProvider,
   MIMO_DEFAULT_BASE_URL,
   MIMO_PROVIDER_ID,

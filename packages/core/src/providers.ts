@@ -13,6 +13,10 @@ import {
 import { CodexCliProvider } from './codex-provider.js';
 import { ChatgptWebProvider, CHATGPT_WEB_PROVIDER_ID } from './chatgpt-web-provider.js';
 import { DeepseekProvider, DEEPSEEK_PROVIDER_ID } from './deepseek-provider.js';
+import {
+  DeepseekWebProvider,
+  DEEPSEEK_WEB_PROVIDER_ID
+} from './deepseek-web-provider.js';
 import { MimoProvider, MIMO_PROVIDER_ID } from './mimo-provider.js';
 import { OpenrouterProvider, OPENROUTER_PROVIDER_ID } from './openrouter-provider.js';
 import { GrokProvider, GROK_PROVIDER_ID } from './grok-provider.js';
@@ -311,6 +315,9 @@ export function createDefaultProviders(
     qwencloudWebBaxiaTokenSource?: QwenBaxiaTokenSource;
     enableDeepseekProvider?: boolean;
     deepseekBaseUrl?: string;
+    enableDeepseekWebProvider?: boolean;
+    deepseekWebBaseUrl?: string;
+    deepseekWebFetch?: typeof fetch;
     enableMimoProvider?: boolean;
     mimoBaseUrl?: string;
     enableOpenrouterProvider?: boolean;
@@ -381,6 +388,13 @@ export function createDefaultProviders(
   if (options.enableDeepseekProvider) {
     providers[DEEPSEEK_PROVIDER_ID] = new DeepseekProvider({
       baseUrl: options.deepseekBaseUrl
+    });
+  }
+
+  if (options.enableDeepseekWebProvider) {
+    providers[DEEPSEEK_WEB_PROVIDER_ID] = new DeepseekWebProvider({
+      baseUrl: options.deepseekWebBaseUrl,
+      fetch: options.deepseekWebFetch
     });
   }
 

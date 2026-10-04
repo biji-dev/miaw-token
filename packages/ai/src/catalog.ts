@@ -203,6 +203,23 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
     enableEnvVar: 'ENABLE_DEEPSEEK_PROVIDER'
   },
   {
+    id: 'deepseek-web',
+    displayName: 'DeepSeek Web Chat',
+    description:
+      'The free chat.deepseek.com web chat bridged natively — a hand-signed-in session token ' +
+      '(npm run auth:deepseek-web) serves deepseek-chat and deepseek-reasoner (thinking) with ' +
+      'per-request Baxia proof-of-work solved locally. Set DEEPSEEK_WEB_TOKEN or run the login ' +
+      'capture. See docs/DEEPSEEK-WEB-GUIDE.md.',
+    auth: {
+      methods: ['api-key'],
+      preferred: 'api-key',
+      envVars: ['DEEPSEEK_WEB_TOKEN']
+    },
+    capabilities: ['chat', 'stream', 'messages'],
+    defaultEnabled: false,
+    enableEnvVar: 'ENABLE_DEEPSEEK_WEB_PROVIDER'
+  },
+  {
     id: 'mimo',
     displayName: 'MiMo API',
     description:
@@ -376,6 +393,7 @@ export function isProviderEnabled(
     enableQwencloudProvider?: boolean;
     enableQwencloudWebProvider?: boolean;
     enableDeepseekProvider?: boolean;
+    enableDeepseekWebProvider?: boolean;
     enableMimoProvider?: boolean;
     enableOpenrouterProvider?: boolean;
     enableGrokProvider?: boolean;
@@ -414,6 +432,8 @@ export function isProviderEnabled(
       return options.enableQwencloudWebProvider === true;
     case 'deepseek':
       return options.enableDeepseekProvider === true;
+    case 'deepseek-web':
+      return options.enableDeepseekWebProvider === true;
     case 'mimo':
       return options.enableMimoProvider === true;
     case 'openrouter':

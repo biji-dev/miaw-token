@@ -17,6 +17,7 @@ const ALL_FLAGS_ON = {
   enableQwencloudProvider: true,
   enableQwencloudWebProvider: true,
   enableDeepseekProvider: true,
+  enableDeepseekWebProvider: true,
   enableMimoProvider: true,
   enableOpenrouterProvider: true,
   enableGrokProvider: true,
@@ -119,6 +120,12 @@ const PROVIDER_CASES = [
     model: 'deepseek/deepseek-flash',
     providerModel: 'deepseek-flash',
     flags: { enableDeepseekProvider: true }
+  },
+  {
+    id: 'deepseek-web',
+    model: 'deepseek-web/deepseek-chat',
+    providerModel: 'default',
+    flags: { enableDeepseekWebProvider: true }
   },
   {
     id: 'mimo',

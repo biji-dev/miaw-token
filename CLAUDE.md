@@ -137,6 +137,7 @@ ENABLE_GEMINI_WEB_PROVIDER=true          # gemini.google.com bridge (GEMINI_WEB_
 ENABLE_QWENCLOUD_PROVIDER=true           # QwenCloud official API (QWENCLOUD_API_KEY)
 ENABLE_QWENCLOUD_WEB_PROVIDER=true       # qwencloud.com /try-ai bridge (QWENCLOUD_WEB_SESSION)
 ENABLE_DEEPSEEK_PROVIDER=true            # DeepSeek official API (DEEPSEEK_API_KEY)
+ENABLE_DEEPSEEK_WEB_PROVIDER=true        # chat.deepseek.com free web bridge (DEEPSEEK_WEB_TOKEN)
 ENABLE_MIMO_PROVIDER=true                # Xiaomi MiMo official API (MIMO_API_KEY)
 ENABLE_OPENROUTER_PROVIDER=true          # OpenRouter aggregator (OPENROUTER_API_KEY)
 ENABLE_GROK_PROVIDER=true                # xAI Grok official API (XAI_API_KEY)
@@ -147,6 +148,7 @@ ENABLE_MISTRAL_PROVIDER=true             # Mistral La Plateforme official API (M
 ENABLE_NVIDIA_PROVIDER=true              # NVIDIA NIM official API (NVIDIA_API_KEY)
 QWENCLOUD_API_KEY=                       # sk-… pay-as-you-go or sk-sp-… Token Plan; routed by prefix
 DEEPSEEK_API_KEY=                        # pay-as-you-go; balance must be topped up (402 otherwise)
+DEEPSEEK_WEB_TOKEN=                      # userToken from npm run auth:deepseek-web (or .deepseek-web-token.env)
 MIMO_API_KEY=                            # pay-as-you-go; platform.xiaomimimo.com (402 when credit empties)
 OPENROUTER_API_KEY=                      # sk-or-v1-… usage-based aggregator; openrouter.ai/keys (per-key credit caps)
 XAI_API_KEY=                             # pay-per-token, no free tier; console.x.ai
@@ -171,6 +173,7 @@ The `docs/` directory doubles as the source of the VitePress developer-guides si
 - `docs/QWEN-WEB-GUIDE.md`, `docs/CHATGPT-WEB-GUIDE.md`, `docs/GEMINI-WEB-GUIDE.md` — native web-chat bridges
 - `docs/QWENCLOUD-GUIDE.md`, `docs/QWENCLOUD-WEB-GUIDE.md` — QwenCloud API and /try-ai bridge
 - `docs/DEEPSEEK-GUIDE.md` — DeepSeek official API (pay-as-you-go)
+- `docs/DEEPSEEK-WEB-GUIDE.md` — chat.deepseek.com free web bridge (login capture + local PoW)
 - `docs/MIMO-GUIDE.md` — Xiaomi MiMo official API (pay-as-you-go, V2.6 ids only)
 - `docs/OPENROUTER-GUIDE.md` — OpenRouter aggregator (usage-based credits, 500+ models, free-tier notes, routing prefs)
 - `docs/GROK-GUIDE.md` — xAI Grok official API (pay-per-token flagship, swappable id map)

@@ -68,6 +68,7 @@ const META: Record<string, PlatformMeta> = {
   'qwencloud-web': { displayName: 'QwenCloud Web', company: 'qwen', billing: 'subs', monogram: 'QN' },
   'gemini-web': { displayName: 'Gemini Web', company: 'google', billing: 'subs', monogram: 'GW' },
   deepseek: { displayName: 'DeepSeek API', company: 'deepseek', billing: 'metered', monogram: 'DS' },
+  'deepseek-web': { displayName: 'DeepSeek Web', company: 'deepseek', billing: 'subs', monogram: 'DW' },
   mimo: { displayName: 'MiMo API', company: 'xiaomi', billing: 'metered', monogram: 'MI' },
   openrouter: { displayName: 'OpenRouter', company: 'openrouter', billing: 'metered', monogram: 'OR' },
   grok: { displayName: 'Grok API', company: 'xai', billing: 'metered', monogram: 'GK' },
@@ -205,6 +206,8 @@ export function providerEnableVar(provider: ProviderId | string): string {
       return 'ENABLE_QWENCLOUD_WEB_PROVIDER';
     case 'deepseek':
       return 'ENABLE_DEEPSEEK_PROVIDER';
+    case 'deepseek-web':
+      return 'ENABLE_DEEPSEEK_WEB_PROVIDER';
     case 'mimo':
       return 'ENABLE_MIMO_PROVIDER';
     case 'openrouter':
@@ -241,7 +244,8 @@ export function providerMethodLabel(provider: {
     provider.id === 'qwen-web' ||
     provider.id === 'chatgpt-web' ||
     provider.id === 'gemini-web' ||
-    provider.id === 'qwencloud-web'
+    provider.id === 'qwencloud-web' ||
+    provider.id === 'deepseek-web'
   ) {
     return 'Web · session';
   }
@@ -265,7 +269,8 @@ export function providerTransport(provider: ProviderId | string): 'api' | 'web' 
     provider === 'qwen-web' ||
     provider === 'chatgpt-web' ||
     provider === 'gemini-web' ||
-    provider === 'qwencloud-web'
+    provider === 'qwencloud-web' ||
+    provider === 'deepseek-web'
     ? 'web'
     : 'api';
 }
@@ -333,6 +338,11 @@ const LINKS: Record<string, ProviderLinks> = {
     docs: '/docs/deepseek',
     cli: 'npm run setup deepseek',
     setup: { label: 'Create a DeepSeek API key', url: 'https://platform.deepseek.com/api_keys' }
+  },
+  'deepseek-web': {
+    docs: '/docs/deepseek-web',
+    cli: 'npm run setup deepseek-web',
+    setup: { label: 'Log in to DeepSeek', url: 'https://chat.deepseek.com' }
   },
   mimo: {
     docs: '/docs/mimo',
