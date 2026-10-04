@@ -141,6 +141,7 @@ ENABLE_DEEPSEEK_WEB_PROVIDER=true        # chat.deepseek.com free web bridge (DE
 ENABLE_MIMO_PROVIDER=true                # Xiaomi MiMo official API (MIMO_API_KEY)
 ENABLE_OPENROUTER_PROVIDER=true          # OpenRouter aggregator (OPENROUTER_API_KEY)
 ENABLE_GROK_PROVIDER=true                # xAI Grok official API (XAI_API_KEY)
+ENABLE_GROK_WEB_PROVIDER=true            # grok.com free web bridge (GROK_WEB_SESSION, resident Chrome)
 ENABLE_KIMI_PROVIDER=true                # Moonshot Kimi official API (KIMI_API_KEY)
 ENABLE_HUNYUAN_PROVIDER=true             # Tencent Hunyuan official API (HUNYUAN_API_KEY)
 ENABLE_MINIMAX_PROVIDER=true             # MiniMax official API (MINIMAX_API_KEY)
@@ -152,6 +153,7 @@ DEEPSEEK_WEB_TOKEN=                      # userToken from npm run auth:deepseek-
 MIMO_API_KEY=                            # pay-as-you-go; platform.xiaomimimo.com (402 when credit empties)
 OPENROUTER_API_KEY=                      # sk-or-v1-… usage-based aggregator; openrouter.ai/keys (per-key credit caps)
 XAI_API_KEY=                             # pay-per-token, no free tier; console.x.ai
+GROK_WEB_SESSION=                        # session blob from npm run auth:grok-web (or .grok-web-token.env; the blob is the durable credential — sso cookies are session-scoped)
 KIMI_API_KEY=                            # pay-per-token; platform.kimi.ai (kimi-k3 needs a $1 top-up)
 HUNYUAN_API_KEY=                         # pay-per-token; console.cloud.tencent.com/hunyuan/api-key (CN-ID accounts; TC3 pairs don't work)
 MINIMAX_API_KEY=                         # pay-as-you-go; platform.minimax.io PAYG API Key (NOT the Token Plan Subscription Key)
@@ -177,6 +179,7 @@ The `docs/` directory doubles as the source of the VitePress developer-guides si
 - `docs/MIMO-GUIDE.md` — Xiaomi MiMo official API (pay-as-you-go, V2.6 ids only)
 - `docs/OPENROUTER-GUIDE.md` — OpenRouter aggregator (usage-based credits, 500+ models, free-tier notes, routing prefs)
 - `docs/GROK-GUIDE.md` — xAI Grok official API (pay-per-token flagship, swappable id map)
+- `docs/GROK-WEB-GUIDE.md` — grok.com free web bridge (resident Chrome, WebSocket gateway, tier-honest mode list)
 - `docs/KIMI-GUIDE.md` — Moonshot Kimi official API (pay-per-token, kimi-k3 top-up gate, Anthropic-compat follow-up surface)
 - `docs/HUNYUAN-GUIDE.md` — Tencent Hunyuan official API (pay-per-token, TokenHub, TC3 decommission note, two console surfaces)
 - `docs/MINIMAX-GUIDE.md` — MiniMax official API (PAYG API Key vs Token Plan Subscription Key, M3 tiered pricing, Anthropic-compat + Responses follow-up surfaces)

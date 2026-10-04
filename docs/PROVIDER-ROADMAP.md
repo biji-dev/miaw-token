@@ -10,12 +10,12 @@ This document is the requirement source for each connector: when an
 implementation session starts for a provider, its section below is the
 spec. Connectors ship one by one — see the status paragraphs in each
 section and the Current state table for what is already implemented
-(through `nim`, everything in Tiers 1-3 is shipped and live-verified;
+(through `grok-web`, everything in Tiers 1-3 is shipped and live-verified;
 Tier 4 is spec-only).
 
 ## Current state (2026-10-04)
 
-Twenty connectors exist; every cataloged id has a working adapter (no
+Twenty-two connectors exist; every cataloged id has a working adapter (no
 stubs):
 
 | Provider id | Transport | Guide |
@@ -32,9 +32,11 @@ stubs):
 | `chatgpt-web` | Resident Chrome (Cloudflare TLS wall) / node escape hatch | `chatgpt-web` |
 | `gemini-web` | Resident Chrome (default) / node (PSIDTS window) | `gemini-web` |
 | `deepseek` | API key — DeepSeek platform (`api.deepseek.com`), pay-as-you-go | `deepseek` |
+| `deepseek-web` | Web HTTP — chat.deepseek.com native bridge + local Baxia PoW (node fetch passes the WAF) | `deepseek-web` |
 | `mimo` | API key — Xiaomi MiMo platform (`api.xiaomimimo.com/v1`), pay-as-you-go | `mimo` |
 | `openrouter` | API key — OpenRouter aggregator (`openrouter.ai/api/v1`), usage-based credits | `openrouter` |
 | `grok` | API key — xAI official API (`api.x.ai/v1`), pay-per-token | `grok` |
+| `grok-web` | Resident Chrome — grok.com WebSocket gateway (`/ws/mgw/`) on the login profile | `grok-web` |
 | `kimi` | API key — Moonshot official API (`api.moonshot.ai/v1`), pay-per-token | `kimi` |
 | `hunyuan` | API key — Tencent TokenHub intl (`tokenhub-intl.tencentcloudmaas.com/v1`), pay-per-token | `hunyuan` |
 | `minimax` | API key — MiniMax PAYG (`api.minimax.io/v1`), pay-per-token | `minimax` |
@@ -93,7 +95,7 @@ and its web/subscription connector together, ordered by usage share.
 | 2 | Xiaomi MiMo | `mimo` ✅ shipped 2026-09-30 + `mimo-web` pending | Fastest-growing vendor (+32% WoW); OpenAI-compatible API + Token Plan; simple cookie-replay web |
 | 3 | OpenRouter | `openrouter` ✅ shipped + live-verified 2026-09-30 | One key covers every remaining vendor (Tencent Hy4, Nemotron, Meta, Stealth, …); OpenAI-compatible |
 | **Tier 2** | | | |
-| 4 | xAI Grok | `grok` ✅ shipped + live-verified 2026-10-01 + `grok-web` pending | Flagship grok-4.7; web flagship gated to SuperGrok $30/Heavy $300 subscriptions |
+| 4 | xAI Grok | `grok` ✅ shipped + live-verified 2026-10-01 + `grok-web` ✅ shipped + live-verified 2026-10-04 | Flagship grok-4.7; web chat free (fast + auto modes verified) with expert/heavy SuperGrok-gated |
 | 5 | Moonshot Kimi | `kimi` ✅ shipped + live-verified 2026-10-01 + `kimi-web` pending | Kimi K3 — best open-source on Arena; API + Anthropic endpoint; web token replay |
 | 6 | Tencent Hunyuan | `hunyuan` (API only) | #4 weekly / #2 monthly tokens; official OpenAI-compatible API exists now |
 | **Tier 3** | | | |
@@ -707,16 +709,55 @@ Grok, built by xAI." (model echo exact; family asserted only until more
 runs confirm). Pricing re-confirmed on docs.x.ai: grok-4.7 $2/$6 per 1M
 under 200k prompt tokens, cached input $0.50.
 
-### Surface B — web chat (`grok-web`)
+### Surface B — web chat (`grok-web`) — SHIPPED + LIVE-VERIFIED 2026-10-04
 
-- URL `grok.com`. Free tier = fast/capped model only; flagship gated
-  to SuperGrok $30 / Heavy $300. X/Pixelgate SSO accounts also work.
-- Protocol: SSE; auth = `sso` cookie (+ `sso-rw`); **Cloudflare** in
-  front — `cf_clearance` is IP-bound (FlareSolverr pattern in
-  references; our resident-Chrome transport sidesteps it).
-- Default plan: **resident Chrome transport** (chatgpt-web pattern —
-  Cloudflare TLS/JS wall expected), node escape hatch kept behind
-  `GROK_WEB_TRANSPORT=node` for experimentation.
+- URL `grok.com`. X/Google/email SSO all work (captured live). The
+  pre-ship tier assumption above was **outdated**: a free account
+  completes BOTH `fast` and `auto` turns with content (verified through
+  the shipped transport; `response.created` echoes the requested mode),
+  while `expert`/`heavy` answer `response.done status:"incomplete"` —
+  subscription-gated, left un-curated. Curated list: grok-chat-fast,
+  grok-chat-fast-thinking, grok-chat-auto, grok-chat-auto-thinking
+  (`:thinking` surfaces the notetaker channel as reasoning_content).
+- Protocol (live-captured 2026-10-04): NOT SSE and NOT the REST
+  `conversations/new` flow the references describe — the chat runs over
+  the **WebSocket gateway** `wss://grok.com/ws/mgw/?uid=<userId>`
+  (session.create → response.create with the minted session_id patched
+  in; `response.chunk` frames carry text by channel —
+  CHANNEL_ASSISTANT_RESPONSE vs CHANNEL_ASSISTANT_NOTETAKER_HEADER;
+  `response.done` is the only completion signal; **no usage** on the
+  surface). Auth = `sso` (+ `sso-rw`) cookies; the `x-statsig-id` header
+  the REST endpoints demand is never asked for on the WS handshake
+  (browser WS sets no headers), and `castle_request_token` is omittable
+  (grok2api-proven, re-verified live).
+- Transport: **resident Chrome on the login profile** (chatgpt-web
+  pattern) with an in-page WebSocket bridge per turn — real TLS, real
+  cookies, frames relayed as NDJSON through the `__miawGrokChunk`
+  binding. `GROK_WEB_TRANSPORT=node` warns honestly and stays on the
+  browser (node cannot speak a Cloudflare-fronted WS gateway).
+- Session capture: headful `npm run auth:grok-web` on persistent
+  `.grok-web-profile` (sso/sso-rw + uid harvest, WS-frame recording into
+  a redacted manifest); session blob → `.grok-web-token.env` (0600) —
+  **the blob is the durable credential** (the sso cookies are
+  session-scoped and never persist to the profile disk — the agent
+  re-seeds from the blob on every launch; the profile keeps the
+  Cloudflare clearance).
+
+Status 2026-10-04: shipped on `feat/grok-web-connector`, 7 commits —
+bd088bf (core) → 667054d (ai) → 440a54d (curation fix: auto verified
+free-reachable) → 34f0723 (server) → 4f0fcfc (cli) → 1541a03
+(playground) → docs. All three layers pass: offline 706/57 (baseline
+681/54, +25); `MIAW_INTEGRATION=1` grok-web 4/4 — generate + stream
+(14.3s cold with the resident-browser launch and the 8s anti-burst gap)
+and three identity echoes (fast, fast:thinking, auto; echo carries the
+requested mode); live probes verified the honest paths (bogus sso →
+loud `GrokWebBlockedError` naming Cloudflare-or-session rejection with
+re-capture guidance; expert/heavy → `incomplete`, un-curated; multi-turn
+flatten recalls across turns); playground E2E — grok-web card in the
+xAI group, Grok Chat Fast Thinking answered "miaw grok web ok" in 9.16s
+through the UI. Full wire record:
+`docs/GROK-WEB-RESEARCH.md` (internal, srcExclude — which also gained
+the missing `DEEPSEEK-WEB-RESEARCH.md` entry as fix-forward).
 
 ### Reference implementations
 
