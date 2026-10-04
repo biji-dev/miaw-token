@@ -246,3 +246,36 @@ path sends a JSON object on an SSE-typed reply
 (`FST_ERR_REP_INVALID_PAYLOAD_TYPE`, packages/server/src/index.ts:687),
 masking the real upstream error. Not introduced by this connector
 (affects any streaming provider's failure path); backlog candidate.
+
+## Crosscheck round (2026-10-04, post-merge)
+
+Audit + fixes + live re-verification on main:
+
+- **Fix (orphaned conversations)**: the delete-after-turn guard
+  previously wrapped only the stream parse — a turn that died after
+  `conversation/save` but before streaming (401→mint retry, 429,
+  non-ok, missing body) leaked a "New conversation" into the account
+  history. The guard now covers the whole post-registration turn and
+  resolves the cookie jar at cleanup time so a 401→mint retry deletes
+  with the fresh cookies (fd30d1c lesson applied one step wider).
+- **Anthropic bridge live-verified** (the catalog claims `messages`;
+  the aggregator adapts messages→chatCompletion generically):
+  `POST /v1/messages` non-stream → `type: message`, content `["ok"]`,
+  usage `{input_tokens, output_tokens}`; stream → full event sequence
+  (message_start → content_block_delta → message_delta with usage).
+- **Forced mint + write-back live-verified through the gateway**:
+  gateway booted with a corrupted serviceToken (passport intact) → a
+  chat call still answered "ok" (401 → node-side mint → retry,
+  transparent), and `.mimo-web-token.env` was rewritten with the
+  minted trio (capturedAt = mint time, mode 0600). This mint's
+  serviceLogin hop re-issued the same passToken — rotation is not
+  guaranteed every walk, and the write-back persists whatever the
+  walk produced.
+- **CLI status row live-verified**: `✓ MiMo Web Chat (free, AI Studio
+  SSE bridge)` / `.mimo-web-token.env — captured 2026-10-04, passport
+  on file`.
+- **Card Test button live-verified** (screenshot m5): `✓ works · 1.9 s
+  · "ok"` through the real /v1/ai/generate path.
+- Offline suite after the fix: **783 passed / 69 skipped**; the
+  MIAW_INTEGRATION mimo-web cases re-passed 5/5 against the minted
+  session.

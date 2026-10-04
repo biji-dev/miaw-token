@@ -588,43 +588,48 @@ export class MimoWebProvider implements ProviderAdapter {
       }
       // The save body is not needed beyond the status.
 
-      const chatResponse = await this.fetchFn(
-        `${this.baseUrl}${MIMO_WEB_CHAT_PATH}?xiaomichatbot_ph=${ph}`,
-        {
-          method: 'POST',
-          headers: { ...headers, accept: 'text/event-stream' },
-          body: JSON.stringify(body)
-        }
-      );
-
-      if (chatResponse.status === 401 && attempt === 0) {
-        await this.mintSession(session);
-        continue;
-      }
-      if (chatResponse.status === 429) {
-        const retryAfter = parseRetryAfterSeconds(chatResponse.headers.get('retry-after'), this.now);
-        throw new MimoWebRateLimitError(retryAfter, this.now);
-      }
-      if (!chatResponse.ok) {
-        throw await classifyHttpFailure(chatResponse, this.now);
-      }
-
-      const stream = chatResponse.body as ReadableStream<Uint8Array> | null;
-      if (!stream) {
-        throw new Error('MiMo AI Studio returned no stream body');
-      }
-
       // Every gateway turn creates a conversation in the account's AI
       // Studio history; delete it best-effort once the turn is over
       // (verified live: POST /open-apis/chat/conversation/delete with a
-      // bare JSON array body → 200; kimi-web fd30d1c precedent). Cleanup
-      // also fires when the stream errors mid-turn.
+      // bare JSON array body → 200; kimi-web fd30d1c precedent). The
+      // guard covers the WHOLE turn after registration — cleanup fires
+      // on success, on mid-stream errors, AND on pre-stream exits
+      // (401-mint retry, 429, non-ok, missing body) so a failed turn
+      // never orphans a "New conversation" in the history.
       try {
+        const chatResponse = await this.fetchFn(
+          `${this.baseUrl}${MIMO_WEB_CHAT_PATH}?xiaomichatbot_ph=${ph}`,
+          {
+            method: 'POST',
+            headers: { ...headers, accept: 'text/event-stream' },
+            body: JSON.stringify(body)
+          }
+        );
+
+        if (chatResponse.status === 401 && attempt === 0) {
+          await this.mintSession(session);
+          continue;
+        }
+        if (chatResponse.status === 429) {
+          const retryAfter = parseRetryAfterSeconds(chatResponse.headers.get('retry-after'), this.now);
+          throw new MimoWebRateLimitError(retryAfter, this.now);
+        }
+        if (!chatResponse.ok) {
+          throw await classifyHttpFailure(chatResponse, this.now);
+        }
+
+        const stream = chatResponse.body as ReadableStream<Uint8Array> | null;
+        if (!stream) {
+          throw new Error('MiMo AI Studio returned no stream body');
+        }
+
         yield* parseMimoWebStream(stream, { model: request.model, now: this.now });
+        return;
       } finally {
-        void this.deleteConversation(appJar, conversationId);
+        // Resolved at cleanup time so a 401→mint retry deletes with the
+        // fresh cookies, not the rejected ones.
+        void this.deleteConversation(this.currentAppJar(session), conversationId);
       }
-      return;
     }
   }
 

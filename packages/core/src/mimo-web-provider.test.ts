@@ -377,6 +377,10 @@ describe('MimoWebProvider', () => {
 
     const result = await provider.chatCompletion(chatRequest());
     expect(result.content).toBe('ok');
+    // The 401'd first attempt registered a conversation before failing;
+    // it is deleted too (post-mint), not orphaned in the history.
+    expect(state.savedConversations).toHaveLength(2);
+    expect(state.deletedConversations).toEqual(state.savedConversations);
     expect(minted).toHaveLength(1);
     expect((minted[0] as { cookies: Record<string, string> }).cookies).toMatchObject({
       xiaomichatbot_serviceToken: 'minted-serviceToken-abc123',
@@ -434,6 +438,36 @@ describe('MimoWebProvider', () => {
     await expect(
       provider.chatCompletion(chatRequest({ credential }))
     ).rejects.toThrow(/no Xiaomi passport cookies are on file/);
+  });
+
+  it('deletes the registered conversation when the turn fails before streaming (429)', async () => {
+    const state: RouterState = { deletedConversations: [], savedConversations: [], chatRequests: [], minted: true };
+    const router = async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
+      const parsed = new URL(typeof input === 'string' ? input : input.toString());
+      if (parsed.pathname === '/open-apis/chat/conversation/save') {
+        const body = JSON.parse(init?.body as string) as { conversationId: string };
+        state.savedConversations.push(body.conversationId);
+        return jsonResponse(200, { code: 0 });
+      }
+      if (parsed.pathname === '/open-apis/bot/chat') {
+        return new Response('{"code":429,"msg":"too many"}', {
+          status: 429,
+          headers: { 'content-type': 'application/json', 'retry-after': '9' }
+        });
+      }
+      if (parsed.pathname === '/open-apis/chat/conversation/delete') {
+        const body = JSON.parse(init?.body as string) as string[];
+        state.deletedConversations.push(...body);
+        return jsonResponse(200, { code: 0, data: body.length });
+      }
+      return jsonResponse(404, {});
+    };
+    const provider = new MimoWebProvider({ fetch: router });
+    await expect(provider.chatCompletion(chatRequest())).rejects.toBeInstanceOf(MimoWebRateLimitError);
+    // The cleanup is fire-and-forget; let the void promise drain.
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    // The pre-stream exit must not orphan the registered conversation.
+    expect(state.deletedConversations).toEqual(state.savedConversations);
   });
 
   it('maps HTTP 429 with Retry-After to the named rate-limit error', async () => {

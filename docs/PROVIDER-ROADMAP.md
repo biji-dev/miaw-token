@@ -518,7 +518,13 @@ under the Xiaomi group ("ok", 9.46s, 25 out). Live-verified constants:
 `mimo-v2.6-flash`/`mimo-v2.6-pro` (ultraspeed-studio rejected
 in-stream), auth = the three-cookie trio + bare-ph query param on
 every POST, usage on the named `usage` event, delete = bare JSON
-array.
+array. Crosscheck round on main (2026-10-04): the
+delete-after-turn guard widened to cover pre-stream exits (no orphaned
+"New conversation" on 401-retry/429 paths); the Anthropic /v1/messages
+bridge live-verified both ways; the forced-mint + token-file
+write-back path live-verified through the gateway (corrupted
+serviceToken → transparent mint → file rewritten, 0600); CLI status
+row + card Test button live-verified (`✓ works · 1.9 s`).
 
 ### Reference implementations
 
