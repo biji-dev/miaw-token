@@ -2,7 +2,7 @@ import { execSync } from 'node:child_process';
 import { existsSync, mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { chromium, type Page } from 'playwright-core';
-import type { GrokWebSession } from '@miaw-token/core';
+import { GROK_WEB_GATEWAY_PATH, type GrokWebSession } from '@miaw-token/core';
 import { findChromiumExecutable } from './qwen-baxia-harvester.js';
 
 /**
@@ -220,9 +220,9 @@ export function createGrokWebAgent(options: GrokWebAgentOptions = {}) {
     const streamId = `s${nextStreamId++}`;
     const stream = registerPending(streamId);
 
-    if (url.includes('/ws/mgw/')) {
+    if (url.includes(GROK_WEB_GATEWAY_PATH)) {
       const userId = await resolveUserId(page);
-      const wsUrl = `${siteUrl.replace(/^http/, 'ws')}/ws/mgw/?uid=${encodeURIComponent(userId)}`;
+      const wsUrl = `${siteUrl.replace(/^http/, 'ws')}${GROK_WEB_GATEWAY_PATH}?uid=${encodeURIComponent(userId)}`;
       const frames = body ? (JSON.parse(body) as {
         session?: { event?: unknown };
         response?: { event?: unknown };

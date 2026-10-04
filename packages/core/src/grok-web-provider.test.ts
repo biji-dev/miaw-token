@@ -291,6 +291,10 @@ describe('parseGrokWebStream', () => {
       [
         { type: 'error', error: { message: 'rate limit exceeded: query window exhausted' } },
         GrokWebRateLimitError
+      ],
+      [
+        { type: 'error', error: { code: 'permission_denied', message: 'mode not entitled on this account' } },
+        GrokWebTierError
       ]
     ];
     for (const [errorEvent, expected] of cases) {
@@ -303,6 +307,24 @@ describe('parseGrokWebStream', () => {
         )
       ).rejects.toBeInstanceOf(expected);
     }
+  });
+
+  it('does not misread longer numbers as HTTP status codes', async () => {
+    // "14029" contains neither a 402 nor a 429; a request id like
+    // "req-401-abc" is not an unauthorized either.
+    await expect(
+      collect(
+        parseGrokWebStream(
+          streamFrom([
+            frame({
+              type: 'error',
+              error: { message: 'upstream request 14029 failed (reference req-401-abc)' }
+            })
+          ]),
+          { model: 'm', includeThinking: false }
+        )
+      )
+    ).rejects.toThrow(/grok\.com web gateway error: .*14029/s);
   });
 
   it('closes politely when the bridge ends without response.done', async () => {

@@ -129,3 +129,26 @@ round-trips through the shipped transport. The public-facing doc is
   "miaw grok web ok" in 9.16s through the UI.
 - Offline: full suite green (706 passed / 57 skipped without integration
   env), 18 new parser/provider tests pinned to sanitized live fixtures.
+
+## Crosscheck round (2026-10-04, post-merge)
+
+- Full HTTP surface re-verified live through the gateway: `/v1/models`
+  (4 grok-web ids), `/v1/chat/completions` non-stream (exact echo, finish
+  stop, no usage) and stream (role chunk → reasoning deltas → content →
+  [DONE]), and the **`/v1/messages` Anthropic bridge both ways**
+  (non-stream end_turn + SSE message_start/content_block_delta frames) —
+  the bridge was previously unverified for grok-web.
+- Playground re-verified: Connect drawer card (masked env credential,
+  Test button, Guide → /docs/grok-web; 21/22 platforms connected) and a
+  fresh streamed round-trip ("crosscheck e2e ok", 5.27s warm browser).
+- Fixes landed: bare HTTP status numbers now classify only from
+  structured `error.code`/`status` fields (prose like "reference
+  req-401-abc" no longer misreads as unauthorized — regression-tested);
+  the login capture persists siteVerificationMeta + the rate-limits probe
+  into the final manifest (they were lost in the protocol-capture
+  rebuild); the integration prepare() tolerates an invalid GROK_WEB_SESSION
+  blob (skips grok-web instead of breaking every case); the agent matches
+  the gateway path via the exported constant.
+- Docs catch-up: keys-and-tokens web-bridge table (now six, + grok-web
+  row + credential-storage row) and configuration.md env table (grok +
+  grok-web rows; the table had also been missing the grok API row).

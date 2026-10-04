@@ -340,10 +340,23 @@ async function prepare(): Promise<{
   const grokProfileDir =
     process.env.GROK_WEB_PROFILE_DIR ??
     fileURLToPath(new URL('../../../.grok-web-profile', import.meta.url));
-  const grokSession =
-    grokSessionValue && existsSync(grokProfileDir)
-      ? (JSON.parse(grokSessionValue) as { ssoToken: string; cookies?: { name: string; value: string }[] })
-      : undefined;
+  const grokSession = (() => {
+    if (!grokSessionValue || !existsSync(grokProfileDir)) {
+      return undefined;
+    }
+    try {
+      const parsed = JSON.parse(grokSessionValue) as {
+        ssoToken?: string;
+        cookies?: { name: string; value: string }[];
+      };
+      return typeof parsed.ssoToken === 'string' && parsed.ssoToken.length > 0
+        ? parsed
+        : undefined;
+    } catch {
+      // An invalid blob must skip grok-web, not break every other case here.
+      return undefined;
+    }
+  })();
   const grokAgent = grokSession
     ? createGrokWebAgent({
         session: grokSession,

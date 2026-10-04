@@ -477,18 +477,35 @@ function classifyGatewayError(event: { error?: unknown }): Error {
               JSON.stringify(error)
           )
         : 'unknown gateway error';
+  // Bare status numbers only classify when they ARE the error's structured
+  // code — prose like "reference req-401-abc" is not an HTTP status.
+  const rawCode =
+    error && typeof error === 'object'
+      ? ((error as { code?: unknown }).code ?? (error as { status?: unknown }).status)
+      : undefined;
+  const numericCode = /^\d{3}$/.test(String(rawCode)) ? Number(rawCode) : undefined;
   const text = `${detail} ${JSON.stringify(error ?? {})}`;
 
-  if (/unauthor|401|sso|expired|sign in|log in/i.test(text)) {
+  if (
+    numericCode === 401 ||
+    /unauthorized|\bsso\b|\bexpired\b|sign in|log in/i.test(text)
+  ) {
     return new GrokWebSessionExpiredError(detail.slice(0, 160));
   }
-  if (/anti.?bot|cloudflare|blocked|forbidden|403|captcha|challenge/i.test(text)) {
+  if (
+    numericCode === 403 ||
+    /anti.?bot|cloudflare|\bblocked\b|\bforbidden\b|captcha|challenge/i.test(text)
+  ) {
     return new GrokWebBlockedError(detail.slice(0, 160));
   }
-  if (/rate.?limit|quota|too many|window|exhaust/i.test(text)) {
+  if (numericCode === 429 || /rate.?limit|quota|too many|window|exhaust/i.test(text)) {
     return new GrokWebRateLimitError(detail.slice(0, 160));
   }
-  if (/tier|subscri|supergrok|upgrade|permission|not (?:available|entitled|allowed)|402/i.test(text)) {
+  if (
+    numericCode === 402 ||
+    /\btier\b|subscri|supergrok|upgrade|permission/i.test(text) ||
+    /not (?:available|entitled|allowed)/i.test(text)
+  ) {
     const modeMatch = /"(fast|auto|expert|heavy)"/.exec(text);
     return new GrokWebTierError(modeMatch?.[1] ?? 'requested mode', detail.slice(0, 160));
   }

@@ -755,9 +755,13 @@ loud `GrokWebBlockedError` naming Cloudflare-or-session rejection with
 re-capture guidance; expert/heavy → `incomplete`, un-curated; multi-turn
 flatten recalls across turns); playground E2E — grok-web card in the
 xAI group, Grok Chat Fast Thinking answered "miaw grok web ok" in 9.16s
-through the UI. Full wire record:
-`docs/GROK-WEB-RESEARCH.md` (internal, srcExclude — which also gained
-the missing `DEEPSEEK-WEB-RESEARCH.md` entry as fix-forward).
+through the UI. Post-merge crosscheck round: full HTTP surface
+re-verified live including the /v1/messages Anthropic bridge both ways,
+Connect drawer card + a 5.27s warm round-trip, error-classification
+hardening (status codes only from structured fields) + docs catch-up
+(keys-and-tokens six-bridge table, configuration env rows). Full wire
+record: `docs/GROK-WEB-RESEARCH.md` (internal, srcExclude — which also
+gained the missing `DEEPSEEK-WEB-RESEARCH.md` entry as fix-forward).
 
 ### Reference implementations
 

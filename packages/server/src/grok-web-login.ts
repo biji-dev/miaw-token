@@ -78,6 +78,8 @@ export interface GrokCaptureManifest {
   siteUrl: string;
   userAgent?: string;
   siteVerificationMeta?: string;
+  /** In-page POST /rest/rate-limits probe (tier-shape evidence; best-effort). */
+  rateLimitProbe?: unknown;
   localStorageKeys: string[];
   cookieNames: string[];
   requests: GrokCaptureEntry[];
@@ -153,8 +155,12 @@ export async function runGrokWebLoginCapture(
     let userId = recorder.userId;
 
     let manifest = await buildManifest(context, siteUrl, recorder, siteVerificationMeta);
+    manifest.rateLimitProbe = rateLimitProbe;
     if (!options.skipProtocolCapture) {
-      manifest = await runProtocolCapture(context, recorder, siteUrl, log);
+      manifest = await runProtocolCapture(context, recorder, siteUrl, log, {
+        siteVerificationMeta,
+        rateLimitProbe
+      });
       userId = userId ?? recorder.userId;
     }
 
@@ -174,8 +180,10 @@ export async function runGrokWebLoginCapture(
       // The user may have closed the window already.
     });
     // The profile persists deliberately so re-captures (and the resident
-    // browser transport) reuse this exact login — cf_clearance is bound to
-    // this browser's fingerprint and IP, so the profile IS the session.
+    // browser transport) reuse this exact Cloudflare clearance. The sso
+    // cookies themselves are session-scoped, so the durable credential is
+    // the session blob written below — the agent re-seeds from it on every
+    // launch.
   }
 }
 
@@ -459,7 +467,8 @@ async function runProtocolCapture(
   context: BrowserContext,
   recorder: CaptureRecorder,
   siteUrl: string,
-  log: (message: string) => void
+  log: (message: string) => void,
+  carried: { siteVerificationMeta?: string; rateLimitProbe?: unknown } = {}
 ): Promise<GrokCaptureManifest> {
   log('grok-web: protocol capture — in the SAME browser window, please:');
   log(`grok-web:   1. send this message to Grok: ${GROK_CAPTURE_PHRASE}`);
@@ -488,7 +497,8 @@ async function runProtocolCapture(
   // Give trailing streams/frames a moment to land in the recorder.
   await new Promise((resolve) => setTimeout(resolve, 3_000));
 
-  const manifest = await buildManifest(context, siteUrl, recorder, undefined);
+  const manifest = await buildManifest(context, siteUrl, recorder, carried.siteVerificationMeta);
+  manifest.rateLimitProbe = carried.rateLimitProbe;
   const restChats = manifest.requests.filter((entry) =>
     /\/rest\/app-chat\/conversations\/new/.test(entry.url)
   );

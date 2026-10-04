@@ -51,6 +51,8 @@ Optional providers are **enabled by default** — set a flag to `false` to turn 
 | `ENABLE_DEEPSEEK_PROVIDER` | `DEEPSEEK_API_KEY`, `DEEPSEEK_BASE_URL` | Official DeepSeek API (pay-as-you-go; balance required). See the [DeepSeek guide](/deepseek). |
 | `ENABLE_DEEPSEEK_WEB_PROVIDER` | `DEEPSEEK_WEB_TOKEN`, `DEEPSEEK_WEB_BASE_URL`, `DEEPSEEK_WEB_TRANSPORT` | Bridges the free chat.deepseek.com web chat natively (login capture; local Baxia proof-of-work). See the [DeepSeek Web guide](/deepseek-web). |
 | `ENABLE_MIMO_PROVIDER` | `MIMO_API_KEY`, `MIMO_BASE_URL` | Official Xiaomi MiMo API (pay-as-you-go; V2.6 ids only — V2.5 is offline soon). See the [MiMo guide](/mimo). |
+| `ENABLE_GROK_PROVIDER` | `XAI_API_KEY`, `GROK_BASE_URL` | Official xAI Grok API (pay-per-token; no free tier). See the [Grok guide](/grok). |
+| `ENABLE_GROK_WEB_PROVIDER` | `GROK_WEB_SESSION`, `GROK_WEB_BASE_URL`, `GROK_WEB_TRANSPORT`, `GROK_WEB_HEADLESS` | Bridges the free grok.com web chat through a resident Chrome speaking the WebSocket gateway (login capture; tier-honest mode list). See the [Grok Web guide](/grok-web). |
 | `ENABLE_EXPERIMENTAL_PERSONAL_TOKENS` | — | Opt-in experimental personal token store. Off by default. |
 
 ## Credential persistence

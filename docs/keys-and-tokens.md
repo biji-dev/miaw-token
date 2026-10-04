@@ -112,7 +112,7 @@ Detail: [CODEX-SUBSCRIPTION-GUIDE.md](CODEX-SUBSCRIPTION-GUIDE.md).
 
 ## Web-chat bridges (optional, no API keys)
 
-Five providers bridge provider web chats natively — no sidecar except zai-web's, no API keys; usage counts against the web account's own quota. Each captures a logged-in browser session via its setup flow:
+Six providers bridge provider web chats natively — no sidecar except zai-web's, no API keys; usage counts against the web account's own quota. Each captures a logged-in browser session via its setup flow:
 
 | Provider | Session source | Setup |
 | --- | --- | --- |
@@ -121,8 +121,9 @@ Five providers bridge provider web chats natively — no sidecar except zai-web'
 | Gemini Web (`gemini-web`) | gemini.google.com Google session (headful browser login capture) | `npm run setup gemini-web` |
 | QwenCloud Web (`qwencloud-web`) | qwencloud.com /try-ai session (browser login capture) | `npm run setup qwencloud-web` |
 | DeepSeek Web (`deepseek-web`) | chat.deepseek.com free web chat userToken (browser login capture; local proof-of-work) | `npm run setup deepseek-web` |
+| Grok Web (`grok-web`) | grok.com free web chat session blob (browser login capture; resident Chrome speaks the WebSocket gateway) | `npm run setup grok-web` |
 
-Details: [QWEN-WEB-GUIDE.md](QWEN-WEB-GUIDE.md), [CHATGPT-WEB-GUIDE.md](CHATGPT-WEB-GUIDE.md), [GEMINI-WEB-GUIDE.md](GEMINI-WEB-GUIDE.md), [QWENCLOUD-WEB-GUIDE.md](QWENCLOUD-WEB-GUIDE.md), [DEEPSEEK-WEB-GUIDE.md](DEEPSEEK-WEB-GUIDE.md). The QwenCloud official API also has its own key flow: [QWENCLOUD-GUIDE.md](QWENCLOUD-GUIDE.md) (`npm run setup qwencloud`), as do DeepSeek: [DEEPSEEK-GUIDE.md](DEEPSEEK-GUIDE.md) (`npm run setup deepseek`) and Xiaomi MiMo: [MIMO-GUIDE.md](MIMO-GUIDE.md) (`npm run setup mimo`).
+Details: [QWEN-WEB-GUIDE.md](QWEN-WEB-GUIDE.md), [CHATGPT-WEB-GUIDE.md](CHATGPT-WEB-GUIDE.md), [GEMINI-WEB-GUIDE.md](GEMINI-WEB-GUIDE.md), [QWENCLOUD-WEB-GUIDE.md](QWENCLOUD-WEB-GUIDE.md), [DEEPSEEK-WEB-GUIDE.md](DEEPSEEK-WEB-GUIDE.md), [GROK-WEB-GUIDE.md](GROK-WEB-GUIDE.md). The QwenCloud official API also has its own key flow: [QWENCLOUD-GUIDE.md](QWENCLOUD-GUIDE.md) (`npm run setup qwencloud`), as do DeepSeek: [DEEPSEEK-GUIDE.md](DEEPSEEK-GUIDE.md) (`npm run setup deepseek`) and Xiaomi MiMo: [MIMO-GUIDE.md](MIMO-GUIDE.md) (`npm run setup mimo`).
 
 ## Where credentials live
 
@@ -139,6 +140,7 @@ Details: [QWEN-WEB-GUIDE.md](QWEN-WEB-GUIDE.md), [CHATGPT-WEB-GUIDE.md](CHATGPT-
 | Gemini web session | `.gemini-web-token.env` (mode 0600) + `.gemini-web-profile/` (resident browser) |
 | QwenCloud web session | `.qwencloud-web-token.env` (mode 0600) + `.qwencloud-web-profile/` |
 | DeepSeek web session | `.deepseek-web-token.env` (mode 0600) + `.deepseek-web-profile/` (login profile) |
+| Grok web session | `.grok-web-token.env` (mode 0600, the durable credential) + `.grok-web-profile/` (resident browser; sso cookies re-seed from the blob each launch) |
 | QwenCloud API key | `.env` (`QWENCLOUD_API_KEY`) |
 | DeepSeek API key | `.env` (`DEEPSEEK_API_KEY`) |
 | MiMo API key | `.env` (`MIMO_API_KEY`) |
