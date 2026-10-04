@@ -472,6 +472,94 @@ async function pasteKimiWebToken(deps: FlowDeps): Promise<void> {
   deps.log(`Saved to ${path} — the gateway picks it up on start.`);
 }
 
+export async function setupMimoWeb(deps: FlowDeps): Promise<void> {
+  const env = await readMergedEnv(deps);
+
+  deps.log("The mimo-web provider bridges Xiaomi's free MiMo AI Studio web chat");
+  deps.log('(aistudio.xiaomimimo.com) over plain JSON + named SSE events. A Chrome window');
+  deps.log('opens on a persistent profile, you sign in by hand with the Xiaomi account, and');
+  deps.log('the captured cookies + passport land in .mimo-web-token.env (mode 0600). The');
+  deps.log('short-lived serviceToken is re-minted from the Xiaomi passport on demand; when the');
+  deps.log('passport itself is rejected, re-run the capture.');
+
+  if (env.MIMO_WEB_TOKEN) {
+    deps.log('A MIMO_WEB_TOKEN is already set in the environment.');
+    if (!(await deps.prompts.confirm('Capture a fresh session anyway?', { default: false }))) {
+      if (env.ENABLE_MIMO_WEB_PROVIDER !== 'true') {
+        await updateEnvFile(deps.envFilePath, { ENABLE_MIMO_WEB_PROVIDER: 'true' });
+        deps.log('Enabled ENABLE_MIMO_WEB_PROVIDER=true in .env.');
+      }
+      return;
+    }
+  }
+
+  const action = await deps.prompts.select('How do you want to capture the MiMo web session?', [
+    {
+      value: 'browser',
+      label: 'Browser login capture (recommended)',
+      hint: 'runs npm run auth:mimo-web; sign in inside the opened window, the capture phrase is sent automatically'
+    },
+    {
+      value: 'paste',
+      label: 'Paste a cookie header manually',
+      hint: 'MIMO_WEB_SESSION cookie header into .mimo-web-token.env (no passport: no auto-mint)'
+    },
+    { value: 'skip', label: 'Skip mimo-web setup' }
+  ]);
+
+  if (action === 'skip') {
+    return;
+  }
+
+  if (action === 'browser') {
+    if (
+      await deps.prompts.confirm(
+        'Open a Chrome window and sign in to aistudio.xiaomimimo.com now? (up to 30 minutes)',
+        { default: true }
+      )
+    ) {
+      const code = await deps.runCommand('npm', ['run', 'auth:mimo-web']);
+      if (code === 0) {
+        deps.log('Session captured into .mimo-web-token.env; the gateway picks it up on start.');
+        await updateEnvFile(deps.envFilePath, { ENABLE_MIMO_WEB_PROVIDER: 'true' });
+        deps.log('Enabled ENABLE_MIMO_WEB_PROVIDER=true.');
+        deps.log('MiMo web models appear as mimo-web/mimo-v2.6-flash and mimo-web/mimo-v2.6-pro');
+        deps.log('after restart.');
+        return;
+      }
+      deps.log('Login capture failed. It needs a Chromium binary (MIMO_BROWSER_PATH helps);');
+      deps.log('see docs/MIMO-WEB-GUIDE.md, or paste below.');
+      await pasteMimoWebToken(deps);
+    }
+  } else {
+    await pasteMimoWebToken(deps);
+  }
+
+  await updateEnvFile(deps.envFilePath, { ENABLE_MIMO_WEB_PROVIDER: 'true' });
+  deps.log('Enabled ENABLE_MIMO_WEB_PROVIDER=true.');
+  deps.log('MiMo web models appear as mimo-web/mimo-v2.6-flash and mimo-web/mimo-v2.6-pro');
+  deps.log('after restart.');
+}
+
+/** Pastes go to the 0600 token file rather than .env: cookies belong in the gitignored store. */
+async function pasteMimoWebToken(deps: FlowDeps): Promise<void> {
+  const pasted = await deps.prompts.password(
+    'Paste MIMO_WEB_SESSION (the Cookie header from a signed-in aistudio.xiaomimimo.com tab)'
+  );
+  const value = pasted.trim();
+  if (!value) {
+    return;
+  }
+
+  const { chmod, writeFile } = await import('node:fs/promises');
+  const path = join(deps.envFilePath, '..', '.mimo-web-token.env');
+  await writeFile(path, `MIMO_WEB_TOKEN=${value}\n`, { mode: 0o600 });
+  await chmod(path, 0o600).catch(() => {
+    // Some filesystems reject chmod; the write already succeeded.
+  });
+  deps.log(`Saved to ${path} — the gateway picks it up on start.`);
+}
+
 export async function setupGrokWeb(deps: FlowDeps): Promise<void> {
   const env = await readMergedEnv(deps);
 
