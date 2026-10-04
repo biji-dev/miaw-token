@@ -299,6 +299,92 @@ export async function setupDeepseekApiKey(deps: FlowDeps): Promise<void> {
   deps.log('(UTC nights + weekends) discount the same rates by 50%.');
 }
 
+export async function setupDeepseekWeb(deps: FlowDeps): Promise<void> {
+  const env = await readMergedEnv(deps);
+
+  deps.log('The deepseek-web provider bridges chat.deepseek.com natively — the web chat is');
+  deps.log('officially free. A Chrome window opens on a persistent profile, you sign in by');
+  deps.log('hand, and the captured userToken lands in .deepseek-web-token.env (mode 0600).');
+  deps.log('Each request solves a short Baxia proof-of-work locally (~half a second).');
+
+  if (env.DEEPSEEK_WEB_TOKEN) {
+    deps.log('A DEEPSEEK_WEB_TOKEN is already set in the environment.');
+    if (!(await deps.prompts.confirm('Capture a fresh session anyway?', { default: false }))) {
+      if (env.ENABLE_DEEPSEEK_WEB_PROVIDER !== 'true') {
+        await updateEnvFile(deps.envFilePath, { ENABLE_DEEPSEEK_WEB_PROVIDER: 'true' });
+        deps.log('Enabled ENABLE_DEEPSEEK_WEB_PROVIDER=true in .env.');
+      }
+      return;
+    }
+  }
+
+  const action = await deps.prompts.select('How do you want to capture the DeepSeek web session?', [
+    {
+      value: 'browser',
+      label: 'Browser login capture (recommended)',
+      hint: 'runs npm run auth:deepseek-web; sign in inside the opened window, then send one short message'
+    },
+    {
+      value: 'paste',
+      label: 'Paste a token manually',
+      hint: 'DEEPSEEK_WEB_TOKEN userToken string into .deepseek-web-token.env'
+    },
+    { value: 'skip', label: 'Skip deepseek-web setup' }
+  ]);
+
+  if (action === 'skip') {
+    return;
+  }
+
+  if (action === 'browser') {
+    if (
+      await deps.prompts.confirm(
+        'Open a Chrome window and sign in to chat.deepseek.com now? (up to 10 minutes)',
+        { default: true }
+      )
+    ) {
+      const code = await deps.runCommand('npm', ['run', 'auth:deepseek-web']);
+      if (code === 0) {
+        deps.log('Token captured into .deepseek-web-token.env; the gateway picks it up on start.');
+        await updateEnvFile(deps.envFilePath, { ENABLE_DEEPSEEK_WEB_PROVIDER: 'true' });
+        deps.log('Enabled ENABLE_DEEPSEEK_WEB_PROVIDER=true.');
+        deps.log('DeepSeek web models appear as deepseek-web/deepseek-chat and');
+        deps.log('deepseek-web/deepseek-reasoner (thinking) after restart.');
+        return;
+      }
+      deps.log('Login capture failed. It needs a Chromium binary (DEEPSEEK_BROWSER_PATH helps);');
+      deps.log('see docs/DEEPSEEK-WEB-GUIDE.md, or paste below.');
+      await pasteDeepseekWebToken(deps);
+    }
+  } else {
+    await pasteDeepseekWebToken(deps);
+  }
+
+  await updateEnvFile(deps.envFilePath, { ENABLE_DEEPSEEK_WEB_PROVIDER: 'true' });
+  deps.log('Enabled ENABLE_DEEPSEEK_WEB_PROVIDER=true.');
+  deps.log('DeepSeek web models appear as deepseek-web/deepseek-chat and');
+  deps.log('deepseek-web/deepseek-reasoner (thinking) after restart.');
+}
+
+/** Pastes go to the 0600 token file rather than .env: tokens belong in the gitignored store. */
+async function pasteDeepseekWebToken(deps: FlowDeps): Promise<void> {
+  const pasted = await deps.prompts.password(
+    'Paste DEEPSEEK_WEB_TOKEN (the userToken string captured by npm run auth:deepseek-web)'
+  );
+  const value = pasted.trim();
+  if (!value) {
+    return;
+  }
+
+  const { chmod, writeFile } = await import('node:fs/promises');
+  const path = join(deps.envFilePath, '..', '.deepseek-web-token.env');
+  await writeFile(path, `DEEPSEEK_WEB_TOKEN=${value}\n`, { mode: 0o600 });
+  await chmod(path, 0o600).catch(() => {
+    // Some filesystems reject chmod; the write already succeeded.
+  });
+  deps.log(`Saved to ${path} — the gateway picks it up on start.`);
+}
+
 export const MIMO_PLATFORM_URL = 'https://platform.xiaomimimo.com';
 
 export async function setupMimoApiKey(deps: FlowDeps): Promise<void> {

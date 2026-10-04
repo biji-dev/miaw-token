@@ -285,6 +285,52 @@ describe('runSetup deepseek', () => {
   });
 });
 
+describe('runSetup deepseek-web', () => {
+  it('runs the browser login capture and enables the provider', async () => {
+    const ws = await createWorkspace();
+    const runCommand = vi.fn(async () => 0);
+    ws.prompts.confirm.mockResolvedValueOnce(true); // create .env
+    ws.prompts.select.mockResolvedValueOnce('browser'); // capture mode
+    ws.prompts.confirm.mockResolvedValueOnce(true); // open the login window
+
+    await runSetup('deepseek-web', {
+      ...baseOverrides(),
+      cwd: ws.dir,
+      prompts: ws.prompts,
+      runCommand,
+      log: (line) => ws.logs.push(line)
+    });
+
+    expect(runCommand).toHaveBeenCalledWith('npm', ['run', 'auth:deepseek-web']);
+    const values = await readEnvFile(ws.envFilePath);
+    expect(values.ENABLE_DEEPSEEK_WEB_PROVIDER).toBe('true');
+    expect(ws.logs.some((line) => line.includes('deepseek-web/deepseek-chat'))).toBe(true);
+  });
+
+  it('pastes a token manually into the 0600 token file', async () => {
+    const ws = await createWorkspace();
+    const runCommand = vi.fn(async () => 0);
+    ws.prompts.confirm.mockResolvedValueOnce(true); // create .env
+    ws.prompts.select.mockResolvedValueOnce('paste');
+    ws.prompts.password.mockResolvedValueOnce('pasted-user-token');
+
+    await runSetup('deepseek-web', {
+      ...baseOverrides(),
+      cwd: ws.dir,
+      prompts: ws.prompts,
+      runCommand,
+      log: (line) => ws.logs.push(line)
+    });
+
+    expect(runCommand).not.toHaveBeenCalled();
+    const { readFile } = await import('node:fs/promises');
+    const tokenFile = await readFile(join(ws.dir, '.deepseek-web-token.env'), 'utf8');
+    expect(tokenFile).toContain('DEEPSEEK_WEB_TOKEN=pasted-user-token');
+    const values = await readEnvFile(ws.envFilePath);
+    expect(values.ENABLE_DEEPSEEK_WEB_PROVIDER).toBe('true');
+  });
+});
+
 describe('runSetup mimo', () => {
   it('explains the steps, opens the platform, and writes the pasted key', async () => {
     const ws = await createWorkspace();
@@ -544,8 +590,8 @@ describe('runSetup all', () => {
       log: (line) => ws.logs.push(line)
     });
 
-    // create .env + 20 flow confirmations
-    expect(ws.prompts.confirm.mock.calls.length).toBe(21);
+    // create .env + 21 flow confirmations (deepseek-web added its own)
+    expect(ws.prompts.confirm.mock.calls.length).toBe(22);
     expect(ws.logs.some((line) => line.includes('Claude (Anthropic OAuth)'))).toBe(true);
     expect(ws.logs.some((line) => line.includes('Setup summary'))).toBe(true);
     expect(ws.logs.some((line) => line.includes('miaw-token status'))).toBe(true);

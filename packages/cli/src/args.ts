@@ -1,4 +1,4 @@
-export const SETUP_TARGETS = ['all', 'claude', 'chatgpt', 'chatgpt-web', 'gemini-web', 'zai', 'zai-web', 'qwen-web', 'qwencloud', 'qwencloud-web', 'deepseek', 'mimo', 'openrouter', 'grok', 'kimi', 'hunyuan', 'minimax', 'mistral', 'nim', 'openai', 'codex'] as const;
+export const SETUP_TARGETS = ['all', 'claude', 'chatgpt', 'chatgpt-web', 'gemini-web', 'zai', 'zai-web', 'qwen-web', 'qwencloud', 'qwencloud-web', 'deepseek', 'deepseek-web', 'mimo', 'openrouter', 'grok', 'kimi', 'hunyuan', 'minimax', 'mistral', 'nim', 'openai', 'codex'] as const;
 export type SetupTarget = (typeof SETUP_TARGETS)[number];
 
 export type CliCommand =
@@ -32,6 +32,7 @@ Setup targets:
   qwencloud    QwenCloud API key, pay-as-you-go or Token Plan subscription
   qwencloud-web QwenCloud web chat (/try-ai), native bridge (browser login capture)
   deepseek     DeepSeek API key, pay-as-you-go (opens the DeepSeek platform)
+  deepseek-web DeepSeek web chat, free native bridge (browser login capture)
   mimo         Xiaomi MiMo API key, pay-as-you-go (opens the MiMo platform)
   openrouter   OpenRouter API key, usage-based aggregator (opens openrouter.ai/keys)
   grok         xAI Grok API key, pay-per-token flagship (opens console.x.ai)
