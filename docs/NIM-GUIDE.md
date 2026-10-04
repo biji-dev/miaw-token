@@ -101,7 +101,7 @@ curl http://127.0.0.1:3000/v1/chat/completions \
 
 Expected: HTTP 200, the reply contains the model answer (after reasoning, which streams separately as `reasoning_content`), and `model` echoes the upstream `nvidia/nemotron-3-ultra-550b-a55b` id. Remember the call bills your NVIDIA account credits.
 
-Both `/v1/chat/completions` (OpenAI clients) and `/v1/messages` (Anthropic clients, translated through the chat endpoint) work.
+Both `/v1/chat/completions` (OpenAI clients) and `/v1/messages` (Anthropic clients, translated through the chat endpoint) work — the `/v1/messages` bridge was crosschecked live 2026-10-04 (Anthropic-shaped response, exact model echo, usage).
 
 **Playground E2E (2026-10-04):** the Connect drawer's NVIDIA card Tests "✓ works · 1.2 s · ok" against the env key; a saved fake key flips the badge to `api` and the Test surfaces the 403 problem+json body verbatim; the streamed compare round-trip on the flagship ran 3.1 s / 34.8 tok/s with usage riding the trailing chunk (screenshots `gui-test-screenshots/n1_card_test_ok_real_key.png`, `n2_fake_key_honest_error.png`, `n3_chat_stream_roundtrip.png`).
 
