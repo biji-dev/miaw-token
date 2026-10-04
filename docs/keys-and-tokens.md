@@ -112,7 +112,7 @@ Detail: [CODEX-SUBSCRIPTION-GUIDE.md](CODEX-SUBSCRIPTION-GUIDE.md).
 
 ## Web-chat bridges (optional, no API keys)
 
-Four providers bridge provider web chats natively — no sidecar except zai-web's, no API keys; usage counts against the web account's own quota. Each captures a logged-in browser session via its setup flow:
+Five providers bridge provider web chats natively — no sidecar except zai-web's, no API keys; usage counts against the web account's own quota. Each captures a logged-in browser session via its setup flow:
 
 | Provider | Session source | Setup |
 | --- | --- | --- |
@@ -120,8 +120,9 @@ Four providers bridge provider web chats natively — no sidecar except zai-web'
 | ChatGPT Web (`chatgpt-web`) | chatgpt.com subscription session (browser capture or cookie extraction) | `npm run setup chatgpt-web` |
 | Gemini Web (`gemini-web`) | gemini.google.com Google session (headful browser login capture) | `npm run setup gemini-web` |
 | QwenCloud Web (`qwencloud-web`) | qwencloud.com /try-ai session (browser login capture) | `npm run setup qwencloud-web` |
+| DeepSeek Web (`deepseek-web`) | chat.deepseek.com free web chat userToken (browser login capture; local proof-of-work) | `npm run setup deepseek-web` |
 
-Details: [QWEN-WEB-GUIDE.md](QWEN-WEB-GUIDE.md), [CHATGPT-WEB-GUIDE.md](CHATGPT-WEB-GUIDE.md), [GEMINI-WEB-GUIDE.md](GEMINI-WEB-GUIDE.md), [QWENCLOUD-WEB-GUIDE.md](QWENCLOUD-WEB-GUIDE.md). The QwenCloud official API also has its own key flow: [QWENCLOUD-GUIDE.md](QWENCLOUD-GUIDE.md) (`npm run setup qwencloud`), as do DeepSeek: [DEEPSEEK-GUIDE.md](DEEPSEEK-GUIDE.md) (`npm run setup deepseek`) and Xiaomi MiMo: [MIMO-GUIDE.md](MIMO-GUIDE.md) (`npm run setup mimo`).
+Details: [QWEN-WEB-GUIDE.md](QWEN-WEB-GUIDE.md), [CHATGPT-WEB-GUIDE.md](CHATGPT-WEB-GUIDE.md), [GEMINI-WEB-GUIDE.md](GEMINI-WEB-GUIDE.md), [QWENCLOUD-WEB-GUIDE.md](QWENCLOUD-WEB-GUIDE.md), [DEEPSEEK-WEB-GUIDE.md](DEEPSEEK-WEB-GUIDE.md). The QwenCloud official API also has its own key flow: [QWENCLOUD-GUIDE.md](QWENCLOUD-GUIDE.md) (`npm run setup qwencloud`), as do DeepSeek: [DEEPSEEK-GUIDE.md](DEEPSEEK-GUIDE.md) (`npm run setup deepseek`) and Xiaomi MiMo: [MIMO-GUIDE.md](MIMO-GUIDE.md) (`npm run setup mimo`).
 
 ## Where credentials live
 
@@ -137,6 +138,7 @@ Details: [QWEN-WEB-GUIDE.md](QWEN-WEB-GUIDE.md), [CHATGPT-WEB-GUIDE.md](CHATGPT-
 | ChatGPT web session | `.chatgpt-web-token.env` (mode 0600) + `.chatgpt-web-profile/` (resident browser) |
 | Gemini web session | `.gemini-web-token.env` (mode 0600) + `.gemini-web-profile/` (resident browser) |
 | QwenCloud web session | `.qwencloud-web-token.env` (mode 0600) + `.qwencloud-web-profile/` |
+| DeepSeek web session | `.deepseek-web-token.env` (mode 0600) + `.deepseek-web-profile/` (login profile) |
 | QwenCloud API key | `.env` (`QWENCLOUD_API_KEY`) |
 | DeepSeek API key | `.env` (`DEEPSEEK_API_KEY`) |
 | MiMo API key | `.env` (`MIMO_API_KEY`) |

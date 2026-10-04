@@ -2,7 +2,7 @@
 
 This guide explains how to route OpenAI-compatible requests through the official [DeepSeek](https://platform.deepseek.com) API using a pay-as-you-go key.
 
-DeepSeek's API is **not** the same service as [chat.deepseek.com](https://chat.deepseek.com) (the free consumer web chat). The web surface is a separate connector (`deepseek-web`, planned); this provider talks to the metered API platform directly.
+DeepSeek's API is **not** the same service as [chat.deepseek.com](https://chat.deepseek.com) (the free consumer web chat). The web surface is a separate connector — see the [DeepSeek Web bridge guide](DEEPSEEK-WEB-GUIDE.md); this provider talks to the metered API platform directly.
 
 This is a local, single-user path. Do not expose it as a hosted or multi-user SaaS gateway.
 
