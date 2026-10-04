@@ -51,8 +51,15 @@ Optional providers are **enabled by default** — set a flag to `false` to turn 
 | `ENABLE_DEEPSEEK_PROVIDER` | `DEEPSEEK_API_KEY`, `DEEPSEEK_BASE_URL` | Official DeepSeek API (pay-as-you-go; balance required). See the [DeepSeek guide](/deepseek). |
 | `ENABLE_DEEPSEEK_WEB_PROVIDER` | `DEEPSEEK_WEB_TOKEN`, `DEEPSEEK_WEB_BASE_URL`, `DEEPSEEK_WEB_TRANSPORT` | Bridges the free chat.deepseek.com web chat natively (login capture; local Baxia proof-of-work). See the [DeepSeek Web guide](/deepseek-web). |
 | `ENABLE_MIMO_PROVIDER` | `MIMO_API_KEY`, `MIMO_BASE_URL` | Official Xiaomi MiMo API (pay-as-you-go; V2.6 ids only — V2.5 is offline soon). See the [MiMo guide](/mimo). |
+| `ENABLE_OPENROUTER_PROVIDER` | `OPENROUTER_API_KEY`, `OPENROUTER_BASE_URL` | Official OpenRouter aggregator API (usage-based credits; 500+ models incl. free variants). See the [OpenRouter guide](/openrouter). |
 | `ENABLE_GROK_PROVIDER` | `XAI_API_KEY`, `GROK_BASE_URL` | Official xAI Grok API (pay-per-token; no free tier). See the [Grok guide](/grok). |
 | `ENABLE_GROK_WEB_PROVIDER` | `GROK_WEB_SESSION`, `GROK_WEB_BASE_URL`, `GROK_WEB_TRANSPORT`, `GROK_WEB_HEADLESS` | Bridges the free grok.com web chat through a resident Chrome speaking the WebSocket gateway (login capture; tier-honest mode list). See the [Grok Web guide](/grok-web). |
+| `ENABLE_KIMI_PROVIDER` | `KIMI_API_KEY`, `KIMI_BASE_URL` | Official Moonshot Kimi API (pay-per-token; kimi-k3 needs a $1 minimum top-up). See the [Kimi guide](/kimi). |
+| `ENABLE_KIMI_WEB_PROVIDER` | `KIMI_WEB_TOKEN`, `KIMI_WEB_BASE_URL`, `KIMI_WEB_TRANSPORT` | Bridges the free kimi.com web chat natively over its Connect protocol (login capture; refresh token auto-exchanged for access tokens). See the [Kimi Web guide](/kimi-web). |
+| `ENABLE_HUNYUAN_PROVIDER` | `HUNYUAN_API_KEY`, `HUNYUAN_BASE_URL` | Official Tencent Hunyuan API via the international TokenHub gateway (pay-per-token; models gated behind per-model Online Inference Services). See the [Hunyuan guide](/hunyuan). |
+| `ENABLE_MINIMAX_PROVIDER` | `MINIMAX_API_KEY`, `MINIMAX_BASE_URL` | Official MiniMax PAYG API (M3 flagship; reasoning rides inline `<think>` and shares max_tokens). See the [MiniMax guide](/minimax). |
+| `ENABLE_MISTRAL_PROVIDER` | `MISTRAL_API_KEY`, `MISTRAL_BASE_URL` | Official Mistral La Plateforme API (pay-as-you-go; Vibe subscription credits spend from the same key). See the [Mistral guide](/mistral). |
+| `ENABLE_NVIDIA_PROVIDER` | `NVIDIA_API_KEY`, `NVIDIA_BASE_URL` | Official NVIDIA NIM API (Nemotron family; default-on reasoning). See the [NIM guide](/nim). |
 | `ENABLE_EXPERIMENTAL_PERSONAL_TOKENS` | — | Opt-in experimental personal token store. Off by default. |
 
 ## Credential persistence

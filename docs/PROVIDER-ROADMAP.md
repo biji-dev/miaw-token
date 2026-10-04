@@ -10,12 +10,12 @@ This document is the requirement source for each connector: when an
 implementation session starts for a provider, its section below is the
 spec. Connectors ship one by one — see the status paragraphs in each
 section and the Current state table for what is already implemented
-(through `grok-web`, everything in Tiers 1-3 is shipped and live-verified;
+(through `kimi-web`, everything in Tiers 1-3 is shipped and live-verified;
 Tier 4 is spec-only).
 
 ## Current state (2026-10-04)
 
-Twenty-two connectors exist; every cataloged id has a working adapter (no
+Twenty-three connectors exist; every cataloged id has a working adapter (no
 stubs):
 
 | Provider id | Transport | Guide |
@@ -38,6 +38,7 @@ stubs):
 | `grok` | API key — xAI official API (`api.x.ai/v1`), pay-per-token | `grok` |
 | `grok-web` | Resident Chrome — grok.com WebSocket gateway (`/ws/mgw/`) on the login profile | `grok-web` |
 | `kimi` | API key — Moonshot official API (`api.moonshot.ai/v1`), pay-per-token | `kimi` |
+| `kimi-web` | Web HTTP — www.kimi.ai Connect-protocol bridge (`ChatService/Chat`) + refresh-token exchange | `kimi-web` |
 | `hunyuan` | API key — Tencent TokenHub intl (`tokenhub-intl.tencentcloudmaas.com/v1`), pay-per-token | `hunyuan` |
 | `minimax` | API key — MiniMax PAYG (`api.minimax.io/v1`), pay-per-token | `minimax` |
 | `mistral` | API key — Mistral La Plateforme (`api.mistral.ai/v1`), pay-per-token | `mistral` |
@@ -96,7 +97,7 @@ and its web/subscription connector together, ordered by usage share.
 | 3 | OpenRouter | `openrouter` ✅ shipped + live-verified 2026-09-30 | One key covers every remaining vendor (Tencent Hy4, Nemotron, Meta, Stealth, …); OpenAI-compatible |
 | **Tier 2** | | | |
 | 4 | xAI Grok | `grok` ✅ shipped + live-verified 2026-10-01 + `grok-web` ✅ shipped + live-verified 2026-10-04 | Flagship grok-4.7; web chat free (fast + auto modes verified) with expert/heavy SuperGrok-gated |
-| 5 | Moonshot Kimi | `kimi` ✅ shipped + live-verified 2026-10-01 + `kimi-web` pending | Kimi K3 — best open-source on Arena; API + Anthropic endpoint; web token replay |
+| 5 | Moonshot Kimi | `kimi` ✅ shipped + live-verified 2026-10-01 + `kimi-web` ✅ shipped + live-verified 2026-10-04 | Kimi K3 — best open-source on Arena; API + Anthropic endpoint; web token replay |
 | 6 | Tencent Hunyuan | `hunyuan` (API only) | #4 weekly / #2 monthly tokens; official OpenAI-compatible API exists now |
 | **Tier 3** | | | |
 | 7 | MiniMax | `minimax` + `minimax-web` | M3 open-weight; official Anthropic endpoint; Token Plan subscription matches zai-subscription pattern |
@@ -879,26 +880,61 @@ none touch this connector. Guide gaps closed: the `/v1/messages` client
 example and the key-status 501 row added; the moonshot-v1 trade-off note
 reworded to the kimi-k2.6 reality.
 
-### Surface B — web chat (`kimi-web`)
+### Surface B — web chat (`kimi-web`) — SHIPPED + LIVE-VERIFIED 2026-10-04
 
-- URL `kimi.com` (former kimi.moonshot.cn). Free tier ("Adagio") +
-  memberships: Moderato $19 / Allegretto $39 / Allegro $99 / Vivace
-  $199 per month (international; CN ¥49–¥699; coding-plan tiers per
-  unofficial guides). K3 live on web + Windows app.
-- Protocol: pure HTTP against `https://www.kimi.com`; auth = **refresh
-  token or JWT access token harvested from localStorage** (refresh
-  tokens auto-exchanged for access tokens — implement the exchange
-  with refresh-on-401); model list fetched dynamically from the web
-  frontend (observed ids: `kimi-k2.6`, `kimi-k2.6-thinking`,
-  `kimi-k2.6-agent`, `-agent-swarm`, `-search`, `-thinking-search`;
-  K3's web ids unverified — pin at capture).
-- Anti-abuse: **no PoW/captcha documented** — 429 rate limits with
-  `Retry-After` cooldowns, 401/403 account-health, per-account
-  device-ID + concurrency + min-interval throttling. Around K3 there
-  are account-sharing crackdowns (HN) — single-user local use only;
-  the guide must say so explicitly.
-- Session capture: headful login capture → localStorage scrape →
-  `.kimi-web-token.env` (`KIMI_WEB_TOKEN`); node transport.
+- URL `kimi.com` — which **routes international accounts to
+  `www.kimi.ai`** client-side (both hosts serve the same app; the CN
+  door stays on kimi.com). Free tier ("Adagio", `membershipLevel:
+  LEVEL_FREE`) + memberships. The connector's base is
+  `https://www.kimi.ai`.
+- Protocol (live-captured 2026-10-04): NOT plain REST/SSE — the chat
+  is the **Connect protocol** (gRPC-JSON over HTTP): `POST
+  /apiv2/kimi.gateway.chat.v1.ChatService/Chat` with
+  `application/connect+json` + `Connect-Protocol-Version: 1`; the
+  request is one connect frame (`0x00` + BE32 length + compact JSON),
+  the response a framed event stream where `block.think.content` /
+  `block.text.content` masks split reasoning from content, and
+  `message.status MESSAGE_STATUS_COMPLETED` + `done` close the turn.
+  **No usage on the surface.** The model selector is
+  `options.model` + `scenario` — kimi2api's `SCENARIO_K2D5` shape is
+  outdated (and every roadmap-observed `kimi-k2.6*` id is dead).
+- **Token refresh (core, verified live)**: both tokens are JWTs
+  (claims `app_id:"kimi"`, `typ:"access"|"refresh"`). Exchange =
+  `GET /api/auth/token/refresh` with Bearer refresh →
+  `{access_token}`; browser-minted access tokens live 900s but
+  **refresh-minted ones live ~30 days** (written back to the token
+  file); refresh token ~90 days. 401s classify on status +
+  `code:"unauthenticated"`; one forced refresh-and-retry; a failed
+  exchange = honest `KimiWebSessionExpiredError` (auth:kimi-web).
+- **Plain node fetch passes** (Cloudflare fronts the host but never
+  challenged the probes): minimal headers — Bearer, connect+json,
+  connect-protocol-version, `x-msh-platform: web`, `x-msh-device-id`
+  (the browser's real one is harvested + replayed), origin/referer.
+  No cookies, no `x-msh-shield-data`, no `x-traffic-id` needed.
+  `KIMI_WEB_TRANSPORT=browser` is a reserved knob that warns honestly.
+- **Models (live GetAvailableModels on the free account)**: exactly
+  `k2d6-chat` ("Instant", SCENARIO_CHAT, efforts NONE|LOW),
+  `k3-agent` (K3, SCENARIO_OK_COMPUTER + `kimiplusId:"ok-computer"`,
+  thinking-only efforts LOW|HIGH|MAX), `k28-agent-preview`. Curated:
+  `kimi-web/kimi-chat` + `/kimi-chat-thinking` (`:thinking` suffix)
+  + `/kimi-k3` — **K3 completes on the free tier** (think+text
+  verified live); K2.8 Preview answers `resource_exhausted`
+  ("Too many people are chatting with Kimi; a subscription will
+  grant you priority…", base64-protobuf detail decoded and quoted) →
+  un-curated, honest `KimiWebTierError`.
+- Anti-abuse: 429 + `Retry-After` (delay seconds or HTTP-date) →
+  `KimiWebRateLimitError` naming the retry time; per-account
+  device-id/concurrency throttling (device id replayed from the
+  capture); no PoW/captcha observed. Single-user framing in the
+  guide (K3 account-sharing crackdowns).
+- Session capture: headful `npm run auth:kimi-web` on persistent
+  `.kimi-web-profile`; tokens lifted from BOTH live `/apiv2` traffic
+  and the `access_token`/`refresh_token` localStorage keys; the
+  session blob lands in `.kimi-web-token.env` (0600).
+
+Status 2026-10-04: shipped on `feat/kimi-web-connector`. All three
+layers pass — see the verification notes in the merge report; full wire
+record in `docs/KIMI-WEB-RESEARCH.md` (internal, srcExclude).
 
 ### Reference implementations
 
@@ -910,19 +946,25 @@ reworded to the kimi-k2.6 reality.
 | `xiaoY233/Kimi-Free-API` | 60★, Feb 2026 | — | TS fork of the purged original (streaming, search, image parsing) | Historical reference |
 | `LLM-Red-Team/kimi-cc` | 1.7k★, Jul 2025 | — | Claude Code via official API (stale models) | Claude-Code wiring reference |
 
-### Requirements beyond the standard footprint
+### Requirements beyond the standard footprint (as specced; shipped form above)
 
-- Env: `KIMI_API_KEY` / `MOONSHOT_API_KEY`, `KIMI_WEB_TOKEN`,
-  enable flags. Company group `moonshot` + icon; humanize `kimi-k*`.
-- `kimi-web-provider.ts`: token refresh exchange (refresh→access,
-  401-retry), 429/Retry-After honoring with honest "rate-limited,
-  retry at T" errors, SSE delta parser (thinking/content split if
-  k2.6-thinking-style variants exist on web).
+- Env: `KIMI_API_KEY` (the `MOONSHOT_API_KEY` alias from the spec was
+  not needed), `KIMI_WEB_TOKEN`, `KIMI_WEB_BASE_URL`,
+  `KIMI_WEB_TRANSPORT` (reserved), enable flags. Company group
+  `moonshot` reused by the kimi-web card (KW monogram); no humanize
+  rule needed (generic segment humanizer renders the curated ids).
+- `kimi-web-provider.ts` (shipped): connect-frame codec, token
+  refresh exchange with write-back + 401-retry, framed-stream delta
+  parser with thinking/content split, 429/Retry-After honoring with
+  honest "rate-limited, retry at T" errors, tier-gate decoding.
 - Guides + integration tests mirroring the deepseek-web checklist.
 
-**Effort:** `kimi` S; `kimi-web` **M** (token exchange + throttle UX;
-no anti-bot walls). **Risks:** account-sharing crackdowns (keep strict
-single-user framing); model-id churn.
+**Effort:** `kimi` S; `kimi-web` **M** as estimated — the token
+exchange and throttle UX were indeed the work; no anti-bot walls
+materialized (node fetch passes). **Risks:** account-sharing crackdowns
+(strict single-user framing shipped in the guide); model-id churn
+(the spec's observed ids were ALL dead at capture — the
+`KIMI_WEB_MODEL_SPECS` pin is the churn hedge).
 
 ---
 
