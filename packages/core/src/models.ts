@@ -35,6 +35,7 @@ export function createDefaultModelRegistry(
     enableQwencloudProvider?: boolean;
     enableQwencloudWebProvider?: boolean;
     enableDeepseekProvider?: boolean;
+    enableDeepseekWebProvider?: boolean;
     enableMimoProvider?: boolean;
     enableOpenrouterProvider?: boolean;
     enableGrokProvider?: boolean;
@@ -342,6 +343,26 @@ export function createDefaultModelRegistry(
         provider: 'deepseek',
         providerModel: 'deepseek-v4-pro',
         displayName: 'DeepSeek V4 Pro via DeepSeek API'
+      }
+    );
+  }
+
+  if (options.enableDeepseekWebProvider) {
+    // The web surface exposes one live model_type ("default", verified
+    // 2026-10-04); thinking is a request flag, so the two curated entries
+    // differ only by the :thinking providerModel suffix the provider strips.
+    models.push(
+      {
+        id: 'deepseek-web/deepseek-chat',
+        provider: 'deepseek-web',
+        providerModel: 'default',
+        displayName: 'DeepSeek Chat via DeepSeek Web'
+      },
+      {
+        id: 'deepseek-web/deepseek-reasoner',
+        provider: 'deepseek-web',
+        providerModel: 'default:thinking',
+        displayName: 'DeepSeek Reasoner via DeepSeek Web'
       }
     );
   }
