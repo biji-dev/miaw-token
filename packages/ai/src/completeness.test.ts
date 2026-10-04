@@ -22,6 +22,7 @@ const ALL_FLAGS_ON = {
   enableOpenrouterProvider: true,
   enableGrokProvider: true,
   enableGrokWebProvider: true,
+  enableKimiWebProvider: true,
   enableKimiProvider: true,
   enableHunyuanProvider: true,
   enableMinimaxProvider: true,
@@ -133,6 +134,12 @@ const PROVIDER_CASES = [
     model: 'grok-web/grok-chat-fast',
     providerModel: 'fast',
     flags: { enableGrokWebProvider: true }
+  },
+  {
+    id: 'kimi-web',
+    model: 'kimi-web/kimi-chat',
+    providerModel: 'k2d6-chat',
+    flags: { enableKimiWebProvider: true }
   },
   {
     id: 'mimo',
