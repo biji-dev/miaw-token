@@ -275,6 +275,27 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
     enableEnvVar: 'ENABLE_MIMO_PROVIDER'
   },
   {
+    id: 'mimo-web',
+    displayName: 'MiMo Web Chat',
+    description:
+      'The free MiMo AI Studio web chat (aistudio.xiaomimimo.com) bridged natively — a ' +
+      'hand-signed-in Xiaomi session (npm run auth:mimo-web) serves the live V2.6 models ' +
+      'over plain JSON + named SSE events, with the short-lived serviceToken re-minted ' +
+      'from the Xiaomi passport on 401 and written back. Models are tier-honest, ' +
+      'live-verified per account: a free tier completes mimo-v2.6-flash and mimo-v2.6-pro ' +
+      'turns (the listed UltraSpeed id is rejected in-stream; old versions risk bans). ' +
+      'Set MIMO_WEB_TOKEN (or MIMO_WEB_SESSION) or run the login capture. ' +
+      'See docs/MIMO-WEB-GUIDE.md.',
+    auth: {
+      methods: ['api-key'],
+      preferred: 'api-key',
+      envVars: ['MIMO_WEB_TOKEN', 'MIMO_WEB_SESSION']
+    },
+    capabilities: ['chat', 'stream', 'messages'],
+    defaultEnabled: false,
+    enableEnvVar: 'ENABLE_MIMO_WEB_PROVIDER'
+  },
+  {
     id: 'openrouter',
     displayName: 'OpenRouter',
     description:
@@ -433,6 +454,7 @@ export function isProviderEnabled(
     enableDeepseekProvider?: boolean;
     enableDeepseekWebProvider?: boolean;
     enableMimoProvider?: boolean;
+    enableMimoWebProvider?: boolean;
     enableOpenrouterProvider?: boolean;
     enableGrokProvider?: boolean;
     enableGrokWebProvider?: boolean;
@@ -476,6 +498,8 @@ export function isProviderEnabled(
       return options.enableDeepseekWebProvider === true;
     case 'mimo':
       return options.enableMimoProvider === true;
+    case 'mimo-web':
+      return options.enableMimoWebProvider === true;
     case 'openrouter':
       return options.enableOpenrouterProvider === true;
     case 'grok':
