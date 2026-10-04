@@ -219,9 +219,30 @@ via the 401's loginUrl, passToken rotation on every mint (write-back is
 mandatory), and an unmeasured serviceToken lifetime that mint-on-401
 makes irrelevant.
 
-## Verification record
+## Verification record (all three layers, 2026-10-04)
 
-- Offline: packages/core 470 passed (28 new mimo-web tests),
-  packages/ai 90, packages/server 115+3, packages/cli 55,
-  packages/playground 52 — see the final report for the merged run.
-- Live + playground E2E: (filled after the verification phase)
+1. **Offline** — `npm test`: **782 passed / 69 skipped** (baseline
+   749/64; +33: 28 core provider tests, 3 token-file tests, completeness
+   + catalog + render-test additions).
+2. **Live** (`MIAW_INTEGRATION=1`, token-file session):
+   generate "ok" (in=2238/out=16), stream 3+ reasoning-then-content
+   deltas, identity echoes for both `mimo-v2.6-flash` and `mimo-v2.6-pro`
+   (echo-only asserts), flattened multi-turn ("sparrow" codename
+   remembered), and the always-run honest re-login error on a bogus
+   paste (`MimoWebSessionExpiredError`).
+   Gateway curl round-trips also verified: non-stream `"ok"` with usage
+   and a streamed SSE with `reasoning_content` deltas.
+3. **Playground E2E** (headless Chrome, gateway on :3000, playground
+   dist rebuilt): Connect drawer shows the MiMo Web Chat card under the
+   Xiaomi group (WEB · SESSION badge, 2/2 connected) — screenshots
+   `gui-test-screenshots/m1…m4`; model picked via the sidebar search +
+   Web transport chip (display names collide with the API sibling), Run
+   via native el.click(), and the streamed round-trip rendered
+   "ok" with live metrics (9.46 s, 25 out, 2.6 tok/s).
+
+Operational note discovered during E2E: a rate-limited turn mid-SSE
+trips a PRE-EXISTING shared error-handler flaw — the Fastify error
+path sends a JSON object on an SSE-typed reply
+(`FST_ERR_REP_INVALID_PAYLOAD_TYPE`, packages/server/src/index.ts:687),
+masking the real upstream error. Not introduced by this connector
+(affects any streaming provider's failure path); backlog candidate.

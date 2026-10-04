@@ -37,3 +37,6 @@ sidecar/glm-free-api/tokens.sqlite*
 .kimi-web-token.env
 .kimi-web-profile/
 .kimi-web-capture-manifest.json
+.mimo-web-token.env
+.mimo-web-profile/
+.mimo-web-capture-manifest.json

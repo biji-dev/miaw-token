@@ -509,6 +509,17 @@ requested). Multi-turn flattens (fresh conversation per turn,
 JSON array — best-effort cleanup, fd30d1c precedent). Live record:
 docs/MIMO-WEB-RESEARCH.md.
 
+Verified live 2026-10-04, all three layers: offline 782/69 (baseline
+749/64); `MIAW_INTEGRATION` 5/5 mimo-web cases (generate+stream with
+reasoning deltas, both identity echoes, flattened multi-turn, honest
+re-login error); playground E2E streamed round-trip through the card
+under the Xiaomi group ("ok", 9.46s, 25 out). Live-verified constants:
+`modelConfigList` (15 entries; Ng is the legacy alias table), wire ids
+`mimo-v2.6-flash`/`mimo-v2.6-pro` (ultraspeed-studio rejected
+in-stream), auth = the three-cookie trio + bare-ph query param on
+every POST, usage on the named `usage` event, delete = bare JSON
+array.
+
 ### Reference implementations
 
 | Repo | Activity | License | Technique | Adoption |
