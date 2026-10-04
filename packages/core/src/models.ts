@@ -39,6 +39,7 @@ export function createDefaultModelRegistry(
     enableMimoProvider?: boolean;
     enableOpenrouterProvider?: boolean;
     enableGrokProvider?: boolean;
+    enableGrokWebProvider?: boolean;
     enableKimiProvider?: boolean;
     enableHunyuanProvider?: boolean;
     enableMinimaxProvider?: boolean;
@@ -363,6 +364,27 @@ export function createDefaultModelRegistry(
         provider: 'deepseek-web',
         providerModel: 'default:thinking',
         displayName: 'DeepSeek Reasoner via DeepSeek Web'
+      }
+    );
+  }
+
+  if (options.enableGrokWebProvider) {
+    // Curated to what the signed-in account's tier actually reaches (verified
+    // 2026-10-04: /rest/subscriptions is empty — a Basic/free account, so only
+    // the "fast" mode is honest to list). auto/expert (SuperGrok) and heavy
+    // (SuperGrok Heavy) surface tier-gate errors instead of degrading.
+    models.push(
+      {
+        id: 'grok-web/grok-chat-fast',
+        provider: 'grok-web',
+        providerModel: 'fast',
+        displayName: 'Grok Chat Fast via Grok Web'
+      },
+      {
+        id: 'grok-web/grok-chat-fast-thinking',
+        provider: 'grok-web',
+        providerModel: 'fast:thinking',
+        displayName: 'Grok Chat Fast Thinking via Grok Web'
       }
     );
   }

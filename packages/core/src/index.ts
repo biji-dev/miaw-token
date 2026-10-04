@@ -153,6 +153,24 @@ export {
 } from './grok-provider.js';
 export type { GrokProviderOptions } from './grok-provider.js';
 export {
+  GrokWebProvider,
+  GROK_WEB_DEFAULT_BASE_URL,
+  GROK_WEB_GATEWAY_PATH,
+  GROK_WEB_MODE_TIERS,
+  GROK_WEB_PROVIDER_ID,
+  GROK_WEB_THINKING_SUFFIX,
+  GrokWebBlockedError,
+  GrokWebRateLimitError,
+  GrokWebSessionExpiredError,
+  GrokWebTierError,
+  createResponseCreateEvent,
+  createSessionCreateEvent,
+  flattenGrokMessages,
+  parseGrokWebStream,
+  splitGrokWebModel
+} from './grok-web-provider.js';
+export type { GrokWebProviderOptions, GrokWebSession } from './grok-web-provider.js';
+export {
   KimiProvider,
   KIMI_CURATED_MODELS,
   KIMI_DEFAULT_BASE_URL,
