@@ -89,7 +89,7 @@ and its web/subscription connector together, ordered by usage share.
 | # | Provider | Connectors | Why |
 | --- | --- | --- | --- |
 | **Tier 1** | | | |
-| 1 | DeepSeek | `deepseek` ✅ shipped 2026-09-28 + `deepseek-web` pending | #1 vendor by requests (24.4%); web chat is free; API is OpenAI + Anthropic compatible |
+| 1 | DeepSeek | `deepseek` ✅ shipped 2026-09-28 + `deepseek-web` ✅ shipped + live-verified 2026-10-04 | #1 vendor by requests (24.4%); web chat is free; API is OpenAI + Anthropic compatible |
 | 2 | Xiaomi MiMo | `mimo` ✅ shipped 2026-09-30 + `mimo-web` pending | Fastest-growing vendor (+32% WoW); OpenAI-compatible API + Token Plan; simple cookie-replay web |
 | 3 | OpenRouter | `openrouter` ✅ shipped + live-verified 2026-09-30 | One key covers every remaining vendor (Tencent Hy4, Nemotron, Meta, Stealth, …); OpenAI-compatible |
 | **Tier 2** | | | |
@@ -281,36 +281,70 @@ suites; `MIAW_INTEGRATION=1` generate (739ms, in=37/out=18) + stream
 (14 deltas) + both identity echoes; playground Test ✓ works (1.2s) and
 gateway round-trips non-stream + stream with usage-on-stop.
 
-### Surface B — web chat (`deepseek-web`)
+### Surface B — web chat (`deepseek-web`) — SHIPPED + LIVE-VERIFIED 2026-10-04
 
-- URL `chat.deepseek.com` (phone/email account; officially **free** —
-  DeepSeek published an anti-scam statement that web + app are
-  completely free; no paid consumer tier). Flagship models live in the
-  web/app, incl. V4-Pro in "Expert Mode" (secondary source — verify at
-  capture time). Thinking + search + vision supported in the product.
-- Protocol: SSE on `POST /api/v0/chat/completion`; sessions created via
-  `POST /api/v0/chat_session/create`; auth = `userToken` from browser
-  localStorage after login.
-- Anti-bot (the hard part):
-  - **Baxia PoW per request**: `GET /api/v0/chat/create_pow_challenge`
-    returns Base64 JSON `{challenge, salt, difficulty, expire_at,
-    signature}`; the browser solves it with a WASM hash solver and
-    returns the answer in the `X-Ds-Pow-Response` header. **The scheme
-    has changed at least once** (broke kardeiro/deepseek-proxy) —
-    implement the solver as a swappable module.
-  - **Cloudflare** in front (`cf_clearance` sometimes needed; FlareSolverr
-    used by reference projects; our resident-Chrome transport makes
-    this a non-issue if it bites).
-  - Occasional slider captcha (Baxia) — surface honestly as
-    "re-login required" like qwen-web does.
-- Session capture: extend the Baxia harvester
-  (`packages/server/src/qwen-baxia-harvester.ts`) with a DeepSeek
-  variant (same WAF family), plus a headful login capture writing
-  `userToken` to `.deepseek-web-token.env` (`DEEPSEEK_WEB_TOKEN` env
-  wins; `npm run auth:deepseek-web`).
-- Transport: start node-fetch (qwen-web style) with
-  `DEEPSEEK_WEB_TRANSPORT=browser` escape hatch to a resident Chrome if
-  Cloudflare walls plain fetch.
+- URL `chat.deepseek.com` (phone/email/Google account; officially
+  **free** — web + app have no paid consumer tier). Thinking + search +
+  vision supported in the product.
+- Protocol (all live-verified 2026-10-04 via the capture-manifest
+  recorder in `deepseek-web-login.ts`; full record + the solver
+  reverse-engineering story in `docs/DEEPSEEK-WEB-RESEARCH.md`): SSE on
+  `POST /api/v0/chat/completion`; sessions via
+  `POST /api/v0/chat_session/create` with body `{}` →
+  `data.biz_data.chat_session.id` (+ best-effort delete); auth =
+  `Authorization: Bearer <userToken>`; **auth failures are HTTP 200**
+  with envelope `{"code":40003,…}` — classify on the JSON, never the
+  status. The web surface serves ONE model: `model_type: "default"`
+  with `thinking_enabled` as the toggle → curated
+  `deepseek-web/deepseek-chat` + `deepseek-web/deepseek-reasoner`
+  (`:thinking` providerModel suffix, stripped before send). Multi-turn =
+  `ROLE: content` lines joined `\n\n` in the single `prompt` field.
+- **Baxia PoW per request** — solver shipped as the swappable
+  `DeepseekPowSolver` module (`deepseek-web-pow.ts`):
+  `POST /api/v0/chat/create_pow_challenge` with body
+  `{"target_path":"/api/v0/chat/completion"}` (the old "GET + Base64
+  JSON" lore was the pre-rotation shape) → challenge
+  `{algorithm:"DeepSeekHashV1", challenge, salt, signature,
+  difficulty: 144000, expire_at (ms), expire_after: 300000}`. Solved
+  locally by a pure-TS port: **DeepSeekHashV1 = Keccak-256 sponge,
+  SHA3-256 domain (0x06), 23 permutation rounds driven by RC[1..23]** —
+  reverse-engineered from the site's own `sha3_wasm_bg` WASM (its data
+  section embeds exactly RC[1..23]) and verified against two
+  browser-solved live pairs; ~630ms worst-case solve, no WASM at
+  runtime. Answer header `X-Ds-Pow-Response: base64(JSON
+  {algorithm, challenge, salt, answer, signature, target_path})`;
+  `INVALID_POW_RESPONSE` retried once with a fresh challenge.
+- **AWS WAF + CloudFront** in front (not Cloudflare; the
+  `aws-waf-token` cookie exists but is not required) — plain node fetch
+  with Bearer + browser-ish headers passes; no resident browser, no
+  bx-ua/umidtoken, no cf_clearance. `DEEPSEEK_WEB_TRANSPORT=browser`
+  stays a reserved knob that warns honestly.
+- Session capture: headful `npm run auth:deepseek-web` on persistent
+  `.deepseek-web-profile`; the **userToken is lifted from the Bearer
+  header of live API traffic** (localStorage's `userToken` key holds an
+  appKit wrapper that can be `{"value":null}` while signed in — the
+  localStorage assumption above was outdated) and validated against
+  `users/current`'s `code:0` envelope. `.deepseek-web-token.env` (0600);
+  `DEEPSEEK_WEB_TOKEN` env wins. Slider captcha → honest
+  "re-login required" error, qwen-web precedent.
+- SSE shape: JSON-patch-like frames — initial `{"v":{"response":{
+  fragments:[{type:"THINK"|"RESPONSE", content}]}}}` snapshot, bare
+  `{"v":"text"}` appends to the last fragment,
+  `{"p":"response/fragments/-1/content","v":…}` (**`o` omitted means
+  APPEND**), `{"p":"response/fragments","o":"APPEND","v":[…]}` for the
+  THINK→RESPONSE handover, BATCH `accumulated_token_usage` (turn total,
+  no split) + `response/status` SET, `event: close`. Statuses FINISHED /
+  CONTENT_FILTER / CONTEXT_LENGTH_EXCEEDED / INCOMPLETE / TIMEOUT.
+
+Status 2026-10-04: shipped on `feat/deepseek-web-connector`, 6 commits —
+4ee0192 (core) → 0f6d6b6 (ai) → 937bb4d (server) → 7d98cbe (cli) →
+dd5178a (playground) → 302c1c7 (docs). All three layers pass: offline
+681/54 (baseline 639/51, +42); `MIAW_INTEGRATION=1` deepseek-web
+generate 2.6s (in=0 out=42) + stream 14 deltas + both identity echoes
+(self-report "created by DeepSeek"); live thinking split (reasoning
+streams before content), multi-turn flatten remembers earlier turns,
+bogus token → honest `DeepseekWebSessionExpiredError`; playground E2E
+round-trip DeepSeek Reasoner "391" in 2.06s / 36.8 tok/s.
 
 ### Reference implementations
 
@@ -322,27 +356,31 @@ gateway round-trips non-stream + stream with usage-on-stop.
 | `kardeiro/deepseek-proxy` | docs | — | Documents PoW WASM `wasm_solve` and its breakage | Churn tracking |
 | `iidamie/deepseek2api` | 627★, **archived** Apr 2026 | — | Historical | Reference only |
 
-### Requirements beyond the standard footprint
+### Requirements beyond the standard footprint (as specced; shipped form above)
 
-- Env: `DEEPSEEK_API_KEY`, `DEEPSEEK_WEB_TOKEN`/`DEEPSEEK_WEB_SESSION`,
-  `DEEPSEEK_WEB_TRANSPORT`, `ENABLE_DEEPSEEK_PROVIDER`,
-  `ENABLE_DEEPSEEK_WEB_PROVIDER`.
-- `deepseek-web-provider.ts` needs: PoW solver module (port;
+- Env: `DEEPSEEK_API_KEY`, `DEEPSEEK_WEB_TOKEN` (the optional
+  `DEEPSEEK_WEB_SESSION` alias from the spec was not needed — the token
+  alone carries no binding), `DEEPSEEK_WEB_TRANSPORT` (reserved),
+  `ENABLE_DEEPSEEK_PROVIDER`, `ENABLE_DEEPSEEK_WEB_PROVIDER`.
+- `deepseek-web-provider.ts` needs: PoW solver module (shipped:
   isolated + swappable), challenge fetch + header injection, SSE
   delta parser with thinking/content split (mirror qwen-web's),
   session-create call, conversation cleanup if trivially available.
 - Curated models: `deepseek/deepseek-flash`,
-  `deepseek/deepseek-v4-pro` (+ web variants pinned to the web model
-  ids observed at capture).
+  `deepseek/deepseek-v4-pro` (web variants pinned at capture to
+  `deepseek-web/deepseek-chat` + `deepseek-web/deepseek-reasoner`).
 - Guides: `docs/DEEPSEEK-GUIDE.md`, `docs/DEEPSEEK-WEB-GUIDE.md` +
   this roadmap's research folded into a
   `docs/DEEPSEEK-WEB-RESEARCH.md` (internal tier, srcExclude).
 - Integration tests: live API case (chat + stream), live web case
   (short prompt, thinking on and off).
 
-**Effort:** `deepseek` S; `deepseek-web` **L** (PoW + CF + churn risk).
-**Risks:** PoW scheme rotation; Cloudflare escalation; Expert Mode
-model gating unverified.
+**Effort:** `deepseek` S (as estimated); `deepseek-web` **L** as
+estimated — the PoW RE was the bulk of it, and the scheme rotation risk
+stays (the swappable solver module is the hedge).
+**Risks:** PoW scheme rotation (mitigated: swappable module + honest
+unsolved error); WAF escalation (node fetch verified live 2026-10-04;
+browser transport is the documented fallback).
 
 **Verification checklist:** API — non-stream + stream + tool-call round
 trip, off-peak pricing header sanity (no client-side enforcement
