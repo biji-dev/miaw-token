@@ -726,6 +726,19 @@ export function readServerOptionsFromEnv(env: NodeJS.ProcessEnv = process.env): 
     }),
     enableDeepseekProvider: env.ENABLE_DEEPSEEK_PROVIDER !== 'false',
     deepseekBaseUrl: env.DEEPSEEK_BASE_URL,
+    enableDeepseekWebProvider: env.ENABLE_DEEPSEEK_WEB_PROVIDER !== 'false',
+    deepseekWebBaseUrl: env.DEEPSEEK_WEB_BASE_URL,
+    // Plain node fetch passes chat.deepseek.com's AWS WAF (verified live
+    // 2026-10-04 — Bearer + browser-ish headers, no cookies needed), so no
+    // resident-browser transport is wired. DEEPSEEK_WEB_TRANSPORT=browser
+    // says "escape to a browser"; until one exists it warns and stays on
+    // node fetch rather than pretending.
+    ...(env.DEEPSEEK_WEB_TRANSPORT === 'browser'
+      ? (console.warn(
+          '[deepseek-web] DEEPSEEK_WEB_TRANSPORT=browser requested, but the browser transport is not implemented: plain node fetch passed the live WAF (2026-10-04). Staying on node fetch.'
+        ),
+        {})
+      : {}),
     enableMimoProvider: env.ENABLE_MIMO_PROVIDER !== 'false',
     mimoBaseUrl: env.MIMO_BASE_URL,
     enableOpenrouterProvider: env.ENABLE_OPENROUTER_PROVIDER !== 'false',

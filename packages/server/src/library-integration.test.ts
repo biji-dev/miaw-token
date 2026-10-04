@@ -14,6 +14,7 @@ import { loadChatgptWebTokenFile } from './chatgpt-web-token-file.js';
 import { loadGeminiWebTokenFile } from './gemini-web-token-file.js';
 import { loadQwenWebTokenFile } from './qwen-web-token-file.js';
 import { loadQwencloudWebTokenFile } from './qwencloud-web-token-file.js';
+import { loadDeepseekWebTokenFile } from './deepseek-web-token-file.js';
 
 /**
  * Real-call integration tests for the @miaw-token/ai library. Unlike the rest
@@ -104,6 +105,9 @@ const CASES: ProviderCase[] = [
   { id: 'qwencloud-web', model: 'qwencloud-web/qwen3.7-plus', timeoutMs: 240_000 },
   // deepseek-flash thinks by default, so the budget needs generous headroom.
   { id: 'deepseek', model: 'deepseek/deepseek-flash', maxTokens: 4096, timeoutMs: 120_000 },
+  // chat.deepseek.com free web chat: Baxia PoW solved per request (~0.5s
+  // average); the web surface takes no max_tokens (ignored, like qwen-web).
+  { id: 'deepseek-web', model: 'deepseek-web/deepseek-chat', timeoutMs: 180_000 },
   // mimo-v2.6-* also think by default.
   { id: 'mimo', model: 'mimo/mimo-v2.6-flash', maxTokens: 4096, timeoutMs: 120_000 },
   // OpenRouter's :free variants cost nothing. Curated free picks must serve
@@ -227,6 +231,10 @@ const IDENTITY_CASES: IdentityCase[] = [
   // QwenCloud-hosted variants — only the model echo is asserted.
   { id: 'deepseek/deepseek-flash', provider: 'deepseek', providerModel: 'deepseek-flash', family: /deepseek/i, selfReportUnreliable: true, maxTokens: 4096 },
   { id: 'deepseek/deepseek-v4-pro', provider: 'deepseek', providerModel: 'deepseek-v4-pro', family: /deepseek/i, selfReportUnreliable: true, maxTokens: 1024 },
+  // Web chat variants (both ride model_type "default"; the reasoner entry
+  // flips thinking_enabled). Echo-only asserts like the API surface.
+  { id: 'deepseek-web/deepseek-chat', provider: 'deepseek-web', providerModel: 'default', family: /deepseek/i, selfReportUnreliable: true, maxTokens: 0 },
+  { id: 'deepseek-web/deepseek-reasoner', provider: 'deepseek-web', providerModel: 'default:thinking', family: /deepseek/i, selfReportUnreliable: true, maxTokens: 0 },
   // Direct Xiaomi MiMo API. Echo-only asserts until more live runs confirm
   // what the V2.6 self-reports look like.
   { id: 'mimo/mimo-v2.6-flash', provider: 'mimo', providerModel: 'mimo-v2.6-flash', family: /mimo|xiaomi/i, selfReportUnreliable: true, maxTokens: 4096 },
@@ -276,6 +284,7 @@ async function prepare(): Promise<{
   await loadChatgptWebTokenFile();
   await loadGeminiWebTokenFile();
   await loadQwencloudWebTokenFile();
+  await loadDeepseekWebTokenFile();
 
   // chatgpt-web needs the browser transport (chatgpt.com's Cloudflare only
   // accepts real-Chrome TLS). A throwaway seeded profile keeps this test
@@ -318,6 +327,7 @@ async function prepare(): Promise<{
     enableQwencloudProvider: true,
     enableQwencloudWebProvider: true,
     enableDeepseekProvider: true,
+    enableDeepseekWebProvider: true,
     enableMimoProvider: true,
     enableOpenrouterProvider: true,
     enableGrokProvider: true,
@@ -365,6 +375,7 @@ async function prepare(): Promise<{
     qwencloud: configured.get('qwencloud') === true,
     'qwencloud-web': configured.get('qwencloud-web') === true,
     deepseek: configured.get('deepseek') === true,
+    'deepseek-web': configured.get('deepseek-web') === true,
     mimo: configured.get('mimo') === true,
     openrouter: configured.get('openrouter') === true,
     grok: configured.get('grok') === true,
@@ -415,7 +426,9 @@ describe.skipIf(!RUN)('library integration (real provider calls)', () => {
 
           // The Alibaba WAFs (chat.qwen.ai and qwencloud.com) punish bursts of
           // back-to-back chats on one session; give the second call room.
-          if (id === 'qwen-web' || id === 'qwencloud-web') {
+          // deepseek-web's Baxia PoW gate is per request — same conservative
+          // gap between the generate and stream calls.
+          if (id === 'qwen-web' || id === 'qwencloud-web' || id === 'deepseek-web') {
             await sleep(8000);
           }
 

@@ -5,6 +5,7 @@ import { loadQwenWebTokenFile } from './qwen-web-token-file.js';
 import { loadChatgptWebTokenFile } from './chatgpt-web-token-file.js';
 import { loadGeminiWebTokenFile } from './gemini-web-token-file.js';
 import { loadQwencloudWebTokenFile } from './qwencloud-web-token-file.js';
+import { loadDeepseekWebTokenFile } from './deepseek-web-token-file.js';
 
 loadEnv();
 // Awaited: the chatgpt-web/gemini-web transport decisions below read the
@@ -14,6 +15,7 @@ await loadQwenWebTokenFile();
 await loadChatgptWebTokenFile();
 await loadGeminiWebTokenFile();
 await loadQwencloudWebTokenFile();
+await loadDeepseekWebTokenFile();
 
 const host = process.env.HOST ?? '127.0.0.1';
 const port = Number(process.env.PORT ?? 3000);

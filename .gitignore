@@ -28,3 +28,6 @@ sidecar/glm-free-api/tokens.sqlite*
 .gemini-web-profile/
 .qwencloud-web-token.env
 .qwencloud-web-profile/
+.deepseek-web-token.env
+.deepseek-web-profile/
+.deepseek-web-capture-manifest.json
