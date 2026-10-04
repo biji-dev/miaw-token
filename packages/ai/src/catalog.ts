@@ -220,6 +220,25 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
     enableEnvVar: 'ENABLE_DEEPSEEK_WEB_PROVIDER'
   },
   {
+    id: 'grok-web',
+    displayName: 'Grok Web Chat',
+    description:
+      'The free grok.com web chat bridged through a resident Chrome — a hand-signed-in ' +
+      'session (npm run auth:grok-web) serves the account tier\u2019s modes over the live ' +
+      'WebSocket gateway, with the notetaker thinking summary surfaced as reasoning. ' +
+      'Models are tier-honest, live-verified per account: a free tier completes grok-chat-fast ' +
+      'and grok-chat-auto turns (expert/heavy stay subscription-gated). Set GROK_WEB_SESSION ' +
+      'or run the login capture. See docs/GROK-WEB-GUIDE.md.',
+    auth: {
+      methods: ['api-key'],
+      preferred: 'api-key',
+      envVars: ['GROK_WEB_SESSION']
+    },
+    capabilities: ['chat', 'stream', 'messages'],
+    defaultEnabled: false,
+    enableEnvVar: 'ENABLE_GROK_WEB_PROVIDER'
+  },
+  {
     id: 'mimo',
     displayName: 'MiMo API',
     description:
@@ -397,6 +416,7 @@ export function isProviderEnabled(
     enableMimoProvider?: boolean;
     enableOpenrouterProvider?: boolean;
     enableGrokProvider?: boolean;
+    enableGrokWebProvider?: boolean;
     enableKimiProvider?: boolean;
     enableHunyuanProvider?: boolean;
     enableMinimaxProvider?: boolean;
@@ -440,6 +460,8 @@ export function isProviderEnabled(
       return options.enableOpenrouterProvider === true;
     case 'grok':
       return options.enableGrokProvider === true;
+    case 'grok-web':
+      return options.enableGrokWebProvider === true;
     case 'kimi':
       return options.enableKimiProvider === true;
     case 'hunyuan':

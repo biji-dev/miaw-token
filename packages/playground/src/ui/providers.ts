@@ -72,6 +72,7 @@ const META: Record<string, PlatformMeta> = {
   mimo: { displayName: 'MiMo API', company: 'xiaomi', billing: 'metered', monogram: 'MI' },
   openrouter: { displayName: 'OpenRouter', company: 'openrouter', billing: 'metered', monogram: 'OR' },
   grok: { displayName: 'Grok API', company: 'xai', billing: 'metered', monogram: 'GK' },
+  'grok-web': { displayName: 'Grok Web', company: 'xai', billing: 'subs', monogram: 'GW' },
   kimi: { displayName: 'Kimi API', company: 'moonshot', billing: 'metered', monogram: 'KM' },
   hunyuan: { displayName: 'Hunyuan API', company: 'tencent', billing: 'metered', monogram: 'HY' },
   minimax: { displayName: 'MiniMax API', company: 'minimax', billing: 'metered', monogram: 'MX' },
@@ -214,6 +215,8 @@ export function providerEnableVar(provider: ProviderId | string): string {
       return 'ENABLE_OPENROUTER_PROVIDER';
     case 'grok':
       return 'ENABLE_GROK_PROVIDER';
+    case 'grok-web':
+      return 'ENABLE_GROK_WEB_PROVIDER';
     case 'kimi':
       return 'ENABLE_KIMI_PROVIDER';
     case 'hunyuan':
@@ -245,7 +248,8 @@ export function providerMethodLabel(provider: {
     provider.id === 'chatgpt-web' ||
     provider.id === 'gemini-web' ||
     provider.id === 'qwencloud-web' ||
-    provider.id === 'deepseek-web'
+    provider.id === 'deepseek-web' ||
+    provider.id === 'grok-web'
   ) {
     return 'Web · session';
   }
@@ -270,7 +274,8 @@ export function providerTransport(provider: ProviderId | string): 'api' | 'web' 
     provider === 'chatgpt-web' ||
     provider === 'gemini-web' ||
     provider === 'qwencloud-web' ||
-    provider === 'deepseek-web'
+    provider === 'deepseek-web' ||
+    provider === 'grok-web'
     ? 'web'
     : 'api';
 }
@@ -358,6 +363,11 @@ const LINKS: Record<string, ProviderLinks> = {
     docs: '/docs/grok',
     cli: 'npm run setup grok',
     setup: { label: 'Create an xAI API key', url: 'https://console.x.ai' }
+  },
+  'grok-web': {
+    docs: '/docs/grok-web',
+    cli: 'npm run setup grok-web',
+    setup: { label: 'Log in to Grok', url: 'https://grok.com' }
   },
   kimi: {
     docs: '/docs/kimi',

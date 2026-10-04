@@ -20,6 +20,7 @@ import {
 import { MimoProvider, MIMO_PROVIDER_ID } from './mimo-provider.js';
 import { OpenrouterProvider, OPENROUTER_PROVIDER_ID } from './openrouter-provider.js';
 import { GrokProvider, GROK_PROVIDER_ID } from './grok-provider.js';
+import { GrokWebProvider, GROK_WEB_PROVIDER_ID } from './grok-web-provider.js';
 import { KimiProvider, KIMI_PROVIDER_ID } from './kimi-provider.js';
 import { HunyuanProvider, HUNYUAN_PROVIDER_ID } from './hunyuan-provider.js';
 import { MinimaxProvider, MINIMAX_PROVIDER_ID } from './minimax-provider.js';
@@ -324,6 +325,11 @@ export function createDefaultProviders(
     openrouterBaseUrl?: string;
     enableGrokProvider?: boolean;
     grokBaseUrl?: string;
+    enableGrokWebProvider?: boolean;
+    grokWebBaseUrl?: string;
+    grokWebFetch?: typeof fetch;
+    grokWebBrowserTransport?: boolean;
+    grokWebBrowserReady?: () => boolean;
     enableKimiProvider?: boolean;
     kimiBaseUrl?: string;
     enableHunyuanProvider?: boolean;
@@ -413,6 +419,15 @@ export function createDefaultProviders(
   if (options.enableGrokProvider) {
     providers[GROK_PROVIDER_ID] = new GrokProvider({
       baseUrl: options.grokBaseUrl
+    });
+  }
+
+  if (options.enableGrokWebProvider) {
+    providers[GROK_WEB_PROVIDER_ID] = new GrokWebProvider({
+      baseUrl: options.grokWebBaseUrl,
+      fetch: options.grokWebFetch,
+      browserTransport: options.grokWebBrowserTransport,
+      browserReady: options.grokWebBrowserReady
     });
   }
 

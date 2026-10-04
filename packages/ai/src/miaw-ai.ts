@@ -76,6 +76,7 @@ type EnableOptions = Pick<
   | 'enableMimoProvider'
   | 'enableOpenrouterProvider'
   | 'enableGrokProvider'
+  | 'enableGrokWebProvider'
   | 'enableKimiProvider'
   | 'enableHunyuanProvider'
   | 'enableMinimaxProvider'
@@ -116,6 +117,7 @@ export class MiawAI {
       enableMimoProvider: options.enableMimoProvider,
       enableOpenrouterProvider: options.enableOpenrouterProvider,
       enableGrokProvider: options.enableGrokProvider,
+      enableGrokWebProvider: options.enableGrokWebProvider,
       enableKimiProvider: options.enableKimiProvider,
       enableHunyuanProvider: options.enableHunyuanProvider,
       enableMinimaxProvider: options.enableMinimaxProvider,

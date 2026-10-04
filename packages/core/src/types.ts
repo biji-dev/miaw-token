@@ -298,6 +298,12 @@ export interface AggregatorOptions {
   openrouterBaseUrl?: string;
   enableGrokProvider?: boolean;
   grokBaseUrl?: string;
+  enableGrokWebProvider?: boolean;
+  grokWebBaseUrl?: string;
+  /** fetch replacement that runs inside the resident grok.com page (browser transport). */
+  grokWebFetch?: typeof fetch;
+  grokWebBrowserTransport?: boolean;
+  grokWebBrowserReady?: () => boolean;
   enableKimiProvider?: boolean;
   kimiBaseUrl?: string;
   enableHunyuanProvider?: boolean;

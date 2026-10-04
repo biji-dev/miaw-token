@@ -21,7 +21,9 @@ export default defineConfig({
     '**/PROVIDER-ROADMAP.md',
     '**/ZAI-WEB-CHAT-RESEARCH.md',
     '**/QWENCLOUD-WEB-RESEARCH.md',
-    '**/GEMINI-WEB-RESEARCH.md'
+    '**/GEMINI-WEB-RESEARCH.md',
+    '**/DEEPSEEK-WEB-RESEARCH.md',
+    '**/GROK-WEB-RESEARCH.md'
   ],
 
   // Files keep their GitHub-friendly names on disk; the site serves them at
@@ -45,6 +47,7 @@ export default defineConfig({
     'MIMO-GUIDE.md': 'mimo.md',
     'OPENROUTER-GUIDE.md': 'openrouter.md',
     'GROK-GUIDE.md': 'grok.md',
+    'GROK-WEB-GUIDE.md': 'grok-web.md',
     'KIMI-GUIDE.md': 'kimi.md',
     'HUNYUAN-GUIDE.md': 'hunyuan.md',
     'MINIMAX-GUIDE.md': 'minimax.md',
@@ -113,6 +116,7 @@ export default defineConfig({
           { text: 'MiMo API', link: '/mimo' },
           { text: 'OpenRouter', link: '/openrouter' },
           { text: 'Grok API (xAI)', link: '/grok' },
+          { text: 'Grok Web Bridge', link: '/grok-web' },
           { text: 'Kimi API (Moonshot)', link: '/kimi' },
           { text: 'Hunyuan API (Tencent)', link: '/hunyuan' },
           { text: 'MiniMax API', link: '/minimax' },

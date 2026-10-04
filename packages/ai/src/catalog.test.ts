@@ -18,6 +18,7 @@ const ALL_FLAGS_ON = {
   enableMimoProvider: true,
   enableOpenrouterProvider: true,
   enableGrokProvider: true,
+  enableGrokWebProvider: true,
   enableKimiProvider: true,
   enableHunyuanProvider: true,
   enableMinimaxProvider: true,
@@ -91,6 +92,10 @@ describe('provider catalog', () => {
     expect(getProviderDescriptor('grok')?.auth).toMatchObject({
       preferred: 'api-key',
       envVars: ['XAI_API_KEY']
+    });
+    expect(getProviderDescriptor('grok-web')?.auth).toMatchObject({
+      preferred: 'api-key',
+      envVars: ['GROK_WEB_SESSION']
     });
     expect(getProviderDescriptor('kimi')?.auth).toMatchObject({
       preferred: 'api-key',
@@ -170,6 +175,10 @@ describe('provider catalog', () => {
     const grok = getProviderDescriptor('grok')!;
     expect(isProviderEnabled(grok)).toBe(false);
     expect(isProviderEnabled(grok, { enableGrokProvider: true })).toBe(true);
+
+    const grokWeb = getProviderDescriptor('grok-web')!;
+    expect(isProviderEnabled(grokWeb)).toBe(false);
+    expect(isProviderEnabled(grokWeb, { enableGrokWebProvider: true })).toBe(true);
 
     const kimi = getProviderDescriptor('kimi')!;
     expect(isProviderEnabled(kimi)).toBe(false);
