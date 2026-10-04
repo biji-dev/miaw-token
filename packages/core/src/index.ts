@@ -204,6 +204,24 @@ export {
   splitKimiWebModel
 } from './kimi-web-provider.js';
 export type { KimiWebProviderOptions, KimiWebSession } from './kimi-web-provider.js';
+
+export {
+  MIMO_WEB_MODEL_SPECS,
+  MimoWebProvider,
+  MimoWebRateLimitError,
+  MimoWebSessionExpiredError,
+  MimoWebTierError,
+  buildMimoCookieHeader,
+  classifyMimoErrorEvent,
+  createMimoChatRequestBody,
+  createMimoThinkSplitter,
+  flattenMimoMessages,
+  mimoPhParamValue,
+  parseCookieHeader,
+  parseMimoWebCredentialValue,
+  parseMimoWebStream
+} from './mimo-web-provider.js';
+export type { MimoWebProviderOptions, MimoWebSession } from './mimo-web-provider.js';
 export {
   HunyuanProvider,
   HUNYUAN_CURATED_MODELS,
