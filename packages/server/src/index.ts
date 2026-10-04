@@ -744,6 +744,12 @@ export function readServerOptionsFromEnv(env: NodeJS.ProcessEnv = process.env): 
       : {}),
     enableMimoProvider: env.ENABLE_MIMO_PROVIDER !== 'false',
     mimoBaseUrl: env.MIMO_BASE_URL,
+    enableMimoWebProvider: env.ENABLE_MIMO_WEB_PROVIDER !== 'false',
+    mimoWebBaseUrl: env.MIMO_WEB_BASE_URL,
+    // Plain node fetch passes the AI Studio API (verified live 2026-10-04
+    // — no TLS wall, no sec-fetch requirement), so no browser transport
+    // exists to escape to.
+    ...readMimoWebTokenWriteBack(env),
     enableOpenrouterProvider: env.ENABLE_OPENROUTER_PROVIDER !== 'false',
     openrouterBaseUrl: env.OPENROUTER_BASE_URL,
     enableGrokProvider: env.ENABLE_GROK_PROVIDER !== 'false',
@@ -882,6 +888,54 @@ function readKimiWebTokenWriteBack(env: NodeJS.ProcessEnv): {
           await chmod(path, 0o600);
         } catch {
           // Best-effort persistence; the in-memory token still works.
+        }
+      })();
+    }
+  };
+}
+
+/**
+ * mimo-web write-back: every mint rotates the Xiaomi passport's
+ * passToken and issues a short-lived serviceToken, so the minted session
+ * (app cookies + rotated passport) is persisted back to
+ * .mimo-web-token.env, mode 0600 — otherwise the next mint after a
+ * restart would use a stale passport and dead-end on the login page.
+ */
+function readMimoWebTokenWriteBack(env: NodeJS.ProcessEnv): {
+  mimoWebOnSessionMinted?: (session: {
+    cookies?: Record<string, string>;
+    passportCookies?: Record<string, string>;
+    serviceToken?: string;
+    userId?: string;
+    xiaomichatbotPh?: string;
+    userAgent?: string;
+    capturedAt?: string;
+  }) => void;
+} {
+  const raw = env.MIMO_WEB_TOKEN;
+  if (!raw) {
+    return {};
+  }
+  let blob: Record<string, unknown>;
+  try {
+    blob = JSON.parse(raw) as Record<string, unknown>;
+  } catch {
+    return {};
+  }
+  const passport = blob.passportCookies as Record<string, unknown> | undefined;
+  if (!passport || typeof passport.passToken !== 'string' || passport.passToken.length === 0) {
+    return {};
+  }
+  return {
+    mimoWebOnSessionMinted: (session) => {
+      void (async () => {
+        try {
+          const path = fileURLToPath(new URL('../../../.mimo-web-token.env', import.meta.url));
+          const merged = { ...blob, ...session };
+          await writeFile(path, `MIMO_WEB_TOKEN=${JSON.stringify(merged)}\n`, { mode: 0o600 });
+          await chmod(path, 0o600);
+        } catch {
+          // Best-effort persistence; the in-memory cookies still work.
         }
       })();
     }

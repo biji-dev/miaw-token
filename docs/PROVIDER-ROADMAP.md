@@ -10,12 +10,12 @@ This document is the requirement source for each connector: when an
 implementation session starts for a provider, its section below is the
 spec. Connectors ship one by one — see the status paragraphs in each
 section and the Current state table for what is already implemented
-(through `kimi-web`, everything in Tiers 1-3 is shipped and live-verified;
+(through `mimo-web`, everything in Tiers 1-3 is shipped and live-verified;
 Tier 4 is spec-only).
 
 ## Current state (2026-10-04)
 
-Twenty-three connectors exist; every cataloged id has a working adapter (no
+Twenty-four connectors exist; every cataloged id has a working adapter (no
 stubs):
 
 | Provider id | Transport | Guide |
@@ -34,6 +34,7 @@ stubs):
 | `deepseek` | API key — DeepSeek platform (`api.deepseek.com`), pay-as-you-go | `deepseek` |
 | `deepseek-web` | Web HTTP — chat.deepseek.com native bridge + local Baxia PoW (node fetch passes the WAF) | `deepseek-web` |
 | `mimo` | API key — Xiaomi MiMo platform (`api.xiaomimimo.com/v1`), pay-as-you-go | `mimo` |
+| `mimo-web` | Web HTTP — aistudio.xiaomimimo.com native bridge (JSON + named SSE events; serviceToken minted from the Xiaomi passport on 401) | `mimo-web` |
 | `openrouter` | API key — OpenRouter aggregator (`openrouter.ai/api/v1`), usage-based credits | `openrouter` |
 | `grok` | API key — xAI official API (`api.x.ai/v1`), pay-per-token | `grok` |
 | `grok-web` | Resident Chrome — grok.com WebSocket gateway (`/ws/mgw/`) on the login profile | `grok-web` |
@@ -93,7 +94,7 @@ and its web/subscription connector together, ordered by usage share.
 | --- | --- | --- | --- |
 | **Tier 1** | | | |
 | 1 | DeepSeek | `deepseek` ✅ shipped 2026-09-28 + `deepseek-web` ✅ shipped + live-verified 2026-10-04 | #1 vendor by requests (24.4%); web chat is free; API is OpenAI + Anthropic compatible |
-| 2 | Xiaomi MiMo | `mimo` ✅ shipped 2026-09-30 + `mimo-web` pending | Fastest-growing vendor (+32% WoW); OpenAI-compatible API + Token Plan; simple cookie-replay web |
+| 2 | Xiaomi MiMo | `mimo` ✅ shipped 2026-09-30 + `mimo-web` ✅ shipped 2026-10-04 | Fastest-growing vendor (+32% WoW); OpenAI-compatible API + Token Plan; simple cookie-replay web |
 | 3 | OpenRouter | `openrouter` ✅ shipped + live-verified 2026-09-30 | One key covers every remaining vendor (Tencent Hy4, Nemotron, Meta, Stealth, …); OpenAI-compatible |
 | **Tier 2** | | | |
 | 4 | xAI Grok | `grok` ✅ shipped + live-verified 2026-10-01 + `grok-web` ✅ shipped + live-verified 2026-10-04 | Flagship grok-4.7; web chat free (fast + auto modes verified) with expert/heavy SuperGrok-gated |
@@ -478,6 +479,46 @@ message and stream deltas; streaming usage rides the trailing
   **24h token expiry means the guide must document daily re-auth, or
   we add a re-login prompt in the playground** (honest-error pattern).
 - Transport: node-fetch (no TLS wall reported).
+
+Implementation (2026-10-04, branch `feat/mimo-web-connector`): the
+capture-first rule earned its keep — the public reference was wrong on
+four counts (current model list is `modelConfigList` not
+`modelConfigListNg`, the web serves V2.6 not v2.5, the serviceToken
+cookie is namespaced `xiaomichatbot_serviceToken`, and the ph CSRF
+binding repeats the cookie value as a BARE query param on every POST —
+Chrome stores it DQUOTE-wrapped, and percent-encoding the quotes 401s
+POSTs while GETs pass, which masquerades as both a dead token and a
+POST wall). Plain node fetch IS the transport (verified: no TLS wall,
+no sec-fetch, no H2 needed). The ~24h serviceToken worry dissolved
+into the kimi-web refresh pattern: a 401 body carries a loginUrl, and
+walking serviceLogin → `/sts` with the captured Xiaomi passport cookies
+(`passToken` jar) mints a fresh trio node-side — every mint rotates the
+passToken, so the provider writes minted sessions back to the token
+file (`onSessionMinted` → server write-back). Reasoning rides content
+inline as `<think>\u0000…</think>\u0000` regardless of the request's
+`enableThinking` flag (verified identical traces), so there are no
+`:thinking` variants and the parser always splits; usage rides a named
+`usage` event (with `nativeUsage.reasoning_tokens`) onto the closing
+chunk; in-stream failures arrive as `event:error` on HTTP 200
+(e.g. 模型名称错误 for the listed-but-rejected
+`mimo-v2.6-pro-ultraspeed-studio`). Curated exactly
+`mimo-web/mimo-v2.6-flash` + `mimo-web/mimo-v2.6-pro` (both complete
+on the free tier, live-verified; old versions risk bans and are never
+requested). Multi-turn flattens (fresh conversation per turn,
+`conversation/save` → `bot/chat` → `conversation/delete` with a bare
+JSON array — best-effort cleanup, fd30d1c precedent). Live record:
+docs/MIMO-WEB-RESEARCH.md.
+
+Verified live 2026-10-04, all three layers: offline 782/69 (baseline
+749/64); `MIAW_INTEGRATION` 5/5 mimo-web cases (generate+stream with
+reasoning deltas, both identity echoes, flattened multi-turn, honest
+re-login error); playground E2E streamed round-trip through the card
+under the Xiaomi group ("ok", 9.46s, 25 out). Live-verified constants:
+`modelConfigList` (15 entries; Ng is the legacy alias table), wire ids
+`mimo-v2.6-flash`/`mimo-v2.6-pro` (ultraspeed-studio rejected
+in-stream), auth = the three-cookie trio + bare-ph query param on
+every POST, usage on the named `usage` event, delete = bare JSON
+array.
 
 ### Reference implementations
 

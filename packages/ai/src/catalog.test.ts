@@ -16,6 +16,7 @@ const ALL_FLAGS_ON = {
   enableDeepseekProvider: true,
   enableDeepseekWebProvider: true,
   enableMimoProvider: true,
+  enableMimoWebProvider: true,
   enableOpenrouterProvider: true,
   enableGrokProvider: true,
   enableGrokWebProvider: true,
@@ -101,6 +102,10 @@ describe('provider catalog', () => {
     expect(getProviderDescriptor('kimi-web')?.auth).toMatchObject({
       preferred: 'api-key',
       envVars: ['KIMI_WEB_TOKEN']
+    });
+    expect(getProviderDescriptor('mimo-web')?.auth).toMatchObject({
+      preferred: 'api-key',
+      envVars: ['MIMO_WEB_TOKEN', 'MIMO_WEB_SESSION']
     });
     expect(getProviderDescriptor('kimi')?.auth).toMatchObject({
       preferred: 'api-key',
@@ -188,6 +193,10 @@ describe('provider catalog', () => {
     const kimiWeb = getProviderDescriptor('kimi-web')!;
     expect(isProviderEnabled(kimiWeb)).toBe(false);
     expect(isProviderEnabled(kimiWeb, { enableKimiWebProvider: true })).toBe(true);
+
+    const mimoWeb = getProviderDescriptor('mimo-web')!;
+    expect(isProviderEnabled(mimoWeb)).toBe(false);
+    expect(isProviderEnabled(mimoWeb, { enableMimoWebProvider: true })).toBe(true);
 
     const kimi = getProviderDescriptor('kimi')!;
     expect(isProviderEnabled(kimi)).toBe(false);

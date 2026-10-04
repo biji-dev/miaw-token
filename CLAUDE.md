@@ -151,7 +151,9 @@ ENABLE_NVIDIA_PROVIDER=true              # NVIDIA NIM official API (NVIDIA_API_K
 QWENCLOUD_API_KEY=                       # sk-… pay-as-you-go or sk-sp-… Token Plan; routed by prefix
 DEEPSEEK_API_KEY=                        # pay-as-you-go; balance must be topped up (402 otherwise)
 DEEPSEEK_WEB_TOKEN=                      # userToken from npm run auth:deepseek-web (or .deepseek-web-token.env)
-MIMO_API_KEY=                            # pay-as-you-go; platform.xiaomimimo.com (402 when credit empties)
+MIMO_API_KEY=
+MIMO_WEB_TOKEN= # session blob from npm run auth:mimo-web (cookies + passport)
+MIMO_WEB_SESSION= # raw Cookie-header paste fallback (no auto-mint)                            # pay-as-you-go; platform.xiaomimimo.com (402 when credit empties)
 OPENROUTER_API_KEY=                      # sk-or-v1-… usage-based aggregator; openrouter.ai/keys (per-key credit caps)
 XAI_API_KEY=                             # pay-per-token, no free tier; console.x.ai
 GROK_WEB_SESSION=                        # session blob from npm run auth:grok-web (or .grok-web-token.env; the blob is the durable credential — sso cookies are session-scoped)
@@ -178,7 +180,8 @@ The `docs/` directory doubles as the source of the VitePress developer-guides si
 - `docs/QWENCLOUD-GUIDE.md`, `docs/QWENCLOUD-WEB-GUIDE.md` — QwenCloud API and /try-ai bridge
 - `docs/DEEPSEEK-GUIDE.md` — DeepSeek official API (pay-as-you-go)
 - `docs/DEEPSEEK-WEB-GUIDE.md` — chat.deepseek.com free web bridge (login capture + local PoW)
-- `docs/MIMO-GUIDE.md` — Xiaomi MiMo official API (pay-as-you-go, V2.6 ids only)
+- `docs/MIMO-GUIDE.md`
+- `docs/MIMO-WEB-GUIDE.md` — Xiaomi MiMo official API (pay-as-you-go, V2.6 ids only)
 - `docs/OPENROUTER-GUIDE.md` — OpenRouter aggregator (usage-based credits, 500+ models, free-tier notes, routing prefs)
 - `docs/GROK-GUIDE.md` — xAI Grok official API (pay-per-token flagship, swappable id map)
 - `docs/GROK-WEB-GUIDE.md` — grok.com free web bridge (resident Chrome, WebSocket gateway, tier-honest mode list)

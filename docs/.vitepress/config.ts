@@ -24,7 +24,8 @@ export default defineConfig({
     '**/GEMINI-WEB-RESEARCH.md',
     '**/DEEPSEEK-WEB-RESEARCH.md',
     '**/GROK-WEB-RESEARCH.md',
-    '**/KIMI-WEB-RESEARCH.md'
+    '**/KIMI-WEB-RESEARCH.md',
+    '**/MIMO-WEB-RESEARCH.md'
   ],
 
   // Files keep their GitHub-friendly names on disk; the site serves them at
@@ -46,6 +47,7 @@ export default defineConfig({
     'DEEPSEEK-GUIDE.md': 'deepseek.md',
     'DEEPSEEK-WEB-GUIDE.md': 'deepseek-web.md',
     'MIMO-GUIDE.md': 'mimo.md',
+    'MIMO-WEB-GUIDE.md': 'mimo-web.md',
     'OPENROUTER-GUIDE.md': 'openrouter.md',
     'GROK-GUIDE.md': 'grok.md',
     'GROK-WEB-GUIDE.md': 'grok-web.md',
@@ -116,6 +118,7 @@ export default defineConfig({
           { text: 'DeepSeek API', link: '/deepseek' },
           { text: 'DeepSeek Web Bridge', link: '/deepseek-web' },
           { text: 'MiMo API', link: '/mimo' },
+          { text: 'MiMo Web Bridge', link: '/mimo-web' },
           { text: 'OpenRouter', link: '/openrouter' },
           { text: 'Grok API (xAI)', link: '/grok' },
           { text: 'Grok Web Bridge', link: '/grok-web' },

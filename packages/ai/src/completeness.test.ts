@@ -19,6 +19,7 @@ const ALL_FLAGS_ON = {
   enableDeepseekProvider: true,
   enableDeepseekWebProvider: true,
   enableMimoProvider: true,
+  enableMimoWebProvider: true,
   enableOpenrouterProvider: true,
   enableGrokProvider: true,
   enableGrokWebProvider: true,
@@ -146,6 +147,12 @@ const PROVIDER_CASES = [
     model: 'mimo/mimo-v2.6-flash',
     providerModel: 'mimo-v2.6-flash',
     flags: { enableMimoProvider: true }
+  },
+  {
+    id: 'mimo-web',
+    model: 'mimo-web/mimo-v2.6-flash',
+    providerModel: 'mimo-v2.6-flash',
+    flags: { enableMimoWebProvider: true }
   },
   {
     id: 'openrouter',

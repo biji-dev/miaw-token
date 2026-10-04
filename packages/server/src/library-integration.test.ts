@@ -6,7 +6,13 @@ import { join } from 'node:path';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { MiawAI } from '@miaw-token/ai';
-import { KimiWebProvider, KimiWebSessionExpiredError, parseChatgptWebSession } from '@miaw-token/core';
+import {
+  KimiWebProvider,
+  KimiWebSessionExpiredError,
+  MimoWebProvider,
+  MimoWebSessionExpiredError,
+  parseChatgptWebSession
+} from '@miaw-token/core';
 import { createChatgptWebAgent } from './chatgpt-web-agent.js';
 import { createGeminiWebAgent } from './gemini-web-agent.js';
 import { createQwenBaxiaHarvester } from './qwen-baxia-harvester.js';
@@ -17,6 +23,7 @@ import { loadQwencloudWebTokenFile } from './qwencloud-web-token-file.js';
 import { loadDeepseekWebTokenFile } from './deepseek-web-token-file.js';
 import { loadGrokWebTokenFile } from './grok-web-token-file.js';
 import { loadKimiWebTokenFile } from './kimi-web-token-file.js';
+import { loadMimoWebTokenFile } from './mimo-web-token-file.js';
 import { createGrokWebAgent } from './grok-web-agent.js';
 
 /**
@@ -136,6 +143,10 @@ const CASES: ProviderCase[] = [
   // runs before the first turn; the web surface takes no max_tokens
   // (ignored, like qwen-web/deepseek-web/grok-web).
   { id: 'kimi-web', model: 'kimi-web/kimi-chat', timeoutMs: 180_000 },
+  // MiMo AI Studio free web chat: plain JSON + named SSE events with the
+  // serviceToken minted from the Xiaomi passport on demand; the web
+  // surface takes no max_tokens (ignored, like the other web bridges).
+  { id: 'mimo-web', model: 'mimo-web/mimo-v2.6-flash', timeoutMs: 180_000 },
   // Tencent TokenHub is pay-per-token, hy4-preview flagship. Reasoning and
   // the answer SHARE max_tokens — with a 16384 budget the high-effort
   // thinking ran 175-300s+ live (2026-10-02); at 4096 it answers in ~2.5s,
@@ -275,6 +286,10 @@ const IDENTITY_CASES: IdentityCase[] = [
   { id: 'kimi-web/kimi-chat', provider: 'kimi-web', providerModel: 'k2d6-chat', family: /kimi|moonshot/i, selfReportUnreliable: true, maxTokens: 0 },
   { id: 'kimi-web/kimi-chat-thinking', provider: 'kimi-web', providerModel: 'k2d6-chat:thinking', family: /kimi|moonshot/i, selfReportUnreliable: true, maxTokens: 0 },
   { id: 'kimi-web/kimi-k3', provider: 'kimi-web', providerModel: 'k3-agent', family: /kimi|moonshot/i, selfReportUnreliable: true, maxTokens: 0 },
+  // MiMo AI Studio free web chat. Echo-only asserts like the other web
+  // surfaces; the web surface takes no max_tokens.
+  { id: 'mimo-web/mimo-v2.6-flash', provider: 'mimo-web', providerModel: 'mimo-v2.6-flash', family: /mimo|xiaomi/i, selfReportUnreliable: true, maxTokens: 0 },
+  { id: 'mimo-web/mimo-v2.6-pro', provider: 'mimo-web', providerModel: 'mimo-v2.6-pro', family: /mimo|xiaomi/i, selfReportUnreliable: true, maxTokens: 0 },
   // Direct Tencent TokenHub API. Echo-only asserts until live runs confirm
   // the self-report.
   { id: 'hunyuan/hy4-preview', provider: 'hunyuan', providerModel: 'hy4-preview', family: /hunyuan|tencent/i, selfReportUnreliable: true, maxTokens: 16384 },
@@ -310,6 +325,7 @@ async function prepare(): Promise<{
   await loadDeepseekWebTokenFile();
   await loadGrokWebTokenFile();
   await loadKimiWebTokenFile();
+  await loadMimoWebTokenFile();
 
   // chatgpt-web needs the browser transport (chatgpt.com's Cloudflare only
   // accepts real-Chrome TLS). A throwaway seeded profile keeps this test
@@ -389,6 +405,7 @@ async function prepare(): Promise<{
     enableDeepseekProvider: true,
     enableDeepseekWebProvider: true,
     enableMimoProvider: true,
+    enableMimoWebProvider: true,
     enableOpenrouterProvider: true,
     enableGrokProvider: true,
     enableGrokWebProvider: true,
@@ -441,6 +458,7 @@ async function prepare(): Promise<{
     deepseek: configured.get('deepseek') === true,
     'deepseek-web': configured.get('deepseek-web') === true,
     mimo: configured.get('mimo') === true,
+    'mimo-web': configured.get('mimo-web') === true,
     openrouter: configured.get('openrouter') === true,
     grok: configured.get('grok') === true,
     'grok-web': configured.get('grok-web') === true && Boolean(grokAgent),
@@ -632,6 +650,46 @@ describe.skipIf(!RUN)('kimi-web web-bridge specifics (real calls)', () => {
           credential: { provider: 'kimi-web', type: 'api-key', value: 'bogus-unit-refresh-token' }
         })
       ).rejects.toThrow(KimiWebSessionExpiredError);
+    }
+  );
+});
+
+describe.skipIf(!RUN)('mimo-web web-bridge specifics (real calls)', () => {
+  it.skipIf(!ready['mimo-web'])(
+    'remembers earlier turns through the flattened prompt',
+    { timeout: 240_000 },
+    async () => {
+      const response = await ai!.getAggregator().createChatCompletion({
+        body: {
+          model: 'mimo-web/mimo-v2.6-flash',
+          messages: [
+            { role: 'user', content: 'My codename is sparrow. Just acknowledge with: ok' },
+            { role: 'assistant', content: 'ok' },
+            { role: 'user', content: 'What is my codename? Reply with only the codename.' }
+          ]
+        }
+      });
+      const answer = response.choices[0]?.message?.content ?? '';
+      expect(answer.toLowerCase()).toContain('sparrow');
+    }
+  );
+
+  it(
+    'surfaces the honest re-login error for a dead session (live mint attempt)',
+    { timeout: 60_000 },
+    async () => {
+      // A bogus paste carries no Xiaomi passport, so the provider skips
+      // the mint and the error must name the re-capture path instead of
+      // silently failing.
+      const provider = new MimoWebProvider();
+      await expect(
+        provider.chatCompletion({
+          model: 'mimo-web/mimo-v2.6-flash',
+          providerModel: 'mimo-v2.6-flash',
+          messages: [{ role: 'user', content: 'hi' }],
+          credential: { provider: 'mimo-web', type: 'api-key', value: 'bogus-unit-cookie-paste' }
+        })
+      ).rejects.toThrow(MimoWebSessionExpiredError);
     }
   );
 });

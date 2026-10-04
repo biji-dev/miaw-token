@@ -133,6 +133,46 @@ async function readKimiTokenFile(envFilePath?: string): Promise<{ token: string 
   }
 }
 
+/** Reads MIMO_WEB_TOKEN from the .mimo-web-token.env sitting next to .env, if any. */
+async function readMimoTokenFile(envFilePath?: string): Promise<{ token: string } | undefined> {
+  if (!envFilePath) {
+    return undefined;
+  }
+
+  try {
+    const { readFile } = await import('node:fs/promises');
+    const { dirname, join } = await import('node:path');
+    const contents = await readFile(join(dirname(envFilePath), '.mimo-web-token.env'), 'utf8');
+    const token = /^MIMO_WEB_TOKEN=(.+)$/m.exec(contents)?.[1]?.trim();
+    return token ? { token } : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Session-blob hint: capture metadata (capture date, passport presence), never the cookies. */
+function maskMimoHint(token: string | undefined): string | undefined {
+  if (!token) {
+    return undefined;
+  }
+  try {
+    const parsed = JSON.parse(token) as {
+      capturedAt?: string;
+      passportCookies?: Record<string, unknown>;
+    };
+    const bits = [
+      parsed.capturedAt ? `captured ${parsed.capturedAt.slice(0, 10)}` : undefined,
+      parsed.passportCookies?.passToken ? 'passport on file' : 'no passport (no auto-mint)'
+    ].filter(Boolean);
+    if (bits.length > 0) {
+      return bits.join(', ');
+    }
+  } catch {
+    // Bare pastes fall through to the generic mask.
+  }
+  return maskCredentialValue(token);
+}
+
 /** Session-blob hint: capture metadata (capture date, device id shape), never the tokens. */
 function maskKimiHint(token: string | undefined): string | undefined {
   if (!token) {
@@ -306,6 +346,7 @@ export async function collectStatus(options: StatusOptions = {}): Promise<Status
   const deepseekTokenFile = await readDeepseekTokenFile(options.envFilePath);
   const grokTokenFile = await readGrokTokenFile(options.envFilePath);
   const kimiTokenFile = await readKimiTokenFile(options.envFilePath);
+  const mimoTokenFile = await readMimoTokenFile(options.envFilePath);
   // Optional providers default to enabled (opt out with "false"), matching
   // the gateway's readServerOptionsFromEnv.
   const codexEnabled = env.ENABLE_CODEX_PROVIDER !== 'false';
@@ -460,6 +501,20 @@ export async function collectStatus(options: StatusOptions = {}): Promise<Status
           ? '.kimi-web-token.env'
           : undefined,
       hint: maskKimiHint(env.KIMI_WEB_TOKEN ?? kimiTokenFile?.token)
+    },
+    {
+      id: 'mimo-web',
+      displayName: 'MiMo Web Chat (free, AI Studio SSE bridge)',
+      configured: Boolean(env.MIMO_WEB_TOKEN || env.MIMO_WEB_SESSION || mimoTokenFile?.token),
+      enabled: env.ENABLE_MIMO_WEB_PROVIDER !== 'false',
+      source: env.MIMO_WEB_TOKEN
+        ? 'env MIMO_WEB_TOKEN'
+        : env.MIMO_WEB_SESSION
+          ? 'env MIMO_WEB_SESSION'
+          : mimoTokenFile?.token
+            ? '.mimo-web-token.env'
+            : undefined,
+      hint: maskMimoHint(env.MIMO_WEB_TOKEN ?? mimoTokenFile?.token ?? env.MIMO_WEB_SESSION)
     },
     {
       id: 'hunyuan',

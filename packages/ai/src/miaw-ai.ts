@@ -74,6 +74,7 @@ type EnableOptions = Pick<
   | 'enableDeepseekProvider'
   | 'enableDeepseekWebProvider'
   | 'enableMimoProvider'
+  | 'enableMimoWebProvider'
   | 'enableOpenrouterProvider'
   | 'enableGrokProvider'
   | 'enableGrokWebProvider'
@@ -116,6 +117,7 @@ export class MiawAI {
       enableDeepseekProvider: options.enableDeepseekProvider,
       enableDeepseekWebProvider: options.enableDeepseekWebProvider,
       enableMimoProvider: options.enableMimoProvider,
+      enableMimoWebProvider: options.enableMimoWebProvider,
       enableOpenrouterProvider: options.enableOpenrouterProvider,
       enableGrokProvider: options.enableGrokProvider,
       enableGrokWebProvider: options.enableGrokWebProvider,
