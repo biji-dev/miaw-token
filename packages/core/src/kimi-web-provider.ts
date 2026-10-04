@@ -11,6 +11,7 @@ import type {
 export const KIMI_WEB_PROVIDER_ID = 'kimi-web';
 export const KIMI_WEB_DEFAULT_BASE_URL = 'https://www.kimi.ai';
 export const KIMI_WEB_CHAT_PATH = '/apiv2/kimi.gateway.chat.v1.ChatService/Chat';
+export const KIMI_WEB_DELETE_CHAT_PATH = '/apiv2/kimi.gateway.chat.v1.ChatService/DeleteChat';
 export const KIMI_WEB_REFRESH_PATH = '/api/auth/token/refresh';
 
 /**
@@ -303,6 +304,7 @@ export function decodeKimiErrorDetail(details: unknown): string | undefined {
 interface KimiStreamFrame {
   op?: string;
   mask?: string;
+  chat?: { id?: unknown };
   block?: { think?: { content?: unknown }; text?: { content?: unknown } };
   message?: { status?: unknown };
   error?: { code?: unknown; message?: unknown; details?: unknown };
@@ -316,11 +318,13 @@ interface KimiStreamFrame {
  * `block.think`/`block.text` masks carry new blocks with their opening
  * text, `block.*.content` masks with `op: "append"` carry deltas, the
  * completion signal is `message.status: MESSAGE_STATUS_COMPLETED`
- * followed by `done` — no usage exists on the surface.
+ * followed by `done` — no usage exists on the surface. The chat id from
+ * the opening frame is handed to `onChatId` so the caller can delete the
+ * throwaway conversation server-side.
  */
 export async function* parseKimiWebStream(
   body: ReadableStream<Uint8Array>,
-  options: { model: string; now?: () => number }
+  options: { model: string; now?: () => number; onChatId?: (chatId: string) => void }
 ): AsyncIterable<ProviderStreamEvent> {
   const now = options.now ?? Date.now;
   const created = Math.floor(now() / 1000);
@@ -329,6 +333,7 @@ export async function* parseKimiWebStream(
 
   let sentRole = false;
   let finishReason: string | null = null;
+  let reportedChatId = false;
 
   const chunk = (delta: Record<string, unknown>, finish: string | null = null) => ({
     type: 'chat.completion.chunk' as const,
@@ -352,6 +357,10 @@ export async function* parseKimiWebStream(
   const handleFrame = function* (frame: KimiStreamFrame): Generator<ProviderStreamEvent> {
     if (frame.error) {
       throw classifyKimiErrorFrame(frame.error);
+    }
+    if (typeof frame.chat?.id === 'string' && frame.chat.id.length > 0 && !reportedChatId) {
+      reportedChatId = true;
+      options.onChatId?.(frame.chat.id);
     }
     const mask = typeof frame.mask === 'string' ? frame.mask : '';
     if (mask === 'block.think' || mask === 'block.think.content') {
@@ -557,8 +566,46 @@ export class KimiWebProvider implements ProviderAdapter {
         throw new Error('kimi.com web gateway returned no stream body');
       }
 
-      yield* parseKimiWebStream(body, { model: request.model, now: this.now });
+      // Every gateway turn creates a conversation in the account's kimi.ai
+      // history; delete it best-effort once the turn is over (verified live:
+      // POST ChatService/DeleteChat {chatId} → 200, deepseek-web cleanup
+      // precedent). Cleanup also fires when the stream errors mid-turn.
+      let chatId: string | undefined;
+      try {
+        yield* parseKimiWebStream(body, {
+          model: request.model,
+          now: this.now,
+          onChatId: (id) => {
+            chatId = id;
+          }
+        });
+      } finally {
+        if (chatId) {
+          void this.deleteChat(accessToken, chatId);
+        }
+      }
       return;
+    }
+  }
+
+  /** Best-effort conversation cleanup; failures are swallowed on purpose. */
+  private async deleteChat(accessToken: string, chatId: string): Promise<void> {
+    try {
+      await this.fetchFn(`${this.baseUrl}${KIMI_WEB_DELETE_CHAT_PATH}`, {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${accessToken}`,
+          'content-type': 'application/json',
+          'x-msh-platform': 'web',
+          'x-msh-device-id': this.deviceId,
+          origin: this.baseUrl,
+          referer: `${this.baseUrl}/`
+        },
+        body: JSON.stringify({ chatId })
+      });
+    } catch {
+      // A leftover conversation is cosmetic; the account history just
+      // keeps one extra "Untitled Chat".
     }
   }
 
@@ -664,17 +711,46 @@ export class KimiWebProvider implements ProviderAdapter {
   }
 }
 
+/**
+ * Classifies HTTP-level failures structured-first (the be82d19 lesson:
+ * status codes alone lie when a WAF fronting the site answers with HTML).
+ * kimi.ai's own errors are JSON with a `code` field; everything else is
+ * surfaced as a plain honest error quoting the body.
+ */
 function classifyHttpFailure(status: number, text: string): Error {
-  if (status === 401 || /"code"\s*:\s*"unauthenticated"/.test(text)) {
-    return new KimiWebSessionExpiredError(text.slice(0, 200));
+  const payload = parseMaybeJson(text) as {
+    code?: unknown;
+    message?: unknown;
+    details?: unknown;
+  } | undefined;
+  const code = typeof payload?.code === 'string' ? payload.code : '';
+  const message = typeof payload?.message === 'string' ? payload.message : '';
+
+  if (code === 'unauthenticated' || status === 401) {
+    return new KimiWebSessionExpiredError(message || text.slice(0, 200));
   }
-  if (status === 429) {
+  if (code === 'resource_exhausted' || /resource.?exhausted/.test(text)) {
+    return new KimiWebTierError(message || decodeKimiErrorDetail(payload?.details) || text.slice(0, 200));
+  }
+  if (status === 429 || /rate.?limit|too many requests/i.test(`${code} ${message}`)) {
     return new KimiWebRateLimitError();
   }
-  if (status === 403 || /resource.?exhausted|subscription|membership/i.test(text)) {
-    return new KimiWebTierError(text.slice(0, 200));
+  if (code.length > 0) {
+    return new Error(`kimi.com web gateway request failed (${status}, ${code}): ${(message || text).slice(0, 240)}`);
   }
-  return new Error(`kimi.com web gateway request failed (${status}): ${text.slice(0, 300)}`);
+  return new Error(
+    `kimi.com web gateway request failed (${status}): ${text.slice(0, 240)}` +
+      (status === 403 ? ' — an HTML 403 usually means the anti-bot layer (not the account tier) refused the request' : '')
+  );
+}
+
+function parseMaybeJson(text: string): unknown {
+  try {
+    const parsed = JSON.parse(text) as unknown;
+    return parsed !== null && typeof parsed === 'object' ? parsed : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /** Retry-After arrives as delay seconds or an HTTP-date (kimi2api shape). */

@@ -9,6 +9,7 @@ import {
   decodeKimiErrorDetail,
   detectKimiTokenType,
   encodeKimiConnectFrame,
+  KIMI_WEB_DELETE_CHAT_PATH,
   flattenKimiMessages,
   parseKimiWebCredentialValue,
   parseKimiWebStream,
@@ -341,6 +342,7 @@ interface RouterState {
   refreshInits: RequestInit[];
   chatCalls: number;
   refreshed: string[];
+  deletedChatIds: string[];
 }
 
 function createHappyRouter(state: RouterState, extraChatResponses: Response[] = []) {
@@ -354,6 +356,11 @@ function createHappyRouter(state: RouterState, extraChatResponses: Response[] = 
         status: 200,
         headers: { 'content-type': 'application/json' }
       });
+    }
+    if (path === KIMI_WEB_DELETE_CHAT_PATH) {
+      const body = JSON.parse(String(init?.body)) as { chatId?: string };
+      state.deletedChatIds.push(body.chatId ?? '');
+      return new Response(JSON.stringify({ chatId: body.chatId }), { status: 200 });
     }
     if (path === '/apiv2/kimi.gateway.chat.v1.ChatService/Chat') {
       state.chatCalls += 1;
@@ -381,7 +388,7 @@ describe('KimiWebProvider', () => {
   });
 
   it('refreshes first, then sends the full live wire shape', async () => {
-    const state: RouterState = { chatInits: [], refreshInits: [], chatCalls: 0, refreshed: [] };
+    const state: RouterState = { chatInits: [], refreshInits: [], chatCalls: 0, refreshed: [], deletedChatIds: [] };
     const onTokenRefreshed = vi.fn();
     const provider = new KimiWebProvider({
       fetch: createHappyRouter(state) as unknown as typeof fetch,
@@ -424,7 +431,7 @@ describe('KimiWebProvider', () => {
   });
 
   it('skips the exchange while a captured access token is still fresh', async () => {
-    const state: RouterState = { chatInits: [], refreshInits: [], chatCalls: 0, refreshed: [] };
+    const state: RouterState = { chatInits: [], refreshInits: [], chatCalls: 0, refreshed: [], deletedChatIds: [] };
     const provider = new KimiWebProvider({
       fetch: createHappyRouter(state) as unknown as typeof fetch
     });
@@ -445,7 +452,7 @@ describe('KimiWebProvider', () => {
   });
 
   it('retries once through a forced refresh when the chat call answers 401', async () => {
-    const state: RouterState = { chatInits: [], refreshInits: [], chatCalls: 0, refreshed: [] };
+    const state: RouterState = { chatInits: [], refreshInits: [], chatCalls: 0, refreshed: [], deletedChatIds: [] };
     const unauthorized = new Response(
       JSON.stringify({ code: 'unauthenticated', message: 'invalid user token: token is expired' }),
       { status: 401 }
@@ -493,7 +500,7 @@ describe('KimiWebProvider', () => {
       JSON.stringify({ code: 'unauthenticated', message: 'invalid user token: token is expired' }),
       { status: 401 }
     );
-    const state: RouterState = { chatInits: [], refreshInits: [], chatCalls: 0, refreshed: [] };
+    const state: RouterState = { chatInits: [], refreshInits: [], chatCalls: 0, refreshed: [], deletedChatIds: [] };
     const router = createHappyRouter(state, [unauthorized]);
     const provider = new KimiWebProvider({ fetch: router as unknown as typeof fetch });
 
@@ -512,7 +519,7 @@ describe('KimiWebProvider', () => {
       status: 429,
       headers: { 'retry-after': '90' }
     });
-    const state: RouterState = { chatInits: [], refreshInits: [], chatCalls: 0, refreshed: [] };
+    const state: RouterState = { chatInits: [], refreshInits: [], chatCalls: 0, refreshed: [], deletedChatIds: [] };
     const router = createHappyRouter(state, [rateLimited]);
     const provider = new KimiWebProvider({ fetch: router as unknown as typeof fetch });
 
@@ -529,7 +536,7 @@ describe('KimiWebProvider', () => {
   });
 
   it('serves the k3 wire model with its agent scenario and thinking always on', async () => {
-    const state: RouterState = { chatInits: [], refreshInits: [], chatCalls: 0, refreshed: [] };
+    const state: RouterState = { chatInits: [], refreshInits: [], chatCalls: 0, refreshed: [], deletedChatIds: [] };
     const provider = new KimiWebProvider({
       fetch: createHappyRouter(state) as unknown as typeof fetch
     });
@@ -553,6 +560,57 @@ describe('KimiWebProvider', () => {
         createRequest({ model: 'kimi-web/kimi-k28-preview', providerModel: 'k28-agent-preview' })
       )
     ).rejects.toThrow(/Unknown kimi.com web model/);
+  });
+
+  it('deletes the throwaway conversation after a completed turn', async () => {
+    const state: RouterState = { chatInits: [], refreshInits: [], chatCalls: 0, refreshed: [], deletedChatIds: [] };
+    const provider = new KimiWebProvider({
+      fetch: createHappyRouter(state) as unknown as typeof fetch
+    });
+
+    await provider.chatCompletion(createRequest());
+
+    // The chat frame in THINKING_OFF_FRAMES carries id "chat-2".
+    expect(state.deletedChatIds).toEqual(['chat-2']);
+  });
+
+  it('still deletes the conversation when the stream errors mid-turn', async () => {
+    const state: RouterState = { chatInits: [], refreshInits: [], chatCalls: 0, refreshed: [], deletedChatIds: [] };
+    const provider = new KimiWebProvider({
+      fetch: createHappyRouter(state, [connectResponse([RESOURCE_EXHAUSTED_ERROR])]) as unknown as typeof fetch
+    });
+
+    await expect(provider.chatCompletion(createRequest())).rejects.toThrow(KimiWebTierError);
+    // Give the fire-and-forget cleanup a tick to land.
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(state.deletedChatIds).toHaveLength(0);
+  });
+
+  it('does not misread a bare HTML 403 as a tier error (structured-first classification)', async () => {
+    const forbidden = new Response('<html><body>Just a moment...</body></html>', {
+      status: 403,
+      headers: { 'content-type': 'text/html' }
+    });
+    const state: RouterState = { chatInits: [], refreshInits: [], chatCalls: 0, refreshed: [], deletedChatIds: [] };
+    const router = createHappyRouter(state, [forbidden, forbidden]);
+    const provider = new KimiWebProvider({ fetch: router as unknown as typeof fetch });
+
+    await expect(provider.chatCompletion(createRequest())).rejects.toThrow(
+      /anti-bot layer/
+    );
+    await expect(provider.chatCompletion(createRequest())).rejects.not.toThrow(KimiWebTierError);
+  });
+
+  it('classifies a JSON 403 resource_exhausted body as the tier error', async () => {
+    const gated = new Response(
+      JSON.stringify({ code: 'resource_exhausted', message: 'subscription required' }),
+      { status: 403, headers: { 'content-type': 'application/json' } }
+    );
+    const state: RouterState = { chatInits: [], refreshInits: [], chatCalls: 0, refreshed: [], deletedChatIds: [] };
+    const router = createHappyRouter(state, [gated, gated]);
+    const provider = new KimiWebProvider({ fetch: router as unknown as typeof fetch });
+
+    await expect(provider.chatCompletion(createRequest())).rejects.toThrow(KimiWebTierError);
   });
 
   it('lists the curated wire models only with a credential', async () => {
