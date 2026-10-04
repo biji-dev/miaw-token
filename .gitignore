@@ -34,3 +34,6 @@ sidecar/glm-free-api/tokens.sqlite*
 .grok-web-token.env
 .grok-web-profile/
 .grok-web-capture-manifest.json
+.kimi-web-token.env
+.kimi-web-profile/
+.kimi-web-capture-manifest.json

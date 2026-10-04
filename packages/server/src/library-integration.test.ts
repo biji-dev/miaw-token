@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { MiawAI } from '@miaw-token/ai';
-import { parseChatgptWebSession } from '@miaw-token/core';
+import { KimiWebProvider, KimiWebSessionExpiredError, parseChatgptWebSession } from '@miaw-token/core';
 import { createChatgptWebAgent } from './chatgpt-web-agent.js';
 import { createGeminiWebAgent } from './gemini-web-agent.js';
 import { createQwenBaxiaHarvester } from './qwen-baxia-harvester.js';
@@ -16,6 +16,7 @@ import { loadQwenWebTokenFile } from './qwen-web-token-file.js';
 import { loadQwencloudWebTokenFile } from './qwencloud-web-token-file.js';
 import { loadDeepseekWebTokenFile } from './deepseek-web-token-file.js';
 import { loadGrokWebTokenFile } from './grok-web-token-file.js';
+import { loadKimiWebTokenFile } from './kimi-web-token-file.js';
 import { createGrokWebAgent } from './grok-web-agent.js';
 
 /**
@@ -131,6 +132,10 @@ const CASES: ProviderCase[] = [
   // kimi-k3 flagship refuses calls on accounts without the $1 minimum
   // balance. Generous thinking budget like the other reasoning flagships.
   { id: 'kimi', model: 'kimi/kimi-k2.7-code', maxTokens: 4096, timeoutMs: 120_000 },
+  // kimi.com free web chat over the Connect protocol: the refresh exchange
+  // runs before the first turn; the web surface takes no max_tokens
+  // (ignored, like qwen-web/deepseek-web/grok-web).
+  { id: 'kimi-web', model: 'kimi-web/kimi-chat', timeoutMs: 180_000 },
   // Tencent TokenHub is pay-per-token, hy4-preview flagship. Reasoning and
   // the answer SHARE max_tokens — with a 16384 budget the high-effort
   // thinking ran 175-300s+ live (2026-10-02); at 4096 it answers in ~2.5s,
@@ -265,6 +270,11 @@ const IDENTITY_CASES: IdentityCase[] = [
   { id: 'grok/grok-4.7', provider: 'grok', providerModel: 'grok-4.7', family: /grok|xai/i, selfReportUnreliable: true, maxTokens: 4096 },
   // Direct Moonshot API. Echo-only asserts until live runs confirm the self-report.
   { id: 'kimi/kimi-k2.7-code', provider: 'kimi', providerModel: 'kimi-k2.7-code', family: /kimi|moonshot/i, selfReportUnreliable: true, maxTokens: 4096 },
+  // kimi.com free web chat (Connect protocol). Echo-only asserts like the
+  // other web surfaces; the web surface takes no max_tokens.
+  { id: 'kimi-web/kimi-chat', provider: 'kimi-web', providerModel: 'k2d6-chat', family: /kimi|moonshot/i, selfReportUnreliable: true, maxTokens: 0 },
+  { id: 'kimi-web/kimi-chat-thinking', provider: 'kimi-web', providerModel: 'k2d6-chat:thinking', family: /kimi|moonshot/i, selfReportUnreliable: true, maxTokens: 0 },
+  { id: 'kimi-web/kimi-k3', provider: 'kimi-web', providerModel: 'k3-agent', family: /kimi|moonshot/i, selfReportUnreliable: true, maxTokens: 0 },
   // Direct Tencent TokenHub API. Echo-only asserts until live runs confirm
   // the self-report.
   { id: 'hunyuan/hy4-preview', provider: 'hunyuan', providerModel: 'hy4-preview', family: /hunyuan|tencent/i, selfReportUnreliable: true, maxTokens: 16384 },
@@ -299,6 +309,7 @@ async function prepare(): Promise<{
   await loadQwencloudWebTokenFile();
   await loadDeepseekWebTokenFile();
   await loadGrokWebTokenFile();
+  await loadKimiWebTokenFile();
 
   // chatgpt-web needs the browser transport (chatgpt.com's Cloudflare only
   // accepts real-Chrome TLS). A throwaway seeded profile keeps this test
@@ -381,6 +392,7 @@ async function prepare(): Promise<{
     enableOpenrouterProvider: true,
     enableGrokProvider: true,
     enableGrokWebProvider: true,
+    enableKimiWebProvider: true,
     enableKimiProvider: true,
     enableHunyuanProvider: true,
     enableMinimaxProvider: true,
@@ -432,6 +444,7 @@ async function prepare(): Promise<{
     openrouter: configured.get('openrouter') === true,
     grok: configured.get('grok') === true,
     'grok-web': configured.get('grok-web') === true && Boolean(grokAgent),
+    'kimi-web': configured.get('kimi-web') === true,
     kimi: configured.get('kimi') === true,
     hunyuan: configured.get('hunyuan') === true,
     minimax: configured.get('minimax') === true,
@@ -482,7 +495,13 @@ describe.skipIf(!RUN)('library integration (real provider calls)', () => {
           // deepseek-web's Baxia PoW gate is per request — same conservative
           // gap between the generate and stream calls. grok-web's free-tier
           // query window is equally tight-fisted.
-          if (id === 'qwen-web' || id === 'qwencloud-web' || id === 'deepseek-web' || id === 'grok-web') {
+          if (
+            id === 'qwen-web' ||
+            id === 'qwencloud-web' ||
+            id === 'deepseek-web' ||
+            id === 'grok-web' ||
+            id === 'kimi-web'
+          ) {
             await sleep(8000);
           }
 
@@ -575,4 +594,44 @@ describe.skipIf(!RUN)('model identity crosscheck (real calls)', () => {
       }
     );
   }
+});
+
+describe.skipIf(!RUN)('kimi-web web-bridge specifics (real calls)', () => {
+  it.skipIf(!ready['kimi-web'])(
+    'remembers earlier turns through the flattened prompt',
+    { timeout: 240_000 },
+    async () => {
+      const response = await ai!.getAggregator().createChatCompletion({
+        body: {
+          model: 'kimi-web/kimi-chat',
+          messages: [
+            { role: 'user', content: 'My codename is sparrow. Just acknowledge with: ok' },
+            { role: 'assistant', content: 'ok' },
+            { role: 'user', content: 'What is my codename? Reply with only the codename.' }
+          ]
+        }
+      });
+      const answer = response.choices[0]?.message?.content ?? '';
+      expect(answer.toLowerCase()).toContain('sparrow');
+    }
+  );
+
+  it(
+    'surfaces the honest re-login error for a dead token (live refresh attempt)',
+    { timeout: 60_000 },
+    async () => {
+      // A bogus paste is treated as a refresh token, so the provider
+      // attempts the real exchange; kimi.ai answers 401 and the error must
+      // name the re-capture path instead of silently failing.
+      const provider = new KimiWebProvider();
+      await expect(
+        provider.chatCompletion({
+          model: 'kimi-web/kimi-chat',
+          providerModel: 'k2d6-chat',
+          messages: [{ role: 'user', content: 'hi' }],
+          credential: { provider: 'kimi-web', type: 'api-key', value: 'bogus-unit-refresh-token' }
+        })
+      ).rejects.toThrow(KimiWebSessionExpiredError);
+    }
+  );
 });

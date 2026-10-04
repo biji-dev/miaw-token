@@ -7,6 +7,7 @@ import { loadGeminiWebTokenFile } from './gemini-web-token-file.js';
 import { loadQwencloudWebTokenFile } from './qwencloud-web-token-file.js';
 import { loadDeepseekWebTokenFile } from './deepseek-web-token-file.js';
 import { loadGrokWebTokenFile } from './grok-web-token-file.js';
+import { loadKimiWebTokenFile } from './kimi-web-token-file.js';
 
 loadEnv();
 // Awaited: the chatgpt-web/gemini-web/grok-web transport decisions below read
@@ -18,6 +19,7 @@ await loadGeminiWebTokenFile();
 await loadQwencloudWebTokenFile();
 await loadDeepseekWebTokenFile();
 await loadGrokWebTokenFile();
+await loadKimiWebTokenFile();
 
 const host = process.env.HOST ?? '127.0.0.1';
 const port = Number(process.env.PORT ?? 3000);
