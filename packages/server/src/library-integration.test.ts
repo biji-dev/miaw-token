@@ -15,6 +15,8 @@ import { loadGeminiWebTokenFile } from './gemini-web-token-file.js';
 import { loadQwenWebTokenFile } from './qwen-web-token-file.js';
 import { loadQwencloudWebTokenFile } from './qwencloud-web-token-file.js';
 import { loadDeepseekWebTokenFile } from './deepseek-web-token-file.js';
+import { loadGrokWebTokenFile } from './grok-web-token-file.js';
+import { createGrokWebAgent } from './grok-web-agent.js';
 
 /**
  * Real-call integration tests for the @miaw-token/ai library. Unlike the rest
@@ -121,6 +123,10 @@ const CASES: ProviderCase[] = [
   // keeps this case to a fraction of a cent. Generous thinking budget like
   // the other reasoning-by-default flagships.
   { id: 'grok', model: 'grok/grok-4.7', maxTokens: 4096, timeoutMs: 120_000 },
+  // grok.com free web chat over the resident browser: the WebSocket gateway
+  // handshake plus a fast-mode turn; the web surface takes no max_tokens
+  // (ignored, like qwen-web/deepseek-web).
+  { id: 'grok-web', model: 'grok-web/grok-chat-fast', timeoutMs: 240_000 },
   // Moonshot is pay-per-token. kimi-k2.7-code is the top-up-safe pick — the
   // kimi-k3 flagship refuses calls on accounts without the $1 minimum
   // balance. Generous thinking budget like the other reasoning flagships.
@@ -235,6 +241,13 @@ const IDENTITY_CASES: IdentityCase[] = [
   // flips thinking_enabled). Echo-only asserts like the API surface.
   { id: 'deepseek-web/deepseek-chat', provider: 'deepseek-web', providerModel: 'default', family: /deepseek/i, selfReportUnreliable: true, maxTokens: 0 },
   { id: 'deepseek-web/deepseek-reasoner', provider: 'deepseek-web', providerModel: 'default:thinking', family: /deepseek/i, selfReportUnreliable: true, maxTokens: 0 },
+  // grok.com free web chat: the fast mode is a small capped model, so only
+  // the model echo is asserted (deepseek-web precedent for web surfaces).
+  // auto is also free-reachable (live 2026-10-04: completed turns with
+  // content; expert/heavy answer "incomplete" and stay un-curated).
+  { id: 'grok-web/grok-chat-fast', provider: 'grok-web', providerModel: 'fast', family: /grok|xai/i, selfReportUnreliable: true, maxTokens: 0 },
+  { id: 'grok-web/grok-chat-fast-thinking', provider: 'grok-web', providerModel: 'fast:thinking', family: /grok|xai/i, selfReportUnreliable: true, maxTokens: 0 },
+  { id: 'grok-web/grok-chat-auto', provider: 'grok-web', providerModel: 'auto', family: /grok|xai/i, selfReportUnreliable: true, maxTokens: 0 },
   // Direct Xiaomi MiMo API. Echo-only asserts until more live runs confirm
   // what the V2.6 self-reports look like.
   { id: 'mimo/mimo-v2.6-flash', provider: 'mimo', providerModel: 'mimo-v2.6-flash', family: /mimo|xiaomi/i, selfReportUnreliable: true, maxTokens: 4096 },
@@ -285,6 +298,7 @@ async function prepare(): Promise<{
   await loadGeminiWebTokenFile();
   await loadQwencloudWebTokenFile();
   await loadDeepseekWebTokenFile();
+  await loadGrokWebTokenFile();
 
   // chatgpt-web needs the browser transport (chatgpt.com's Cloudflare only
   // accepts real-Chrome TLS). A throwaway seeded profile keeps this test
@@ -316,6 +330,18 @@ async function prepare(): Promise<{
       ? createGeminiWebAgent({ profileDir: geminiProfileDir, log: () => {} })
       : undefined;
 
+  // grok-web also runs the browser transport on the REAL login profile
+  // (gemini-web precedent): cf_clearance is bound to the login browser's
+  // fingerprint, so only the natively-logged-in profile passes Cloudflare
+  // cleanly. The gateway must be stopped while this runs (Chrome locks the
+  // user-data-dir).
+  const grokProfileDir =
+    process.env.GROK_WEB_PROFILE_DIR ??
+    fileURLToPath(new URL('../../../.grok-web-profile', import.meta.url));
+  const grokAgent = existsSync(grokProfileDir)
+    ? createGrokWebAgent({ profileDir: grokProfileDir, log: () => {} })
+    : undefined;
+
   const ai = new MiawAI({
     enableCodexProvider: true,
     enableOpenAISubscriptionProvider: true,
@@ -331,6 +357,7 @@ async function prepare(): Promise<{
     enableMimoProvider: true,
     enableOpenrouterProvider: true,
     enableGrokProvider: true,
+    enableGrokWebProvider: true,
     enableKimiProvider: true,
     enableHunyuanProvider: true,
     enableMinimaxProvider: true,
@@ -349,6 +376,8 @@ async function prepare(): Promise<{
     enableGeminiWebProvider: true,
     geminiWebFetch: geminiAgent?.fetch,
     geminiWebBrowserTransport: Boolean(geminiAgent),
+    grokWebFetch: grokAgent?.fetch,
+    grokWebBrowserTransport: Boolean(grokAgent),
     // Read-only credential resolution: env + OS file sources via the fallback
     // store, memory-only runtime store (never opens the encrypted DB).
     runtimeCredentials: { env: {} },
@@ -379,6 +408,7 @@ async function prepare(): Promise<{
     mimo: configured.get('mimo') === true,
     openrouter: configured.get('openrouter') === true,
     grok: configured.get('grok') === true,
+    'grok-web': configured.get('grok-web') === true && Boolean(grokAgent),
     kimi: configured.get('kimi') === true,
     hunyuan: configured.get('hunyuan') === true,
     minimax: configured.get('minimax') === true,
@@ -427,8 +457,9 @@ describe.skipIf(!RUN)('library integration (real provider calls)', () => {
           // The Alibaba WAFs (chat.qwen.ai and qwencloud.com) punish bursts of
           // back-to-back chats on one session; give the second call room.
           // deepseek-web's Baxia PoW gate is per request — same conservative
-          // gap between the generate and stream calls.
-          if (id === 'qwen-web' || id === 'qwencloud-web' || id === 'deepseek-web') {
+          // gap between the generate and stream calls. grok-web's free-tier
+          // query window is equally tight-fisted.
+          if (id === 'qwen-web' || id === 'qwencloud-web' || id === 'deepseek-web' || id === 'grok-web') {
             await sleep(8000);
           }
 

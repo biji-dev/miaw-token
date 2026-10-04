@@ -15,14 +15,16 @@ export const GROK_WEB_DEFAULT_BASE_URL = 'https://grok.com';
 export const GROK_WEB_GATEWAY_PATH = '/ws/mgw/';
 
 /**
- * The web surface selects models by MODE, not by model id: `fast` is the
- * free-tier model, `auto`/`expert` need SuperGrok, `heavy` needs SuperGrok
- * Heavy. The map records the minimum tier per mode so gating errors stay
+ * The web surface selects models by MODE, not by model id. Live-verified
+ * 2026-10-04 on a free account: `fast` AND `auto` complete with content
+ * (the roadmap's "free = fast only" was outdated), while `expert` and
+ * `heavy` come back status "incomplete" — subscription-gated, not honestly
+ * servable. The map records each mode's minimum tier so gating errors stay
  * honest even when a gated id is requested directly.
  */
 export const GROK_WEB_MODE_TIERS: Record<string, 'basic' | 'super' | 'heavy'> = {
   fast: 'basic',
-  auto: 'super',
+  auto: 'basic',
   expert: 'super',
   heavy: 'heavy'
 };
@@ -112,8 +114,7 @@ export class GrokWebTierError extends Error {
   constructor(mode: string, detail?: string) {
     const tier = GROK_WEB_MODE_TIERS[mode];
     const needs =
-      tier === 'heavy' ? 'SuperGrok Heavy ($300/mo)' : 'SuperGrok ($30/mo)';
-    super(
+      tier === 'heavy' ? 'SuperGrok Heavy ($300/mo)' : 'SuperGrok ($30/mo)';    super(
       `The grok.com web tier does not include the "${mode}" mode` +
         `${detail ? ` (${detail})` : ''}: it requires ${needs}. ` +
         'The curated model list only exposes what the account can reach; this ' +
@@ -181,17 +182,22 @@ export class GrokWebProvider implements ProviderAdapter {
       );
     }
 
-    const response = await this.fetchFn(`${this.baseUrl}${GROK_WEB_GATEWAY_PATH}`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', accept: 'application/x-ndjson' },
-      body: JSON.stringify({
-        session: createSessionCreateEvent(mode),
-        response: createResponseCreateEvent(
-          flattenGrokMessages(request.messages),
-          this.now()
-        )
-      })
-    });
+    let response: Response;
+    try {
+      response = await this.fetchFn(`${this.baseUrl}${GROK_WEB_GATEWAY_PATH}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', accept: 'application/x-ndjson' },
+        body: JSON.stringify({
+          session: createSessionCreateEvent(mode),
+          response: createResponseCreateEvent(
+            flattenGrokMessages(request.messages),
+            this.now()
+          )
+        })
+      });
+    } catch (error) {
+      throw classifyTransportError(error);
+    }
 
     if (!response.ok) {
       await classifyHttpFailure(response);
@@ -220,7 +226,7 @@ export class GrokWebProvider implements ProviderAdapter {
     }
     // The modes the curated registry exposes; the account tier decides which
     // are honest to serve (captured at login time, recorded in the registry).
-    return ['fast', `fast${GROK_WEB_THINKING_SUFFIX}`];
+    return ['fast', `fast${GROK_WEB_THINKING_SUFFIX}`, 'auto', `auto${GROK_WEB_THINKING_SUFFIX}`];
   }
 }
 
@@ -487,6 +493,18 @@ function classifyGatewayError(event: { error?: unknown }): Error {
     return new GrokWebTierError(modeMatch?.[1] ?? 'requested mode', detail.slice(0, 160));
   }
   return new Error(`grok.com web gateway error: ${text.slice(0, 300)}`);
+}
+
+/** The resident-agent bridge threw before any HTTP semantics existed. */
+function classifyTransportError(error: unknown): Error {
+  const text = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
+  if (/cloudflare|anti.?bot|challenge|captcha|forbidden/i.test(text)) {
+    return new GrokWebBlockedError(text.slice(0, 200));
+  }
+  if (/sign in|sso|session rejection|unauthor|expired/i.test(text)) {
+    return new GrokWebSessionExpiredError(text.slice(0, 200));
+  }
+  return error instanceof Error ? error : new Error(text);
 }
 
 async function classifyHttpFailure(response: Response): Promise<never> {

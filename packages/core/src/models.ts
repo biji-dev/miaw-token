@@ -369,10 +369,11 @@ export function createDefaultModelRegistry(
   }
 
   if (options.enableGrokWebProvider) {
-    // Curated to what the signed-in account's tier actually reaches (verified
-    // 2026-10-04: /rest/subscriptions is empty — a Basic/free account, so only
-    // the "fast" mode is honest to list). auto/expert (SuperGrok) and heavy
-    // (SuperGrok Heavy) surface tier-gate errors instead of degrading.
+    // Curated to what the signed-in account's tier actually reaches
+    // (live-verified 2026-10-04: a free account completes `fast` AND `auto`
+    // turns with content — the roadmap's "free = fast only" was outdated;
+    // expert/heavy answer status "incomplete" and stay out). Thinking rides
+    // the :thinking providerModel suffix the provider strips upstream.
     models.push(
       {
         id: 'grok-web/grok-chat-fast',
@@ -385,6 +386,18 @@ export function createDefaultModelRegistry(
         provider: 'grok-web',
         providerModel: 'fast:thinking',
         displayName: 'Grok Chat Fast Thinking via Grok Web'
+      },
+      {
+        id: 'grok-web/grok-chat-auto',
+        provider: 'grok-web',
+        providerModel: 'auto',
+        displayName: 'Grok Chat Auto via Grok Web'
+      },
+      {
+        id: 'grok-web/grok-chat-auto-thinking',
+        provider: 'grok-web',
+        providerModel: 'auto:thinking',
+        displayName: 'Grok Chat Auto Thinking via Grok Web'
       }
     );
   }

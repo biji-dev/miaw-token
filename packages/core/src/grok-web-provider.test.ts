@@ -487,7 +487,9 @@ describe('GrokWebProvider', () => {
     const provider = new GrokWebProvider();
     expect(await provider.listModels({ credential: CREDENTIAL })).toEqual([
       'fast',
-      'fast:thinking'
+      'fast:thinking',
+      'auto',
+      'auto:thinking'
     ]);
     expect(await provider.listModels({})).toEqual([]);
     expect(provider.id).toBe(GROK_WEB_PROVIDER_ID);

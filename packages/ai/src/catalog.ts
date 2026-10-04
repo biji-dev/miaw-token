@@ -226,9 +226,9 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
       'The free grok.com web chat bridged through a resident Chrome — a hand-signed-in ' +
       'session (npm run auth:grok-web) serves the account tier\u2019s modes over the live ' +
       'WebSocket gateway, with the notetaker thinking summary surfaced as reasoning. ' +
-      'Models are tier-honest: a free account lists only grok-chat-fast (auto/expert/heavy ' +
-      'need SuperGrok). Set GROK_WEB_SESSION or run the login capture. See ' +
-      'docs/GROK-WEB-GUIDE.md.',
+      'Models are tier-honest, live-verified per account: a free tier completes grok-chat-fast ' +
+      'and grok-chat-auto turns (expert/heavy stay subscription-gated). Set GROK_WEB_SESSION ' +
+      'or run the login capture. See docs/GROK-WEB-GUIDE.md.',
     auth: {
       methods: ['api-key'],
       preferred: 'api-key',
