@@ -74,6 +74,7 @@ const META: Record<string, PlatformMeta> = {
   grok: { displayName: 'Grok API', company: 'xai', billing: 'metered', monogram: 'GK' },
   'grok-web': { displayName: 'Grok Web', company: 'xai', billing: 'subs', monogram: 'GW' },
   kimi: { displayName: 'Kimi API', company: 'moonshot', billing: 'metered', monogram: 'KM' },
+  'kimi-web': { displayName: 'Kimi Web', company: 'moonshot', billing: 'subs', monogram: 'KW' },
   hunyuan: { displayName: 'Hunyuan API', company: 'tencent', billing: 'metered', monogram: 'HY' },
   minimax: { displayName: 'MiniMax API', company: 'minimax', billing: 'metered', monogram: 'MX' },
   mistral: { displayName: 'Mistral API', company: 'mistral', billing: 'metered', monogram: 'MA' },
@@ -217,6 +218,8 @@ export function providerEnableVar(provider: ProviderId | string): string {
       return 'ENABLE_GROK_PROVIDER';
     case 'grok-web':
       return 'ENABLE_GROK_WEB_PROVIDER';
+    case 'kimi-web':
+      return 'ENABLE_KIMI_WEB_PROVIDER';
     case 'kimi':
       return 'ENABLE_KIMI_PROVIDER';
     case 'hunyuan':
@@ -249,7 +252,8 @@ export function providerMethodLabel(provider: {
     provider.id === 'gemini-web' ||
     provider.id === 'qwencloud-web' ||
     provider.id === 'deepseek-web' ||
-    provider.id === 'grok-web'
+    provider.id === 'grok-web' ||
+    provider.id === 'kimi-web'
   ) {
     return 'Web · session';
   }
@@ -275,7 +279,8 @@ export function providerTransport(provider: ProviderId | string): 'api' | 'web' 
     provider === 'gemini-web' ||
     provider === 'qwencloud-web' ||
     provider === 'deepseek-web' ||
-    provider === 'grok-web'
+    provider === 'grok-web' ||
+    provider === 'kimi-web'
     ? 'web'
     : 'api';
 }
@@ -373,6 +378,11 @@ const LINKS: Record<string, ProviderLinks> = {
     docs: '/docs/kimi',
     cli: 'npm run setup kimi',
     setup: { label: 'Create a Moonshot API key', url: 'https://platform.kimi.ai' }
+  },
+  'kimi-web': {
+    docs: '/docs/kimi-web',
+    cli: 'npm run setup kimi-web',
+    setup: { label: 'Log in to Kimi', url: 'https://www.kimi.com' }
   },
   hunyuan: {
     docs: '/docs/hunyuan',
