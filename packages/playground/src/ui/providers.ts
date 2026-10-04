@@ -70,6 +70,7 @@ const META: Record<string, PlatformMeta> = {
   deepseek: { displayName: 'DeepSeek API', company: 'deepseek', billing: 'metered', monogram: 'DS' },
   'deepseek-web': { displayName: 'DeepSeek Web', company: 'deepseek', billing: 'subs', monogram: 'DW' },
   mimo: { displayName: 'MiMo API', company: 'xiaomi', billing: 'metered', monogram: 'MI' },
+  'mimo-web': { displayName: 'MiMo Web', company: 'xiaomi', billing: 'subs', monogram: 'MW' },
   openrouter: { displayName: 'OpenRouter', company: 'openrouter', billing: 'metered', monogram: 'OR' },
   grok: { displayName: 'Grok API', company: 'xai', billing: 'metered', monogram: 'GK' },
   'grok-web': { displayName: 'Grok Web', company: 'xai', billing: 'subs', monogram: 'GW' },
@@ -220,6 +221,8 @@ export function providerEnableVar(provider: ProviderId | string): string {
       return 'ENABLE_GROK_WEB_PROVIDER';
     case 'kimi-web':
       return 'ENABLE_KIMI_WEB_PROVIDER';
+    case 'mimo-web':
+      return 'ENABLE_MIMO_WEB_PROVIDER';
     case 'kimi':
       return 'ENABLE_KIMI_PROVIDER';
     case 'hunyuan':
@@ -253,7 +256,8 @@ export function providerMethodLabel(provider: {
     provider.id === 'qwencloud-web' ||
     provider.id === 'deepseek-web' ||
     provider.id === 'grok-web' ||
-    provider.id === 'kimi-web'
+    provider.id === 'kimi-web' ||
+    provider.id === 'mimo-web'
   ) {
     return 'Web · session';
   }
@@ -280,7 +284,8 @@ export function providerTransport(provider: ProviderId | string): 'api' | 'web' 
     provider === 'qwencloud-web' ||
     provider === 'deepseek-web' ||
     provider === 'grok-web' ||
-    provider === 'kimi-web'
+    provider === 'kimi-web' ||
+    provider === 'mimo-web'
     ? 'web'
     : 'api';
 }
@@ -383,6 +388,11 @@ const LINKS: Record<string, ProviderLinks> = {
     docs: '/docs/kimi-web',
     cli: 'npm run setup kimi-web',
     setup: { label: 'Log in to Kimi', url: 'https://www.kimi.com' }
+  },
+  'mimo-web': {
+    docs: '/docs/mimo-web',
+    cli: 'npm run setup mimo-web',
+    setup: { label: 'Log in to MiMo AI Studio', url: 'https://aistudio.xiaomimimo.com' }
   },
   hunyuan: {
     docs: '/docs/hunyuan',

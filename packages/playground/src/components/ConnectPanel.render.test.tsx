@@ -66,6 +66,26 @@ const providers: ProviderInfo[] = [
     capabilities: ['chat'],
     credentialConfigured: true,
     models: [{ id: 'chatgpt/gpt-5.5', provider: 'openai-subscription', providerModel: 'x', aliases: [] }]
+  },
+  {
+    id: 'mimo',
+    displayName: 'MiMo API',
+    description: 'Xiaomi MiMo official API.',
+    enabled: true,
+    auth: { methods: ['api-key'], preferred: 'api-key', envVars: ['MIMO_API_KEY'] },
+    capabilities: ['chat'],
+    credentialConfigured: false,
+    models: []
+  },
+  {
+    id: 'mimo-web',
+    displayName: 'MiMo Web',
+    description: 'MiMo AI Studio web chat bridge.',
+    enabled: true,
+    auth: { methods: ['api-key'], preferred: 'api-key', envVars: ['MIMO_WEB_TOKEN'] },
+    capabilities: ['chat'],
+    credentialConfigured: true,
+    models: [{ id: 'mimo-web/mimo-v2.6-flash', provider: 'mimo-web', providerModel: 'x', aliases: [] }]
   }
 ];
 
@@ -131,10 +151,18 @@ describe('ConnectPanel render', () => {
     expect(html).toContain('>OpenAI</h3>');
     expect(html).toContain('>Claude</h3>');
     expect(html).toContain('>Z.AI</h3>');
+    // The mimo-web card joins the existing xiaomi group with the
+    // web-transport badge and its guide link.
+    expect(html).toContain('>Xiaomi</h3>');
+    expect(html).toContain('>MiMo Web</h3>');
+    expect(html).toContain('Web · session');
+    expect(html).toContain('href="/docs/mimo-web"');
     // Roll-up counts: OpenAI company = codex only (1/1 enabled+configured);
-    // Z.AI = zai-subscription unconfigured + zai-web disabled (0/1).
+    // Z.AI = zai-subscription unconfigured + zai-web disabled (0/1);
+    // Xiaomi = mimo unconfigured + mimo-web configured (1/2).
     expect(html).toContain('>1/1</span>');
     expect(html).toContain('>0/1</span>');
+    expect(html).toContain('>1/2</span>');
   });
 
   it('shows the connected-platforms summary line', () => {
