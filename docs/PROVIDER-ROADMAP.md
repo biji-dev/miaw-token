@@ -932,9 +932,20 @@ reworded to the kimi-k2.6 reality.
   and the `access_token`/`refresh_token` localStorage keys; the
   session blob lands in `.kimi-web-token.env` (0600).
 
-Status 2026-10-04: shipped on `feat/kimi-web-connector`. All three
-layers pass — see the verification notes in the merge report; full wire
-record in `docs/KIMI-WEB-RESEARCH.md` (internal, srcExclude).
+Status 2026-10-04: shipped on `feat/kimi-web-connector`, 6 commits —
+05d3203 (core) → d6961ee (ai) → bc79b3f (server) → 857af16 (cli) →
+8dc6f46 (playground) → 163714f (docs). All three layers pass: offline
+745 passed / 64 skipped (baseline 709/58, +36); `MIAW_INTEGRATION=1`
+kimi-web 8/8 — generate 2.6s + stream 13 deltas on kimi-chat, identity
+echoes exact on all three curated ids (K3 self-reports "I'm Kimi K3,
+developed by Moonshot AI"), multi-turn flatten recalls the codename,
+bogus token → real refresh attempt → honest KimiWebSessionExpiredError
+(329ms); playground E2E — Kimi Web card in the Moonshot group (23rd
+platform), card Test "✓ works · 2.9 s", streamed round-trip "miaw kimi
+web ok" in 3.15s, and the refresh write-back verified live (the token
+file's access token went from the expired 900s browser token to a
+fresh 30-day mint). Full wire record in `docs/KIMI-WEB-RESEARCH.md`
+(internal, srcExclude).
 
 ### Reference implementations
 

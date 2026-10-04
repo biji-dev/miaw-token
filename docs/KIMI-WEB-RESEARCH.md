@@ -8,6 +8,31 @@ Session: 2026-10-04, branch `feat/kimi-web-connector`, account tier
 **Free (Adagio)** (user-confirmed). Baseline main @ `be82d19`
 (22 connectors, offline 709 passed / 58 skipped).
 
+## Verification record (2026-10-04)
+
+- Offline: **745 passed / 64 skipped** (baseline 709/58; +36 tests —
+  27 core provider fixtures, 2+3 catalog/completeness, 2+3 server env/
+  token-file, 2 CLI wizard, +6 gated integration cases skipping
+  offline).
+- Live (`MIAW_INTEGRATION=1`): kimi cases **8/8** — kimi API regression
+  green; kimi-web generate 2.6s "ok" + stream 13 deltas; identity
+  echoes exact (`k2d6-chat`, `k2d6-chat:thinking`, `k3-agent` — K3
+  self-reports "I'm Kimi K3, developed by Moonshot AI"); multi-turn
+  flatten recalls a codename set two turns earlier; bogus token →
+  real refresh exchange → honest `KimiWebSessionExpiredError` in 329ms.
+- Playground E2E: sidebar Kimi Web Chat group (3 models); Connect
+  drawer shows the 23rd platform under Moonshot AI with WEB · SESSION;
+  card Test "✓ works · 2.9 s · ok"; streamed compare round-trip
+  "miaw kimi web ok" in 3.15 s; `/docs/kimi-web` serves 200 after
+  `docs:site`.
+- **Write-back verified live**: the gateway's first generation ran the
+  refresh exchange and updated `.kimi-web-token.env` — the access
+  token went from the expired 900s browser capture to a fresh 30-day
+  mint.
+- 429/Retry-After could not be triggered on demand without hammering
+  the account (single-user framing) — the mapping is pinned by unit
+  tests (`KimiWebRateLimitError` carries retryAfterSeconds + retryAt).
+
 ## Pre-capture hypotheses (chopper1026/kimi2api, MIT, May 2026 — verify live)
 
 The two previous web sessions proved every public reference wrong on
