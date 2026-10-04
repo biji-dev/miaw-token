@@ -21,6 +21,7 @@ const ALL_FLAGS_ON = {
   enableMimoProvider: true,
   enableOpenrouterProvider: true,
   enableGrokProvider: true,
+  enableGrokWebProvider: true,
   enableKimiProvider: true,
   enableHunyuanProvider: true,
   enableMinimaxProvider: true,
@@ -126,6 +127,12 @@ const PROVIDER_CASES = [
     model: 'deepseek-web/deepseek-chat',
     providerModel: 'default',
     flags: { enableDeepseekWebProvider: true }
+  },
+  {
+    id: 'grok-web',
+    model: 'grok-web/grok-chat-fast',
+    providerModel: 'fast',
+    flags: { enableGrokWebProvider: true }
   },
   {
     id: 'mimo',
