@@ -14,6 +14,7 @@ const ALL_FLAGS_ON = {
   enableQwencloudProvider: true,
   enableQwencloudWebProvider: true,
   enableDeepseekProvider: true,
+  enableDeepseekWebProvider: true,
   enableMimoProvider: true,
   enableOpenrouterProvider: true,
   enableGrokProvider: true,
@@ -74,6 +75,10 @@ describe('provider catalog', () => {
     expect(getProviderDescriptor('deepseek')?.auth).toMatchObject({
       preferred: 'api-key',
       envVars: ['DEEPSEEK_API_KEY']
+    });
+    expect(getProviderDescriptor('deepseek-web')?.auth).toMatchObject({
+      preferred: 'api-key',
+      envVars: ['DEEPSEEK_WEB_TOKEN']
     });
     expect(getProviderDescriptor('mimo')?.auth).toMatchObject({
       preferred: 'api-key',
@@ -149,6 +154,10 @@ describe('provider catalog', () => {
     const deepseek = getProviderDescriptor('deepseek')!;
     expect(isProviderEnabled(deepseek)).toBe(false);
     expect(isProviderEnabled(deepseek, { enableDeepseekProvider: true })).toBe(true);
+
+    const deepseekWeb = getProviderDescriptor('deepseek-web')!;
+    expect(isProviderEnabled(deepseekWeb)).toBe(false);
+    expect(isProviderEnabled(deepseekWeb, { enableDeepseekWebProvider: true })).toBe(true);
 
     const mimo = getProviderDescriptor('mimo')!;
     expect(isProviderEnabled(mimo)).toBe(false);

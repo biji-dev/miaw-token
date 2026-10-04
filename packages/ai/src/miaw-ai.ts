@@ -72,6 +72,7 @@ type EnableOptions = Pick<
   | 'enableQwencloudProvider'
   | 'enableQwencloudWebProvider'
   | 'enableDeepseekProvider'
+  | 'enableDeepseekWebProvider'
   | 'enableMimoProvider'
   | 'enableOpenrouterProvider'
   | 'enableGrokProvider'
@@ -111,6 +112,7 @@ export class MiawAI {
       enableQwencloudProvider: options.enableQwencloudProvider,
       enableQwencloudWebProvider: options.enableQwencloudWebProvider,
       enableDeepseekProvider: options.enableDeepseekProvider,
+      enableDeepseekWebProvider: options.enableDeepseekWebProvider,
       enableMimoProvider: options.enableMimoProvider,
       enableOpenrouterProvider: options.enableOpenrouterProvider,
       enableGrokProvider: options.enableGrokProvider,
