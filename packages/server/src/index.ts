@@ -14,6 +14,7 @@ import {
   type OpenAIResponseRequest
 } from '@miaw-token/core';
 import { existsSync } from 'node:fs';
+import { chmod, writeFile } from 'node:fs/promises';
 import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { createChatgptWebAgent } from './chatgpt-web-agent.js';
@@ -763,6 +764,20 @@ export function readServerOptionsFromEnv(env: NodeJS.ProcessEnv = process.env): 
     ...readGrokWebTransport(env),
     enableKimiProvider: env.ENABLE_KIMI_PROVIDER !== 'false',
     kimiBaseUrl: env.KIMI_BASE_URL,
+    enableKimiWebProvider: env.ENABLE_KIMI_WEB_PROVIDER !== 'false',
+    kimiWebBaseUrl: env.KIMI_WEB_BASE_URL,
+    // Plain node fetch passes the kimi.com gateway (verified live
+    // 2026-10-04 — minimal header set, no cookies/shield needed), so no
+    // resident-browser transport is wired. KIMI_WEB_TRANSPORT=browser says
+    // "escape to a browser"; until one exists it warns and stays on node
+    // fetch rather than pretending.
+    ...(env.KIMI_WEB_TRANSPORT === 'browser'
+      ? (console.warn(
+          '[kimi-web] KIMI_WEB_TRANSPORT=browser requested, but the browser transport is not implemented: plain node fetch passed the live gateway (2026-10-04). Staying on node fetch.'
+        ),
+        {})
+      : {}),
+    ...readKimiWebTokenWriteBack(env),
     enableHunyuanProvider: env.ENABLE_HUNYUAN_PROVIDER !== 'false',
     hunyuanBaseUrl: env.HUNYUAN_BASE_URL,
     enableMinimaxProvider: env.ENABLE_MINIMAX_PROVIDER !== 'false',
@@ -833,6 +848,46 @@ function parseSessionBlob(env: NodeJS.ProcessEnv): ChatgptWebSession | undefined
  * is the durable credential, the profile carries the Cloudflare clearance.
  * Unconfigured setups and tests never launch a browser.
  */
+
+/**
+ * Wires the kimi-web token write-back when the loaded credential is a
+ * session blob: every refresh exchange mints an access token that lives
+ * ~30 days, and persisting it keeps restarts from re-exchanging. The
+ * refresh token itself never changes here — only the accessToken field
+ * is refreshed in place, mode 0600.
+ */
+function readKimiWebTokenWriteBack(env: NodeJS.ProcessEnv): {
+  kimiWebOnTokenRefreshed?: (accessToken: string) => void;
+} {
+  const raw = env.KIMI_WEB_TOKEN;
+  if (!raw) {
+    return {};
+  }
+  let blob: Record<string, unknown>;
+  try {
+    blob = JSON.parse(raw) as Record<string, unknown>;
+  } catch {
+    return {};
+  }
+  if (typeof blob.refreshToken !== 'string' || blob.refreshToken.length === 0) {
+    return {};
+  }
+  return {
+    kimiWebOnTokenRefreshed: (accessToken: string) => {
+      void (async () => {
+        try {
+          const path = fileURLToPath(new URL('../../../.kimi-web-token.env', import.meta.url));
+          blob.accessToken = accessToken;
+          await writeFile(path, `KIMI_WEB_TOKEN=${JSON.stringify(blob)}\n`, { mode: 0o600 });
+          await chmod(path, 0o600);
+        } catch {
+          // Best-effort persistence; the in-memory token still works.
+        }
+      })();
+    }
+  };
+}
+
 function readGrokWebTransport(env: NodeJS.ProcessEnv) {
   const session = parseGrokSessionBlob(env);
   if (!session) {

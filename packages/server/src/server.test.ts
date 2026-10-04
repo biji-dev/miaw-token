@@ -280,6 +280,44 @@ describe('server compatibility endpoints', () => {
     );
   });
 
+  it('reads ENABLE_KIMI_WEB_PROVIDER and KIMI_WEB_BASE_URL from environment options', () => {
+    expect(
+      readServerOptionsFromEnv({
+        AGGREGATOR_API_KEYS: 'local-key',
+        ENABLE_KIMI_WEB_PROVIDER: 'true',
+        KIMI_WEB_BASE_URL: 'https://kimi.example'
+      })
+    ).toEqual(
+      expect.objectContaining({
+        gatewayApiKeys: ['local-key'],
+        enableKimiWebProvider: true,
+        kimiWebBaseUrl: 'https://kimi.example'
+      })
+    );
+  });
+
+  it('wires the kimi-web token write-back only for a session blob credential', () => {
+    const unconfigured = readServerOptionsFromEnv({
+      AGGREGATOR_API_KEYS: 'local-key'
+    });
+    expect(unconfigured.kimiWebOnTokenRefreshed).toBeUndefined();
+
+    const bareToken = readServerOptionsFromEnv({
+      AGGREGATOR_API_KEYS: 'local-key',
+      KIMI_WEB_TOKEN: 'bare-pasted-token'
+    });
+    expect(bareToken.kimiWebOnTokenRefreshed).toBeUndefined();
+
+    const blob = readServerOptionsFromEnv({
+      AGGREGATOR_API_KEYS: 'local-key',
+      KIMI_WEB_TOKEN: JSON.stringify({
+        refreshToken: 'unit-refresh',
+        deviceId: '7000000000000000000'
+      })
+    });
+    expect(typeof blob.kimiWebOnTokenRefreshed).toBe('function');
+  });
+
   it('mounts the grok-web resident agent only when a session blob exists', () => {
     const unconfigured = readServerOptionsFromEnv({
       AGGREGATOR_API_KEYS: 'local-key',

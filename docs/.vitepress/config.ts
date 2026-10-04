@@ -23,7 +23,8 @@ export default defineConfig({
     '**/QWENCLOUD-WEB-RESEARCH.md',
     '**/GEMINI-WEB-RESEARCH.md',
     '**/DEEPSEEK-WEB-RESEARCH.md',
-    '**/GROK-WEB-RESEARCH.md'
+    '**/GROK-WEB-RESEARCH.md',
+    '**/KIMI-WEB-RESEARCH.md'
   ],
 
   // Files keep their GitHub-friendly names on disk; the site serves them at
@@ -49,6 +50,7 @@ export default defineConfig({
     'GROK-GUIDE.md': 'grok.md',
     'GROK-WEB-GUIDE.md': 'grok-web.md',
     'KIMI-GUIDE.md': 'kimi.md',
+    'KIMI-WEB-GUIDE.md': 'kimi-web.md',
     'HUNYUAN-GUIDE.md': 'hunyuan.md',
     'MINIMAX-GUIDE.md': 'minimax.md',
     'MISTRAL-GUIDE.md': 'mistral.md',
@@ -118,6 +120,7 @@ export default defineConfig({
           { text: 'Grok API (xAI)', link: '/grok' },
           { text: 'Grok Web Bridge', link: '/grok-web' },
           { text: 'Kimi API (Moonshot)', link: '/kimi' },
+          { text: 'Kimi Web Bridge', link: '/kimi-web' },
           { text: 'Hunyuan API (Tencent)', link: '/hunyuan' },
           { text: 'MiniMax API', link: '/minimax' },
           { text: 'Mistral API', link: '/mistral' },

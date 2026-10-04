@@ -179,6 +179,31 @@ export {
 } from './kimi-provider.js';
 export type { KimiProviderOptions } from './kimi-provider.js';
 export {
+  KIMI_WEB_PROVIDER_ID,
+  KIMI_WEB_DEFAULT_BASE_URL,
+  KIMI_WEB_CHAT_PATH,
+  KIMI_WEB_REFRESH_PATH,
+  KIMI_WEB_THINKING_SUFFIX,
+  KIMI_WEB_MODEL_SPECS,
+  KimiWebProvider,
+  KimiWebSessionExpiredError,
+  KimiWebRateLimitError,
+  KimiWebTierError,
+  createKimiChatRequestBody,
+  decodeKimiErrorDetail,
+  detectKimiTokenType,
+  encodeKimiConnectFrame,
+  flattenKimiMessages,
+  generateKimiWebDeviceId,
+  generateKimiWebSessionId,
+  parseKimiJwtClaims,
+  parseKimiWebCredentialValue,
+  parseKimiWebStream,
+  parseRetryAfterSeconds,
+  splitKimiWebModel
+} from './kimi-web-provider.js';
+export type { KimiWebProviderOptions, KimiWebSession } from './kimi-web-provider.js';
+export {
   HunyuanProvider,
   HUNYUAN_CURATED_MODELS,
   HUNYUAN_DEFAULT_BASE_URL,

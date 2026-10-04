@@ -385,6 +385,93 @@ async function pasteDeepseekWebToken(deps: FlowDeps): Promise<void> {
   deps.log(`Saved to ${path} — the gateway picks it up on start.`);
 }
 
+export async function setupKimiWeb(deps: FlowDeps): Promise<void> {
+  const env = await readMergedEnv(deps);
+
+  deps.log('The kimi-web provider bridges kimi.com\'s free web chat natively over its');
+  deps.log('Connect protocol. A Chrome window opens on a persistent profile, you sign in');
+  deps.log('by hand, and the captured session (refresh token + device id) lands in');
+  deps.log('.kimi-web-token.env (mode 0600). The refresh token is auto-exchanged for');
+  deps.log('access tokens; when the exchange itself fails, re-run the capture.');
+
+  if (env.KIMI_WEB_TOKEN) {
+    deps.log('A KIMI_WEB_TOKEN is already set in the environment.');
+    if (!(await deps.prompts.confirm('Capture a fresh session anyway?', { default: false }))) {
+      if (env.ENABLE_KIMI_WEB_PROVIDER !== 'true') {
+        await updateEnvFile(deps.envFilePath, { ENABLE_KIMI_WEB_PROVIDER: 'true' });
+        deps.log('Enabled ENABLE_KIMI_WEB_PROVIDER=true in .env.');
+      }
+      return;
+    }
+  }
+
+  const action = await deps.prompts.select('How do you want to capture the Kimi web session?', [
+    {
+      value: 'browser',
+      label: 'Browser login capture (recommended)',
+      hint: 'runs npm run auth:kimi-web; sign in inside the opened window, then send one short message'
+    },
+    {
+      value: 'paste',
+      label: 'Paste a token manually',
+      hint: 'KIMI_WEB_TOKEN refresh-token string into .kimi-web-token.env'
+    },
+    { value: 'skip', label: 'Skip kimi-web setup' }
+  ]);
+
+  if (action === 'skip') {
+    return;
+  }
+
+  if (action === 'browser') {
+    if (
+      await deps.prompts.confirm(
+        'Open a Chrome window and sign in to kimi.com now? (up to 10 minutes)',
+        { default: true }
+      )
+    ) {
+      const code = await deps.runCommand('npm', ['run', 'auth:kimi-web']);
+      if (code === 0) {
+        deps.log('Session captured into .kimi-web-token.env; the gateway picks it up on start.');
+        await updateEnvFile(deps.envFilePath, { ENABLE_KIMI_WEB_PROVIDER: 'true' });
+        deps.log('Enabled ENABLE_KIMI_WEB_PROVIDER=true.');
+        deps.log('Kimi web models appear as kimi-web/kimi-chat, kimi-web/kimi-chat-thinking,');
+        deps.log('and kimi-web/kimi-k3 after restart.');
+        return;
+      }
+      deps.log('Login capture failed. It needs a Chromium binary (KIMI_BROWSER_PATH helps);');
+      deps.log('see docs/KIMI-WEB-GUIDE.md, or paste below.');
+      await pasteKimiWebToken(deps);
+    }
+  } else {
+    await pasteKimiWebToken(deps);
+  }
+
+  await updateEnvFile(deps.envFilePath, { ENABLE_KIMI_WEB_PROVIDER: 'true' });
+  deps.log('Enabled ENABLE_KIMI_WEB_PROVIDER=true.');
+  deps.log('Kimi web models appear as kimi-web/kimi-chat, kimi-web/kimi-chat-thinking,');
+  deps.log('and kimi-web/kimi-k3 after restart.');
+}
+
+/** Pastes go to the 0600 token file rather than .env: tokens belong in the gitignored store. */
+async function pasteKimiWebToken(deps: FlowDeps): Promise<void> {
+  const pasted = await deps.prompts.password(
+    'Paste KIMI_WEB_TOKEN (the refresh-token string from a signed-in kimi.com browser)'
+  );
+  const value = pasted.trim();
+  if (!value) {
+    return;
+  }
+
+  const { chmod, writeFile } = await import('node:fs/promises');
+  const path = join(deps.envFilePath, '..', '.kimi-web-token.env');
+  await writeFile(path, `KIMI_WEB_TOKEN=${value}\n`, { mode: 0o600 });
+  await chmod(path, 0o600).catch(() => {
+    // Some filesystems reject chmod; the write already succeeded.
+  });
+  deps.log(`Saved to ${path} — the gateway picks it up on start.`);
+}
+
 export async function setupGrokWeb(deps: FlowDeps): Promise<void> {
   const env = await readMergedEnv(deps);
 

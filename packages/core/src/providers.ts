@@ -22,6 +22,7 @@ import { OpenrouterProvider, OPENROUTER_PROVIDER_ID } from './openrouter-provide
 import { GrokProvider, GROK_PROVIDER_ID } from './grok-provider.js';
 import { GrokWebProvider, GROK_WEB_PROVIDER_ID } from './grok-web-provider.js';
 import { KimiProvider, KIMI_PROVIDER_ID } from './kimi-provider.js';
+import { KimiWebProvider, KIMI_WEB_PROVIDER_ID } from './kimi-web-provider.js';
 import { HunyuanProvider, HUNYUAN_PROVIDER_ID } from './hunyuan-provider.js';
 import { MinimaxProvider, MINIMAX_PROVIDER_ID } from './minimax-provider.js';
 import { MistralProvider, MISTRAL_PROVIDER_ID } from './mistral-provider.js';
@@ -332,6 +333,10 @@ export function createDefaultProviders(
     grokWebBrowserReady?: () => boolean;
     enableKimiProvider?: boolean;
     kimiBaseUrl?: string;
+    enableKimiWebProvider?: boolean;
+    kimiWebBaseUrl?: string;
+    kimiWebFetch?: typeof fetch;
+    kimiWebOnTokenRefreshed?: (accessToken: string) => void;
     enableHunyuanProvider?: boolean;
     hunyuanBaseUrl?: string;
     enableMinimaxProvider?: boolean;
@@ -434,6 +439,14 @@ export function createDefaultProviders(
   if (options.enableKimiProvider) {
     providers[KIMI_PROVIDER_ID] = new KimiProvider({
       baseUrl: options.kimiBaseUrl
+    });
+  }
+
+  if (options.enableKimiWebProvider) {
+    providers[KIMI_WEB_PROVIDER_ID] = new KimiWebProvider({
+      baseUrl: options.kimiWebBaseUrl,
+      fetch: options.kimiWebFetch,
+      onTokenRefreshed: options.kimiWebOnTokenRefreshed
     });
   }
 

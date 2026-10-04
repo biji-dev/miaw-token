@@ -377,6 +377,52 @@ describe('runSetup grok-web', () => {
   });
 });
 
+describe('runSetup kimi-web', () => {
+  it('runs the browser login capture and enables the provider', async () => {
+    const ws = await createWorkspace();
+    const runCommand = vi.fn(async () => 0);
+    ws.prompts.confirm.mockResolvedValueOnce(true); // create .env
+    ws.prompts.select.mockResolvedValueOnce('browser'); // capture mode
+    ws.prompts.confirm.mockResolvedValueOnce(true); // open the login window
+
+    await runSetup('kimi-web', {
+      ...baseOverrides(),
+      cwd: ws.dir,
+      prompts: ws.prompts,
+      runCommand,
+      log: (line) => ws.logs.push(line)
+    });
+
+    expect(runCommand).toHaveBeenCalledWith('npm', ['run', 'auth:kimi-web']);
+    const values = await readEnvFile(ws.envFilePath);
+    expect(values.ENABLE_KIMI_WEB_PROVIDER).toBe('true');
+    expect(ws.logs.some((line) => line.includes('kimi-web/kimi-chat'))).toBe(true);
+  });
+
+  it('pastes a refresh token manually into the 0600 token file', async () => {
+    const ws = await createWorkspace();
+    const runCommand = vi.fn(async () => 0);
+    ws.prompts.confirm.mockResolvedValueOnce(true); // create .env
+    ws.prompts.select.mockResolvedValueOnce('paste');
+    ws.prompts.password.mockResolvedValueOnce('pasted-refresh-value');
+
+    await runSetup('kimi-web', {
+      ...baseOverrides(),
+      cwd: ws.dir,
+      prompts: ws.prompts,
+      runCommand,
+      log: (line) => ws.logs.push(line)
+    });
+
+    expect(runCommand).not.toHaveBeenCalled();
+    const { readFile } = await import('node:fs/promises');
+    const tokenFile = await readFile(join(ws.dir, '.kimi-web-token.env'), 'utf8');
+    expect(tokenFile).toContain('KIMI_WEB_TOKEN=pasted-refresh-value');
+    const values = await readEnvFile(ws.envFilePath);
+    expect(values.ENABLE_KIMI_WEB_PROVIDER).toBe('true');
+  });
+});
+
 describe('runSetup mimo', () => {
   it('explains the steps, opens the platform, and writes the pasted key', async () => {
     const ws = await createWorkspace();
@@ -636,9 +682,9 @@ describe('runSetup all', () => {
       log: (line) => ws.logs.push(line)
     });
 
-    // create .env + 22 flow confirmations (deepseek-web and grok-web added
+    // create .env + 24 flow confirmations (deepseek-web, grok-web and kimi-web added
     // their own)
-    expect(ws.prompts.confirm.mock.calls.length).toBe(23);
+    expect(ws.prompts.confirm.mock.calls.length).toBe(24);
     expect(ws.logs.some((line) => line.includes('Claude (Anthropic OAuth)'))).toBe(true);
     expect(ws.logs.some((line) => line.includes('Setup summary'))).toBe(true);
     expect(ws.logs.some((line) => line.includes('miaw-token status'))).toBe(true);

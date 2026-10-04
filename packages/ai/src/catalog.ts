@@ -239,6 +239,25 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
     enableEnvVar: 'ENABLE_GROK_WEB_PROVIDER'
   },
   {
+    id: 'kimi-web',
+    displayName: 'Kimi Web Chat',
+    description:
+      'The free kimi.com web chat bridged natively over its Connect protocol — a hand-signed-in ' +
+      'session (npm run auth:kimi-web) serves the account tier\u2019s live models with the refresh ' +
+      'token auto-exchanged for access tokens and written back. Models are tier-honest, ' +
+      'live-verified per account: a free (Adagio) tier completes kimi-chat (\u00b1 thinking) and ' +
+      'K3 turns (K2.8 Preview stays gated). Set KIMI_WEB_TOKEN or run the login capture. ' +
+      'See docs/KIMI-WEB-GUIDE.md.',
+    auth: {
+      methods: ['api-key'],
+      preferred: 'api-key',
+      envVars: ['KIMI_WEB_TOKEN']
+    },
+    capabilities: ['chat', 'stream', 'messages'],
+    defaultEnabled: false,
+    enableEnvVar: 'ENABLE_KIMI_WEB_PROVIDER'
+  },
+  {
     id: 'mimo',
     displayName: 'MiMo API',
     description:
@@ -417,6 +436,7 @@ export function isProviderEnabled(
     enableOpenrouterProvider?: boolean;
     enableGrokProvider?: boolean;
     enableGrokWebProvider?: boolean;
+    enableKimiWebProvider?: boolean;
     enableKimiProvider?: boolean;
     enableHunyuanProvider?: boolean;
     enableMinimaxProvider?: boolean;
@@ -462,6 +482,8 @@ export function isProviderEnabled(
       return options.enableGrokProvider === true;
     case 'grok-web':
       return options.enableGrokWebProvider === true;
+    case 'kimi-web':
+      return options.enableKimiWebProvider === true;
     case 'kimi':
       return options.enableKimiProvider === true;
     case 'hunyuan':
