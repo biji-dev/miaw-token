@@ -945,7 +945,14 @@ platform), card Test "✓ works · 2.9 s", streamed round-trip "miaw kimi
 web ok" in 3.15s, and the refresh write-back verified live (the token
 file's access token went from the expired 900s browser token to a
 fresh 30-day mint). Full wire record in `docs/KIMI-WEB-RESEARCH.md`
-(internal, srcExclude).
+(internal, srcExclude). Post-merge crosscheck round (same day):
+best-effort `ChatService/DeleteChat` cleanup after every turn
+(live-probed `{chatId}` → 200; the guide's history trade-off
+rewritten), structured-first HTTP error classification (bare HTML 403
+no longer masquerades as a tier error), keys-and-tokens.md
+seven-bridge table caught up; kimi-web deliberately stays OUT of
+`dynamicModelProviders` (the live catalog would surface the
+free-tier-gated k28 id).
 
 ### Reference implementations
 

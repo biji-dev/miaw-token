@@ -108,7 +108,7 @@ The whole conversation is flattened into one prompt with `ROLE: content` blocks 
 - The web chat is free but rate-limited; it is meant for one user's interactive volume, not agent hammering.
 - No tool calls, vision, or web search are forwarded — the bridge sends plain text with an empty tools list.
 - No usage counts: the surface never reports token usage, so cost/telemetry views show blanks for kimi-web.
-- Gateway turns appear as new conversations in your kimi.ai history (each is a fresh chat server-side); clean them up in the app if you care.
+- Gateway turns each create a conversation server-side; the bridge deletes it best-effort right after the turn (`ChatService/DeleteChat`), so your kimi.ai history stays clean — a failed delete only leaves one extra "Untitled Chat".
 - Session tokens are living credentials: keep `.kimi-web-token.env` private (it is gitignored and written mode 0600).
 
 ## Common Failures

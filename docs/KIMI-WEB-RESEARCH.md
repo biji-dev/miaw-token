@@ -8,6 +8,30 @@ Session: 2026-10-04, branch `feat/kimi-web-connector`, account tier
 **Free (Adagio)** (user-confirmed). Baseline main @ `be82d19`
 (22 connectors, offline 709 passed / 58 skipped).
 
+## Crosscheck round (2026-10-04, post-merge)
+
+- **Chat-history cleanup (gap fixed)**: every gateway turn creates a
+  conversation in the account's kimi.ai history. Live-probed
+  `POST /apiv2/kimi.gateway.chat.v1.ChatService/DeleteChat` with plain
+  JSON `{chatId}` → `200 {"chatId": …}` — now wired as a best-effort
+  delete after each turn (also fires when the stream errors mid-turn);
+  the stream parser hands the opening frame's `chat.id` to the provider
+  via `onChatId`.
+- **Error-classification hardening (be82d19 lesson)**:
+  `classifyHttpFailure` is structured-first — kimi's JSON `code` field
+  decides (unauthenticated → re-login, resource_exhausted → tier, rate
+  limit → throttle); a bare HTML 403 (anti-bot/WAF escalation shape) now
+  surfaces as a plain honest error naming the anti-bot possibility
+  instead of masquerading as a tier error.
+- **dynamicModelProviders deliberately excludes kimi-web** (as it does
+  deepseek-web/grok-web): the live GetAvailableModels catalog would
+  surface the free-tier-gated `k28-agent-preview` in /v1/models — an id
+  that answers `resource_exhausted`. The curated static trio +
+  `KIMI_WEB_MODEL_SPECS` pin is the honest list; re-pin on catalog
+  rotation.
+- keys-and-tokens.md caught up (seven-bridge table + token-file row);
+  guide trade-off rewritten for the auto-delete.
+
 ## Verification record (2026-10-04)
 
 - Offline: **745 passed / 64 skipped** (baseline 709/58; +36 tests —
