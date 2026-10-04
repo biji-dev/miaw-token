@@ -37,6 +37,7 @@ export function createDefaultModelRegistry(
     enableDeepseekProvider?: boolean;
     enableDeepseekWebProvider?: boolean;
     enableMimoProvider?: boolean;
+    enableMimoWebProvider?: boolean;
     enableOpenrouterProvider?: boolean;
     enableGrokProvider?: boolean;
     enableGrokWebProvider?: boolean;
@@ -424,6 +425,28 @@ export function createDefaultModelRegistry(
         provider: 'mimo',
         providerModel: 'mimo-v2.6-pro-ultraspeed',
         displayName: 'MiMo V2.6 Pro UltraSpeed via Xiaomi MiMo API'
+      }
+    );
+  }
+
+  if (options.enableMimoWebProvider) {
+    // Wire ids pinned from the live bot/config listing + live completions
+    // on the signed-in free tier (2026-10-04): flash and pro both complete
+    // free. The listed mimo-v2.6-pro-ultraspeed-studio answers in-stream
+    // 模型名称错误 and stays un-curated, and old model versions risk
+    // account bans — never curate or alias stale ids.
+    models.push(
+      {
+        id: 'mimo-web/mimo-v2.6-flash',
+        provider: 'mimo-web',
+        providerModel: 'mimo-v2.6-flash',
+        displayName: 'MiMo V2.6 Flash via MiMo Web'
+      },
+      {
+        id: 'mimo-web/mimo-v2.6-pro',
+        provider: 'mimo-web',
+        providerModel: 'mimo-v2.6-pro',
+        displayName: 'MiMo V2.6 Pro via MiMo Web'
       }
     );
   }

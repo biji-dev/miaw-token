@@ -24,6 +24,7 @@ import { DEEPSEEK_PROVIDER_ID } from './deepseek-provider.js';
 import { DEEPSEEK_WEB_PROVIDER_ID } from './deepseek-web-provider.js';
 import { GROK_WEB_PROVIDER_ID } from './grok-web-provider.js';
 import { MIMO_PROVIDER_ID } from './mimo-provider.js';
+import { MIMO_WEB_PROVIDER_ID } from './mimo-web-provider.js';
 import { OPENROUTER_PROVIDER_ID } from './openrouter-provider.js';
 import { GROK_PROVIDER_ID } from './grok-provider.js';
 import { KIMI_PROVIDER_ID } from './kimi-provider.js';
@@ -230,6 +231,21 @@ export class EnvCredentialStore implements CredentialStore {
           provider,
           type: 'api-key',
           value: this.env.MIMO_API_KEY
+        };
+      }
+
+      return undefined;
+    }
+
+    if (provider === MIMO_WEB_PROVIDER_ID) {
+      // The token-file blob (captured cookies + passport) wins; a raw
+      // cookie-header paste via MIMO_WEB_SESSION is the manual fallback.
+      const value = this.env.MIMO_WEB_TOKEN ?? this.env.MIMO_WEB_SESSION;
+      if (value) {
+        return {
+          provider,
+          type: 'api-key',
+          value
         };
       }
 

@@ -294,6 +294,11 @@ export interface AggregatorOptions {
   deepseekWebFetch?: typeof fetch;
   enableMimoProvider?: boolean;
   mimoBaseUrl?: string;
+  enableMimoWebProvider?: boolean;
+  mimoWebBaseUrl?: string;
+  mimoWebFetch?: typeof fetch;
+  /** Notified when the mimo-web mint produces fresh cookies (token-file write-back). */
+  mimoWebOnSessionMinted?: (session: import('./mimo-web-provider.js').MimoWebSession) => void;
   enableOpenrouterProvider?: boolean;
   openrouterBaseUrl?: string;
   enableGrokProvider?: boolean;

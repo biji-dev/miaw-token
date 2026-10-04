@@ -18,6 +18,7 @@ import {
   DEEPSEEK_WEB_PROVIDER_ID
 } from './deepseek-web-provider.js';
 import { MimoProvider, MIMO_PROVIDER_ID } from './mimo-provider.js';
+import { MimoWebProvider, MIMO_WEB_PROVIDER_ID, type MimoWebSession } from './mimo-web-provider.js';
 import { OpenrouterProvider, OPENROUTER_PROVIDER_ID } from './openrouter-provider.js';
 import { GrokProvider, GROK_PROVIDER_ID } from './grok-provider.js';
 import { GrokWebProvider, GROK_WEB_PROVIDER_ID } from './grok-web-provider.js';
@@ -322,6 +323,11 @@ export function createDefaultProviders(
     deepseekWebFetch?: typeof fetch;
     enableMimoProvider?: boolean;
     mimoBaseUrl?: string;
+    enableMimoWebProvider?: boolean;
+    mimoWebBaseUrl?: string;
+    mimoWebFetch?: typeof fetch;
+    /** Notified when the mimo-web mint produces fresh cookies (token-file write-back). */
+    mimoWebOnSessionMinted?: (session: MimoWebSession) => void;
     enableOpenrouterProvider?: boolean;
     openrouterBaseUrl?: string;
     enableGrokProvider?: boolean;
@@ -412,6 +418,14 @@ export function createDefaultProviders(
   if (options.enableMimoProvider) {
     providers[MIMO_PROVIDER_ID] = new MimoProvider({
       baseUrl: options.mimoBaseUrl
+    });
+  }
+
+  if (options.enableMimoWebProvider) {
+    providers[MIMO_WEB_PROVIDER_ID] = new MimoWebProvider({
+      baseUrl: options.mimoWebBaseUrl,
+      fetch: options.mimoWebFetch,
+      onSessionMinted: options.mimoWebOnSessionMinted
     });
   }
 
