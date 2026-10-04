@@ -306,6 +306,11 @@ export interface AggregatorOptions {
   grokWebBrowserReady?: () => boolean;
   enableKimiProvider?: boolean;
   kimiBaseUrl?: string;
+  enableKimiWebProvider?: boolean;
+  kimiWebBaseUrl?: string;
+  kimiWebFetch?: typeof fetch;
+  /** Notified when the kimi-web refresh exchange mints a new access token (token-file write-back). */
+  kimiWebOnTokenRefreshed?: (accessToken: string) => void;
   enableHunyuanProvider?: boolean;
   hunyuanBaseUrl?: string;
   enableMinimaxProvider?: boolean;

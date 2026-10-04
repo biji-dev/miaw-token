@@ -41,6 +41,7 @@ export function createDefaultModelRegistry(
     enableGrokProvider?: boolean;
     enableGrokWebProvider?: boolean;
     enableKimiProvider?: boolean;
+    enableKimiWebProvider?: boolean;
     enableHunyuanProvider?: boolean;
     enableMinimaxProvider?: boolean;
     enableMistralProvider?: boolean;
@@ -461,6 +462,36 @@ export function createDefaultModelRegistry(
         provider: 'kimi',
         providerModel: 'kimi-k2.7-code-highspeed',
         displayName: 'Kimi K2.7 Code HighSpeed via Moonshot API'
+      }
+    );
+  }
+
+  if (options.enableKimiWebProvider) {
+    // Wire ids pinned from the live GetAvailableModels listing on the
+    // signed-in free (Adagio) account (2026-10-04): the web serves exactly
+    // k2d6-chat ("Instant") and k3-agent (K3) for it — both verified
+    // completing live. k28-agent-preview answers resource_exhausted on the
+    // free tier and stays un-curated; thinking rides the :thinking
+    // providerModel suffix the provider strips upstream (K3 is
+    // thinking-only either way).
+    models.push(
+      {
+        id: 'kimi-web/kimi-chat',
+        provider: 'kimi-web',
+        providerModel: 'k2d6-chat',
+        displayName: 'Kimi Chat via Kimi Web'
+      },
+      {
+        id: 'kimi-web/kimi-chat-thinking',
+        provider: 'kimi-web',
+        providerModel: 'k2d6-chat:thinking',
+        displayName: 'Kimi Chat Thinking via Kimi Web'
+      },
+      {
+        id: 'kimi-web/kimi-k3',
+        provider: 'kimi-web',
+        providerModel: 'k3-agent',
+        displayName: 'Kimi K3 via Kimi Web'
       }
     );
   }
