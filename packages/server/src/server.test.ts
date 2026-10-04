@@ -280,13 +280,22 @@ describe('server compatibility endpoints', () => {
     );
   });
 
-  it('mounts the grok-web resident agent only when a session or profile exists', () => {
+  it('mounts the grok-web resident agent only when a session blob exists', () => {
     const unconfigured = readServerOptionsFromEnv({
       AGGREGATOR_API_KEYS: 'local-key',
       GROK_WEB_PROFILE_DIR: '/nonexistent/miaw-grok-test-profile'
     });
     expect(unconfigured.grokWebBrowserTransport).toBeUndefined();
     expect(unconfigured.grokWebFetch).toBeUndefined();
+
+    // A profile without a session blob is NOT enough: grok.com's sso cookies
+    // are session-scoped and never persist to disk, so the agent must seed
+    // from GROK_WEB_SESSION on every launch (live 2026-10-04).
+    const profileOnly = readServerOptionsFromEnv({
+      AGGREGATOR_API_KEYS: 'local-key',
+      GROK_WEB_PROFILE_DIR: '/nonexistent/miaw-grok-test-profile'
+    });
+    expect(profileOnly.grokWebBrowserTransport).toBeUndefined();
 
     const configured = readServerOptionsFromEnv({
       AGGREGATOR_API_KEYS: 'local-key',

@@ -331,15 +331,25 @@ async function prepare(): Promise<{
       : undefined;
 
   // grok-web also runs the browser transport on the REAL login profile
-  // (gemini-web precedent): cf_clearance is bound to the login browser's
-  // fingerprint, so only the natively-logged-in profile passes Cloudflare
-  // cleanly. The gateway must be stopped while this runs (Chrome locks the
-  // user-data-dir).
+  // (gemini-web precedent) with the session blob seeding its cookie jar:
+  // grok.com's sso cookies are session-scoped and never persist to disk, so
+  // every launch re-seeds from GROK_WEB_SESSION — the blob is the durable
+  // credential, the profile carries the Cloudflare clearance. The gateway
+  // must be stopped while this runs (Chrome locks the user-data-dir).
+  const grokSessionValue = process.env.GROK_WEB_SESSION;
   const grokProfileDir =
     process.env.GROK_WEB_PROFILE_DIR ??
     fileURLToPath(new URL('../../../.grok-web-profile', import.meta.url));
-  const grokAgent = existsSync(grokProfileDir)
-    ? createGrokWebAgent({ profileDir: grokProfileDir, log: () => {} })
+  const grokSession =
+    grokSessionValue && existsSync(grokProfileDir)
+      ? (JSON.parse(grokSessionValue) as { ssoToken: string; cookies?: { name: string; value: string }[] })
+      : undefined;
+  const grokAgent = grokSession
+    ? createGrokWebAgent({
+        session: grokSession,
+        profileDir: grokProfileDir,
+        log: () => {}
+      })
     : undefined;
 
   const ai = new MiawAI({

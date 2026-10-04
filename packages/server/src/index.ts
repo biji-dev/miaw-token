@@ -827,17 +827,15 @@ function parseSessionBlob(env: NodeJS.ProcessEnv): ChatgptWebSession | undefined
 /**
  * grok.com's web chat speaks its WebSocket gateway behind Cloudflare; the
  * resident browser on the persistent login profile is the only transport
- * that passes. The agent only mounts when grok-web is actually configured
- * (a session blob from the capture, or a logged-in profile) — unconfigured
- * setups and tests never launch a browser.
+ * that passes. The sso/sso-rw cookies are SESSION-scoped (they never
+ * persist to the profile disk — verified live 2026-10-04), so the agent
+ * must seed them from the GROK_WEB_SESSION blob on every launch: the blob
+ * is the durable credential, the profile carries the Cloudflare clearance.
+ * Unconfigured setups and tests never launch a browser.
  */
 function readGrokWebTransport(env: NodeJS.ProcessEnv) {
   const session = parseGrokSessionBlob(env);
-  const profileDir =
-    env.GROK_WEB_PROFILE_DIR ??
-    fileURLToPath(new URL('../../../.grok-web-profile', import.meta.url));
-
-  if (!session && !existsSync(profileDir)) {
+  if (!session) {
     return {};
   }
 

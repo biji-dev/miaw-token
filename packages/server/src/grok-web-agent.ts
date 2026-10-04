@@ -145,10 +145,11 @@ export function createGrokWebAgent(options: GrokWebAgentOptions = {}) {
       handleChunk(String(streamId), event)
     );
 
-    if (options.session?.cookies?.length) {
-      // The captured jar is the source of truth (sso, sso-rw, cf_clearance and
-      // companions ride together). Clear first so a stale anonymous jar
-      // cannot shadow the seeded login.
+    if (options.session) {
+      // The sso cookies are session-scoped and never persist to the profile
+      // disk (verified live 2026-10-04), so every launch re-seeds the jar
+      // from the captured blob. Clear first so a stale anonymous jar cannot
+      // shadow the seeded login.
       await context.clearCookies().catch(() => undefined);
       await seedCookies(context, options.session, siteUrl);
     }
