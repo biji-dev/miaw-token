@@ -27,6 +27,7 @@ const ALL_FLAGS_ON = {
   enableKimiProvider: true,
   enableHunyuanProvider: true,
   enableMinimaxProvider: true,
+  enableMinimaxWebProvider: true,
   enableMistralProvider: true,
   enableNvidiaProvider: true
 };
@@ -183,6 +184,12 @@ const PROVIDER_CASES = [
     model: 'minimax/MiniMax-M3',
     providerModel: 'MiniMax-M3',
     flags: { enableMinimaxProvider: true }
+  },
+  {
+    id: 'minimax-web',
+    model: 'minimax-web/minimax-m3',
+    providerModel: 'minimax-m3',
+    flags: { enableMinimaxWebProvider: true }
   },
   {
     id: 'mistral',

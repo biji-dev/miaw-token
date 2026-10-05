@@ -24,6 +24,7 @@ const ALL_FLAGS_ON = {
   enableKimiProvider: true,
   enableHunyuanProvider: true,
   enableMinimaxProvider: true,
+  enableMinimaxWebProvider: true,
   enableMistralProvider: true,
   enableNvidiaProvider: true
 };
@@ -119,6 +120,10 @@ describe('provider catalog', () => {
       preferred: 'api-key',
       envVars: ['MINIMAX_API_KEY']
     });
+    expect(getProviderDescriptor('minimax-web')?.auth).toMatchObject({
+      preferred: 'api-key',
+      envVars: ['MINIMAX_WEB_TOKEN']
+    });
     expect(getProviderDescriptor('mistral')?.auth).toMatchObject({
       preferred: 'api-key',
       envVars: ['MISTRAL_API_KEY']
@@ -209,6 +214,10 @@ describe('provider catalog', () => {
     const minimax = getProviderDescriptor('minimax')!;
     expect(isProviderEnabled(minimax)).toBe(false);
     expect(isProviderEnabled(minimax, { enableMinimaxProvider: true })).toBe(true);
+
+    const minimaxWeb = getProviderDescriptor('minimax-web')!;
+    expect(isProviderEnabled(minimaxWeb)).toBe(false);
+    expect(isProviderEnabled(minimaxWeb, { enableMinimaxWebProvider: true })).toBe(true);
 
     const mistral = getProviderDescriptor('mistral')!;
     expect(isProviderEnabled(mistral)).toBe(false);
