@@ -289,6 +289,8 @@ export interface AggregatorOptions {
   qwencloudWebBaxiaTokenSource?: QwenBaxiaTokenSource;
   enableDeepseekProvider?: boolean;
   deepseekBaseUrl?: string;
+  /** Anthropic-compatible base override (defaults to <deepseek base>/anthropic). */
+  deepseekAnthropicBaseUrl?: string;
   enableDeepseekWebProvider?: boolean;
   deepseekWebBaseUrl?: string;
   deepseekWebFetch?: typeof fetch;

@@ -323,6 +323,7 @@ export function createDefaultProviders(
     qwencloudWebBaxiaTokenSource?: QwenBaxiaTokenSource;
     enableDeepseekProvider?: boolean;
     deepseekBaseUrl?: string;
+    deepseekAnthropicBaseUrl?: string;
     enableDeepseekWebProvider?: boolean;
     deepseekWebBaseUrl?: string;
     deepseekWebFetch?: typeof fetch;
@@ -414,7 +415,8 @@ export function createDefaultProviders(
 
   if (options.enableDeepseekProvider) {
     providers[DEEPSEEK_PROVIDER_ID] = new DeepseekProvider({
-      baseUrl: options.deepseekBaseUrl
+      baseUrl: options.deepseekBaseUrl,
+      anthropicBaseUrl: options.deepseekAnthropicBaseUrl
     });
   }
 

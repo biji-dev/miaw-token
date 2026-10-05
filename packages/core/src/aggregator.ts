@@ -124,6 +124,7 @@ export class Aggregator {
         qwencloudWebBaxiaTokenSource: options.qwencloudWebBaxiaTokenSource,
         enableDeepseekProvider: options.enableDeepseekProvider,
         deepseekBaseUrl: options.deepseekBaseUrl,
+        deepseekAnthropicBaseUrl: options.deepseekAnthropicBaseUrl,
         enableDeepseekWebProvider: options.enableDeepseekWebProvider,
         deepseekWebBaseUrl: options.deepseekWebBaseUrl,
         deepseekWebFetch: options.deepseekWebFetch,

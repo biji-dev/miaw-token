@@ -729,6 +729,7 @@ export function readServerOptionsFromEnv(env: NodeJS.ProcessEnv = process.env): 
     }),
     enableDeepseekProvider: env.ENABLE_DEEPSEEK_PROVIDER !== 'false',
     deepseekBaseUrl: env.DEEPSEEK_BASE_URL,
+    deepseekAnthropicBaseUrl: env.DEEPSEEK_ANTHROPIC_BASE_URL,
     enableDeepseekWebProvider: env.ENABLE_DEEPSEEK_WEB_PROVIDER !== 'false',
     deepseekWebBaseUrl: env.DEEPSEEK_WEB_BASE_URL,
     // Plain node fetch passes chat.deepseek.com's AWS WAF (verified live

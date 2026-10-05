@@ -1,6 +1,14 @@
 import { ProviderCredentialMissingError } from './errors.js';
+import {
+  createVendorAnthropicHeaders,
+  deriveAnthropicBaseUrl,
+  parseAnthropicSseStream,
+  toProviderTextResult,
+  VendorAnthropicMessageResponse
+} from './anthropic-sse.js';
 import type {
   ProviderAdapter,
+  ProviderAnthropicMessageRequest,
   ProviderChatCompletionRequest,
   ProviderCredential,
   ProviderModelListRequest,
@@ -10,12 +18,19 @@ import type {
 
 export const DEEPSEEK_PROVIDER_ID = 'deepseek';
 export const DEEPSEEK_DEFAULT_BASE_URL = 'https://api.deepseek.com';
+// Anthropic-compatible surface (live-verified 2026-10-05): native ids pass
+// through (deepseek-flash / deepseek-v4-pro echoed verbatim), and claude-*
+// names map upstream (claude-opus* → deepseek-v4-pro, claude-sonnet* /
+// claude-haiku* → deepseek-flash) — the gateway always sends native ids.
+export const DEEPSEEK_ANTHROPIC_BASE_URL = 'https://api.deepseek.com/anthropic';
 
 type FetchLike = typeof fetch;
 
 export interface DeepseekProviderOptions {
   /** OpenAI-compatible base URL override (defaults to https://api.deepseek.com). */
   baseUrl?: string;
+  /** Anthropic-compatible base URL override (defaults to <baseUrl>/anthropic). */
+  anthropicBaseUrl?: string;
   fetch?: FetchLike;
   now?: () => number;
 }
@@ -38,11 +53,16 @@ interface DeepseekChunk {
 export class DeepseekProvider implements ProviderAdapter {
   readonly id = DEEPSEEK_PROVIDER_ID;
   private readonly baseUrl: string;
+  private readonly anthropicBaseUrl: string;
   private readonly fetchFn: FetchLike;
   private readonly now: () => number;
 
   constructor(options: DeepseekProviderOptions = {}) {
     this.baseUrl = (options.baseUrl ?? DEEPSEEK_DEFAULT_BASE_URL).replace(/\/+$/, '');
+    this.anthropicBaseUrl = (options.anthropicBaseUrl ?? deriveAnthropicBaseUrl(this.baseUrl)).replace(
+      /\/+$/,
+      ''
+    );
     this.fetchFn = options.fetch ?? fetch;
     this.now = options.now ?? Date.now;
   }
@@ -75,6 +95,70 @@ export class DeepseekProvider implements ProviderAdapter {
         outputTokens: data.usage?.completion_tokens
       }
     };
+  }
+
+  /**
+   * Native Anthropic path (zai-subscription pattern): POSTs to DeepSeek's
+   * /anthropic surface, so /v1/messages requests skip the generic
+   * messages→chatCompletion translation. The upstream also maps claude-*
+   * names onto its models, but the gateway always sends native ids.
+   */
+  async messages(request: ProviderAnthropicMessageRequest): Promise<ProviderTextResult> {
+    const credential = assertDeepseekCredential(request.credential);
+    const response = await this.fetchFn(`${this.anthropicBaseUrl}/v1/messages`, {
+      method: 'POST',
+      headers: createVendorAnthropicHeaders(credential),
+      body: JSON.stringify({
+        model: request.providerModel,
+        max_tokens: request.maxTokens,
+        system: request.system,
+        messages: request.messages
+      })
+    });
+
+    if (!response.ok) {
+      throw new Error(`DeepSeek messages request failed (${response.status}): ${await response.text()}`);
+    }
+
+    return toProviderTextResult(
+      (await response.json()) as VendorAnthropicMessageResponse,
+      request.providerModel
+    );
+  }
+
+  /**
+   * Native streaming Anthropic path: passes DeepSeek's own SSE lifecycle
+   * (message_start → thinking/text content blocks → message_stop) through
+   * verbatim instead of synthesizing a buffered pseudo-stream.
+   */
+  async *streamMessages(
+    request: ProviderAnthropicMessageRequest
+  ): AsyncIterable<ProviderStreamEvent> {
+    const credential = assertDeepseekCredential(request.credential);
+    const response = await this.fetchFn(`${this.anthropicBaseUrl}/v1/messages`, {
+      method: 'POST',
+      headers: createVendorAnthropicHeaders(credential),
+      body: JSON.stringify({
+        model: request.providerModel,
+        max_tokens: request.maxTokens,
+        system: request.system,
+        messages: request.messages,
+        stream: true
+      })
+    });
+
+    const contentType = response.headers.get('content-type') ?? '';
+
+    if (!response.ok) {
+      throw new Error(`DeepSeek messages request failed (${response.status}): ${await response.text()}`);
+    }
+
+    if (!contentType.includes('text/event-stream')) {
+      // Some errors arrive as a 200 JSON body instead of an SSE stream.
+      throw new Error(`DeepSeek message stream failed (${response.status}): ${await response.text()}`);
+    }
+
+    yield* parseAnthropicSseStream(response);
   }
 
   async *streamChatCompletion(

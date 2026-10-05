@@ -3,6 +3,7 @@ import {
   Aggregator,
   AuthError,
   DYNAMIC_MODEL_TTL_MS,
+  DeepseekProvider,
   EnvCredentialStore,
   EncryptedSqliteCredentialStore,
   ModelNotFoundError,
@@ -393,6 +394,99 @@ describe('Aggregator', () => {
         data: { delta: { stop_reason: 'end_turn', stop_sequence: null }, usage: { output_tokens: 0 } }
       },
       { type: 'message_stop', data: { type: 'message_stop' } }
+    ]);
+  });
+
+  it('routes /v1/messages to the deepseek native /anthropic surface, not the chat adapter', async () => {
+    const fetchMock = vi.fn(async () =>
+      new Response(
+        JSON.stringify({
+          id: 'msg_ds_native',
+          model: 'deepseek-flash',
+          content: [{ type: 'text', text: 'native reply' }],
+          usage: { input_tokens: 12, output_tokens: 5 }
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      )
+    );
+    const aggregator = new Aggregator({
+      registry: [{ id: 'deepseek/deepseek-flash', provider: 'deepseek', providerModel: 'deepseek-flash' }],
+      gatewayApiKeys: ['local-key'],
+      credentialStore: {
+        getCredential: () => ({ provider: 'deepseek', type: 'api-key', value: 'sk-deepseek-fixture' })
+      },
+      providers: {
+        deepseek: new DeepseekProvider({ fetch: fetchMock })
+      }
+    });
+
+    const response = await aggregator.createAnthropicMessage({
+      authToken: 'local-key',
+      body: {
+        model: 'deepseek/deepseek-flash',
+        max_tokens: 128,
+        system: 'Be terse.',
+        messages: [{ role: 'user', content: 'hello' }]
+      }
+    });
+
+    expect(response.content).toEqual([{ type: 'text', text: 'native reply' }]);
+    expect(response.usage).toEqual({ input_tokens: 12, output_tokens: 5 });
+    // The native path must hit the vendor's /anthropic endpoint — a
+    // /chat/completions URL here would mean the generic adapter won.
+    expect(fetchMock.mock.calls[0][0]).toBe('https://api.deepseek.com/anthropic/v1/messages');
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(String(init.body))).toEqual({
+      model: 'deepseek-flash',
+      max_tokens: 128,
+      system: 'Be terse.',
+      messages: [{ role: 'user', content: 'hello' }]
+    });
+  });
+
+  it('streams /v1/messages through the deepseek native SSE passthrough', async () => {
+    const encoder = new TextEncoder();
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(
+          new ReadableStream<Uint8Array>({
+            start(controller) {
+              for (const frame of [
+                'event: message_start\ndata: {"type":"message_start","message":{"id":"msg_ds_s","model":"deepseek-flash"}}\n\n',
+                'event: content_block_delta\ndata: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"native"}}\n\n',
+                'event: message_stop\ndata: {"type":"message_stop"}\n\n'
+              ]) {
+                controller.enqueue(encoder.encode(frame));
+              }
+              controller.close();
+            }
+          }),
+          { status: 200, headers: { 'content-type': 'text/event-stream' } }
+        )
+    );
+    const aggregator = new Aggregator({
+      registry: [{ id: 'deepseek/deepseek-flash', provider: 'deepseek', providerModel: 'deepseek-flash' }],
+      gatewayApiKeys: ['local-key'],
+      credentialStore: {
+        getCredential: () => ({ provider: 'deepseek', type: 'api-key', value: 'sk-deepseek-fixture' })
+      },
+      providers: {
+        deepseek: new DeepseekProvider({ fetch: fetchMock })
+      }
+    });
+
+    const events = [];
+    for await (const event of aggregator.streamAnthropicMessage({
+      authToken: 'local-key',
+      body: { model: 'deepseek/deepseek-flash', max_tokens: 64, messages: [{ role: 'user', content: 'hi' }] }
+    })) {
+      events.push(event);
+    }
+
+    expect(events.map((event) => event.type)).toEqual([
+      'message_start',
+      'content_block_delta',
+      'message_stop'
     ]);
   });
 

@@ -248,3 +248,197 @@ describe('DeepseekProvider', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });
+
+describe('DeepseekProvider native Anthropic surface', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  const messageRequest = {
+    model: 'deepseek/deepseek-flash',
+    providerModel: 'deepseek-flash',
+    credential: fixtureCredential,
+    maxTokens: 512,
+    system: 'Be terse.',
+    messages: [{ role: 'user', content: 'hello' }]
+  };
+
+  function createAnthropicMessageResponse(): Response {
+    return new Response(
+      JSON.stringify({
+        id: 'msg_ds_123',
+        type: 'message',
+        role: 'assistant',
+        model: 'deepseek-flash',
+        content: [
+          { type: 'thinking', thinking: 'brief thought', signature: 'sig-fixture' },
+          { type: 'text', text: 'Hello from /anthropic' }
+        ],
+        stop_reason: 'end_turn',
+        usage: { input_tokens: 37, output_tokens: 21 }
+      }),
+      { status: 200, headers: { 'content-type': 'application/json' } }
+    );
+  }
+
+  async function collectMessagesStream(provider: DeepseekProvider) {
+    const events = [];
+    for await (const event of provider.streamMessages(messageRequest)) {
+      events.push(event);
+    }
+    return events;
+  }
+
+  it('posts Anthropic messages to the /anthropic surface with version headers', async () => {
+    const fetchMock = vi.fn(async () => createAnthropicMessageResponse());
+    const provider = new DeepseekProvider({ fetch: fetchMock });
+
+    const response = await provider.messages(messageRequest);
+
+    expect(response).toEqual({
+      id: 'msg_ds_123',
+      model: 'deepseek-flash',
+      content: 'Hello from /anthropic',
+      usage: { inputTokens: 37, outputTokens: 21 }
+    });
+    expect(fetchMock).toHaveBeenCalledWith(
+      `${DEEPSEEK_DEFAULT_BASE_URL}/anthropic/v1/messages`,
+      expect.objectContaining({
+        method: 'POST',
+        headers: {
+          authorization: 'Bearer sk-deepseek-fixture',
+          'anthropic-version': '2023-06-01',
+          'content-type': 'application/json'
+        }
+      })
+    );
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(String(init.body))).toEqual({
+      model: 'deepseek-flash',
+      max_tokens: 512,
+      system: 'Be terse.',
+      messages: [{ role: 'user', content: 'hello' }]
+    });
+  });
+
+  it('derives the anthropic base URL from a custom base URL and lets an explicit override win', async () => {
+    const fetchMock = vi.fn(async () => createAnthropicMessageResponse());
+    const derived = new DeepseekProvider({
+      fetch: fetchMock,
+      baseUrl: 'https://deepseek-proxy.test/v1/'
+    });
+    await derived.messages(messageRequest);
+    expect(fetchMock.mock.calls[0][0]).toBe('https://deepseek-proxy.test/anthropic/v1/messages');
+
+    const explicit = new DeepseekProvider({
+      fetch: fetchMock,
+      baseUrl: 'https://deepseek-proxy.test/v1',
+      anthropicBaseUrl: 'https://anthropic-proxy.test/anthropic/'
+    });
+    await explicit.messages(messageRequest);
+    expect(fetchMock.mock.calls[1][0]).toBe('https://anthropic-proxy.test/anthropic/v1/messages');
+  });
+
+  it('throws a helpful error when the API key is missing', async () => {
+    const provider = new DeepseekProvider({ fetch: vi.fn() });
+
+    await expect(provider.messages({ ...messageRequest, credential: undefined })).rejects.toThrow(
+      'DEEPSEEK_API_KEY'
+    );
+  });
+
+  it('surfaces upstream messages failures with status and verbatim body', async () => {
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            error: {
+              message:
+                'Authentication Fails, Your api key: ****ined is invalid (request_id: fixture-req)',
+              type: 'authentication_error',
+              code: 'invalid_request_error'
+            }
+          }),
+          { status: 401 }
+        )
+    );
+    const provider = new DeepseekProvider({ fetch: fetchMock });
+
+    await expect(provider.messages(messageRequest)).rejects.toThrow(
+      'DeepSeek messages request failed (401): {"error":{"message":"Authentication Fails'
+    );
+  });
+
+  it('passes the vendor SSE lifecycle through verbatim on streamMessages', async () => {
+    const fetchMock = vi.fn(async () =>
+      sseResponse([
+        'event: message_start\ndata: {"type":"message_start","message":{"id":"msg_ds_s","model":"deepseek-flash","usage":{"input_tokens":37,"output_tokens":0}}}\n\n',
+        'event: content_block_start\ndata: {"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":"","signature":""}}\n\n',
+        'event: ping\ndata: {"type":"ping"}\n\n',
+        'event: content_block_delta\ndata: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"brief thought"}}\n\n',
+        'event: content_block_stop\ndata: {"type":"content_block_stop","index":0}\n\n',
+        'event: content_block_start\ndata: {"type":"content_block_start","index":1,"content_block":{"type":"text","text":""}}\n\n',
+        'event: content_block_delta\ndata: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"Hello"}}\n\n',
+        'event: content_block_stop\ndata: {"type":"content_block_stop","index":1}\n\n',
+        'event: message_delta\ndata: {"type":"message_delta","delta":{"stop_reason":"end_turn","stop_sequence":null},"usage":{"input_tokens":37,"output_tokens":21}}\n\n',
+        'event: message_stop\ndata: {"type":"message_stop"}\n\n'
+      ])
+    );
+    const provider = new DeepseekProvider({ fetch: fetchMock });
+
+    const events = await collectMessagesStream(provider);
+
+    expect(events.map((event) => event.type)).toEqual([
+      'message_start',
+      'content_block_start',
+      'ping',
+      'content_block_delta',
+      'content_block_stop',
+      'content_block_start',
+      'content_block_delta',
+      'content_block_stop',
+      'message_delta',
+      'message_stop'
+    ]);
+    expect((events[0].data as { message: { model: string } }).message.model).toBe('deepseek-flash');
+    expect((events.at(-1)?.data as { type: string }).type).toBe('message_stop');
+
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(String(init.body)).stream).toBe(true);
+  });
+
+  it('infers event types from the data payload and tolerates a [DONE] sentinel', async () => {
+    const fetchMock = vi.fn(async () =>
+      sseResponse([
+        'data: {"type":"message_start","message":{"id":"msg_ds_s"}}\n\n',
+        'data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"ok"}}\n\n',
+        'data: {"type":"message_stop"}\n\n',
+        'data: [DONE]\n\n'
+      ])
+    );
+    const provider = new DeepseekProvider({ fetch: fetchMock });
+
+    const events = await collectMessagesStream(provider);
+
+    expect(events.map((event) => event.type)).toEqual([
+      'message_start',
+      'content_block_delta',
+      'message_stop'
+    ]);
+  });
+
+  it('rejects a stream response that is a 200 JSON body', async () => {
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(JSON.stringify({ error: { message: 'bad model' } }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' }
+        })
+    );
+    const provider = new DeepseekProvider({ fetch: fetchMock });
+
+    await expect(collectMessagesStream(provider)).rejects.toThrow(
+      'DeepSeek message stream failed (200)'
+    );
+  });
+});

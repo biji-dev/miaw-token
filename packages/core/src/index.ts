@@ -96,11 +96,20 @@ export {
 export type { QwencloudProviderOptions } from './qwencloud-provider.js';
 export {
   DeepseekProvider,
+  DEEPSEEK_ANTHROPIC_BASE_URL,
   DEEPSEEK_DEFAULT_BASE_URL,
   DEEPSEEK_PROVIDER_ID,
   createDeepseekHeaders
 } from './deepseek-provider.js';
 export type { DeepseekProviderOptions } from './deepseek-provider.js';
+export {
+  ANTHROPIC_VERSION,
+  createVendorAnthropicHeaders,
+  deriveAnthropicBaseUrl,
+  parseAnthropicSseStream,
+  toProviderTextResult
+} from './anthropic-sse.js';
+export type { VendorAnthropicMessageResponse } from './anthropic-sse.js';
 export {
   DeepseekWebProvider,
   DEEPSEEK_WEB_DEFAULT_BASE_URL,
