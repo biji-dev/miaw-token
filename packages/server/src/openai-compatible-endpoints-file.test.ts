@@ -44,6 +44,29 @@ describe('readOpenAICompatibleEndpointsFile', () => {
     ]);
   });
 
+  it('walks up parent directories like the .env loader (npm run dev cwd)', () => {
+    const root = tempDir();
+    const nested = join(root, 'packages', 'server');
+    mkdirSync(nested, { recursive: true });
+    mkdirSync(join(root, '.miaw'), { recursive: true });
+    writeFileSync(
+      join(root, '.miaw', 'openai-compatible.json'),
+      JSON.stringify({ groq: {} })
+    );
+
+    // cwd is packages/server; the config sits next to the repo-root .env.
+    expect(readOpenAICompatibleEndpointsFile({}, { cwd: () => nested })).toEqual([
+      {
+        name: 'groq',
+        baseUrl: undefined,
+        keyEnv: undefined,
+        label: undefined,
+        models: undefined,
+        streamUsage: undefined
+      }
+    ]);
+  });
+
   it('follows OPENAI_COMPATIBLE_ENDPOINTS_FILE (relative and absolute)', () => {
     const dir = tempDir();
     writeFileSync(join(dir, 'endpoints.json'), JSON.stringify({ chutes: {} }));
@@ -78,7 +101,7 @@ describe('readOpenAICompatibleEndpointsFile', () => {
         { OPENAI_COMPATIBLE_ENDPOINTS_FILE: 'nope.json' },
         { cwd: () => tempDir() }
       )
-    ).toThrow('endpoints file not found');
+    ).toThrow('endpoints file not readable');
   });
 
   it('fails loudly on invalid JSON with the path', () => {
