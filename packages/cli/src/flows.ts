@@ -560,6 +560,96 @@ async function pasteMimoWebToken(deps: FlowDeps): Promise<void> {
   deps.log(`Saved to ${path} — the gateway picks it up on start.`);
 }
 
+export async function setupMinimaxWeb(deps: FlowDeps): Promise<void> {
+  const env = await readMergedEnv(deps);
+
+  deps.log("The minimax-web provider bridges MiniMax's free Agent chat");
+  deps.log('(agent.minimax.io — a SEPARATE login from the platform.minimax.io API) over its');
+  deps.log('signed-fingerprint HTTP dialect. A Chrome window opens on a persistent profile,');
+  deps.log('you sign in by hand, and the captured JWT pair + fingerprint land in');
+  deps.log('.minimax-web-token.env (mode 0600). The token pair auto-renews on 401 and is');
+  deps.log('written back; when renewal stops working, re-run the capture.');
+
+  if (env.MINIMAX_WEB_TOKEN) {
+    deps.log('A MINIMAX_WEB_TOKEN is already set in the environment.');
+    if (!(await deps.prompts.confirm('Capture a fresh session anyway?', { default: false }))) {
+      if (env.ENABLE_MINIMAX_WEB_PROVIDER !== 'true') {
+        await updateEnvFile(deps.envFilePath, { ENABLE_MINIMAX_WEB_PROVIDER: 'true' });
+        deps.log('Enabled ENABLE_MINIMAX_WEB_PROVIDER=true in .env.');
+      }
+      return;
+    }
+  }
+
+  const action = await deps.prompts.select('How do you want to capture the MiniMax Agent web session?', [
+    {
+      value: 'browser',
+      label: 'Browser login capture (recommended)',
+      hint: 'runs npm run auth:minimax-web; sign in inside the opened window, the capture phrase is sent automatically'
+    },
+    {
+      value: 'paste',
+      label: 'Paste a JWT manually',
+      hint: 'MINIMAX_WEB_TOKEN JWT paste (identity is bootstrapped live; no fingerprint)'
+    },
+    { value: 'skip', label: 'Skip minimax-web setup' }
+  ]);
+
+  if (action === 'skip') {
+    return;
+  }
+
+  if (action === 'browser') {
+    if (
+      await deps.prompts.confirm(
+        'Open a Chrome window and sign in to agent.minimax.io now? (up to 30 minutes)',
+        { default: true }
+      )
+    ) {
+      const code = await deps.runCommand('npm', ['run', 'auth:minimax-web']);
+      if (code === 0) {
+        deps.log('Session captured into .minimax-web-token.env; the gateway picks it up on start.');
+        await updateEnvFile(deps.envFilePath, { ENABLE_MINIMAX_WEB_PROVIDER: 'true' });
+        deps.log('Enabled ENABLE_MINIMAX_WEB_PROVIDER=true.');
+        deps.log('MiniMax Agent web models appear as minimax-web/minimax-m3.1-flash-preview,');
+        deps.log('minimax-web/minimax-m3, minimax-web/minimax-m3-thinking, minimax-web/minimax-m2.7');
+        deps.log('and minimax-web/minimax-m2.7-highspeed after restart.');
+        return;
+      }
+      deps.log('Login capture failed. It needs a Chromium binary (MINIMAX_BROWSER_PATH helps);');
+      deps.log('see docs/MINIMAX-WEB-GUIDE.md, or paste below.');
+      await pasteMinimaxWebToken(deps);
+    }
+  } else {
+    await pasteMinimaxWebToken(deps);
+  }
+
+  await updateEnvFile(deps.envFilePath, { ENABLE_MINIMAX_WEB_PROVIDER: 'true' });
+  deps.log('Enabled ENABLE_MINIMAX_WEB_PROVIDER=true.');
+  deps.log('MiniMax Agent web models appear as minimax-web/minimax-m3.1-flash-preview,');
+  deps.log('minimax-web/minimax-m3, minimax-web/minimax-m3-thinking, minimax-web/minimax-m2.7');
+  deps.log('and minimax-web/minimax-m2.7-highspeed after restart.');
+}
+
+/** Pastes go to the 0600 token file rather than .env: JWTs belong in the gitignored store. */
+async function pasteMinimaxWebToken(deps: FlowDeps): Promise<void> {
+  const pasted = await deps.prompts.password(
+    'Paste MINIMAX_WEB_TOKEN (the JWT from localStorage._token of a signed-in agent.minimax.io tab)'
+  );
+  const value = pasted.trim();
+  if (!value) {
+    return;
+  }
+
+  const { chmod, writeFile } = await import('node:fs/promises');
+  const path = join(deps.envFilePath, '..', '.minimax-web-token.env');
+  await writeFile(path, `MINIMAX_WEB_TOKEN=${value}\n`, { mode: 0o600 });
+  await chmod(path, 0o600).catch(() => {
+    // Some filesystems reject chmod; the write already succeeded.
+  });
+  deps.log(`Saved to ${path} — the gateway picks it up on start.`);
+}
+
 export async function setupGrokWeb(deps: FlowDeps): Promise<void> {
   const env = await readMergedEnv(deps);
 
