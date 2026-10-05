@@ -153,6 +153,8 @@ Details: [QWEN-WEB-GUIDE.md](QWEN-WEB-GUIDE.md), [CHATGPT-WEB-GUIDE.md](CHATGPT-
 | Pay-per-token API keys — `OPENROUTER_API_KEY`, `XAI_API_KEY`, `KIMI_API_KEY`, `HUNYUAN_API_KEY`, `MINIMAX_API_KEY`, `MISTRAL_API_KEY`, `NVIDIA_API_KEY` | `.env` (or `npm run setup <provider>`) |
 | Runtime API-set credentials | encrypted SQLite (`MIAW_CREDENTIALS_DB_*`) when configured |
 
+The native `/anthropic` surfaces (deepseek, kimi, minimax — `/v1/messages` routing) authenticate with each provider's existing pay-per-token API key; the optional `*_ANTHROPIC_BASE_URL` vars override endpoints only, never credentials.
+
 ## Security notes
 
 - Never commit `.env`, OAuth tokens, or credential files; all files the CLI writes are mode 0600 and masked in output.

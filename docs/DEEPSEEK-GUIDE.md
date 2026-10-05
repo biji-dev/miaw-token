@@ -16,7 +16,7 @@ Requests are forwarded to the official endpoint:
 
 It authenticates with your DeepSeek API key as a Bearer token.
 
-DeepSeek also publishes an Anthropic-compatible endpoint at `https://api.deepseek.com/anthropic`, but this connector does not serve it yet — `/v1/messages` requests are answered through the OpenAI-compatible endpoint (Responses requests are emulated the same way).
+DeepSeek also publishes an Anthropic-compatible endpoint at `https://api.deepseek.com/anthropic`; `/v1/messages` requests through this connector route to it **natively** (the zai-subscription pattern — see [Native Anthropic surface](#native-anthropic-surface) below; Responses requests are emulated through the chat endpoint).
 
 ## Setup
 
@@ -63,13 +63,25 @@ Only DeepSeek's current model ids are curated. The retired legacy names (`deepse
 
 `deepseek-flash` streams its reasoning as separate `reasoning_content` deltas before the answer content. Thinking output counts against `max_tokens`, so give reasoning-heavy calls generous headroom (a few thousand tokens for hard prompts).
 
-Both `/v1/chat/completions` (OpenAI clients) and `/v1/messages` (Anthropic clients, translated through the chat endpoint) work, so Claude Code can use DeepSeek through Miaw Token:
+Both `/v1/chat/completions` (OpenAI clients) and `/v1/messages` (Anthropic clients, served **natively** from DeepSeek's `/anthropic` endpoint) work, so Claude Code can use DeepSeek through Miaw Token:
 
 ```bash
 ANTHROPIC_BASE_URL=http://127.0.0.1:3000 \
 ANTHROPIC_API_KEY=dev-local-key \
 claude -p "hello" --model deepseek/deepseek-v4-pro
 ```
+
+## Native Anthropic surface
+
+`/v1/messages` for `deepseek/*` models is served by DeepSeek's official Anthropic-compatible endpoint — `POST https://api.deepseek.com/anthropic/v1/messages` — not by translating through the chat endpoint. Everything live-verified 2026-10-05:
+
+- **Model names**: native ids pass through unchanged (`deepseek-flash`, `deepseek-v4-pro` are echoed verbatim). The upstream also accepts claude-* names and maps them — `claude-opus*` → `deepseek-v4-pro`, `claude-haiku*`/`claude-sonnet*` → `deepseek-flash` — but the gateway always sends native ids.
+- **Streaming** (`"stream": true`): real Anthropic SSE passthrough — `message_start` → `content_block_start` (a `thinking` block with `signature` first when the model reasons) → `thinking_delta`/`text_delta` → `content_block_stop` → `message_delta` (stop reason + usage) → `message_stop`, with `ping` keep-alives. No `[DONE]` sentinel.
+- **Ignored upstream**: `thinking.budget_tokens` and `top_k` are silently dropped by the upstream (documented by DeepSeek); `max_tokens` still applies and is shared with thinking output.
+- **Prompt caching**: usage reports `cache_creation_input_tokens`/`cache_read_input_tokens`; the gateway sums them into input tokens.
+- **Errors**: a bad key answers `401` with `{"error":{"message":"Authentication Fails, Your api key: ****XXXX is invalid (request_id: …)","type":"authentication_error","code":"invalid_request_error"}}` — surfaced verbatim in the gateway error envelope.
+- **Tools**: the upstream fully supports `tools`/`tool_use` (verified with a live round trip). The gateway's `/v1/messages` surface is text-only today (no `tools` field), so tool traffic needs the vendor endpoint directly until the gateway surface learns to forward tools.
+- **Base URL override**: `DEEPSEEK_ANTHROPIC_BASE_URL` replaces the derived default (`<DEEPSEEK_BASE_URL>/anthropic`).
 
 ## Local Integration Test
 
