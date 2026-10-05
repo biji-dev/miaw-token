@@ -354,6 +354,7 @@ export function createDefaultProviders(
     hunyuanBaseUrl?: string;
     enableMinimaxProvider?: boolean;
     minimaxBaseUrl?: string;
+    minimaxAnthropicBaseUrl?: string;
     enableMinimaxWebProvider?: boolean;
     minimaxWebBaseUrl?: string;
     minimaxWebFetch?: typeof fetch;
@@ -486,7 +487,8 @@ export function createDefaultProviders(
 
   if (options.enableMinimaxProvider) {
     providers[MINIMAX_PROVIDER_ID] = new MinimaxProvider({
-      baseUrl: options.minimaxBaseUrl
+      baseUrl: options.minimaxBaseUrl,
+      anthropicBaseUrl: options.minimaxAnthropicBaseUrl
     });
   }
 

@@ -11,10 +11,11 @@ import {
   KimiProvider,
   KimiWebProvider,
   KimiWebSessionExpiredError,
-  MimoWebProvider,
-  MimoWebSessionExpiredError,
+  MinimaxProvider,
   MinimaxWebProvider,
   MinimaxWebSessionExpiredError,
+  MimoWebProvider,
+  MimoWebSessionExpiredError,
   parseChatgptWebSession
 } from '@miaw-token/core';
 import { createChatgptWebAgent } from './chatgpt-web-agent.js';
@@ -685,6 +686,24 @@ const NATIVE_ANTHROPIC_CASES: NativeAnthropicCase[] = [
     // "type":"invalid_authentication_error"}}
     badKey: /Kimi messages request failed \(401\).*Invalid Authentication.*invalid_authentication_error/,
     createProvider: () => new KimiProvider()
+  },
+  {
+    id: 'minimax',
+    model: 'minimax/MiniMax-M3',
+    providerModel: 'MiniMax-M3',
+    // The /anthropic surface serves prompt caching by default (live
+    // 2026-10-05: cache_read 155 on a 15-token prompt) and full thinking
+    // blocks; 300s matches the minimax thinking-latency precedent.
+    maxTokens: 4096,
+    timeoutMs: 300_000,
+    keyEnv: 'MINIMAX_API_KEY',
+    anthropicBaseUrl: 'https://api.minimax.io/anthropic',
+    // Live 2026-10-05: 401 Anthropic-style envelope:
+    // {"type":"error","error":{"type":"authentication_error","message":"login
+    //  fail: Please carry the API secret key in the 'X-Api-Key' field of the
+    //  request header"},"request_id":…}
+    badKey: /Minimax messages request failed \(401\).*authentication_error.*login fail/,
+    createProvider: () => new MinimaxProvider()
   }
 ];
 

@@ -324,6 +324,8 @@ export interface AggregatorOptions {
   hunyuanBaseUrl?: string;
   enableMinimaxProvider?: boolean;
   minimaxBaseUrl?: string;
+  /** Anthropic-compatible base override (defaults to <minimax base>/anthropic). */
+  minimaxAnthropicBaseUrl?: string;
   enableMinimaxWebProvider?: boolean;
   minimaxWebBaseUrl?: string;
   minimaxWebFetch?: typeof fetch;

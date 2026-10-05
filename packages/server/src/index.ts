@@ -790,6 +790,7 @@ export function readServerOptionsFromEnv(env: NodeJS.ProcessEnv = process.env): 
     hunyuanBaseUrl: env.HUNYUAN_BASE_URL,
     enableMinimaxProvider: env.ENABLE_MINIMAX_PROVIDER !== 'false',
     minimaxBaseUrl: env.MINIMAX_BASE_URL,
+    minimaxAnthropicBaseUrl: env.MINIMAX_ANTHROPIC_BASE_URL,
     enableMinimaxWebProvider: env.ENABLE_MINIMAX_WEB_PROVIDER !== 'false',
     minimaxWebBaseUrl: env.MINIMAX_WEB_BASE_URL,
     // Plain node fetch passes the Agent API (verified live 2026-10-05 —

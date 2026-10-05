@@ -1,6 +1,14 @@
 import { ProviderCredentialMissingError } from './errors.js';
+import {
+  createVendorAnthropicHeaders,
+  deriveAnthropicBaseUrl,
+  parseAnthropicSseStream,
+  toProviderTextResult,
+  VendorAnthropicMessageResponse
+} from './anthropic-sse.js';
 import type {
   ProviderAdapter,
+  ProviderAnthropicMessageRequest,
   ProviderChatCompletionRequest,
   ProviderCredential,
   ProviderModelListRequest,
@@ -11,10 +19,16 @@ import type {
 export const MINIMAX_PROVIDER_ID = 'minimax';
 // International PAYG gateway (platform.minimax.io keys; CN accounts use the
 // minimaxi.com family and stay out of scope for this connector). MiniMax also
-// publishes an official Anthropic-compatible surface at
-// https://api.minimax.io/anthropic and a Responses endpoint — both documented
-// as follow-up surfaces in docs/MINIMAX-GUIDE.md, not wired here.
+// publishes a Responses endpoint on this base — documented as a follow-up
+// surface in docs/MINIMAX-GUIDE.md, not wired here.
 export const MINIMAX_DEFAULT_BASE_URL = 'https://api.minimax.io/v1';
+// Anthropic-compatible surface (live-verified 2026-10-05): full surface
+// incl. prompt caching (on by default) and its own /v1/models list.
+// Capitalized native ids pass through (MiniMax-M3 / MiniMax-M2.7 echoed
+// verbatim); claude-* names map upstream to MiniMax-M3 (echoed as the
+// native id) — documented, not used by the gateway. Thinking arrives as
+// proper Anthropic thinking blocks (no inline <think> on this surface).
+export const MINIMAX_ANTHROPIC_BASE_URL = 'https://api.minimax.io/anthropic';
 // Curated to MiniMax's current M-series chat ids — live /models verified
 // 2026-10-02: the catalog carries 8 CAPITALIZED ids (MiniMax-M2, M2.1,
 // M2.1-highspeed, M2.5, M2.5-highspeed, M2.7, M2.7-highspeed, M3). The
@@ -30,6 +44,8 @@ type FetchLike = typeof fetch;
 export interface MinimaxProviderOptions {
   /** OpenAI-compatible base URL override (defaults to https://api.minimax.io/v1). */
   baseUrl?: string;
+  /** Anthropic-compatible base URL override (defaults to <baseUrl>/anthropic). */
+  anthropicBaseUrl?: string;
   fetch?: FetchLike;
   now?: () => number;
 }
@@ -52,11 +68,16 @@ interface MinimaxChunk {
 export class MinimaxProvider implements ProviderAdapter {
   readonly id = MINIMAX_PROVIDER_ID;
   private readonly baseUrl: string;
+  private readonly anthropicBaseUrl: string;
   private readonly fetchFn: FetchLike;
   private readonly now: () => number;
 
   constructor(options: MinimaxProviderOptions = {}) {
     this.baseUrl = (options.baseUrl ?? MINIMAX_DEFAULT_BASE_URL).replace(/\/+$/, '');
+    this.anthropicBaseUrl = (options.anthropicBaseUrl ?? deriveAnthropicBaseUrl(this.baseUrl)).replace(
+      /\/+$/,
+      ''
+    );
     this.fetchFn = options.fetch ?? fetch;
     this.now = options.now ?? Date.now;
   }
@@ -89,6 +110,72 @@ export class MinimaxProvider implements ProviderAdapter {
         outputTokens: data.usage?.completion_tokens
       }
     };
+  }
+
+  /**
+   * Native Anthropic path (zai-subscription pattern): POSTs to MiniMax's
+   * /anthropic surface, so /v1/messages requests skip the generic
+   * messages→chatCompletion translation. Capitalized native ids pass
+   * through; claude-* names map upstream to MiniMax-M3 (documented, not
+   * sent). Thinking arrives as Anthropic thinking blocks — no inline
+   * <think> splitting needed on this surface.
+   */
+  async messages(request: ProviderAnthropicMessageRequest): Promise<ProviderTextResult> {
+    const credential = assertMinimaxCredential(request.credential);
+    const response = await this.fetchFn(`${this.anthropicBaseUrl}/v1/messages`, {
+      method: 'POST',
+      headers: createVendorAnthropicHeaders(credential),
+      body: JSON.stringify({
+        model: request.providerModel,
+        max_tokens: request.maxTokens,
+        system: request.system,
+        messages: request.messages
+      })
+    });
+
+    if (!response.ok) {
+      throw new Error(`Minimax messages request failed (${response.status}): ${await response.text()}`);
+    }
+
+    return toProviderTextResult(
+      (await response.json()) as VendorAnthropicMessageResponse,
+      request.providerModel
+    );
+  }
+
+  /**
+   * Native streaming Anthropic path: passes MiniMax's own SSE lifecycle
+   * (message_start → ping → thinking/signature/text blocks → message_stop)
+   * through verbatim instead of synthesizing a buffered pseudo-stream.
+   */
+  async *streamMessages(
+    request: ProviderAnthropicMessageRequest
+  ): AsyncIterable<ProviderStreamEvent> {
+    const credential = assertMinimaxCredential(request.credential);
+    const response = await this.fetchFn(`${this.anthropicBaseUrl}/v1/messages`, {
+      method: 'POST',
+      headers: createVendorAnthropicHeaders(credential),
+      body: JSON.stringify({
+        model: request.providerModel,
+        max_tokens: request.maxTokens,
+        system: request.system,
+        messages: request.messages,
+        stream: true
+      })
+    });
+
+    const contentType = response.headers.get('content-type') ?? '';
+
+    if (!response.ok) {
+      throw new Error(`Minimax messages request failed (${response.status}): ${await response.text()}`);
+    }
+
+    if (!contentType.includes('text/event-stream')) {
+      // Some errors arrive as a 200 JSON body instead of an SSE stream.
+      throw new Error(`Minimax message stream failed (${response.status}): ${await response.text()}`);
+    }
+
+    yield* parseAnthropicSseStream(response);
   }
 
   async *streamChatCompletion(

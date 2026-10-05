@@ -387,7 +387,7 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
       preferred: 'api-key',
       envVars: ['MINIMAX_API_KEY']
     },
-    capabilities: ['chat', 'stream'],
+    capabilities: ['chat', 'stream', 'messages'],
     defaultEnabled: false,
     enableEnvVar: 'ENABLE_MINIMAX_PROVIDER'
   },

@@ -154,6 +154,7 @@ export class Aggregator {
         hunyuanBaseUrl: options.hunyuanBaseUrl,
         enableMinimaxProvider: options.enableMinimaxProvider,
         minimaxBaseUrl: options.minimaxBaseUrl,
+        minimaxAnthropicBaseUrl: options.minimaxAnthropicBaseUrl,
         enableMinimaxWebProvider: options.enableMinimaxWebProvider,
         minimaxWebBaseUrl: options.minimaxWebBaseUrl,
         minimaxWebFetch: options.minimaxWebFetch,

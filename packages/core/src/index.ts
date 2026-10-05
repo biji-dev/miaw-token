@@ -242,6 +242,7 @@ export {
 export type { HunyuanProviderOptions } from './hunyuan-provider.js';
 export {
   MinimaxProvider,
+  MINIMAX_ANTHROPIC_BASE_URL,
   MINIMAX_CURATED_MODELS,
   MINIMAX_DEFAULT_BASE_URL,
   MINIMAX_PROVIDER_ID,
