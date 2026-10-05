@@ -484,6 +484,7 @@ export function isProviderEnabled(
     enableKimiProvider?: boolean;
     enableHunyuanProvider?: boolean;
     enableMinimaxProvider?: boolean;
+    enableMinimaxWebProvider?: boolean;
     enableMistralProvider?: boolean;
     enableNvidiaProvider?: boolean;
   } = {}

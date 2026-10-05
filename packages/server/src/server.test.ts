@@ -280,6 +280,44 @@ describe('server compatibility endpoints', () => {
     );
   });
 
+  it('reads ENABLE_MINIMAX_WEB_PROVIDER and MINIMAX_WEB_BASE_URL from environment options', () => {
+    expect(
+      readServerOptionsFromEnv({
+        AGGREGATOR_API_KEYS: 'local-key',
+        ENABLE_MINIMAX_WEB_PROVIDER: 'true',
+        MINIMAX_WEB_BASE_URL: 'https://agent.minimax.example'
+      })
+    ).toEqual(
+      expect.objectContaining({
+        gatewayApiKeys: ['local-key'],
+        enableMinimaxWebProvider: true,
+        minimaxWebBaseUrl: 'https://agent.minimax.example'
+      })
+    );
+  });
+
+  it('wires the minimax-web renewal write-back only for a session blob credential', () => {
+    const unconfigured = readServerOptionsFromEnv({
+      AGGREGATOR_API_KEYS: 'local-key'
+    });
+    expect(unconfigured.minimaxWebOnTokenRefreshed).toBeUndefined();
+
+    const bareToken = readServerOptionsFromEnv({
+      AGGREGATOR_API_KEYS: 'local-key',
+      MINIMAX_WEB_TOKEN: 'bare-pasted-jwt'
+    });
+    expect(bareToken.minimaxWebOnTokenRefreshed).toBeUndefined();
+
+    const blob = readServerOptionsFromEnv({
+      AGGREGATOR_API_KEYS: 'local-key',
+      MINIMAX_WEB_TOKEN: JSON.stringify({
+        token: 'unit-header-jwt',
+        fingerprint: { user_id: '445281245298540549' }
+      })
+    });
+    expect(typeof blob.minimaxWebOnTokenRefreshed).toBe('function');
+  });
+
   it('reads ENABLE_KIMI_WEB_PROVIDER and KIMI_WEB_BASE_URL from environment options', () => {
     expect(
       readServerOptionsFromEnv({

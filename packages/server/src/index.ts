@@ -788,6 +788,12 @@ export function readServerOptionsFromEnv(env: NodeJS.ProcessEnv = process.env): 
     hunyuanBaseUrl: env.HUNYUAN_BASE_URL,
     enableMinimaxProvider: env.ENABLE_MINIMAX_PROVIDER !== 'false',
     minimaxBaseUrl: env.MINIMAX_BASE_URL,
+    enableMinimaxWebProvider: env.ENABLE_MINIMAX_WEB_PROVIDER !== 'false',
+    minimaxWebBaseUrl: env.MINIMAX_WEB_BASE_URL,
+    // Plain node fetch passes the Agent API (verified live 2026-10-05 —
+    // no TLS wall once the MD5 signature pair is correct), so no browser
+    // transport exists to escape to.
+    ...readMinimaxWebTokenWriteBack(env),
     enableMistralProvider: env.ENABLE_MISTRAL_PROVIDER !== 'false',
     mistralBaseUrl: env.MISTRAL_BASE_URL,
     enableNvidiaProvider: env.ENABLE_NVIDIA_PROVIDER !== 'false',
@@ -936,6 +942,50 @@ function readMimoWebTokenWriteBack(env: NodeJS.ProcessEnv): {
           await chmod(path, 0o600);
         } catch {
           // Best-effort persistence; the in-memory cookies still work.
+        }
+      })();
+    }
+  };
+}
+
+/**
+ * minimax-web renewals mint a fresh JWT pair (/v1/api/user/renewal);
+ * persisting it back to .minimax-web-token.env (mode 0600, merged over
+ * the captured blob) keeps the fingerprint identity and avoids silent
+ * fallback to a stale token after a restart.
+ */
+function readMinimaxWebTokenWriteBack(env: NodeJS.ProcessEnv): {
+  minimaxWebOnTokenRefreshed?: (session: {
+    token: string;
+    queryToken?: string;
+    fingerprint?: Record<string, string>;
+    userAgent?: string;
+    capturedAt?: string;
+  }) => void;
+} {
+  const raw = env.MINIMAX_WEB_TOKEN;
+  if (!raw) {
+    return {};
+  }
+  let blob: Record<string, unknown>;
+  try {
+    blob = JSON.parse(raw) as Record<string, unknown>;
+  } catch {
+    return {};
+  }
+  if (typeof blob.token !== 'string' || blob.token.length === 0) {
+    return {};
+  }
+  return {
+    minimaxWebOnTokenRefreshed: (session) => {
+      void (async () => {
+        try {
+          const path = fileURLToPath(new URL('../../../.minimax-web-token.env', import.meta.url));
+          const merged = { ...blob, ...session };
+          await writeFile(path, `MINIMAX_WEB_TOKEN=${JSON.stringify(merged)}\n`, { mode: 0o600 });
+          await chmod(path, 0o600);
+        } catch {
+          // Best-effort persistence; the in-memory token still works.
         }
       })();
     }

@@ -40,3 +40,6 @@ sidecar/glm-free-api/tokens.sqlite*
 .mimo-web-token.env
 .mimo-web-profile/
 .mimo-web-capture-manifest.json
+.minimax-web-token.env
+.minimax-web-profile/
+.minimax-web-capture-manifest.json

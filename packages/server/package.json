@@ -23,6 +23,7 @@
     "auth:grok-web": "tsx src/grok-web-auth.ts",
     "auth:kimi-web": "tsx src/kimi-web-auth.ts",
     "auth:mimo-web": "tsx src/mimo-web-auth.ts",
+    "auth:minimax-web": "tsx src/minimax-web-auth.ts",
     "dev": "npm --workspace @miaw-token/core run build && tsx src/cli.ts",
     "start": "node dist/cli.js",
     "test": "vitest run"

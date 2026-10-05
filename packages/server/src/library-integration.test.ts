@@ -11,6 +11,8 @@ import {
   KimiWebSessionExpiredError,
   MimoWebProvider,
   MimoWebSessionExpiredError,
+  MinimaxWebProvider,
+  MinimaxWebSessionExpiredError,
   parseChatgptWebSession
 } from '@miaw-token/core';
 import { createChatgptWebAgent } from './chatgpt-web-agent.js';
@@ -24,6 +26,7 @@ import { loadDeepseekWebTokenFile } from './deepseek-web-token-file.js';
 import { loadGrokWebTokenFile } from './grok-web-token-file.js';
 import { loadKimiWebTokenFile } from './kimi-web-token-file.js';
 import { loadMimoWebTokenFile } from './mimo-web-token-file.js';
+import { loadMinimaxWebTokenFile } from './minimax-web-token-file.js';
 import { createGrokWebAgent } from './grok-web-agent.js';
 
 /**
@@ -147,6 +150,9 @@ const CASES: ProviderCase[] = [
   // serviceToken minted from the Xiaomi passport on demand; the web
   // surface takes no max_tokens (ignored, like the other web bridges).
   { id: 'mimo-web', model: 'mimo-web/mimo-v2.6-flash', timeoutMs: 180_000 },
+  // MiniMax Agent (agent.minimax.io) free web chat: signed-fingerprint
+  // HTTP + SSE message stream; the web surface takes no max_tokens.
+  { id: 'minimax-web', model: 'minimax-web/minimax-m3', timeoutMs: 180_000 },
   // Tencent TokenHub is pay-per-token, hy4-preview flagship. Reasoning and
   // the answer SHARE max_tokens — with a 16384 budget the high-effort
   // thinking ran 175-300s+ live (2026-10-02); at 4096 it answers in ~2.5s,
@@ -290,6 +296,13 @@ const IDENTITY_CASES: IdentityCase[] = [
   // surfaces; the web surface takes no max_tokens.
   { id: 'mimo-web/mimo-v2.6-flash', provider: 'mimo-web', providerModel: 'mimo-v2.6-flash', family: /mimo|xiaomi/i, selfReportUnreliable: true, maxTokens: 0 },
   { id: 'mimo-web/mimo-v2.6-pro', provider: 'mimo-web', providerModel: 'mimo-v2.6-pro', family: /mimo|xiaomi/i, selfReportUnreliable: true, maxTokens: 0 },
+  // MiniMax Agent free (Go) web tier. Echo-only asserts like the other web
+  // surfaces; the web surface takes no max_tokens.
+  { id: 'minimax-web/minimax-m3.1-flash-preview', provider: 'minimax-web', providerModel: 'minimax-m3.1-flash-preview', family: /minimax/i, selfReportUnreliable: true, maxTokens: 0 },
+  { id: 'minimax-web/minimax-m3', provider: 'minimax-web', providerModel: 'minimax-m3', family: /minimax/i, selfReportUnreliable: true, maxTokens: 0 },
+  { id: 'minimax-web/minimax-m3-thinking', provider: 'minimax-web', providerModel: 'minimax-m3:thinking', family: /minimax/i, selfReportUnreliable: true, maxTokens: 0 },
+  { id: 'minimax-web/minimax-m2.7', provider: 'minimax-web', providerModel: 'minimax-m2.7', family: /minimax/i, selfReportUnreliable: true, maxTokens: 0 },
+  { id: 'minimax-web/minimax-m2.7-highspeed', provider: 'minimax-web', providerModel: 'minimax-m2.7-highspeed', family: /minimax/i, selfReportUnreliable: true, maxTokens: 0 },
   // Direct Tencent TokenHub API. Echo-only asserts until live runs confirm
   // the self-report.
   { id: 'hunyuan/hy4-preview', provider: 'hunyuan', providerModel: 'hy4-preview', family: /hunyuan|tencent/i, selfReportUnreliable: true, maxTokens: 16384 },
@@ -326,6 +339,7 @@ async function prepare(): Promise<{
   await loadGrokWebTokenFile();
   await loadKimiWebTokenFile();
   await loadMimoWebTokenFile();
+  await loadMinimaxWebTokenFile();
 
   // chatgpt-web needs the browser transport (chatgpt.com's Cloudflare only
   // accepts real-Chrome TLS). A throwaway seeded profile keeps this test
@@ -459,6 +473,7 @@ async function prepare(): Promise<{
     'deepseek-web': configured.get('deepseek-web') === true,
     mimo: configured.get('mimo') === true,
     'mimo-web': configured.get('mimo-web') === true,
+    'minimax-web': configured.get('minimax-web') === true,
     openrouter: configured.get('openrouter') === true,
     grok: configured.get('grok') === true,
     'grok-web': configured.get('grok-web') === true && Boolean(grokAgent),
@@ -518,7 +533,8 @@ describe.skipIf(!RUN)('library integration (real provider calls)', () => {
             id === 'qwencloud-web' ||
             id === 'deepseek-web' ||
             id === 'grok-web' ||
-            id === 'kimi-web'
+            id === 'kimi-web' ||
+            id === 'minimax-web'
           ) {
             await sleep(8000);
           }
@@ -690,6 +706,51 @@ describe.skipIf(!RUN)('mimo-web web-bridge specifics (real calls)', () => {
           credential: { provider: 'mimo-web', type: 'api-key', value: 'bogus-unit-cookie-paste' }
         })
       ).rejects.toThrow(MimoWebSessionExpiredError);
+    }
+  );
+});
+
+describe.skipIf(!RUN)('minimax-web web-bridge specifics (real calls)', () => {
+  it.skipIf(!ready['minimax-web'])(
+    'remembers earlier turns through the flattened prompt',
+    { timeout: 240_000 },
+    async () => {
+      const response = await ai!.getAggregator().createChatCompletion({
+        body: {
+          model: 'minimax-web/minimax-m3',
+          messages: [
+            { role: 'user', content: 'My codename is sparrow. Just acknowledge with: ok' },
+            { role: 'assistant', content: 'ok' },
+            { role: 'user', content: 'What is my codename? Reply with only the codename.' }
+          ]
+        }
+      });
+      const answer = response.choices[0]?.message?.content ?? '';
+      expect(answer.toLowerCase()).toContain('sparrow');
+    }
+  );
+
+  it(
+    'surfaces the honest re-login error for a dead session (live renewal attempt)',
+    { timeout: 60_000 },
+    async () => {
+      // A bogus JWT paste bootstraps identity live; the user-info call,
+      // the renewal and the retry all 401 with the empty identity body,
+      // so the error must name the re-capture path instead of failing
+      // silently.
+      const provider = new MinimaxWebProvider();
+      await expect(
+        provider.chatCompletion({
+          model: 'minimax-web/minimax-m3',
+          providerModel: 'minimax-m3',
+          messages: [{ role: 'user', content: 'hi' }],
+          credential: {
+            provider: 'minimax-web',
+            type: 'api-key',
+            value: 'bogus-unit-jwt-paste.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
+          }
+        })
+      ).rejects.toThrow(MinimaxWebSessionExpiredError);
     }
   );
 });
