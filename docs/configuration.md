@@ -62,6 +62,7 @@ Optional providers are **enabled by default** — set a flag to `false` to turn 
 | `ENABLE_MINIMAX_WEB_PROVIDER` | `MINIMAX_WEB_TOKEN`, `MINIMAX_WEB_BASE_URL` | MiniMax Agent free web chat (signed-fingerprint bridge; JWT pair auto-renews on 401). See the [MiniMax Agent web guide](/minimax-web). |
 | `ENABLE_MISTRAL_PROVIDER` | `MISTRAL_API_KEY`, `MISTRAL_BASE_URL` | Official Mistral La Plateforme API (pay-as-you-go; Vibe subscription credits spend from the same key). See the [Mistral guide](/mistral). |
 | `ENABLE_NVIDIA_PROVIDER` | `NVIDIA_API_KEY`, `NVIDIA_BASE_URL` | Official NVIDIA NIM API (Nemotron family; default-on reasoning). See the [NIM guide](/nim). |
+| `ENABLE_OPENAI_COMPATIBLE_PROVIDER` | `OPENAI_COMPATIBLE_BASE_URL`, `OPENAI_COMPATIBLE_API_KEY`, `OPENAI_COMPATIBLE_ENDPOINTS_FILE`, per-endpoint key vars (e.g. `GROQ_API_KEY`) | Generic OpenAI-compatible endpoints — host presets (Groq, Cerebras, Together, Fireworks, DeepInfra, Novita, SiliconFlow, Chutes) or self-hosted vLLM/ollama; single endpoint via env, several via `.miaw/openai-compatible.json`. See the [OpenAI-compatible guide](/openai-compatible). |
 | `ENABLE_EXPERIMENTAL_PERSONAL_TOKENS` | — | Opt-in experimental personal token store. Off by default. |
 
 ## Credential persistence
