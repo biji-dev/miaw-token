@@ -25,7 +25,8 @@ export default defineConfig({
     '**/DEEPSEEK-WEB-RESEARCH.md',
     '**/GROK-WEB-RESEARCH.md',
     '**/KIMI-WEB-RESEARCH.md',
-    '**/MIMO-WEB-RESEARCH.md'
+    '**/MIMO-WEB-RESEARCH.md',
+    '**/MINIMAX-WEB-RESEARCH.md'
   ],
 
   // Files keep their GitHub-friendly names on disk; the site serves them at
@@ -55,6 +56,7 @@ export default defineConfig({
     'KIMI-WEB-GUIDE.md': 'kimi-web.md',
     'HUNYUAN-GUIDE.md': 'hunyuan.md',
     'MINIMAX-GUIDE.md': 'minimax.md',
+    'MINIMAX-WEB-GUIDE.md': 'minimax-web.md',
     'MISTRAL-GUIDE.md': 'mistral.md',
     'NIM-GUIDE.md': 'nim.md'
   },
@@ -126,6 +128,7 @@ export default defineConfig({
           { text: 'Kimi Web Bridge', link: '/kimi-web' },
           { text: 'Hunyuan API (Tencent)', link: '/hunyuan' },
           { text: 'MiniMax API', link: '/minimax' },
+          { text: 'MiniMax Agent Web Bridge', link: '/minimax-web' },
           { text: 'Mistral API', link: '/mistral' },
           { text: 'NVIDIA NIM API', link: '/nim' }
         ]

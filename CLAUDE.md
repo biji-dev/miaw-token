@@ -161,6 +161,7 @@ KIMI_API_KEY=                            # pay-per-token; platform.kimi.ai (kimi
 KIMI_WEB_TOKEN=                          # session blob from npm run auth:kimi-web (or .kimi-web-token.env; refresh JWT ~90d)
 HUNYUAN_API_KEY=                         # pay-per-token; console.cloud.tencent.com/hunyuan/api-key (CN-ID accounts; TC3 pairs don't work)
 MINIMAX_API_KEY=                         # pay-as-you-go; platform.minimax.io PAYG API Key (NOT the Token Plan Subscription Key)
+MINIMAX_WEB_TOKEN=                       # session blob from npm run auth:minimax-web (JWT pair + fingerprint; auto-renews on 401)
 MISTRAL_API_KEY=                         # pay-as-you-go; console.mistral.ai (La Plateforme; Vibe Pro's $30/mo credits spend from the same key)
 NVIDIA_API_KEY=                          # nvapi-… key from build.nvidia.com (trial ~1k credits historically, migrating to PAYG)
 MIAW_CREDENTIALS_DB_PATH=            # default ~/.miaw-token/credentials.db
@@ -189,6 +190,7 @@ The `docs/` directory doubles as the source of the VitePress developer-guides si
 - `docs/KIMI-WEB-GUIDE.md` — kimi.com free web bridge (Connect protocol, refresh-token exchange, tier-honest model list)
 - `docs/HUNYUAN-GUIDE.md` — Tencent Hunyuan official API (pay-per-token, TokenHub, TC3 decommission note, two console surfaces)
 - `docs/MINIMAX-GUIDE.md` — MiniMax official API (PAYG API Key vs Token Plan Subscription Key, M3 tiered pricing, Anthropic-compat + Responses follow-up surfaces)
+- `docs/MINIMAX-WEB-GUIDE.md` — MiniMax Agent free web chat (signed-fingerprint bridge, JWT pair + renewal, M3.1-Flash-Preview/M3/M2.7 free-tier curation)
 - `docs/MISTRAL-GUIDE.md` — Mistral La Plateforme official API (pay-as-you-go, Vibe credits note, deprecated Magistral/Devstral/Pixtral warning)
 - `docs/NIM-GUIDE.md` — NVIDIA NIM official API (Nemotron family, default-on reasoning, public /models catalog, 403 problem+json bad-key shape)
 - `docs/requirements.md`, `docs/research.md` — design background

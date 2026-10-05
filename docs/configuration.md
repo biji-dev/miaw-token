@@ -59,6 +59,7 @@ Optional providers are **enabled by default** — set a flag to `false` to turn 
 | `ENABLE_KIMI_WEB_PROVIDER` | `KIMI_WEB_TOKEN`, `KIMI_WEB_BASE_URL`, `KIMI_WEB_TRANSPORT` | Bridges the free kimi.com web chat natively over its Connect protocol (login capture; refresh token auto-exchanged for access tokens). See the [Kimi Web guide](/kimi-web). |
 | `ENABLE_HUNYUAN_PROVIDER` | `HUNYUAN_API_KEY`, `HUNYUAN_BASE_URL` | Official Tencent Hunyuan API via the international TokenHub gateway (pay-per-token; models gated behind per-model Online Inference Services). See the [Hunyuan guide](/hunyuan). |
 | `ENABLE_MINIMAX_PROVIDER` | `MINIMAX_API_KEY`, `MINIMAX_BASE_URL` | Official MiniMax PAYG API (M3 flagship; reasoning rides inline `<think>` and shares max_tokens). See the [MiniMax guide](/minimax). |
+| `ENABLE_MINIMAX_WEB_PROVIDER` | `MINIMAX_WEB_TOKEN`, `MINIMAX_WEB_BASE_URL` | MiniMax Agent free web chat (signed-fingerprint bridge; JWT pair auto-renews on 401). See the [MiniMax Agent web guide](/minimax-web). |
 | `ENABLE_MISTRAL_PROVIDER` | `MISTRAL_API_KEY`, `MISTRAL_BASE_URL` | Official Mistral La Plateforme API (pay-as-you-go; Vibe subscription credits spend from the same key). See the [Mistral guide](/mistral). |
 | `ENABLE_NVIDIA_PROVIDER` | `NVIDIA_API_KEY`, `NVIDIA_BASE_URL` | Official NVIDIA NIM API (Nemotron family; default-on reasoning). See the [NIM guide](/nim). |
 | `ENABLE_EXPERIMENTAL_PERSONAL_TOKENS` | — | Opt-in experimental personal token store. Off by default. |
