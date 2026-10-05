@@ -181,6 +181,7 @@ export {
 export type { GrokWebProviderOptions, GrokWebSession } from './grok-web-provider.js';
 export {
   KimiProvider,
+  KIMI_ANTHROPIC_BASE_URL,
   KIMI_CURATED_MODELS,
   KIMI_DEFAULT_BASE_URL,
   KIMI_PROVIDER_ID,

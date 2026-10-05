@@ -1,6 +1,14 @@
 import { ProviderCredentialMissingError } from './errors.js';
+import {
+  createVendorAnthropicHeaders,
+  deriveAnthropicBaseUrl,
+  parseAnthropicSseStream,
+  toProviderTextResult,
+  VendorAnthropicMessageResponse
+} from './anthropic-sse.js';
 import type {
   ProviderAdapter,
+  ProviderAnthropicMessageRequest,
   ProviderChatCompletionRequest,
   ProviderCredential,
   ProviderModelListRequest,
@@ -10,6 +18,13 @@ import type {
 
 export const KIMI_PROVIDER_ID = 'kimi';
 export const KIMI_DEFAULT_BASE_URL = 'https://api.moonshot.ai/v1';
+// Anthropic-compatible surface (live-verified 2026-10-05): native ids pass
+// through (kimi-k2.7-code / kimi-k3 echoed verbatim); the CN twin derives
+// from the OpenAI-style base (api.moonshot.cn/v1 → api.moonshot.cn/anthropic).
+// Upstream also accepts SOME claude-* names (dated claude-3-5-* and
+// claude-opus-4 echo the requested name; claude-sonnet-4 answers 404) — the
+// community-verified mapping is documented, not used by the gateway.
+export const KIMI_ANTHROPIC_BASE_URL = 'https://api.moonshot.ai/anthropic';
 // Curated to Moonshot's current kimi chat ids; the dynamic /models sync is
 // allowlisted to these because the live catalog also lists the previous-gen
 // kimi-k2.6 (verified 2026-10-01), and legacy/un-curated ids stay out.
@@ -24,6 +39,8 @@ type FetchLike = typeof fetch;
 export interface KimiProviderOptions {
   /** OpenAI-compatible base URL override (defaults to https://api.moonshot.ai/v1). */
   baseUrl?: string;
+  /** Anthropic-compatible base URL override (defaults to <baseUrl>/anthropic). */
+  anthropicBaseUrl?: string;
   fetch?: FetchLike;
   now?: () => number;
 }
@@ -46,11 +63,16 @@ interface KimiChunk {
 export class KimiProvider implements ProviderAdapter {
   readonly id = KIMI_PROVIDER_ID;
   private readonly baseUrl: string;
+  private readonly anthropicBaseUrl: string;
   private readonly fetchFn: FetchLike;
   private readonly now: () => number;
 
   constructor(options: KimiProviderOptions = {}) {
     this.baseUrl = (options.baseUrl ?? KIMI_DEFAULT_BASE_URL).replace(/\/+$/, '');
+    this.anthropicBaseUrl = (options.anthropicBaseUrl ?? deriveAnthropicBaseUrl(this.baseUrl)).replace(
+      /\/+$/,
+      ''
+    );
     this.fetchFn = options.fetch ?? fetch;
     this.now = options.now ?? Date.now;
   }
@@ -83,6 +105,70 @@ export class KimiProvider implements ProviderAdapter {
         outputTokens: data.usage?.completion_tokens
       }
     };
+  }
+
+  /**
+   * Native Anthropic path (zai-subscription pattern): POSTs to Moonshot's
+   * /anthropic surface, so /v1/messages requests skip the generic
+   * messages→chatCompletion translation. Native ids pass through; some
+   * claude-* names are also accepted upstream (documented, not sent).
+   */
+  async messages(request: ProviderAnthropicMessageRequest): Promise<ProviderTextResult> {
+    const credential = assertKimiCredential(request.credential);
+    const response = await this.fetchFn(`${this.anthropicBaseUrl}/v1/messages`, {
+      method: 'POST',
+      headers: createVendorAnthropicHeaders(credential),
+      body: JSON.stringify({
+        model: request.providerModel,
+        max_tokens: request.maxTokens,
+        system: request.system,
+        messages: request.messages
+      })
+    });
+
+    if (!response.ok) {
+      throw new Error(`Kimi messages request failed (${response.status}): ${await response.text()}`);
+    }
+
+    return toProviderTextResult(
+      (await response.json()) as VendorAnthropicMessageResponse,
+      request.providerModel
+    );
+  }
+
+  /**
+   * Native streaming Anthropic path: passes Moonshot's own SSE lifecycle
+   * (message_start → thinking/text content blocks → message_stop) through
+   * verbatim instead of synthesizing a buffered pseudo-stream.
+   */
+  async *streamMessages(
+    request: ProviderAnthropicMessageRequest
+  ): AsyncIterable<ProviderStreamEvent> {
+    const credential = assertKimiCredential(request.credential);
+    const response = await this.fetchFn(`${this.anthropicBaseUrl}/v1/messages`, {
+      method: 'POST',
+      headers: createVendorAnthropicHeaders(credential),
+      body: JSON.stringify({
+        model: request.providerModel,
+        max_tokens: request.maxTokens,
+        system: request.system,
+        messages: request.messages,
+        stream: true
+      })
+    });
+
+    const contentType = response.headers.get('content-type') ?? '';
+
+    if (!response.ok) {
+      throw new Error(`Kimi messages request failed (${response.status}): ${await response.text()}`);
+    }
+
+    if (!contentType.includes('text/event-stream')) {
+      // Some errors arrive as a 200 JSON body instead of an SSE stream.
+      throw new Error(`Kimi message stream failed (${response.status}): ${await response.text()}`);
+    }
+
+    yield* parseAnthropicSseStream(response);
   }
 
   async *streamChatCompletion(

@@ -313,6 +313,8 @@ export interface AggregatorOptions {
   grokWebBrowserReady?: () => boolean;
   enableKimiProvider?: boolean;
   kimiBaseUrl?: string;
+  /** Anthropic-compatible base override (defaults to <kimi base>/anthropic). */
+  kimiAnthropicBaseUrl?: string;
   enableKimiWebProvider?: boolean;
   kimiWebBaseUrl?: string;
   kimiWebFetch?: typeof fetch;

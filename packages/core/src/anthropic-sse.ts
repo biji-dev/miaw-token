@@ -34,23 +34,32 @@ export interface VendorAnthropicMessageResponse {
   id?: string;
   model?: string;
   content?: Array<{ type: string; text?: string }>;
-  usage?: { input_tokens?: number; output_tokens?: number };
+  usage?: { input_tokens?: number; output_tokens?: number } & Record<string, unknown>;
 }
 
 /** Maps a vendor's non-streaming Anthropic message response onto the gateway
  *  text result — the first text block wins (thinking/tool_use blocks stay
- *  upstream-only on this text-only surface). */
+ *  upstream-only on this text-only surface). Cache-hit prompts report
+ *  input_tokens 0 with the real count in the cache_* fields (live: moonshot
+ *  2026-10-05), so all three are summed like the OpenAI aliases
+ *  (prompt_tokens includes cached). */
 export function toProviderTextResult(
   data: VendorAnthropicMessageResponse,
   providerModel: string
 ): ProviderTextResult {
+  const usage = data.usage as
+    | { input_tokens?: number; cache_read_input_tokens?: number; cache_creation_input_tokens?: number; output_tokens?: number }
+    | undefined;
   return {
     id: data.id ?? `msg_${crypto.randomUUID()}`,
     model: data.model ?? providerModel,
     content: data.content?.find((item) => item.type === 'text')?.text ?? '',
     usage: {
-      inputTokens: data.usage?.input_tokens,
-      outputTokens: data.usage?.output_tokens
+      inputTokens:
+        (usage?.input_tokens ?? 0) +
+        (usage?.cache_read_input_tokens ?? 0) +
+        (usage?.cache_creation_input_tokens ?? 0),
+      outputTokens: usage?.output_tokens
     }
   };
 }

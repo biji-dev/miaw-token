@@ -345,6 +345,7 @@ export function createDefaultProviders(
     grokWebBrowserReady?: () => boolean;
     enableKimiProvider?: boolean;
     kimiBaseUrl?: string;
+    kimiAnthropicBaseUrl?: string;
     enableKimiWebProvider?: boolean;
     kimiWebBaseUrl?: string;
     kimiWebFetch?: typeof fetch;
@@ -464,7 +465,8 @@ export function createDefaultProviders(
 
   if (options.enableKimiProvider) {
     providers[KIMI_PROVIDER_ID] = new KimiProvider({
-      baseUrl: options.kimiBaseUrl
+      baseUrl: options.kimiBaseUrl,
+      anthropicBaseUrl: options.kimiAnthropicBaseUrl
     });
   }
 

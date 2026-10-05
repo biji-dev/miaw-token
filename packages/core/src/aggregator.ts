@@ -145,6 +145,7 @@ export class Aggregator {
         grokWebBrowserReady: options.grokWebBrowserReady,
         enableKimiProvider: options.enableKimiProvider,
         kimiBaseUrl: options.kimiBaseUrl,
+        kimiAnthropicBaseUrl: options.kimiAnthropicBaseUrl,
         enableKimiWebProvider: options.enableKimiWebProvider,
         kimiWebBaseUrl: options.kimiWebBaseUrl,
         kimiWebFetch: options.kimiWebFetch,

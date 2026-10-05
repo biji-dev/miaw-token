@@ -771,6 +771,7 @@ export function readServerOptionsFromEnv(env: NodeJS.ProcessEnv = process.env): 
     ...readGrokWebTransport(env),
     enableKimiProvider: env.ENABLE_KIMI_PROVIDER !== 'false',
     kimiBaseUrl: env.KIMI_BASE_URL,
+    kimiAnthropicBaseUrl: env.KIMI_ANTHROPIC_BASE_URL,
     enableKimiWebProvider: env.ENABLE_KIMI_WEB_PROVIDER !== 'false',
     kimiWebBaseUrl: env.KIMI_WEB_BASE_URL,
     // Plain node fetch passes the kimi.com gateway (verified live

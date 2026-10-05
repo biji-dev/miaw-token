@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { MiawAI } from '@miaw-token/ai';
 import {
   DeepseekProvider,
+  KimiProvider,
   KimiWebProvider,
   KimiWebSessionExpiredError,
   MimoWebProvider,
@@ -650,6 +651,8 @@ interface NativeAnthropicCase {
   anthropicBaseUrl: string;
   /** Live-recorded verbatim bad-key shape for the native path. */
   badKey: RegExp;
+  /** Bad-key probe runs against a bare provider instance. */
+  createProvider: () => Pick<DeepseekProvider, 'messages'>;
 }
 
 const NATIVE_ANTHROPIC_CASES: NativeAnthropicCase[] = [
@@ -664,9 +667,59 @@ const NATIVE_ANTHROPIC_CASES: NativeAnthropicCase[] = [
     // Live 2026-10-05: 401 OpenAI-ish envelope with Anthropic type:
     // {"error":{"message":"Authentication Fails, Your api key: ****XXXX is
     //  invalid (request_id: …)","type":"authentication_error","code":"invalid_request_error"}}
-    badKey: /DeepSeek messages request failed \(401\).*Authentication Fails.*authentication_error/
+    badKey: /DeepSeek messages request failed \(401\).*Authentication Fails.*authentication_error/,
+    createProvider: () => new DeepseekProvider()
+  },
+  {
+    id: 'kimi',
+    model: 'kimi/kimi-k2.7-code',
+    providerModel: 'kimi-k2.7-code',
+    maxTokens: 512,
+    // The account's org rate limit is max RPM 3 on a ~60s rolling window
+    // (live 2026-10-05); the retry ladder spans the window, so the
+    // envelope has headroom.
+    timeoutMs: 360_000,
+    keyEnv: 'KIMI_API_KEY',
+    anthropicBaseUrl: 'https://api.moonshot.ai/anthropic',
+    // Live 2026-10-05: 401 {"error":{"message":"Invalid Authentication",
+    // "type":"invalid_authentication_error"}}
+    badKey: /Kimi messages request failed \(401\).*Invalid Authentication.*invalid_authentication_error/,
+    createProvider: () => new KimiProvider()
   }
 ];
+
+/** Backoff for vendor 429s — kimi's org limit is max RPM 3 on a ~60s
+ *  rolling window (live 2026-10-05), so the ladder must span the window. */
+const RPM_RETRY_DELAYS_MS = [4_000, 10_000, 20_000, 35_000, 50_000];
+
+/** Retries vendor 429s (kimi's org limit is max RPM 3) with spacing. */
+async function withRpmRetry<T>(fn: () => Promise<T>): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await fn();
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      if (attempt < RPM_RETRY_DELAYS_MS.length && /rate_limit|\(429\)/.test(message)) {
+        console.log(`[native-anthropic] 429 rate-limited, retrying in ${RPM_RETRY_DELAYS_MS[attempt] / 1000}s: ${message.slice(0, 120)}`);
+        await sleep(RPM_RETRY_DELAYS_MS[attempt]);
+        continue;
+      }
+      throw error;
+    }
+  }
+}
+
+/** fetch variant that also retries 429 RESPONSES (fetch resolves them). */
+async function fetchWithRpmRetry(url: string, init: RequestInit): Promise<Response> {
+  for (let attempt = 0; ; attempt++) {
+    const response = await fetch(url, init);
+    if (response.status !== 429 || attempt >= RPM_RETRY_DELAYS_MS.length) {
+      return response;
+    }
+    console.log(`[native-anthropic] 429 rate-limited response, retrying in ${RPM_RETRY_DELAYS_MS[attempt] / 1000}s`);
+    await sleep(RPM_RETRY_DELAYS_MS[attempt]);
+  }
+}
 
 const WEATHER_TOOL = {
   name: 'get_weather',
@@ -685,14 +738,16 @@ describe.skipIf(!RUN)('native /anthropic surfaces (real calls)', () => {
         `serves /v1/messages non-stream through the native ${testCase.id} /anthropic surface`,
         { timeout: testCase.timeoutMs },
         async () => {
-          const response = await ai!.getAggregator().createAnthropicMessage({
-            body: {
-              model: testCase.model,
-              max_tokens: testCase.maxTokens,
-              system: 'Be terse.',
-              messages: [{ role: 'user', content: 'Reply with the single word: ok' }]
-            }
-          });
+          const response = await withRpmRetry(() =>
+            ai!.getAggregator().createAnthropicMessage({
+              body: {
+                model: testCase.model,
+                max_tokens: testCase.maxTokens,
+                system: 'Be terse.',
+                messages: [{ role: 'user', content: 'Reply with the single word: ok' }]
+              }
+            })
+          );
 
           expect(response.type).toBe('message');
           expect(response.model).toContain(testCase.providerModel);
@@ -711,24 +766,26 @@ describe.skipIf(!RUN)('native /anthropic surfaces (real calls)', () => {
         async () => {
           const types: string[] = [];
           let text = '';
-          for await (const event of ai!.getAggregator().streamAnthropicMessage({
-            body: {
-              model: testCase.model,
-              max_tokens: testCase.maxTokens,
-              stream: true,
-              messages: [{ role: 'user', content: 'Reply with the single word: ok' }]
+          await withRpmRetry(async () => {
+            for await (const event of ai!.getAggregator().streamAnthropicMessage({
+              body: {
+                model: testCase.model,
+                max_tokens: testCase.maxTokens,
+                stream: true,
+                messages: [{ role: 'user', content: 'Reply with the single word: ok' }]
+              }
+            })) {
+              types.push(event.type);
+              const data = event.data as { delta?: { type?: string; text?: string } };
+              if (
+                event.type === 'content_block_delta' &&
+                data.delta?.type === 'text_delta' &&
+                typeof data.delta.text === 'string'
+              ) {
+                text += data.delta.text;
+              }
             }
-          })) {
-            types.push(event.type);
-            const data = event.data as { delta?: { type?: string; text?: string } };
-            if (
-              event.type === 'content_block_delta' &&
-              data.delta?.type === 'text_delta' &&
-              typeof data.delta.text === 'string'
-            ) {
-              text += data.delta.text;
-            }
-          }
+          });
 
           expect(types[0]).toBe('message_start');
           expect(types.at(-1)).toBe('message_stop');
@@ -745,7 +802,7 @@ describe.skipIf(!RUN)('native /anthropic surfaces (real calls)', () => {
         `surfaces the ${testCase.id} bad-key error verbatim on the native path`,
         { timeout: 60_000 },
         async () => {
-          const provider = new DeepseekProvider();
+          const provider = testCase.createProvider();
           await expect(
             provider.messages({
               model: testCase.model,
@@ -774,7 +831,7 @@ describe.skipIf(!RUN)('native /anthropic surfaces (real calls)', () => {
             'content-type': 'application/json'
           };
           const ask = 'What is the weather in Paris? Use the get_weather tool.';
-          const first = await fetch(`${testCase.anthropicBaseUrl}/v1/messages`, {
+          const first = await fetchWithRpmRetry(`${testCase.anthropicBaseUrl}/v1/messages`, {
             method: 'POST',
             headers,
             body: JSON.stringify({
@@ -796,7 +853,7 @@ describe.skipIf(!RUN)('native /anthropic surfaces (real calls)', () => {
             `[native-anthropic] ${testCase.id} tools probe: ${JSON.stringify(toolUse)}`
           );
 
-          const second = await fetch(`${testCase.anthropicBaseUrl}/v1/messages`, {
+          const second = await fetchWithRpmRetry(`${testCase.anthropicBaseUrl}/v1/messages`, {
             method: 'POST',
             headers,
             body: JSON.stringify({

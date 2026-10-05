@@ -312,3 +312,188 @@ describe('KimiProvider', () => {
     });
   });
 });
+
+describe('KimiProvider native Anthropic surface', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  const messageRequest = {
+    model: 'kimi/kimi-k2.7-code',
+    providerModel: 'kimi-k2.7-code',
+    credential: fixtureCredential,
+    maxTokens: 512,
+    system: 'Be terse.',
+    messages: [{ role: 'user', content: 'hello' }]
+  };
+
+  function createAnthropicMessageResponse(): Response {
+    return new Response(
+      JSON.stringify({
+        id: 'chatcmpl_moonshot_anthropic',
+        type: 'message',
+        role: 'assistant',
+        model: 'kimi-k2.7-code',
+        content: [
+          { type: 'thinking', thinking: 'brief thought' },
+          { type: 'text', text: 'Hello from /anthropic' }
+        ],
+        stop_reason: 'end_turn',
+        usage: { input_tokens: 14, output_tokens: 36 }
+      }),
+      { status: 200, headers: { 'content-type': 'application/json' } }
+    );
+  }
+
+  async function collectMessagesStream(provider: KimiProvider) {
+    const events = [];
+    for await (const event of provider.streamMessages(messageRequest)) {
+      events.push(event);
+    }
+    return events;
+  }
+
+  it('posts Anthropic messages to the /anthropic surface with version headers', async () => {
+    const fetchMock = vi.fn(async () => createAnthropicMessageResponse());
+    const provider = new KimiProvider({ fetch: fetchMock });
+
+    const response = await provider.messages(messageRequest);
+
+    expect(response).toEqual({
+      id: 'chatcmpl_moonshot_anthropic',
+      model: 'kimi-k2.7-code',
+      content: 'Hello from /anthropic',
+      usage: { inputTokens: 14, outputTokens: 36 }
+    });
+    expect(fetchMock).toHaveBeenCalledWith(
+      `${KIMI_DEFAULT_BASE_URL.replace(/\/v1$/, '')}/anthropic/v1/messages`,
+      expect.objectContaining({
+        method: 'POST',
+        headers: {
+          authorization: 'Bearer kimi-fixture-key',
+          'anthropic-version': '2023-06-01',
+          'content-type': 'application/json'
+        }
+      })
+    );
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(String(init.body))).toEqual({
+      model: 'kimi-k2.7-code',
+      max_tokens: 512,
+      system: 'Be terse.',
+      messages: [{ role: 'user', content: 'hello' }]
+    });
+  });
+
+  it('derives the CN anthropic twin from the CN base URL and lets an explicit override win', async () => {
+    const fetchMock = vi.fn(async () => createAnthropicMessageResponse());
+    const cn = new KimiProvider({
+      fetch: fetchMock,
+      baseUrl: 'https://api.moonshot.cn/v1/'
+    });
+    await cn.messages(messageRequest);
+    expect(fetchMock.mock.calls[0][0]).toBe('https://api.moonshot.cn/anthropic/v1/messages');
+
+    const explicit = new KimiProvider({
+      fetch: fetchMock,
+      baseUrl: 'https://api.moonshot.cn/v1',
+      anthropicBaseUrl: 'https://anthropic-proxy.test/anthropic/'
+    });
+    await explicit.messages(messageRequest);
+    expect(fetchMock.mock.calls[1][0]).toBe('https://anthropic-proxy.test/anthropic/v1/messages');
+  });
+
+  it('sums cache-hit input tokens (input_tokens 0, count in cache_read)', async () => {
+    // Live 2026-10-05: repeated identical prompts get served from the prompt
+    // cache with input_tokens 0 and the real count in cache_read_input_tokens.
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            id: 'chatcmpl_moonshot_cached',
+            type: 'message',
+            model: 'kimi-k2.7-code',
+            content: [{ type: 'text', text: 'ok' }],
+            usage: { input_tokens: 0, cache_read_input_tokens: 14, output_tokens: 36 }
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } }
+        )
+    );
+    const provider = new KimiProvider({ fetch: fetchMock });
+
+    const response = await provider.messages(messageRequest);
+
+    expect(response.usage).toEqual({ inputTokens: 14, outputTokens: 36 });
+  });
+
+  it('throws a helpful error when the API key is missing', async () => {
+    const provider = new KimiProvider({ fetch: vi.fn() });
+
+    await expect(provider.messages({ ...messageRequest, credential: undefined })).rejects.toThrow(
+      'KIMI_API_KEY'
+    );
+  });
+
+  it('surfaces upstream messages failures with status and verbatim body', async () => {
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({ error: { message: 'Invalid Authentication', type: 'invalid_authentication_error' } }),
+          { status: 401 }
+        )
+    );
+    const provider = new KimiProvider({ fetch: fetchMock });
+
+    await expect(provider.messages(messageRequest)).rejects.toThrow(
+      'Kimi messages request failed (401): {"error":{"message":"Invalid Authentication"'
+    );
+  });
+
+  it('passes the vendor SSE lifecycle through verbatim on streamMessages', async () => {
+    const fetchMock = vi.fn(async () =>
+      sseResponse([
+        'event: message_start\ndata: {"type":"message_start","message":{"id":"chatcmpl_kimi_s","model":"kimi-k2.7-code","usage":{"input_tokens":14,"output_tokens":0}}}\n\n',
+        'event: content_block_start\ndata: {"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":"","signature":""}}\n\n',
+        'event: content_block_delta\ndata: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"brief thought"}}\n\n',
+        'event: content_block_stop\ndata: {"type":"content_block_stop","index":0}\n\n',
+        'event: content_block_start\ndata: {"type":"content_block_start","index":1,"content_block":{"type":"text","text":""}}\n\n',
+        'event: content_block_delta\ndata: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"Hello"}}\n\n',
+        'event: content_block_stop\ndata: {"type":"content_block_stop","index":1}\n\n',
+        'event: message_delta\ndata: {"type":"message_delta","delta":{"stop_reason":"end_turn","stop_sequence":null},"usage":{"input_tokens":14,"output_tokens":36}}\n\n',
+        'event: message_stop\ndata: {"type":"message_stop"}\n\n'
+      ])
+    );
+    const provider = new KimiProvider({ fetch: fetchMock });
+
+    const events = await collectMessagesStream(provider);
+
+    expect(events.map((event) => event.type)).toEqual([
+      'message_start',
+      'content_block_start',
+      'content_block_delta',
+      'content_block_stop',
+      'content_block_start',
+      'content_block_delta',
+      'content_block_stop',
+      'message_delta',
+      'message_stop'
+    ]);
+    expect((events.at(-1)?.data as { type: string }).type).toBe('message_stop');
+
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(String(init.body)).stream).toBe(true);
+  });
+
+  it('rejects a stream response that is a 200 JSON body', async () => {
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({ error: { message: 'Organization Rate limit exceeded', type: 'rate_limit_reached_error' } }),
+          { status: 200, headers: { 'content-type': 'application/json' } }
+        )
+    );
+    const provider = new KimiProvider({ fetch: fetchMock });
+
+    await expect(collectMessagesStream(provider)).rejects.toThrow('Kimi message stream failed (200)');
+  });
+});
