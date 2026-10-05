@@ -152,8 +152,21 @@ Apply these to every connector below; they are the reuse map.
    (`login fail: Please carry the API secret key in the 'X-Api-Key'
    field…` — message recommends x-api-key but Bearer works). All three
    support tools upstream (live tool-use round trips); the gateway's
-   `/v1/messages` surface itself is text-only (string content, no
+   `/v1/messages` surface is text-only (string content, no
    `tools` field) — forwarding tools is its own follow-up.
+   **Crosscheck round 2026-10-05 (3b73cd1)**: found + fixed the route
+   doing `reply.send(await encodeSse(...))` — the whole SSE body was
+   buffered before reaching the client, defeating the native incremental
+   lifecycle (the exact dead-air problem `streamMessages` exists to
+   solve). Now first-frame-pre-pull (pre-flight failures keep the JSON
+   Anthropic error envelope) + incremental flush via `Readable.from` +
+   in-band `event: error` frames mid-stream; live-proven incremental with
+   per-second frame timestamps through the gateway. Added
+   env/construction wiring tests (`*_ANTHROPIC_BASE_URL` reads,
+   createDefaultProviders pass-through, kimi CN twin derivation).
+   Known adjacent gap left as follow-up: `/v1/chat/completions` (encodeSse)
+   still whole-buffers its SSE — pre-existing, shared by all 25 connectors,
+   deserves its own round.
 3. **Baxia harvester is reusable for DeepSeek.**
    `packages/server/src/qwen-baxia-harvester.ts` (throwaway headless
    Chromium evaluating `window.__baxia__`) already handles the WAF
