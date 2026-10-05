@@ -25,6 +25,7 @@ import { DEEPSEEK_WEB_PROVIDER_ID } from './deepseek-web-provider.js';
 import { GROK_WEB_PROVIDER_ID } from './grok-web-provider.js';
 import { MIMO_PROVIDER_ID } from './mimo-provider.js';
 import { MIMO_WEB_PROVIDER_ID } from './mimo-web-provider.js';
+import { MINIMAX_WEB_PROVIDER_ID } from './minimax-web-provider.js';
 import { OPENROUTER_PROVIDER_ID } from './openrouter-provider.js';
 import { GROK_PROVIDER_ID } from './grok-provider.js';
 import { KIMI_PROVIDER_ID } from './kimi-provider.js';
@@ -246,6 +247,21 @@ export class EnvCredentialStore implements CredentialStore {
           provider,
           type: 'api-key',
           value
+        };
+      }
+
+      return undefined;
+    }
+
+    if (provider === MINIMAX_WEB_PROVIDER_ID) {
+      // The token-file blob (JWT pair + fingerprint) from the login
+      // capture; a bare JWT paste via MINIMAX_WEB_TOKEN bootstraps the
+      // identity live.
+      if (this.env.MINIMAX_WEB_TOKEN) {
+        return {
+          provider,
+          type: 'api-key',
+          value: this.env.MINIMAX_WEB_TOKEN
         };
       }
 

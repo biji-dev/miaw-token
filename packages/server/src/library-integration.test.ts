@@ -427,6 +427,7 @@ async function prepare(): Promise<{
     enableKimiProvider: true,
     enableHunyuanProvider: true,
     enableMinimaxProvider: true,
+    enableMinimaxWebProvider: true,
     enableMistralProvider: true,
     enableNvidiaProvider: true,
     zaiWebBaseUrl: process.env.ZAI_WEB_BASE_URL,
