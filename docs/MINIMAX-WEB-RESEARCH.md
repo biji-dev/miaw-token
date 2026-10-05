@@ -188,6 +188,32 @@ complete on it.
 `1e7+rand(9e7)`), `mavis:activeAgentId`. The `mmx_account_*` prefixed keys appeared
 pre-login only.
 
+## Crosscheck round (2026-10-05, commit 7a2813b) — live-proven surfaces
+
+- **Stream-host derivation fix**: `MINIMAX_WEB_BASE_URL` previously moved only
+  the agent-host calls; the SSE POST stayed on intl `agent-stream.minimax.io`.
+  The stream base now derives via the site's own `agent.` → `agent-stream.`
+  host swap (explicit `streamBaseUrl` still wins); CN-case pinned offline.
+- **Gateway surfaces (real calls)**: `/v1/models` (5 ids), non-stream chat
+  (usage real), streamed chat incl. `minimax-m3:thinking` reasoning_content
+  (86 chars on a math turn), and the **Anthropic `/v1/messages` bridge**
+  (correct message envelope, input/output tokens).
+- **Renewal + write-back chain live-proven**: real `POST /v1/api/user/renewal`
+  → fresh JWT → server-identical merge → token file rewritten (0600) →
+  gateway restart → live turn OK on the renewed pair; the integration suite
+  then re-passed 8/8 on the renewed file.
+- **Corrupted-header scenario** (valid query JWT + garbage header JWT): business
+  calls 401 AND renewal rejects the garbage header with a structured body
+  `{"statusInfo":{"code":1000021,"message":"Login failed, please try again
+  later"}}` — surfaced honestly as `MinimaxWebSessionExpiredError`. So renewal
+  requires a still-valid pair; the write-back trigger in practice is a server
+  401 while the pair is merely stale, not corrupted.
+- **Bare-JWT bootstrap success path live-proven**: pasting only the header JWT
+  discovers realUserID via user/info, synthesizes uuid/device_id, and completes
+  a real turn (synthetic fingerprints pass upstream, as the reference claimed).
+- **Playground**: Connect card Test ✓ 7.0s ("ok"), streamed round-trip 3.99s
+  after the fix.
+
 ## Gotchas for future maintainers
 
 - `user_id` as a JS number silently maps to a different account (float64 rounding

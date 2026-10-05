@@ -1282,6 +1282,10 @@ final restatement); reference was WRONG about no-refresh and
 model-not-forwarded — the UI sends a per-model object and M3.1-Flash-Preview
 takes `thinking:{effort}` (M3 rejects it). Free (Go) tier completes all
 four config models. Recipe derivation + gotchas: docs/MINIMAX-WEB-RESEARCH.md.
+Crosscheck 7a2813b (2026-10-05): stream host now derives from the base URL
+(CN switch moves both hosts), /v1/messages bridge + renewal write-back chain
++ bare-JWT bootstrap live-proven; corrupted-header degrades to the honest
+expired error (renewal rejects it with statusInfo code 1000021).
 
 ### Reference implementations
 

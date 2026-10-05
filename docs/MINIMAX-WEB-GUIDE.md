@@ -64,7 +64,8 @@ Then enable the provider (the default is on, so usually nothing to do) and resta
 # .env
 ENABLE_MINIMAX_WEB_PROVIDER=true
 # MINIMAX_WEB_TOKEN is read from the environment if set; otherwise the token
-# file above is used. MINIMAX_WEB_BASE_URL overrides the site URL (the CN
+# file above is used. MINIMAX_WEB_BASE_URL overrides the site URL and moves
+# BOTH hosts (the SSE host derives via the agent.→agent-stream. swap; the CN
 # endpoint agent.minimaxi.com can be switched here; untested from this repo).
 ```
 
