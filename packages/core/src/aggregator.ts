@@ -87,6 +87,7 @@ export class Aggregator {
           enableKimiWebProvider: options.enableKimiWebProvider,
           enableHunyuanProvider: options.enableHunyuanProvider,
           enableMinimaxProvider: options.enableMinimaxProvider,
+          enableMinimaxWebProvider: options.enableMinimaxWebProvider,
           enableMistralProvider: options.enableMistralProvider,
           enableNvidiaProvider: options.enableNvidiaProvider
         }));
@@ -151,6 +152,10 @@ export class Aggregator {
         hunyuanBaseUrl: options.hunyuanBaseUrl,
         enableMinimaxProvider: options.enableMinimaxProvider,
         minimaxBaseUrl: options.minimaxBaseUrl,
+        enableMinimaxWebProvider: options.enableMinimaxWebProvider,
+        minimaxWebBaseUrl: options.minimaxWebBaseUrl,
+        minimaxWebFetch: options.minimaxWebFetch,
+        minimaxWebOnTokenRefreshed: options.minimaxWebOnTokenRefreshed,
         enableMistralProvider: options.enableMistralProvider,
         mistralBaseUrl: options.mistralBaseUrl,
         enableNvidiaProvider: options.enableNvidiaProvider,

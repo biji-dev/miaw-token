@@ -320,6 +320,11 @@ export interface AggregatorOptions {
   hunyuanBaseUrl?: string;
   enableMinimaxProvider?: boolean;
   minimaxBaseUrl?: string;
+  enableMinimaxWebProvider?: boolean;
+  minimaxWebBaseUrl?: string;
+  minimaxWebFetch?: typeof fetch;
+  /** Notified when the minimax-web renewal mints a fresh token pair (token-file write-back). */
+  minimaxWebOnTokenRefreshed?: (session: import('./minimax-web-provider.js').MinimaxWebSession) => void;
   enableMistralProvider?: boolean;
   mistralBaseUrl?: string;
   enableNvidiaProvider?: boolean;

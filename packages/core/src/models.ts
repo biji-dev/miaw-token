@@ -45,6 +45,7 @@ export function createDefaultModelRegistry(
     enableKimiWebProvider?: boolean;
     enableHunyuanProvider?: boolean;
     enableMinimaxProvider?: boolean;
+    enableMinimaxWebProvider?: boolean;
     enableMistralProvider?: boolean;
     enableNvidiaProvider?: boolean;
   } = {}
@@ -565,6 +566,49 @@ export function createDefaultModelRegistry(
         provider: 'minimax',
         providerModel: 'MiniMax-M2.7',
         displayName: 'MiniMax M2.7 via MiniMax API'
+      }
+    );
+  }
+
+  if (options.enableMinimaxWebProvider) {
+    // Curated to the MiniMax Agent (agent.minimax.io) web surface — every
+    // id live-verified completing on the signed-in free (Go) tier
+    // 2026-10-05 (docs/MINIMAX-WEB-RESEARCH.md): the account's config
+    // lists exactly four upstream models. The `:thinking` providerModel
+    // suffix (kimi-web convention) switches M3's reasoning flag; M3.1
+    // Flash Preview takes an effort ladder but never streams visible
+    // thinking; the M2.7 pair is always-thinking with visible
+    // thinking_content.
+    models.push(
+      {
+        id: 'minimax-web/minimax-m3.1-flash-preview',
+        provider: 'minimax-web',
+        providerModel: 'minimax-m3.1-flash-preview',
+        displayName: 'MiniMax M3.1 Flash Preview via MiniMax Agent'
+      },
+      {
+        id: 'minimax-web/minimax-m3',
+        provider: 'minimax-web',
+        providerModel: 'minimax-m3',
+        displayName: 'MiniMax M3 via MiniMax Agent'
+      },
+      {
+        id: 'minimax-web/minimax-m3-thinking',
+        provider: 'minimax-web',
+        providerModel: 'minimax-m3:thinking',
+        displayName: 'MiniMax M3 Thinking via MiniMax Agent'
+      },
+      {
+        id: 'minimax-web/minimax-m2.7',
+        provider: 'minimax-web',
+        providerModel: 'minimax-m2.7',
+        displayName: 'MiniMax M2.7 via MiniMax Agent'
+      },
+      {
+        id: 'minimax-web/minimax-m2.7-highspeed',
+        provider: 'minimax-web',
+        providerModel: 'minimax-m2.7-highspeed',
+        displayName: 'MiniMax M2.7 HighSpeed via MiniMax Agent'
       }
     );
   }

@@ -19,6 +19,11 @@ import {
 } from './deepseek-web-provider.js';
 import { MimoProvider, MIMO_PROVIDER_ID } from './mimo-provider.js';
 import { MimoWebProvider, MIMO_WEB_PROVIDER_ID, type MimoWebSession } from './mimo-web-provider.js';
+import {
+  MinimaxWebProvider,
+  MINIMAX_WEB_PROVIDER_ID,
+  type MinimaxWebSession
+} from './minimax-web-provider.js';
 import { OpenrouterProvider, OPENROUTER_PROVIDER_ID } from './openrouter-provider.js';
 import { GrokProvider, GROK_PROVIDER_ID } from './grok-provider.js';
 import { GrokWebProvider, GROK_WEB_PROVIDER_ID } from './grok-web-provider.js';
@@ -347,6 +352,11 @@ export function createDefaultProviders(
     hunyuanBaseUrl?: string;
     enableMinimaxProvider?: boolean;
     minimaxBaseUrl?: string;
+    enableMinimaxWebProvider?: boolean;
+    minimaxWebBaseUrl?: string;
+    minimaxWebFetch?: typeof fetch;
+    /** Notified when the minimax-web renewal mints a fresh token pair (token-file write-back). */
+    minimaxWebOnTokenRefreshed?: (session: MinimaxWebSession) => void;
     enableMistralProvider?: boolean;
     mistralBaseUrl?: string;
     enableNvidiaProvider?: boolean;
@@ -473,6 +483,14 @@ export function createDefaultProviders(
   if (options.enableMinimaxProvider) {
     providers[MINIMAX_PROVIDER_ID] = new MinimaxProvider({
       baseUrl: options.minimaxBaseUrl
+    });
+  }
+
+  if (options.enableMinimaxWebProvider) {
+    providers[MINIMAX_WEB_PROVIDER_ID] = new MinimaxWebProvider({
+      baseUrl: options.minimaxWebBaseUrl,
+      fetch: options.minimaxWebFetch,
+      onTokenRefreshed: options.minimaxWebOnTokenRefreshed
     });
   }
 
