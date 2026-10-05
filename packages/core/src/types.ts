@@ -289,6 +289,8 @@ export interface AggregatorOptions {
   qwencloudWebBaxiaTokenSource?: QwenBaxiaTokenSource;
   enableDeepseekProvider?: boolean;
   deepseekBaseUrl?: string;
+  /** Anthropic-compatible base override (defaults to <deepseek base>/anthropic). */
+  deepseekAnthropicBaseUrl?: string;
   enableDeepseekWebProvider?: boolean;
   deepseekWebBaseUrl?: string;
   deepseekWebFetch?: typeof fetch;
@@ -311,6 +313,8 @@ export interface AggregatorOptions {
   grokWebBrowserReady?: () => boolean;
   enableKimiProvider?: boolean;
   kimiBaseUrl?: string;
+  /** Anthropic-compatible base override (defaults to <kimi base>/anthropic). */
+  kimiAnthropicBaseUrl?: string;
   enableKimiWebProvider?: boolean;
   kimiWebBaseUrl?: string;
   kimiWebFetch?: typeof fetch;
@@ -320,6 +324,8 @@ export interface AggregatorOptions {
   hunyuanBaseUrl?: string;
   enableMinimaxProvider?: boolean;
   minimaxBaseUrl?: string;
+  /** Anthropic-compatible base override (defaults to <minimax base>/anthropic). */
+  minimaxAnthropicBaseUrl?: string;
   enableMinimaxWebProvider?: boolean;
   minimaxWebBaseUrl?: string;
   minimaxWebFetch?: typeof fetch;

@@ -75,11 +75,11 @@ The dynamic sync from `GET /api.moonshot.ai/v1/models` is allowlisted to the sam
 
 Kimi's thinking models emit reasoning deltas (`reasoning_content`), which are forwarded when the model streams them; kimi-k3 is thinking-only (`supports_thinking_type: "only"`, reasoning efforts low/high/max with default **max**, 1M context). Like the other thinking-by-default flagships, give `max_tokens` generous headroom (the integration tests use 4096).
 
-This connector rides the OpenAI-compatible surface only. Moonshot also publishes an **Anthropic-compatible endpoint** at `https://api.moonshot.ai/anthropic` (and `api.moonshot.cn/anthropic`) that Claude Code can use directly via `ANTHROPIC_BASE_URL` — it is deliberately out of scope here; a native `/v1/messages` routing onto it is a possible follow-up surface. (Through this gateway, Anthropic-protocol clients already reach kimi models via the gateway's `/v1/messages` translation.)
+This connector rides the OpenAI-compatible surface for chat, and routes `/v1/messages` **natively** onto Moonshot's Anthropic-compatible endpoint at `https://api.moonshot.ai/anthropic` (CN twin: `https://api.moonshot.cn/anthropic`) — the zai-subscription pattern, live-verified 2026-10-05; see [Tradeoffs](#tradeoffs) for the surface's quirks.
 
 ## Local Integration Test
 
-All of the kimi surfaces below were crosschecked live with a funded key on 2026-10-01: `GET /v1/models` (exactly the 4 chat ids), `/v1/chat/completions` non-stream on kimi-k3 (usage with `reasoning_tokens`/`cache_write_tokens`), SSE on kimi-k2.7-code (reasoning deltas, inline + trailing usage chunks), the bad-key 401 body, the `MIAW_INTEGRATION=1` cases (2/2), and this page at `/docs/kimi`. If a page here 404s after editing guides, rebuild the site (`npm run docs:site`) — the gateway serves the built dist.
+All of the kimi surfaces below were crosschecked live with a funded key on 2026-10-01: `GET /v1/models` (exactly the 4 chat ids), `/v1/chat/completions` non-stream on kimi-k3 (usage with `reasoning_tokens`/`cache_write_tokens`), SSE on kimi-k2.7-code (reasoning deltas, inline + trailing usage chunks), the bad-key 401 body, the `MIAW_INTEGRATION=1` cases (2/2), and this page at `/docs/kimi`. The native `/anthropic` surface was crosschecked live 2026-10-05 (non-stream + SSE framing + bad-key + a direct tool-use round trip). If a page here 404s after editing guides, rebuild the site (`npm run docs:site`) — the gateway serves the built dist.
 
 The integration suite carries a generate + stream case on `kimi/kimi-k2.7-code` (top-up-safe) plus an identity crosscheck; both run only with `MIAW_INTEGRATION=1` and a funded key in `.env`:
 
@@ -111,7 +111,7 @@ curl http://127.0.0.1:3000/v1/chat/completions \
 
 Expected: HTTP 200, the reply contains the model answer, and `model` echoes the upstream `kimi-k2.7-code` id. Remember the call bills your Moonshot balance.
 
-Both `/v1/chat/completions` (OpenAI clients) and `/v1/messages` (Anthropic clients, translated through the chat endpoint — live-verified 2026-10-01 with full Anthropic event framing on SSE) work:
+Both `/v1/chat/completions` (OpenAI clients) and `/v1/messages` (Anthropic clients, served **natively** from Moonshot's `/anthropic` endpoint — live-verified 2026-10-05 with full Anthropic event framing on SSE) work:
 
 ```bash
 ANTHROPIC_BASE_URL=http://127.0.0.1:3000 \
@@ -121,7 +121,7 @@ claude -p "hello" --model kimi/kimi-k2.7-code
 
 ## Tradeoffs
 
-- **The Anthropic-compatible upstream endpoint is not wired natively.** Moonshot serves `https://api.moonshot.ai/anthropic`, but this connector only rides the OpenAI-compatible surface; Anthropic clients reach kimi through the gateway's `/v1/messages` chat translation. A native routing onto Moonshot's `/anthropic` endpoint is a documented follow-up surface.
+- **The Anthropic-compatible upstream endpoint is wired natively** (live 2026-10-05): `/v1/messages` POSTs to `https://api.moonshot.ai/anthropic/v1/messages` with Bearer auth. Native ids pass through (`kimi-k2.7-code` / `kimi-k3` echoed verbatim). The upstream also accepts **some** claude-* names — the dated `claude-3-5-sonnet-20241022`/`claude-3-5-haiku-20241022` and `claude-opus-4` resolve and echo the requested name, while `claude-sonnet-4` answers `404 "Not found the model"` — a partial, name-by-name acceptance; the gateway always sends native ids. Streaming passes Moonshot's own SSE lifecycle through verbatim (thinking blocks → text deltas → `message_stop`). Two quirks: the org rate limit is **max RPM 3** on a ~60s rolling window (429 `rate_limit_reached_error` — the integration suite retries with backoff), and cache-hit prompts report `input_tokens: 0` with the real count in `cache_read_input_tokens` (the gateway sums them). Bad keys answer `401 {"error":{"message":"Invalid Authentication","type":"invalid_authentication_error"}}`, surfaced verbatim. The CN twin derives from `KIMI_BASE_URL` (`api.moonshot.cn/v1` → `api.moonshot.cn/anthropic`); `KIMI_ANTHROPIC_BASE_URL` overrides it.
 - **No key-status surface**: Moonshot has no credit/usage endpoint wired here, so the playground's Test action shows the chat result only.
 - kimi models **think by default**: reasoning deltas (`reasoning_content`) stream before the answer and reasoning tokens bill as output even for trivial prompts. Streaming usage is requested via `stream_options: { include_usage: true }` from the first call; Moonshot then reports usage **twice** — inline on the finish_reason chunk and again on a trailing choices-empty chunk just before `data: [DONE]` (OpenAI convention). The closing chunk is deferred to the end of the stream so the usage lands on it.
 - **kimi-k3 is balance-gated**: calling it without the $1 minimum top-up fails even though the key and model id are valid. Use kimi-k2.7-code on fresh accounts.

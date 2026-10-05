@@ -729,6 +729,7 @@ export function readServerOptionsFromEnv(env: NodeJS.ProcessEnv = process.env): 
     }),
     enableDeepseekProvider: env.ENABLE_DEEPSEEK_PROVIDER !== 'false',
     deepseekBaseUrl: env.DEEPSEEK_BASE_URL,
+    deepseekAnthropicBaseUrl: env.DEEPSEEK_ANTHROPIC_BASE_URL,
     enableDeepseekWebProvider: env.ENABLE_DEEPSEEK_WEB_PROVIDER !== 'false',
     deepseekWebBaseUrl: env.DEEPSEEK_WEB_BASE_URL,
     // Plain node fetch passes chat.deepseek.com's AWS WAF (verified live
@@ -770,6 +771,7 @@ export function readServerOptionsFromEnv(env: NodeJS.ProcessEnv = process.env): 
     ...readGrokWebTransport(env),
     enableKimiProvider: env.ENABLE_KIMI_PROVIDER !== 'false',
     kimiBaseUrl: env.KIMI_BASE_URL,
+    kimiAnthropicBaseUrl: env.KIMI_ANTHROPIC_BASE_URL,
     enableKimiWebProvider: env.ENABLE_KIMI_WEB_PROVIDER !== 'false',
     kimiWebBaseUrl: env.KIMI_WEB_BASE_URL,
     // Plain node fetch passes the kimi.com gateway (verified live
@@ -788,6 +790,7 @@ export function readServerOptionsFromEnv(env: NodeJS.ProcessEnv = process.env): 
     hunyuanBaseUrl: env.HUNYUAN_BASE_URL,
     enableMinimaxProvider: env.ENABLE_MINIMAX_PROVIDER !== 'false',
     minimaxBaseUrl: env.MINIMAX_BASE_URL,
+    minimaxAnthropicBaseUrl: env.MINIMAX_ANTHROPIC_BASE_URL,
     enableMinimaxWebProvider: env.ENABLE_MINIMAX_WEB_PROVIDER !== 'false',
     minimaxWebBaseUrl: env.MINIMAX_WEB_BASE_URL,
     // Plain node fetch passes the Agent API (verified live 2026-10-05 —

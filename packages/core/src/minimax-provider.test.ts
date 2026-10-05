@@ -431,3 +431,177 @@ describe('MinimaxProvider', () => {
     });
   });
 });
+
+describe('MinimaxProvider native Anthropic surface', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  const messageRequest = {
+    model: 'minimax/MiniMax-M3',
+    providerModel: 'MiniMax-M3',
+    credential: fixtureCredential,
+    maxTokens: 2048,
+    system: 'Be terse.',
+    messages: [{ role: 'user', content: 'hello' }]
+  };
+
+  function createAnthropicMessageResponse(): Response {
+    return new Response(
+      JSON.stringify({
+        id: 'minimax_anthropic_123',
+        type: 'message',
+        role: 'assistant',
+        model: 'MiniMax-M3',
+        content: [{ type: 'text', text: 'Hello from /anthropic' }],
+        stop_reason: 'end_turn',
+        usage: { input_tokens: 15, cache_read_input_tokens: 155, output_tokens: 1 }
+      }),
+      { status: 200, headers: { 'content-type': 'application/json' } }
+    );
+  }
+
+  async function collectMessagesStream(provider: MinimaxProvider) {
+    const events = [];
+    for await (const event of provider.streamMessages(messageRequest)) {
+      events.push(event);
+    }
+    return events;
+  }
+
+  it('posts Anthropic messages to the /anthropic surface with version headers', async () => {
+    const fetchMock = vi.fn(async () => createAnthropicMessageResponse());
+    const provider = new MinimaxProvider({ fetch: fetchMock });
+
+    const response = await provider.messages(messageRequest);
+
+    // Cache-hit prompts (input 15 + cache_read 155) sum like the OpenAI aliases.
+    expect(response).toEqual({
+      id: 'minimax_anthropic_123',
+      model: 'MiniMax-M3',
+      content: 'Hello from /anthropic',
+      usage: { inputTokens: 170, outputTokens: 1 }
+    });
+    expect(fetchMock).toHaveBeenCalledWith(
+      `${MINIMAX_DEFAULT_BASE_URL.replace(/\/v1$/, '')}/anthropic/v1/messages`,
+      expect.objectContaining({
+        method: 'POST',
+        headers: {
+          authorization: 'Bearer minimax-fixture-key',
+          'anthropic-version': '2023-06-01',
+          'content-type': 'application/json'
+        }
+      })
+    );
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(String(init.body))).toEqual({
+      model: 'MiniMax-M3',
+      max_tokens: 2048,
+      system: 'Be terse.',
+      messages: [{ role: 'user', content: 'hello' }]
+    });
+  });
+
+  it('derives the anthropic base URL from a custom base URL and lets an explicit override win', async () => {
+    const fetchMock = vi.fn(async () => createAnthropicMessageResponse());
+    const derived = new MinimaxProvider({
+      fetch: fetchMock,
+      baseUrl: 'https://minimax-proxy.test/v1/'
+    });
+    await derived.messages(messageRequest);
+    expect(fetchMock.mock.calls[0][0]).toBe('https://minimax-proxy.test/anthropic/v1/messages');
+
+    const explicit = new MinimaxProvider({
+      fetch: fetchMock,
+      baseUrl: 'https://minimax-proxy.test/v1',
+      anthropicBaseUrl: 'https://anthropic-proxy.test/anthropic/'
+    });
+    await explicit.messages(messageRequest);
+    expect(fetchMock.mock.calls[1][0]).toBe('https://anthropic-proxy.test/anthropic/v1/messages');
+  });
+
+  it('throws a helpful error when the API key is missing', async () => {
+    const provider = new MinimaxProvider({ fetch: vi.fn() });
+
+    await expect(provider.messages({ ...messageRequest, credential: undefined })).rejects.toThrow(
+      'MINIMAX_API_KEY'
+    );
+  });
+
+  it('surfaces upstream messages failures with status and verbatim body', async () => {
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            type: 'error',
+            error: {
+              type: 'authentication_error',
+              message:
+                "login fail: Please carry the API secret key in the 'X-Api-Key' field of the request header"
+            },
+            request_id: 'fixture-request-id'
+          }),
+          { status: 401 }
+        )
+    );
+    const provider = new MinimaxProvider({ fetch: fetchMock });
+
+    await expect(provider.messages(messageRequest)).rejects.toThrow(
+      'Minimax messages request failed (401): {"type":"error","error":{"type":"authentication_error"'
+    );
+  });
+
+  it('passes the vendor SSE lifecycle through verbatim (ping first, signature_delta included)', async () => {
+    const fetchMock = vi.fn(async () =>
+      sseResponse([
+        'event: message_start\ndata: {"type":"message_start","message":{"id":"minimax_s","model":"MiniMax-M2.7","usage":{"input_tokens":48,"output_tokens":0}}}\n\n',
+        'event: ping\ndata: {"type":"ping"}\n\n',
+        'event: content_block_start\ndata: {"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":""}}\n\n',
+        'event: content_block_delta\ndata: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"brief thought"}}\n\n',
+        'event: content_block_delta\ndata: {"type":"content_block_delta","index":0,"delta":{"type":"signature_delta","signature":"sig-fixture"}}\n\n',
+        'event: content_block_stop\ndata: {"type":"content_block_stop","index":0}\n\n',
+        'event: content_block_start\ndata: {"type":"content_block_start","index":1,"content_block":{"type":"text","text":""}}\n\n',
+        'event: content_block_delta\ndata: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ok"}}\n\n',
+        'event: content_block_stop\ndata: {"type":"content_block_stop","index":1}\n\n',
+        'event: message_delta\ndata: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"input_tokens":48,"output_tokens":75}}\n\n',
+        'event: message_stop\ndata: {"type":"message_stop"}\n\n'
+      ])
+    );
+    const provider = new MinimaxProvider({ fetch: fetchMock });
+
+    const events = await collectMessagesStream(provider);
+
+    expect(events.map((event) => event.type)).toEqual([
+      'message_start',
+      'ping',
+      'content_block_start',
+      'content_block_delta',
+      'content_block_delta',
+      'content_block_stop',
+      'content_block_start',
+      'content_block_delta',
+      'content_block_stop',
+      'message_delta',
+      'message_stop'
+    ]);
+    expect((events.at(-1)?.data as { type: string }).type).toBe('message_stop');
+
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(String(init.body)).stream).toBe(true);
+  });
+
+  it('rejects a stream response that is a 200 JSON body', async () => {
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(JSON.stringify({ error: { message: 'bad model' } }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' }
+        })
+    );
+    const provider = new MinimaxProvider({ fetch: fetchMock });
+
+    await expect(collectMessagesStream(provider)).rejects.toThrow(
+      'Minimax message stream failed (200)'
+    );
+  });
+});

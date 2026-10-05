@@ -94,15 +94,15 @@ and its web/subscription connector together, ordered by usage share.
 | # | Provider | Connectors | Why |
 | --- | --- | --- | --- |
 | **Tier 1** | | | |
-| 1 | DeepSeek | `deepseek` ✅ shipped 2026-09-28 + `deepseek-web` ✅ shipped + live-verified 2026-10-04 | #1 vendor by requests (24.4%); web chat is free; API is OpenAI + Anthropic compatible |
+| 1 | DeepSeek | `deepseek` ✅ shipped 2026-09-28 + `deepseek-web` ✅ shipped + live-verified 2026-10-04 + native `/anthropic` ✅ 2026-10-05 | #1 vendor by requests (24.4%); web chat is free; API is OpenAI + Anthropic compatible |
 | 2 | Xiaomi MiMo | `mimo` ✅ shipped 2026-09-30 + `mimo-web` ✅ shipped 2026-10-04 | Fastest-growing vendor (+32% WoW); OpenAI-compatible API + Token Plan; simple cookie-replay web |
 | 3 | OpenRouter | `openrouter` ✅ shipped + live-verified 2026-09-30 | One key covers every remaining vendor (Tencent Hy4, Nemotron, Meta, Stealth, …); OpenAI-compatible |
 | **Tier 2** | | | |
 | 4 | xAI Grok | `grok` ✅ shipped + live-verified 2026-10-01 + `grok-web` ✅ shipped + live-verified 2026-10-04 | Flagship grok-4.7; web chat free (fast + auto modes verified) with expert/heavy SuperGrok-gated |
-| 5 | Moonshot Kimi | `kimi` ✅ shipped + live-verified 2026-10-01 + `kimi-web` ✅ shipped + live-verified 2026-10-04 | Kimi K3 — best open-source on Arena; API + Anthropic endpoint; web token replay |
+| 5 | Moonshot Kimi | `kimi` ✅ shipped + live-verified 2026-10-01 + `kimi-web` ✅ shipped + live-verified 2026-10-04 + native `/anthropic` ✅ 2026-10-05 | Kimi K3 — best open-source on Arena; API + Anthropic endpoint; web token replay |
 | 6 | Tencent Hunyuan | `hunyuan` (API only) | #4 weekly / #2 monthly tokens; official OpenAI-compatible API exists now |
 | **Tier 3** | | | |
-| 7 | MiniMax | `minimax` ✅ shipped + live-verified 2026-10-02 + `minimax-web` ✅ shipped + live-verified 2026-10-05 | M3 open-weight; official Anthropic endpoint; Token Plan subscription matches zai-subscription pattern |
+| 7 | MiniMax | `minimax` ✅ shipped + live-verified 2026-10-02 + `minimax-web` ✅ shipped + live-verified 2026-10-05 + native `/anthropic` ✅ 2026-10-05 | M3 open-weight; official Anthropic endpoint; Token Plan subscription matches zai-subscription pattern |
 | 8 | Mistral | `mistral` (API only) | Web reverse scene is dead; API + Vibe Pro $14.99/mo subscription |
 | **Tier 4 / backlog** | | | |
 | 9 | Generic custom endpoint | `openai-compatible` + host presets | One connector covers Groq/Cerebras/Together/Fireworks/DeepInfra/Novita/SiliconFlow |
@@ -126,7 +126,34 @@ Apply these to every connector below; they are the reuse map.
    `/v1/messages` surface can route to a vendor's Anthropic endpoint
    with model-name mapping. DeepSeek, Kimi, MiniMax publish official
    Anthropic endpoints; MiMo's is marketing-claimed but unpublished
-   (unverified).
+   (unverified). **SHIPPED + live-verified 2026-10-05 for all three**
+   (`feat/anthropic-native-surfaces`): shared
+   `packages/core/src/anthropic-sse.ts` helpers (bearer + anthropic-version
+   headers, `<openai-base>/anthropic` derivation, text-block mapping,
+   verbatim SSE passthrough) + native `messages()`/`streamMessages()` on
+   the three providers, `<ID>_ANTHROPIC_BASE_URL` env overrides. Live
+   constants — **deepseek** `api.deepseek.com/anthropic`: native ids pass
+   through (no outbound mapping needed), upstream claude-* map
+   opus*→deepseek-v4-pro / sonnet*+haiku*→deepseek-flash, thinking blocks
+   WITH signature, `ping` keep-alives, no `[DONE]`, bad key 401
+   `Authentication Fails…`/`authentication_error`; **kimi**
+   `api.moonshot.ai/anthropic` (CN twin derives from `KIMI_BASE_URL`):
+   native ids pass through, claude-* acceptance PARTIAL (dated 3-5 names +
+   claude-opus-4 echo the requested name; claude-sonnet-4 → 404), org
+   limit max RPM 3/60s (429 `rate_limit_reached_error` — live cases retry
+   with backoff), cache-hit prompts report `input_tokens: 0` + count in
+   `cache_read_input_tokens` (gateway sums), bad key 401 `Invalid
+   Authentication`/`invalid_authentication_error`; **minimax**
+   `api.minimax.io/anthropic`: native capitalized ids pass through,
+   claude-* map to MiniMax-M3 (echoed as the native id), own
+   `/anthropic/v1/models` list (8 capitalized ids), prompt caching ON by
+   default, thinking blocks + `signature_delta` events (no inline
+   `<think>` on this surface), bad key 401 Anthropic-style envelope
+   (`login fail: Please carry the API secret key in the 'X-Api-Key'
+   field…` — message recommends x-api-key but Bearer works). All three
+   support tools upstream (live tool-use round trips); the gateway's
+   `/v1/messages` surface itself is text-only (string content, no
+   `tools` field) — forwarding tools is its own follow-up.
 3. **Baxia harvester is reusable for DeepSeek.**
    `packages/server/src/qwen-baxia-harvester.ts` (throwaway headless
    Chromium evaluating `window.__baxia__`) already handles the WAF
@@ -276,8 +303,10 @@ planned — OpenAIProvider sends `max_completion_tokens` (DeepSeek
 documents `max_tokens`) and has no real streaming, while the dedicated
 adapter streams SSE with `reasoning_content` deltas and syncs `/models`
 via `dynamicModelProviders`. Effort **S** as estimated. The `/anthropic`
-surface remains a follow-up reusing the zai-subscription routing
-pattern if we want `deepseek` to serve `/v1/messages` natively.
+surface **shipped 2026-10-05** on `feat/anthropic-native-surfaces`
+(deepseek commit b6be7ba) — native `/v1/messages` via the shared
+anthropic-sse helpers; see the cross-cutting note above for live
+constants.
 
 Status 2026-09-28: commits 9776415 (core) → 93bf844 (ai) → a2487b6
 (server) → 0731d27 (cli) → f6d11df (playground) → fe68a68 (docs), then
@@ -852,8 +881,8 @@ and web surfaces are well documented by reverse engineers.
   compatible) and `https://api.moonshot.cn/v1` (China).
   **Anthropic-compatible:** `https://api.moonshot.ai/anthropic` and
   `https://api.moonshot.cn/anthropic` (widely documented for Claude
-  Code via `ANTHROPIC_BASE_URL`; community-verified, re-verify on
-  official docs at implementation).
+  Code via `ANTHROPIC_BASE_URL`; **live-verified 2026-10-05** and
+  wired natively — see the cross-cutting note above).
 - Models/pricing (per 1M): `kimi-k3` — $3.00 in / $15.00 out
   (cache-hit $0.30; cache-write $3.00 5-min / $6.00 1-h; 1M ctx, no
   long-context surcharge); `kimi-k2.7-code` $0.95/$4.00 (hit $0.19,
@@ -873,9 +902,10 @@ with `reasoning_content` deltas forwarded, requests streaming usage via
 precedent), defers its closing chunk to the end of the stream, and
 allowlists the dynamic `/models` sync to the curated trio
 (`KIMI_CURATED_MODELS`). The Anthropic-compatible `/anthropic` upstream
-endpoint was **skipped for v1** — documented follow-up surface in the
-guide; the gateway's `/v1/messages` chat emulation already serves
-Anthropic clients. The `KIMI_BASE_URL` override covers the China endpoint
+endpoint **shipped 2026-10-05** on `feat/anthropic-native-surfaces`
+(kimi commit c86c4f0) — native `/v1/messages`, CN twin derivation,
+RPM-3 retry ladder in the live cases; see the cross-cutting note above
+for live constants. The `KIMI_BASE_URL` override covers the China endpoint
 (`api.moonshot.cn/v1`). Effort **S** as estimated.
 
 Status 2026-10-01: commits 2cdb7c9 (core) → e5b58bc (ai) → 8affda6
@@ -1182,7 +1212,9 @@ the exact zai-subscription shape; topped OpenRouter mid-2026.
 - Bases: `https://api.minimax.io/v1` (OpenAI-compatible
   `/chat/completions` + **Responses endpoint**) and
   `https://api.minimax.io/anthropic` (official, full surface incl.
-  prompt caching + model list).
+  prompt caching + model list) — the `/anthropic` surface **shipped
+  natively 2026-10-05** on `feat/anthropic-native-surfaces` (minimax
+  commit d2fce7b); see the cross-cutting note above for live constants.
 - Models/pricing (per 1M, PAYG): **M3** — ≤512k tier $0.30 in / $1.20
   out / $0.06 cache-read (listed as "permanent 50% off" from
   $0.60/$2.40); >512k tier doubles; `service_tier: priority` 1.5×.
@@ -1973,8 +2005,9 @@ Step-3.5-Flash · chinaidb.com / 51cto.com (01.AI halt).
 
 Uncertainty flags carried into implementation: MiMo Anthropic endpoint
 (claimed, unpublished); MiMo CN token-plan base (community-reported);
-DeepSeek Expert Mode V4-Pro gating (secondary source); Kimi
-Anthropic endpoints (community-verified); Kimi K3 web model ids;
+DeepSeek Expert Mode V4-Pro gating (secondary source); ~~Kimi
+Anthropic endpoints (community-verified)~~ (RESOLVED 2026-10-05:
+live-verified + shipped natively); Kimi K3 web model ids;
 Hunyuan TokenHub migration; Novita base path; Chutes free-tier
 discontinuation; NVIDIA NIM free tier (RESOLVED 2026-10-04: trial
 credits historically ~1k, catalog migrating to PAYG — state is

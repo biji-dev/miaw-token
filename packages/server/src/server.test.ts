@@ -3,6 +3,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { buildServer, readServerOptionsFromEnv } from './index.js';
+import { DeepseekProvider } from '@miaw-token/core';
 
 const latestOpenAIModelIds = ['coding-fast', 'openai/gpt-5.5'];
 const latestAnthropicModelIds = [
@@ -813,6 +814,103 @@ describe('server compatibility endpoints', () => {
     });
 
     expect(response.statusCode).toBe(200);
+  });
+
+  function buildDeepseekNativeServer(fetchMock: ReturnType<typeof vi.fn>) {
+    return buildServer({
+      gatewayApiKeys: ['local-key'],
+      enableDeepseekProvider: true,
+      dynamicModelProviders: [],
+      credentials: {
+        deepseek: { provider: 'deepseek', type: 'api-key', value: 'sk-deepseek-fixture' }
+      },
+      providers: {
+        deepseek: new DeepseekProvider({ fetch: fetchMock })
+      }
+    });
+  }
+
+  it('serves /v1/messages through the deepseek native /anthropic surface', async () => {
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            id: 'msg_ds_native',
+            type: 'message',
+            role: 'assistant',
+            model: 'deepseek-flash',
+            content: [{ type: 'text', text: 'native anthropic reply' }],
+            usage: { input_tokens: 12, output_tokens: 5 }
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } }
+        )
+    );
+    const app = buildDeepseekNativeServer(fetchMock);
+
+    const response = await app.inject({
+      method: 'POST',
+      url: '/v1/messages',
+      headers: { authorization: 'Bearer local-key' },
+      payload: {
+        model: 'deepseek/deepseek-flash',
+        max_tokens: 256,
+        messages: [{ role: 'user', content: 'hello' }]
+      }
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual(
+      expect.objectContaining({
+        type: 'message',
+        model: 'deepseek-flash',
+        content: [{ type: 'text', text: 'native anthropic reply' }],
+        usage: { input_tokens: 12, output_tokens: 5 }
+      })
+    );
+    // The native path must hit the vendor's /anthropic endpoint — a
+    // /chat/completions URL here would mean the generic adapter won.
+    expect(fetchMock.mock.calls[0][0]).toBe('https://api.deepseek.com/anthropic/v1/messages');
+  });
+
+  it('streams /v1/messages through the deepseek native SSE passthrough', async () => {
+    const encoder = new TextEncoder();
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(
+          new ReadableStream<Uint8Array>({
+            start(controller) {
+              for (const frame of [
+                'event: message_start\ndata: {"type":"message_start","message":{"id":"msg_ds_s","model":"deepseek-flash"}}\n\n',
+                'event: content_block_delta\ndata: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"native"}}\n\n',
+                'event: message_stop\ndata: {"type":"message_stop"}\n\n'
+              ]) {
+                controller.enqueue(encoder.encode(frame));
+              }
+              controller.close();
+            }
+          }),
+          { status: 200, headers: { 'content-type': 'text/event-stream' } }
+        )
+    );
+    const app = buildDeepseekNativeServer(fetchMock);
+
+    const response = await app.inject({
+      method: 'POST',
+      url: '/v1/messages',
+      headers: { authorization: 'Bearer local-key' },
+      payload: {
+        model: 'deepseek/deepseek-flash',
+        max_tokens: 256,
+        stream: true,
+        messages: [{ role: 'user', content: 'hello' }]
+      }
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.headers['content-type']).toContain('text/event-stream');
+    expect(response.body).toContain('event: message_start');
+    expect(response.body).toContain('event: content_block_delta');
+    expect(response.body).toContain('event: message_stop');
   });
 
   it('streams Anthropic-compatible messages as SSE', async () => {

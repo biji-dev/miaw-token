@@ -323,6 +323,7 @@ export function createDefaultProviders(
     qwencloudWebBaxiaTokenSource?: QwenBaxiaTokenSource;
     enableDeepseekProvider?: boolean;
     deepseekBaseUrl?: string;
+    deepseekAnthropicBaseUrl?: string;
     enableDeepseekWebProvider?: boolean;
     deepseekWebBaseUrl?: string;
     deepseekWebFetch?: typeof fetch;
@@ -344,6 +345,7 @@ export function createDefaultProviders(
     grokWebBrowserReady?: () => boolean;
     enableKimiProvider?: boolean;
     kimiBaseUrl?: string;
+    kimiAnthropicBaseUrl?: string;
     enableKimiWebProvider?: boolean;
     kimiWebBaseUrl?: string;
     kimiWebFetch?: typeof fetch;
@@ -352,6 +354,7 @@ export function createDefaultProviders(
     hunyuanBaseUrl?: string;
     enableMinimaxProvider?: boolean;
     minimaxBaseUrl?: string;
+    minimaxAnthropicBaseUrl?: string;
     enableMinimaxWebProvider?: boolean;
     minimaxWebBaseUrl?: string;
     minimaxWebFetch?: typeof fetch;
@@ -414,7 +417,8 @@ export function createDefaultProviders(
 
   if (options.enableDeepseekProvider) {
     providers[DEEPSEEK_PROVIDER_ID] = new DeepseekProvider({
-      baseUrl: options.deepseekBaseUrl
+      baseUrl: options.deepseekBaseUrl,
+      anthropicBaseUrl: options.deepseekAnthropicBaseUrl
     });
   }
 
@@ -462,7 +466,8 @@ export function createDefaultProviders(
 
   if (options.enableKimiProvider) {
     providers[KIMI_PROVIDER_ID] = new KimiProvider({
-      baseUrl: options.kimiBaseUrl
+      baseUrl: options.kimiBaseUrl,
+      anthropicBaseUrl: options.kimiAnthropicBaseUrl
     });
   }
 
@@ -482,7 +487,8 @@ export function createDefaultProviders(
 
   if (options.enableMinimaxProvider) {
     providers[MINIMAX_PROVIDER_ID] = new MinimaxProvider({
-      baseUrl: options.minimaxBaseUrl
+      baseUrl: options.minimaxBaseUrl,
+      anthropicBaseUrl: options.minimaxAnthropicBaseUrl
     });
   }
 
