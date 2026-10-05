@@ -29,7 +29,12 @@ const ALL_FLAGS_ON = {
   enableMinimaxProvider: true,
   enableMinimaxWebProvider: true,
   enableMistralProvider: true,
-  enableNvidiaProvider: true
+  enableNvidiaProvider: true,
+  enableOpenaiCompatibleProvider: true,
+  // Env single mode pointed at the groq preset so the bare provider
+  // registers (and parity/models fixtures hold); config-file endpoints
+  // are covered separately in openai-compatible-endpoints.test.ts.
+  openaiCompatibleBaseUrl: 'https://api.groq.com/openai/v1'
 };
 
 const emptyFallbackStore: CredentialStore = { getCredential: () => undefined };
@@ -196,6 +201,15 @@ const PROVIDER_CASES = [
     model: 'mistral/mistral-large-2512',
     providerModel: 'mistral-large-2512',
     flags: { enableMistralProvider: true }
+  },
+  {
+    id: 'openai-compatible',
+    model: 'openai-compatible/openai/gpt-oss-120b',
+    providerModel: 'openai/gpt-oss-120b',
+    flags: {
+      enableOpenaiCompatibleProvider: true,
+      openaiCompatibleBaseUrl: 'https://api.groq.com/openai/v1'
+    }
   },
   {
     id: 'nim',

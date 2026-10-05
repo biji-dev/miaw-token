@@ -18,6 +18,13 @@ import {
   MimoWebSessionExpiredError,
   parseChatgptWebSession
 } from '@miaw-token/core';
+import {
+  OpenAICompatibleProvider,
+  findOpenAICompatiblePresetByBaseUrl,
+  resolveOpenAICompatibleEndpoints,
+  type OpenAICompatibleEndpointConfig
+} from '@miaw-token/core';
+import { readOpenAICompatibleEndpointsFile } from './openai-compatible-endpoints-file.js';
 import { createChatgptWebAgent } from './chatgpt-web-agent.js';
 import { createGeminiWebAgent } from './gemini-web-agent.js';
 import { createQwenBaxiaHarvester } from './qwen-baxia-harvester.js';
@@ -104,6 +111,19 @@ interface ProviderCase {
   timeoutMs: number;
 }
 
+// The generic connector's round-trip model depends on whichever host the
+// env single endpoint points at: use the matched preset's first curated
+// id. Custom URLs that match no preset cannot guess a valid model id, so
+// the case skips (ready stays false below).
+function openAICompatibleIntegrationModel(): string | undefined {
+  const baseUrl = process.env.OPENAI_COMPATIBLE_BASE_URL;
+  if (!baseUrl) {
+    return undefined;
+  }
+  const preset = findOpenAICompatiblePresetByBaseUrl(baseUrl);
+  return preset ? `openai-compatible/${preset.models[0]}` : undefined;
+}
+
 const CASES: ProviderCase[] = [
   { id: 'openai', model: 'openai/gpt-5.5', maxTokens: 64, timeoutMs: 60_000 },
   { id: 'anthropic', model: 'anthropic/claude-haiku-4-5', maxTokens: 64, timeoutMs: 60_000 },
@@ -182,6 +202,16 @@ const CASES: ProviderCase[] = [
     model: 'nim/nvidia/nemotron-3-ultra-550b-a55b',
     maxTokens: 4096,
     timeoutMs: 300_000
+  },
+  // Generic OpenAI-compatible connector (env single mode). Reasoning models
+  // (gpt-oss on groq/cerebras) stream reasoning_content inside the budget,
+  // so budget generously; skipped unless the env pair + a preset host are
+  // configured. The fake-key honest-error case below always runs.
+  {
+    id: 'openai-compatible',
+    model: openAICompatibleIntegrationModel() ?? 'openai-compatible/openai/gpt-oss-120b',
+    maxTokens: 4096,
+    timeoutMs: 120_000
   }
 ];
 
@@ -326,7 +356,19 @@ const IDENTITY_CASES: IdentityCase[] = [
     family: /nemotron/i,
     selfReportUnreliable: true,
     maxTokens: 4096
-  }
+  },
+  // Generic connector: the upstream id is host-dependent, so assert the
+  // echo only (selfReportUnreliable skips the family self-report).
+  ...(openAICompatibleIntegrationModel()
+    ? [{
+        id: openAICompatibleIntegrationModel()!,
+        provider: 'openai-compatible',
+        providerModel: openAICompatibleIntegrationModel()!.slice('openai-compatible/'.length),
+        family: /.*/i,
+        selfReportUnreliable: true,
+        maxTokens: 4096
+      }]
+    : [])
 ];
 
 async function prepare(): Promise<{
@@ -409,6 +451,14 @@ async function prepare(): Promise<{
       })
     : undefined;
 
+  // openai-compatible: config-file endpoints + the env single endpoint.
+  const openAICompatibleEndpointConfigs: OpenAICompatibleEndpointConfig[] =
+    readOpenAICompatibleEndpointsFile();
+  const openAICompatibleEndpoints = resolveOpenAICompatibleEndpoints({
+    baseUrl: process.env.OPENAI_COMPATIBLE_BASE_URL,
+    endpoints: openAICompatibleEndpointConfigs
+  });
+
   const ai = new MiawAI({
     enableCodexProvider: true,
     enableOpenAISubscriptionProvider: true,
@@ -433,6 +483,9 @@ async function prepare(): Promise<{
     enableMinimaxWebProvider: true,
     enableMistralProvider: true,
     enableNvidiaProvider: true,
+    enableOpenaiCompatibleProvider: true,
+    openaiCompatibleBaseUrl: process.env.OPENAI_COMPATIBLE_BASE_URL,
+    openaiCompatibleEndpoints: openAICompatibleEndpointConfigs,
     zaiWebBaseUrl: process.env.ZAI_WEB_BASE_URL,
     qwenWebBaxiaTokenSource: createQwenBaxiaHarvester(),
     qwencloudWebBaxiaTokenSource: createQwenBaxiaHarvester({
@@ -454,7 +507,13 @@ async function prepare(): Promise<{
     // qwencloud + openrouter on-the-spot <provider>/<id> resolution covers
     // dynamic-only upstream models (glm-5.3, deepseek-v4.1-flash, the :free
     // picks) in the identity checks.
-    dynamicModelProviders: ['qwencloud', 'openrouter']
+    // The openai-compatible ids need membership for the <id>/<any-model>
+    // prefix fallback (custom hosts have no curated statics).
+    dynamicModelProviders: [
+      'qwencloud',
+      'openrouter',
+      ...openAICompatibleEndpoints.map((endpoint) => endpoint.providerId)
+    ]
   });
 
   const providers = await ai.listProviders();
@@ -486,7 +545,10 @@ async function prepare(): Promise<{
     hunyuan: configured.get('hunyuan') === true,
     minimax: configured.get('minimax') === true,
     mistral: configured.get('mistral') === true,
-    nim: configured.get('nim') === true
+    nim: configured.get('nim') === true,
+    'openai-compatible': Boolean(
+      openAICompatibleIntegrationModel() && process.env.OPENAI_COMPATIBLE_API_KEY
+    )
   };
 
   for (const provider of CASES) {
@@ -1027,6 +1089,64 @@ describe.skipIf(!RUN)('minimax-web web-bridge specifics (real calls)', () => {
           }
         })
       ).rejects.toThrow(MinimaxWebSessionExpiredError);
+    }
+  );
+});
+
+describe.skipIf(!RUN)('openai-compatible generic connector specifics (real calls)', () => {
+  // Innocuous fixture value — an obviously fake bearer for the error path.
+  const fixtureFakeHostKey = 'obviously-fake-host-key-for-error-path';
+
+  it(
+    'surfaces the groq 401 envelope verbatim through the generic path (fake key)',
+    { timeout: 60_000 },
+    async () => {
+      // Live-probed 2026-10-06: api.groq.com answers bad keys with
+      // {"error":{"message":"Invalid API Key",...}} — the connector must
+      // surface the host's own envelope, status and endpoint id verbatim
+      // (honest-error precedent). Runs without any configured key.
+      const provider = new OpenAICompatibleProvider({
+        id: 'openai-compatible:groq',
+        baseUrl: 'https://api.groq.com/openai/v1',
+        keyEnv: 'GROQ_API_KEY'
+      });
+
+      await expect(
+        provider.chatCompletion({
+          model: 'openai-compatible:groq/openai/gpt-oss-120b',
+          providerModel: 'openai/gpt-oss-120b',
+          messages: [{ role: 'user', content: 'Reply with the single word: ok' }],
+          credential: {
+            provider: 'openai-compatible:groq',
+            type: 'api-key',
+            value: fixtureFakeHostKey
+          }
+        })
+      ).rejects.toThrow(
+        /OpenAI-compatible request failed \[openai-compatible:groq\] \(401\).*Invalid API Key/s
+      );
+    }
+  );
+
+  it(
+    'lists novita models against the public catalog endpoint',
+    { timeout: 60_000 },
+    async () => {
+      // Novita's /models is PUBLIC (live 2026-10-06: 121 ids without a
+      // valid key) — the generic connector can sync a cold catalog even
+      // before a key is configured.
+      const provider = new OpenAICompatibleProvider({
+        id: 'openai-compatible:novita',
+        baseUrl: 'https://api.novita.ai/v3/openai',
+        keyEnv: 'NOVITA_API_KEY'
+      });
+
+      const models = await provider.listModels({
+        credential: { provider: 'openai-compatible:novita', type: 'api-key', value: fixtureFakeHostKey }
+      });
+
+      expect(models.length).toBeGreaterThan(50);
+      expect(models).toContain('zai-org/glm-5.3');
     }
   );
 });

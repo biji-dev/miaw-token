@@ -148,6 +148,7 @@ ENABLE_HUNYUAN_PROVIDER=true             # Tencent Hunyuan official API (HUNYUAN
 ENABLE_MINIMAX_PROVIDER=true             # MiniMax official API (MINIMAX_API_KEY)
 ENABLE_MISTRAL_PROVIDER=true             # Mistral La Plateforme official API (MISTRAL_API_KEY)
 ENABLE_NVIDIA_PROVIDER=true              # NVIDIA NIM official API (NVIDIA_API_KEY)
+ENABLE_OPENAI_COMPATIBLE_PROVIDER=true   # generic OpenAI-compatible endpoints (OPENAI_COMPATIBLE_BASE_URL + OPENAI_COMPATIBLE_API_KEY, or .miaw/openai-compatible.json)
 QWENCLOUD_API_KEY=                       # sk-… pay-as-you-go or sk-sp-… Token Plan; routed by prefix
 DEEPSEEK_API_KEY=                        # pay-as-you-go; balance must be topped up (402 otherwise)
 DEEPSEEK_WEB_TOKEN=                      # userToken from npm run auth:deepseek-web (or .deepseek-web-token.env)
@@ -164,6 +165,8 @@ MINIMAX_API_KEY=                         # pay-as-you-go; platform.minimax.io PA
 MINIMAX_WEB_TOKEN=                       # session blob from npm run auth:minimax-web (JWT pair + fingerprint; auto-renews on 401)
 MISTRAL_API_KEY=                         # pay-as-you-go; console.mistral.ai (La Plateforme; Vibe Pro's $30/mo credits spend from the same key)
 NVIDIA_API_KEY=                          # nvapi-… key from build.nvidia.com (trial ~1k credits historically, migrating to PAYG)
+OPENAI_COMPATIBLE_API_KEY=               # key for the single OpenAI-compatible endpoint (when OPENAI_COMPATIBLE_BASE_URL is set)
+OPENAI_COMPATIBLE_BASE_URL=               # bring any OpenAI-compatible host (groq/cerebras/together/… or self-hosted vLLM); see docs/OPENAI-COMPATIBLE-GUIDE.md
 MIAW_CREDENTIALS_DB_PATH=            # default ~/.miaw-token/credentials.db
 MIAW_CREDENTIALS_DB_PASSPHRASE=      # unset = API-set credentials stay in memory
 ```

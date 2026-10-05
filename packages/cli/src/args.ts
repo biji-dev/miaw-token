@@ -1,4 +1,4 @@
-export const SETUP_TARGETS = ['all', 'claude', 'chatgpt', 'chatgpt-web', 'gemini-web', 'zai', 'zai-web', 'qwen-web', 'qwencloud', 'qwencloud-web', 'deepseek', 'deepseek-web', 'mimo', 'mimo-web', 'openrouter', 'grok', 'grok-web', 'kimi', 'kimi-web', 'hunyuan', 'minimax', 'minimax-web', 'mistral', 'nim', 'openai', 'codex'] as const;
+export const SETUP_TARGETS = ['all', 'claude', 'chatgpt', 'chatgpt-web', 'gemini-web', 'zai', 'zai-web', 'qwen-web', 'qwencloud', 'qwencloud-web', 'deepseek', 'deepseek-web', 'mimo', 'mimo-web', 'openrouter', 'grok', 'grok-web', 'kimi', 'kimi-web', 'hunyuan', 'minimax', 'minimax-web', 'mistral', 'nim', 'openai-compatible', 'openai', 'codex'] as const;
 export type SetupTarget = (typeof SETUP_TARGETS)[number];
 
 export type CliCommand =
@@ -45,6 +45,8 @@ Setup targets:
   minimax-web  MiniMax Agent web chat, free signed-fingerprint bridge (browser login capture)
   mistral      Mistral API key, La Plateforme pay-as-you-go (opens console.mistral.ai)
   nim          NVIDIA NIM API key, Nemotron family (opens build.nvidia.com)
+  openai-compatible  Any OpenAI-compatible endpoint — host preset (Groq, SiliconFlow, …)
+               or self-hosted vLLM/ollama (writes .miaw/openai-compatible.json)
   openai       Official OpenAI API key (paste)
   codex        Codex CLI login + provider flag
 

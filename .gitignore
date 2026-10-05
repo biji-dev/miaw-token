@@ -43,3 +43,6 @@ sidecar/glm-free-api/tokens.sqlite*
 .minimax-web-token.env
 .minimax-web-profile/
 .minimax-web-capture-manifest.json
+
+# Generic OpenAI-compatible endpoints config (gitignored, mode 0600)
+.miaw/

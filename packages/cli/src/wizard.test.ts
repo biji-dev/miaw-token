@@ -682,9 +682,9 @@ describe('runSetup all', () => {
       log: (line) => ws.logs.push(line)
     });
 
-    // create .env + 25 flow confirmations (deepseek-web, grok-web, kimi-web
-    // and mimo-web added their own)
-    expect(ws.prompts.confirm.mock.calls.length).toBe(26);
+    // create .env + 26 flow confirmations (deepseek-web, grok-web, kimi-web,
+    // mimo-web and openai-compatible added their own)
+    expect(ws.prompts.confirm.mock.calls.length).toBe(27);
     expect(ws.logs.some((line) => line.includes('Claude (Anthropic OAuth)'))).toBe(true);
     expect(ws.logs.some((line) => line.includes('Setup summary'))).toBe(true);
     expect(ws.logs.some((line) => line.includes('miaw-token status'))).toBe(true);
@@ -712,5 +712,68 @@ describe('runSetup all', () => {
 
     expect(ws.logs.some((line) => line.includes('Setup failed: user cancelled'))).toBe(true);
     expect(ws.logs.some((line) => line.includes('Setup summary'))).toBe(true);
+  });
+});
+
+describe('openai-compatible flow', () => {
+  // Innocuous fixture value — an obviously fake key for the config-file path.
+  const fixtureCompatWizardKey = 'compat-wizard-key-fixture';
+
+  it('writes a preset endpoint into .miaw/openai-compatible.json and the key into .env', async () => {
+    const ws = await createWorkspace();
+    ws.prompts.confirm.mockResolvedValueOnce(true); // create .env
+    ws.prompts.select.mockResolvedValueOnce('preset');
+    ws.prompts.select.mockResolvedValueOnce('groq');
+    ws.prompts.confirm.mockResolvedValueOnce(false); // skip opening the signup page
+    ws.prompts.text.mockResolvedValueOnce('GROQ_API_KEY');
+    ws.prompts.password.mockResolvedValueOnce(fixtureCompatWizardKey);
+
+    await runSetup('openai-compatible', {
+      ...baseOverrides(),
+      cwd: ws.dir,
+      prompts: ws.prompts,
+      log: (line) => ws.logs.push(line)
+    });
+
+    const { readFile } = await import('node:fs/promises');
+    const configFile = JSON.parse(
+      await readFile(join(ws.dir, '.miaw', 'openai-compatible.json'), 'utf8')
+    ) as Record<string, { keyEnv?: string }>;
+    // Preset entries omit baseUrl — the preset base applies at resolution.
+    expect(configFile.groq).toEqual({ keyEnv: 'GROQ_API_KEY' });
+
+    const values = await readEnvFile(ws.envFilePath);
+    expect(values.GROQ_API_KEY).toBe(fixtureCompatWizardKey);
+    expect(values.ENABLE_OPENAI_COMPATIBLE_PROVIDER).toBe('true');
+    expect(ws.logs.some((line) => line.includes('openai-compatible:groq/<upstream-id>'))).toBe(true);
+  });
+
+  it('writes a custom self-hosted endpoint with its base URL', async () => {
+    const ws = await createWorkspace();
+    ws.prompts.confirm.mockResolvedValueOnce(true); // create .env
+    ws.prompts.select.mockResolvedValueOnce('custom');
+    ws.prompts.text.mockResolvedValueOnce('work-vllm');
+    ws.prompts.text.mockResolvedValueOnce('http://10.0.0.5:8000/v1');
+    ws.prompts.text.mockResolvedValueOnce('WORK_VLLM_API_KEY');
+    ws.prompts.password.mockResolvedValueOnce(fixtureCompatWizardKey);
+
+    await runSetup('openai-compatible', {
+      ...baseOverrides(),
+      cwd: ws.dir,
+      prompts: ws.prompts,
+      log: (line) => ws.logs.push(line)
+    });
+
+    const { readFile } = await import('node:fs/promises');
+    const configFile = JSON.parse(
+      await readFile(join(ws.dir, '.miaw', 'openai-compatible.json'), 'utf8')
+    ) as Record<string, { baseUrl?: string; keyEnv?: string }>;
+    expect(configFile['work-vllm']).toEqual({
+      baseUrl: 'http://10.0.0.5:8000/v1',
+      keyEnv: 'WORK_VLLM_API_KEY'
+    });
+
+    const values = await readEnvFile(ws.envFilePath);
+    expect(values.WORK_VLLM_API_KEY).toBe(fixtureCompatWizardKey);
   });
 });

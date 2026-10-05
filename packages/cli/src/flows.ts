@@ -1,5 +1,10 @@
 import { join } from 'node:path';
 import {
+  OPENAI_COMPATIBLE_DEFAULT_ENDPOINTS_FILE,
+  OPENAI_COMPATIBLE_ENDPOINTS_FILE_ENV,
+  OPENAI_COMPATIBLE_PRESETS,
+  findOpenAICompatiblePresetById,
+  parseOpenAICompatibleEndpointsFile,
   resolveClaudeOAuthCredentialsPath,
   resolveOpenAISubscriptionCredentialsPath,
   ZAI_WEB_DEFAULT_BASE_URL,
@@ -1471,4 +1476,110 @@ export async function setupCodex(deps: FlowDeps): Promise<void> {
 
 function maskKey(value: string): string {
   return `***${value.slice(-4)}`;
+}
+
+export async function setupOpenAICompatible(deps: FlowDeps): Promise<void> {
+  const env = await readMergedEnv(deps);
+
+  deps.log('Connect any OpenAI-compatible endpoint — host presets (Groq,');
+  deps.log('Cerebras, Together, Fireworks, DeepInfra, Novita, SiliconFlow,');
+  deps.log('Chutes) or a self-hosted vLLM / ollama server. Two modes:');
+  deps.log('  - single endpoint: OPENAI_COMPATIBLE_BASE_URL + OPENAI_COMPATIBLE_API_KEY');
+  deps.log('  - several endpoints: gitignored .miaw/openai-compatible.json');
+  deps.log('See docs/OPENAI-COMPATIBLE-GUIDE.md for the full preset table.');
+
+  const mode = await deps.prompts.select('Configure how?', [
+    { value: 'preset', label: 'A host preset (Groq, SiliconFlow, …)' },
+    { value: 'custom', label: 'Custom / self-hosted endpoint (vLLM, ollama, …)' },
+    { value: 'single', label: 'Single endpoint via .env (OPENAI_COMPATIBLE_*)' }
+  ]);
+
+  if (mode !== 'preset' && mode !== 'custom' && mode !== 'single') {
+    deps.log('Skipped.');
+    return;
+  }
+
+  if (mode === 'single') {
+    const baseUrl = (
+      await deps.prompts.text('Base URL (e.g. https://api.groq.com/openai/v1)')
+    ).trim();
+    if (!baseUrl) {
+      deps.log('No base URL given — nothing written.');
+      return;
+    }
+    const key = await deps.prompts.password(`API key for ${baseUrl}`);
+    await updateEnvFile(deps.envFilePath, {
+      OPENAI_COMPATIBLE_BASE_URL: baseUrl,
+      OPENAI_COMPATIBLE_API_KEY: key,
+      ENABLE_OPENAI_COMPATIBLE_PROVIDER: 'true'
+    });
+    deps.log(`Saved OPENAI_COMPATIBLE_BASE_URL/OPENAI_COMPATIBLE_API_KEY to ${deps.envFilePath}.`);
+    deps.log('Models resolve as openai-compatible/<upstream-id>.');
+    return;
+  }
+
+  let name: string;
+  let baseUrl: string | undefined;
+  if (mode === 'preset') {
+    const presetChoice = await deps.prompts.select(
+      'Which host?',
+      OPENAI_COMPATIBLE_PRESETS.map((preset) => ({
+        value: preset.id,
+        label: `${preset.label} — ${preset.baseUrl} (${preset.notes})`
+      }))
+    );
+    const preset = findOpenAICompatiblePresetById(presetChoice);
+    if (!preset) {
+      deps.log('Skipped.');
+      return;
+    }
+    name = preset.id;
+    deps.log(`Key signup page: ${preset.signupUrl}`);
+    if (await deps.prompts.confirm('Open the signup page in your browser now?', { default: true })) {
+      deps.openBrowser(preset.signupUrl);
+    }
+  } else {
+    name = (await deps.prompts.text('Endpoint name (lowercase letters, digits, dashes)', { default: 'my-endpoint' })).trim();
+    baseUrl = (await deps.prompts.text('Base URL (e.g. http://127.0.0.1:8000/v1)')).trim();
+  }
+
+  const preset = findOpenAICompatiblePresetById(name);
+  const defaultKeyEnv = preset?.keyEnv ?? `OPENAI_COMPATIBLE_${name.replace(/[^a-z0-9]+/gi, '_').toUpperCase()}_API_KEY`;
+  const keyEnv = (await deps.prompts.text(`Env var holding the API key`, { default: defaultKeyEnv })).trim();
+  const apiKey = await deps.prompts.password(`API key for ${name} (stored in ${keyEnv} in .env)`);
+
+  const { readFile, writeFile, mkdir, chmod } = await import('node:fs/promises');
+  const { dirname, isAbsolute, join, resolve } = await import('node:path');
+  const override = env[OPENAI_COMPATIBLE_ENDPOINTS_FILE_ENV];
+  const configPath = override
+    ? isAbsolute(override)
+      ? override
+      : resolve(process.cwd(), override)
+    : join(dirname(deps.envFilePath), OPENAI_COMPATIBLE_DEFAULT_ENDPOINTS_FILE);
+
+  let existing: Record<string, unknown> = {};
+  try {
+    existing = JSON.parse(await readFile(configPath, 'utf8')) as Record<string, unknown>;
+    deps.log(`Merging into existing ${configPath}.`);
+  } catch {
+    // absent file — start fresh
+  }
+
+  const entry: Record<string, unknown> = { keyEnv };
+  if (baseUrl) {
+    entry.baseUrl = baseUrl;
+  }
+  existing[name] = entry;
+
+  await mkdir(dirname(configPath), { recursive: true });
+  await writeFile(configPath, `${JSON.stringify(existing, null, 2)}\n`);
+  await chmod(configPath, 0o600);
+  deps.log(`Wrote endpoint "${name}" to ${configPath} (gitignored).`);
+
+  await updateEnvFile(deps.envFilePath, {
+    [keyEnv]: apiKey,
+    ENABLE_OPENAI_COMPATIBLE_PROVIDER: 'true'
+  });
+  deps.log(`Saved ${keyEnv} and ENABLE_OPENAI_COMPATIBLE_PROVIDER=true to ${deps.envFilePath}.`);
+  deps.log(`Models resolve as openai-compatible:${name}/<upstream-id>.`);
 }

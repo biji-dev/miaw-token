@@ -58,7 +58,8 @@ export default defineConfig({
     'MINIMAX-GUIDE.md': 'minimax.md',
     'MINIMAX-WEB-GUIDE.md': 'minimax-web.md',
     'MISTRAL-GUIDE.md': 'mistral.md',
-    'NIM-GUIDE.md': 'nim.md'
+    'NIM-GUIDE.md': 'nim.md',
+    'OPENAI-COMPATIBLE-GUIDE.md': 'openai-compatible.md'
   },
 
   head: [['link', { rel: 'icon', type: 'image/svg+xml', href: '/docs/favicon.svg' }]],
@@ -130,7 +131,8 @@ export default defineConfig({
           { text: 'MiniMax API', link: '/minimax' },
           { text: 'MiniMax Agent Web Bridge', link: '/minimax-web' },
           { text: 'Mistral API', link: '/mistral' },
-          { text: 'NVIDIA NIM API', link: '/nim' }
+          { text: 'NVIDIA NIM API', link: '/nim' },
+          { text: 'OpenAI-compatible Endpoints', link: '/openai-compatible' }
         ]
       }
     ],

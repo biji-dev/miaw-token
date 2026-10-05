@@ -21,7 +21,8 @@ export type ProviderHue =
   | 'tencent'
   | 'minimax'
   | 'mistral'
-  | 'nvidia';
+  | 'nvidia'
+  | 'compat';
 export type ProviderBilling = 'subs' | 'metered';
 
 interface CompanyMeta {
@@ -45,7 +46,10 @@ const COMPANIES: Record<string, CompanyMeta> = {
   tencent: { displayName: 'Tencent', monogram: 'T', hue: 'tencent' },
   minimax: { displayName: 'MiniMax', monogram: 'MX', hue: 'minimax' },
   mistral: { displayName: 'Mistral', monogram: 'M', hue: 'mistral' },
-  nvidia: { displayName: 'NVIDIA', monogram: 'NV', hue: 'nvidia' }
+  nvidia: { displayName: 'NVIDIA', monogram: 'NV', hue: 'nvidia' },
+  // Generic OpenAI-compatible endpoints (host presets + self-hosted) share
+  // one teal company group; each configured endpoint renders as its own card.
+  'openai-compatible': { displayName: 'OpenAI-compatible', monogram: 'OC', hue: 'compat' }
 };
 
 interface PlatformMeta {
@@ -80,7 +84,21 @@ const META: Record<string, PlatformMeta> = {
   minimax: { displayName: 'MiniMax API', company: 'minimax', billing: 'metered', monogram: 'MX' },
   'minimax-web': { displayName: 'MiniMax Web', company: 'minimax', billing: 'subs', monogram: 'MW' },
   mistral: { displayName: 'Mistral API', company: 'mistral', billing: 'metered', monogram: 'MA' },
-  nim: { displayName: 'NVIDIA NIM API', company: 'nvidia', billing: 'metered', monogram: 'NV' }
+  nim: { displayName: 'NVIDIA NIM API', company: 'nvidia', billing: 'metered', monogram: 'NV' },
+  'openai-compatible': {
+    displayName: 'OpenAI-compatible Endpoint',
+    company: 'openai-compatible',
+    billing: 'metered',
+    monogram: 'OC'
+  },
+  'openai-compatible:groq': { displayName: 'Groq', company: 'openai-compatible', billing: 'metered', monogram: 'G' },
+  'openai-compatible:cerebras': { displayName: 'Cerebras', company: 'openai-compatible', billing: 'metered', monogram: 'CB' },
+  'openai-compatible:together': { displayName: 'Together', company: 'openai-compatible', billing: 'metered', monogram: 'T' },
+  'openai-compatible:fireworks': { displayName: 'Fireworks', company: 'openai-compatible', billing: 'metered', monogram: 'F' },
+  'openai-compatible:deepinfra': { displayName: 'DeepInfra', company: 'openai-compatible', billing: 'metered', monogram: 'DI' },
+  'openai-compatible:novita': { displayName: 'Novita', company: 'openai-compatible', billing: 'metered', monogram: 'N' },
+  'openai-compatible:siliconflow': { displayName: 'SiliconFlow', company: 'openai-compatible', billing: 'metered', monogram: 'SF' },
+  'openai-compatible:chutes': { displayName: 'Chutes', company: 'openai-compatible', billing: 'metered', monogram: 'CH' }
 };
 
 const HUE_AVATAR_CLASSES: Record<ProviderHue, string> = {
@@ -111,7 +129,8 @@ const HUE_AVATAR_CLASSES: Record<ProviderHue, string> = {
   // NVIDIA's eye-green brand mark (#76B900) — the only green hue in the map
   // (Tailwind's emerald-500 #10b981 is a different family), so the brand
   // value itself anchors it.
-  nvidia: 'bg-[#76b900]/15 text-[#5a8f00] dark:text-[#a3d94a] ring-[#76b900]/30'
+  nvidia: 'bg-[#76b900]/15 text-[#5a8f00] dark:text-[#a3d94a] ring-[#76b900]/30',
+  compat: 'bg-[#14b8a6]/15 text-[#0f766e] dark:text-[#5eead4] ring-[#14b8a6]/30'
 };
 
 const HUE_CHIP_CLASSES: Record<ProviderHue, string> = {
@@ -128,7 +147,8 @@ const HUE_CHIP_CLASSES: Record<ProviderHue, string> = {
   tencent: 'border-[#12b7f5]/40 bg-[#12b7f5]/10 text-[#0369a1] dark:text-[#7dd3fc]',
   minimax: 'border-[#ff3763]/40 bg-[#ff3763]/10 text-[#d61f52] dark:text-[#ff7d9d]',
   mistral: 'border-[#e10500]/40 bg-[#e10500]/10 text-[#b00500] dark:text-[#ff7066]',
-  nvidia: 'border-[#76b900]/40 bg-[#76b900]/10 text-[#5a8f00] dark:text-[#a3d94a]'
+  nvidia: 'border-[#76b900]/40 bg-[#76b900]/10 text-[#5a8f00] dark:text-[#a3d94a]',
+  compat: 'border-[#14b8a6]/40 bg-[#14b8a6]/10 text-[#0f766e] dark:text-[#5eead4]'
 };
 
 const fallbackPlatform = (id: string): PlatformMeta => ({
@@ -140,7 +160,20 @@ const fallbackPlatform = (id: string): PlatformMeta => ({
 });
 
 function platformMeta(provider: ProviderId | string): PlatformMeta {
-  return META[provider] ?? fallbackPlatform(String(provider));
+  const id = String(provider);
+  if (id.startsWith('openai-compatible:')) {
+    // Config-file endpoints beyond the preset table (custom/self-hosted)
+    // still belong to the shared company group.
+    return (
+      META[id] ?? {
+        displayName: id.slice('openai-compatible:'.length),
+        company: 'openai-compatible',
+        billing: 'metered',
+        monogram: (id.replace(/[^a-z]/gi, '').slice(0, 2) || '??').toUpperCase()
+      }
+    );
+  }
+  return META[id] ?? fallbackPlatform(id);
 }
 
 export interface Company {
@@ -236,8 +269,12 @@ export function providerEnableVar(provider: ProviderId | string): string {
       return 'ENABLE_MISTRAL_PROVIDER';
     case 'nim':
       return 'ENABLE_NVIDIA_PROVIDER';
+    case 'openai-compatible':
+      return 'ENABLE_OPENAI_COMPATIBLE_PROVIDER';
     default:
-      return '';
+      return String(provider).startsWith('openai-compatible:')
+        ? 'ENABLE_OPENAI_COMPATIBLE_PROVIDER'
+        : '';
   }
 }
 
@@ -426,9 +463,59 @@ const LINKS: Record<string, ProviderLinks> = {
     docs: '/docs/nim',
     cli: 'npm run setup nim',
     setup: { label: 'Create an NVIDIA API key (build.nvidia.com)', url: 'https://build.nvidia.com' }
+  },
+  'openai-compatible': {
+    docs: '/docs/openai-compatible',
+    cli: 'npm run setup openai-compatible'
+  },
+  'openai-compatible:groq': {
+    docs: '/docs/openai-compatible',
+    cli: 'npm run setup openai-compatible',
+    setup: { label: 'Create a Groq API key (free tier)', url: 'https://console.groq.com/keys' }
+  },
+  'openai-compatible:cerebras': {
+    docs: '/docs/openai-compatible',
+    cli: 'npm run setup openai-compatible',
+    setup: { label: 'Create a Cerebras API key ($5 trial)', url: 'https://cloud.cerebras.ai' }
+  },
+  'openai-compatible:together': {
+    docs: '/docs/openai-compatible',
+    cli: 'npm run setup openai-compatible',
+    setup: { label: 'Create a Together API key ($1 credit)', url: 'https://api.together.ai' }
+  },
+  'openai-compatible:fireworks': {
+    docs: '/docs/openai-compatible',
+    cli: 'npm run setup openai-compatible',
+    setup: { label: 'Create a Fireworks API key', url: 'https://fireworks.ai' }
+  },
+  'openai-compatible:deepinfra': {
+    docs: '/docs/openai-compatible',
+    cli: 'npm run setup openai-compatible',
+    setup: { label: 'Create a DeepInfra API key', url: 'https://deepinfra.com' }
+  },
+  'openai-compatible:novita': {
+    docs: '/docs/openai-compatible',
+    cli: 'npm run setup openai-compatible',
+    setup: { label: 'Create a Novita API key', url: 'https://novita.ai' }
+  },
+  'openai-compatible:siliconflow': {
+    docs: '/docs/openai-compatible',
+    cli: 'npm run setup openai-compatible',
+    setup: { label: 'Create a SiliconFlow API key', url: 'https://cloud.siliconflow.com' }
+  },
+  'openai-compatible:chutes': {
+    docs: '/docs/openai-compatible',
+    cli: 'npm run setup openai-compatible',
+    setup: { label: 'Create a Chutes API key (PAYG since Feb 2026)', url: 'https://chutes.ai' }
   }
 };
 
 export function providerLinks(provider: ProviderId | string): ProviderLinks {
-  return LINKS[provider] ?? {};
+  const id = String(provider);
+  return (
+    LINKS[id] ??
+    (id.startsWith('openai-compatible:')
+      ? { docs: '/docs/openai-compatible', cli: 'npm run setup openai-compatible' }
+      : {})
+  );
 }

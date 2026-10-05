@@ -31,7 +31,7 @@ import {
   setupKimiApiKey,
   setupMinimaxApiKey,
   setupMistralApiKey,
-  setupNvidiaApiKey,
+  setupNvidiaApiKey, setupOpenAICompatible,
   setupMimoApiKey,
   setupOpenAiKey,
   setupOpenrouterApiKey,
@@ -97,6 +97,7 @@ const FLOW_ORDER: Array<{ target: Exclude<SetupTarget, 'all'>; title: string; ru
   { target: 'minimax-web', title: 'MiniMax Agent web chat (signed-fingerprint bridge)', run: setupMinimaxWeb },
   { target: 'mistral', title: 'Mistral API key (La Plateforme, pay-as-you-go)', run: setupMistralApiKey },
   { target: 'nim', title: 'NVIDIA NIM API key (Nemotron family)', run: setupNvidiaApiKey },
+  { target: 'openai-compatible', title: 'OpenAI-compatible endpoint (host preset or self-hosted)', run: setupOpenAICompatible },
   { target: 'openai', title: 'OpenAI API key', run: setupOpenAiKey },
   { target: 'codex', title: 'Codex CLI', run: setupCodex }
 ];
@@ -126,6 +127,7 @@ const TARGET_TO_PROVIDER: Record<Exclude<SetupTarget, 'all'>, string> = {
   'minimax-web': 'minimax-web',
   mistral: 'mistral',
   nim: 'nim',
+  'openai-compatible': 'openai-compatible',
   openai: 'openai',
   codex: 'codex'
 };

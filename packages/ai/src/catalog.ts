@@ -453,6 +453,25 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
     capabilities: ['chat', 'stream'],
     defaultEnabled: false,
     enableEnvVar: 'ENABLE_NVIDIA_PROVIDER'
+  },
+  {
+    id: 'openai-compatible',
+    displayName: 'OpenAI-compatible Endpoint',
+    description:
+      'Bring any OpenAI-compatible endpoint: Groq, Cerebras, Together, Fireworks, ' +
+      'DeepInfra, Novita, SiliconFlow, Chutes (host presets ship built in) or a ' +
+      'self-hosted vLLM/ollama server. Single endpoint via OPENAI_COMPATIBLE_BASE_URL ' +
+      '+ OPENAI_COMPATIBLE_API_KEY, or several named endpoints via the gitignored ' +
+      '.miaw/openai-compatible.json config file (each entry names its own key env, ' +
+      'e.g. GROQ_API_KEY). See docs/OPENAI-COMPATIBLE-GUIDE.md.',
+    auth: {
+      methods: ['api-key'],
+      preferred: 'api-key',
+      envVars: ['OPENAI_COMPATIBLE_API_KEY']
+    },
+    capabilities: ['chat', 'stream'],
+    defaultEnabled: false,
+    enableEnvVar: 'ENABLE_OPENAI_COMPATIBLE_PROVIDER'
   }
 ];
 
@@ -487,6 +506,7 @@ export function isProviderEnabled(
     enableMinimaxWebProvider?: boolean;
     enableMistralProvider?: boolean;
     enableNvidiaProvider?: boolean;
+    enableOpenaiCompatibleProvider?: boolean;
   } = {}
 ): boolean {
   if (descriptor.defaultEnabled) {
@@ -543,6 +563,8 @@ export function isProviderEnabled(
       return options.enableMistralProvider === true;
     case 'nim':
       return options.enableNvidiaProvider === true;
+    case 'openai-compatible':
+      return options.enableOpenaiCompatibleProvider === true;
     default:
       return false;
   }

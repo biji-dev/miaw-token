@@ -26,7 +26,12 @@ const ALL_FLAGS_ON = {
   enableMinimaxProvider: true,
   enableMinimaxWebProvider: true,
   enableMistralProvider: true,
-  enableNvidiaProvider: true
+  enableNvidiaProvider: true,
+  enableOpenaiCompatibleProvider: true,
+  // Env single mode pointed at the groq preset so the bare provider
+  // registers (and parity/models fixtures hold); config-file endpoints
+  // are covered separately in openai-compatible-endpoints.test.ts.
+  openaiCompatibleBaseUrl: 'https://api.groq.com/openai/v1'
 };
 
 describe('provider catalog', () => {
@@ -132,6 +137,10 @@ describe('provider catalog', () => {
       preferred: 'api-key',
       envVars: ['NVIDIA_API_KEY']
     });
+    expect(getProviderDescriptor('openai-compatible')?.auth).toMatchObject({
+      preferred: 'api-key',
+      envVars: ['OPENAI_COMPATIBLE_API_KEY']
+    });
   });
 
   it('returns undefined for unknown providers', () => {
@@ -226,6 +235,10 @@ describe('provider catalog', () => {
     const nim = getProviderDescriptor('nim')!;
     expect(isProviderEnabled(nim)).toBe(false);
     expect(isProviderEnabled(nim, { enableNvidiaProvider: true })).toBe(true);
+
+    const compat = getProviderDescriptor('openai-compatible')!;
+    expect(isProviderEnabled(compat)).toBe(false);
+    expect(isProviderEnabled(compat, { enableOpenaiCompatibleProvider: true })).toBe(true);
 
     const chatgpt = getProviderDescriptor('openai-subscription')!;
     expect(isProviderEnabled(chatgpt)).toBe(false);

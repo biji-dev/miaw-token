@@ -1,3 +1,7 @@
+import {
+  resolveOpenAICompatibleEndpoints,
+  type OpenAICompatibleEndpointConfig
+} from './openai-compatible-provider.js';
 import type { ModelDefinition, ModelRegistry } from './types.js';
 
 export class StaticModelRegistry implements ModelRegistry {
@@ -48,6 +52,9 @@ export function createDefaultModelRegistry(
     enableMinimaxWebProvider?: boolean;
     enableMistralProvider?: boolean;
     enableNvidiaProvider?: boolean;
+    enableOpenaiCompatibleProvider?: boolean;
+    openaiCompatibleBaseUrl?: string;
+    openaiCompatibleEndpoints?: OpenAICompatibleEndpointConfig[];
   } = {}
 ): ModelRegistry {
   const models: ModelDefinition[] = [
@@ -664,6 +671,28 @@ export function createDefaultModelRegistry(
         displayName: 'Nemotron 3.5 Lightning via NVIDIA NIM API'
       }
     );
+  }
+
+  if (options.enableOpenaiCompatibleProvider) {
+    // Curated statics come from the per-preset verified ids (or an explicit
+    // "models" array in the config file) so the sidebar works before the
+    // first live /models sync; custom self-hosted endpoints have no statics
+    // and rely on live sync + the <providerId>/<any-id> prefix fallback.
+    // Upstream ids are already vendor-namespaced and host-cased, so they are
+    // surfaced verbatim as display names.
+    for (const endpoint of resolveOpenAICompatibleEndpoints({
+      baseUrl: options.openaiCompatibleBaseUrl,
+      endpoints: options.openaiCompatibleEndpoints
+    })) {
+      for (const providerModel of endpoint.models) {
+        models.push({
+          id: `${endpoint.providerId}/${providerModel}`,
+          provider: endpoint.providerId,
+          providerModel,
+          displayName: providerModel
+        });
+      }
+    }
   }
 
   if (options.enableOpenrouterProvider) {
