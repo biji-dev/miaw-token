@@ -1702,3 +1702,49 @@ describe('server unified /v1/ai endpoints', () => {
     }
   });
 });
+
+describe('openai-compatible env wiring', () => {
+  const noEndpoints = () => [];
+
+  it('enables the provider by default and reads the single-endpoint env pair', () => {
+    const options = readServerOptionsFromEnv(
+      {
+        AGGREGATOR_API_KEYS: 'local-key',
+        OPENAI_COMPATIBLE_BASE_URL: 'https://api.groq.com/openai/v1'
+      },
+      { readOpenAICompatibleEndpointsFile: noEndpoints }
+    );
+
+    expect(options).toMatchObject({
+      enableOpenaiCompatibleProvider: true,
+      openaiCompatibleBaseUrl: 'https://api.groq.com/openai/v1',
+      openaiCompatibleEndpoints: []
+    });
+  });
+
+  it('opts out with ENABLE_OPENAI_COMPATIBLE_PROVIDER=false', () => {
+    const options = readServerOptionsFromEnv(
+      { AGGREGATOR_API_KEYS: 'local-key', ENABLE_OPENAI_COMPATIBLE_PROVIDER: 'false' },
+      { readOpenAICompatibleEndpointsFile: noEndpoints }
+    );
+
+    expect(options.enableOpenaiCompatibleProvider).toBe(false);
+  });
+
+  it('loads config-file endpoints through the injected reader', () => {
+    const options = readServerOptionsFromEnv(
+      { AGGREGATOR_API_KEYS: 'local-key' },
+      {
+        readOpenAICompatibleEndpointsFile: () => [
+          { name: 'groq', keyEnv: 'GROQ_API_KEY' },
+          { name: 'work-vllm', baseUrl: 'http://10.0.0.5:8000/v1' }
+        ]
+      }
+    );
+
+    expect(options.openaiCompatibleEndpoints).toEqual([
+      { name: 'groq', keyEnv: 'GROQ_API_KEY' },
+      { name: 'work-vllm', baseUrl: 'http://10.0.0.5:8000/v1' }
+    ]);
+  });
+});

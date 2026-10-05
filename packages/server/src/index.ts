@@ -21,6 +21,7 @@ import { createChatgptWebAgent } from './chatgpt-web-agent.js';
 import { createGrokWebAgent } from './grok-web-agent.js';
 import { createGeminiWebAgent } from './gemini-web-agent.js';
 import { getDecoratedSpec, registerApiReference, registerOpenApi } from './openapi.js';
+import { readOpenAICompatibleEndpointsFile } from './openai-compatible-endpoints-file.js';
 import { createQwenBaxiaHarvester } from './qwen-baxia-harvester.js';
 import { registerPlayground } from './playground.js';
 
@@ -721,7 +722,10 @@ export function buildServer(options: ServerOptions = {}): FastifyInstance {
   return app;
 }
 
-export function readServerOptionsFromEnv(env: NodeJS.ProcessEnv = process.env): ServerOptions {
+export function readServerOptionsFromEnv(
+  env: NodeJS.ProcessEnv = process.env,
+  deps: { readOpenAICompatibleEndpointsFile?: typeof readOpenAICompatibleEndpointsFile } = {}
+): ServerOptions {
   return {
     gatewayApiKeys: splitCsv(env.AGGREGATOR_API_KEYS),
     enableExperimentalPersonalTokens: env.ENABLE_EXPERIMENTAL_PERSONAL_TOKENS === 'true',
@@ -825,7 +829,11 @@ export function readServerOptionsFromEnv(env: NodeJS.ProcessEnv = process.env): 
     enableMistralProvider: env.ENABLE_MISTRAL_PROVIDER !== 'false',
     mistralBaseUrl: env.MISTRAL_BASE_URL,
     enableNvidiaProvider: env.ENABLE_NVIDIA_PROVIDER !== 'false',
-    nvidiaBaseUrl: env.NVIDIA_BASE_URL
+    nvidiaBaseUrl: env.NVIDIA_BASE_URL,
+    // Enabled unless opted out; unconfigured means simply nothing registered.
+    enableOpenaiCompatibleProvider: env.ENABLE_OPENAI_COMPATIBLE_PROVIDER !== 'false',
+    openaiCompatibleBaseUrl: env.OPENAI_COMPATIBLE_BASE_URL,
+    openaiCompatibleEndpoints: (deps.readOpenAICompatibleEndpointsFile ?? readOpenAICompatibleEndpointsFile)(env)
   };
 }
 
