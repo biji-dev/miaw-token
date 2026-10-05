@@ -13,9 +13,9 @@ section and the Current state table for what is already implemented
 (through `mimo-web`, everything in Tiers 1-3 is shipped and live-verified;
 Tier 4 is spec-only).
 
-## Current state (2026-10-05)
+## Current state (2026-10-06)
 
-Twenty-five connectors exist; every cataloged id has a working adapter (no
+Twenty-six connectors exist; every cataloged id has a working adapter (no
 stubs):
 
 | Provider id | Transport | Guide |
@@ -45,6 +45,7 @@ stubs):
 | `minimax-web` | Web HTTP — MiniMax Agent (agent.minimax.io) signed-fingerprint bridge (two rotating JWTs + MD5 `x-signature`/`yy` over an ordered query; renewal on 401) | `minimax-web` |
 | `mistral` | API key — Mistral La Plateforme (`api.mistral.ai/v1`), pay-per-token | `mistral` |
 | `nim` | API key — NVIDIA NIM (`integrate.api.nvidia.com/v1`), trial credits / PAYG migration | `nim` |
+| `openai-compatible` (+ `openai-compatible:<name>` endpoints) | Bearer `/chat/completions` per endpoint; multi-endpoint via `.miaw/openai-compatible.json` | [OpenAI-compatible guide](/openai-compatible) |
 
 Covered vendors: OpenAI, Anthropic, Google, Z.ai (Zhipu), Qwen (Alibaba),
 DeepSeek, Xiaomi, xAI, Moonshot, Tencent, MiniMax, Mistral, NVIDIA — plus every
@@ -1482,6 +1483,31 @@ Design:
 
 **Effort:** **M** (the multi-endpoint config UX is the work; each host
 is trivial). **Risks:** path drift (Novita), catalog size.
+
+**SHIPPED + verified 2026-10-06** (branch `feat/openai-compatible-connector`):
+one generic connector, N provider ids — bare `openai-compatible` (env
+single mode, `OPENAI_COMPATIBLE_BASE_URL` + `OPENAI_COMPATIBLE_API_KEY`)
+plus `openai-compatible:<name>` per config-file entry
+(`.miaw/openai-compatible.json`, discovered by walking up from cwd like
+.env — `npm run dev` runs with cwd=packages/server). Nothing configured
+means nothing registered. Each endpoint renders as its own Connect-drawer
+card under one OpenAI-compatible company group (synthesized descriptors
+merged into `MiawAI.listProviders`/`listCredentials`; runtime
+PUT-credentials accepted for endpoint ids). Dedicated thin
+`OpenAICompatibleProvider` (nim lineage — max_tokens, real SSE,
+stream_options.include_usage with per-endpoint `streamUsage` opt-out),
+NOT the plain OpenAIProvider. Live-verified constants: Novita `/models`
+is PUBLIC (121 ids, no key) and both `/v3/openai` + `/openai/v1` answer
+(pinned `/v3/openai`); Chutes free tier discontinued Feb 2026 (PAYG
+~$0.01/1M or ~$20/mo) with `-TEE` id suffix on default deployments;
+Fireworks ids `accounts/fireworks/models/kimi-k3`, `…/glm-5p2`; per-host
+casing pinned exactly (novita `moonshotai/kimi-k3` vs together/deepinfra
+`moonshotai/Kimi-K3`). All 8 preset /models endpoints fake-key probed
+(401 envelopes in the guide). Verification: offline 935/92 (baseline
+857/89); live groq honest-error + novita 119-model sync + gateway HTTP
+round-trips with fake keys (real happy-path generation pending a host
+key); playground E2E card + Test + chat honest-error pass
+(gui-test-screenshots/oc1-oc4).
 
 ---
 

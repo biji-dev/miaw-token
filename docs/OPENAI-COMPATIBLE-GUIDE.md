@@ -169,7 +169,7 @@ verbatim with the endpoint id and status:
 | deepinfra | 401 `{"detail":"User is not authorized to access this resource"}` |
 | siliconflow | 401 `{"code":30014,"data":null,"message":"Token is invalid."}` |
 | chutes | 401 `{"detail":"Invalid token."}` |
-| novita | `/models` is public — bad keys first surface on chat calls |
+| novita | `/models` is public — chat with a bad key answers 401 `{"code":401,"reason":"FAILED_TO_AUTH","message":"failed to authenticate API key",…}` |
 
 A missing key answers `ProviderCredentialMissingError` naming the
 endpoint's env var; a configured-but-empty setup registers nothing (the
