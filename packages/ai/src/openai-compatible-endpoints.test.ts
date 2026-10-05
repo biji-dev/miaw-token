@@ -1,0 +1,108 @@
+import { describe, expect, it } from 'vitest';
+import type { CredentialStore } from '@miaw-token/core';
+import { openAICompatibleEndpointDescriptors } from './openai-compatible-endpoints.js';
+import { MiawAI } from './miaw-ai.js';
+
+const emptyFallbackStore: CredentialStore = { getCredential: () => undefined };
+
+describe('openAICompatibleEndpointDescriptors', () => {
+  it('synthesizes nothing when nothing is configured', () => {
+    expect(openAICompatibleEndpointDescriptors({})).toEqual([]);
+  });
+
+  it('skips the bare env single endpoint (the static catalog entry covers it)', () => {
+    const descriptors = openAICompatibleEndpointDescriptors({
+      baseUrl: 'https://api.groq.com/openai/v1'
+    });
+    expect(descriptors).toEqual([]);
+  });
+
+  it('builds a descriptor per config-file endpoint with its own key env', () => {
+    const [groq, vllm] = openAICompatibleEndpointDescriptors({
+      endpoints: [
+        { name: 'groq' },
+        { name: 'work-vllm', baseUrl: 'http://10.0.0.5:8000/v1', keyEnv: 'WORK_VLLM_API_KEY' }
+      ]
+    });
+
+    expect(groq).toMatchObject({
+      id: 'openai-compatible:groq',
+      displayName: 'Groq',
+      auth: { preferred: 'api-key', envVars: ['GROQ_API_KEY'] },
+      capabilities: ['chat', 'stream'],
+      defaultEnabled: true
+    });
+    expect(groq!.description).toContain('https://api.groq.com/openai/v1');
+
+    expect(vllm).toMatchObject({
+      id: 'openai-compatible:work-vllm',
+      displayName: 'work-vllm',
+      auth: { envVars: ['WORK_VLLM_API_KEY'] },
+      defaultEnabled: true
+    });
+  });
+});
+
+describe('MiawAI openai-compatible endpoint surfacing', () => {
+  function offlineAi() {
+    return new MiawAI({
+      runtimeCredentials: { env: {} },
+      fallbackCredentialStore: emptyFallbackStore,
+      dynamicModelProviders: [],
+      enableOpenaiCompatibleProvider: true,
+      openaiCompatibleEndpoints: [
+        { name: 'groq' },
+        { name: 'work-vllm', baseUrl: 'http://10.0.0.5:8000/v1', keyEnv: 'WORK_VLLM_API_KEY' }
+      ]
+    });
+  }
+
+  it('lists configured endpoints as providers alongside the static catalog', async () => {
+    const providers = await offlineAi().listProviders();
+    const ids = providers.map((provider) => provider.id);
+
+    expect(ids).toContain('openai-compatible');
+    expect(ids).toContain('openai-compatible:groq');
+    expect(ids).toContain('openai-compatible:work-vllm');
+
+    const groq = providers.find((provider) => provider.id === 'openai-compatible:groq')!;
+    expect(groq.displayName).toBe('Groq');
+    expect(groq.enabled).toBe(true);
+    expect(groq.auth.envVars).toEqual(['GROQ_API_KEY']);
+    // Preset curated statics surface on the endpoint card.
+    expect(groq.models.map((model) => model.id)).toContain(
+      'openai-compatible:groq/openai/gpt-oss-120b'
+    );
+  });
+
+  it('reports credentials for configured endpoint ids', async () => {
+    const ai = offlineAi();
+    const before = await ai.listCredentials();
+    expect(before.find((credential) => credential.provider === 'openai-compatible:groq')?.configured).toBe(
+      false
+    );
+
+    // The runtime layer behind PUT /v1/ai/credentials/:provider accepts the
+    // synthesized ids because they are registered on the aggregator.
+    await ai.setCredential('openai-compatible:groq', { type: 'api-key', value: 'groq-runtime-fixture' });
+    const after = await ai.listCredentials();
+    expect(after.find((credential) => credential.provider === 'openai-compatible:groq')?.configured).toBe(
+      true
+    );
+  });
+
+  it('hides endpoint cards when the provider flag is off', async () => {
+    const ai = new MiawAI({
+      runtimeCredentials: { env: {} },
+      fallbackCredentialStore: emptyFallbackStore,
+      dynamicModelProviders: [],
+      enableOpenaiCompatibleProvider: false,
+      openaiCompatibleEndpoints: [{ name: 'groq' }]
+    });
+
+    const ids = (await ai.listProviders()).map((provider) => provider.id);
+    expect(ids).not.toContain('openai-compatible:groq');
+    // The static catalog entry remains, just disabled.
+    expect(ids).toContain('openai-compatible');
+  });
+});

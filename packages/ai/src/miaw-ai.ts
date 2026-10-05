@@ -1,9 +1,11 @@
 import {
   Aggregator,
+  EnvCredentialStore,
   InvalidRequestError,
   ModelNotFoundError,
   ProviderUnavailableError,
   UnsupportedOperationError,
+  openAICompatibleKeyBindings,
   type AggregatorOptions,
   type AnthropicMessageRequest,
   type ChatMessage,
@@ -19,6 +21,7 @@ import {
 import { PROVIDER_CATALOG, getProviderDescriptor, isProviderEnabled } from './catalog.js';
 import { ChainedCredentialStore, RuntimeCredentialManager } from './credentials.js';
 import type { RuntimeCredentialManagerOptions } from './credentials.js';
+import { openAICompatibleEndpointDescriptors } from './openai-compatible-endpoints.js';
 import {
   completeClaudeLogin,
   completeOpenAISubscriptionLogin,
@@ -85,6 +88,7 @@ type EnableOptions = Pick<
   | 'enableMinimaxWebProvider'
   | 'enableMistralProvider'
   | 'enableNvidiaProvider'
+  | 'enableOpenaiCompatibleProvider'
 >;
 
 /**
@@ -100,6 +104,11 @@ export class MiawAI {
   private readonly enableOptions: EnableOptions;
   private readonly defaultBrowserLogin: BrowserLoginOptions;
   private readonly pendingLogins = new Map<string, PendingLogin>();
+  /** Configured openai-compatible endpoints, for descriptor synthesis. */
+  private readonly openaiCompatibleResolution: {
+    baseUrl?: string;
+    endpoints?: import('@miaw-token/core').OpenAICompatibleEndpointConfig[];
+  };
 
   constructor(options: MiawAIOptions = {}) {
     const { credentials, runtimeCredentials, fallbackCredentialStore, browserLogin, ...aggregatorOptions } =
@@ -128,18 +137,29 @@ export class MiawAI {
       enableMinimaxProvider: options.enableMinimaxProvider,
       enableMinimaxWebProvider: options.enableMinimaxWebProvider,
       enableMistralProvider: options.enableMistralProvider,
-      enableNvidiaProvider: options.enableNvidiaProvider
+      enableNvidiaProvider: options.enableNvidiaProvider,
+      enableOpenaiCompatibleProvider: options.enableOpenaiCompatibleProvider
     };
 
     this.runtimeManager = new RuntimeCredentialManager(runtimeCredentials);
     this.defaultBrowserLogin = browserLogin ?? {};
     this.customCredentialStore = aggregatorOptions.credentialStore ?? undefined;
+    this.openaiCompatibleResolution = {
+      baseUrl: aggregatorOptions.openaiCompatibleBaseUrl,
+      endpoints: aggregatorOptions.openaiCompatibleEndpoints
+    };
     this.credentialChain = this.customCredentialStore
       ? undefined
       : new ChainedCredentialStore({
           libCredentials: credentials,
           runtime: this.runtimeManager,
-          fallback: fallbackCredentialStore
+          fallback:
+            fallbackCredentialStore ??
+            new EnvCredentialStore(process.env, {
+              // Config-file endpoints each name their own key env; the chain
+              // still puts runtime (playground-pasted) keys ahead of env.
+              openAiCompatibleKeys: openAICompatibleKeyBindings(this.openaiCompatibleResolution)
+            })
         });
 
     this.aggregator = new Aggregator({
@@ -287,9 +307,10 @@ export class MiawAI {
   /** Lists every supported provider with auth requirements and models. */
   async listProviders(): Promise<ProviderInfo[]> {
     const models = this.listModels();
+    const descriptors = [...PROVIDER_CATALOG, ...this.endpointDescriptors()];
 
     return Promise.all(
-      PROVIDER_CATALOG.map(async (descriptor) => {
+      descriptors.map(async (descriptor) => {
         const enabled = isProviderEnabled(descriptor, this.enableOptions);
         const providerModels = models.filter((entry) => entry.provider === descriptor.id);
 
@@ -364,9 +385,8 @@ export class MiawAI {
 
   /** Masked credential status per provider; never returns raw values. */
   async listCredentials(): Promise<CredentialInfo[]> {
-    return Promise.all(
-      PROVIDER_CATALOG.map((descriptor) => this.describeCredential(descriptor.id))
-    );
+    const descriptors = [...PROVIDER_CATALOG, ...this.endpointDescriptors()];
+    return Promise.all(descriptors.map((descriptor) => this.describeCredential(descriptor.id)));
   }
 
   async describeCredential(provider: ProviderId): Promise<CredentialInfo> {
@@ -495,6 +515,13 @@ export class MiawAI {
       return false;
     }
     return (await store.getCredential(provider)) !== undefined;
+  }
+
+  /** Catalog descriptors for configured endpoints (empty unless the provider flag is on). */
+  private endpointDescriptors(): ReturnType<typeof openAICompatibleEndpointDescriptors> {
+    return this.enableOptions.enableOpenaiCompatibleProvider
+      ? openAICompatibleEndpointDescriptors(this.openaiCompatibleResolution)
+      : [];
   }
 
   private async resolveRequest(request: AiGenerateRequest, options: AiCallOptions) {

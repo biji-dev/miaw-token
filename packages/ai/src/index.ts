@@ -12,6 +12,7 @@ export type {
 } from './credentials.js';
 export { MiawAI } from './miaw-ai.js';
 export type { MiawAIOptions } from './miaw-ai.js';
+export { openAICompatibleEndpointDescriptors } from './openai-compatible-endpoints.js';
 export {
   completeClaudeLogin,
   completeOpenAISubscriptionLogin,
