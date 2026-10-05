@@ -10,6 +10,7 @@ import {
   buildMinimaxWebModelObject,
   classifyMinimaxInStreamError,
   createMinimaxWebMessageBody,
+  deriveMinimaxWebStreamBaseUrl,
   flattenMinimaxMessages,
   parseMinimaxWebCredentialValue,
   parseMinimaxWebStream,
@@ -104,7 +105,7 @@ function createHappyRouter(options: { calls: RoutedCall[] } = { calls: [] }) {
       expect(init?.body).toBe(JSON.stringify({ model: buildMinimaxWebModelObject('minimax-m3') }));
       return jsonResponse({ agent_name: '449132156026985', session_id: '449139999203428' });
     }
-    if (method === 'POST' && url.includes('agent-stream.minimax.io') && url.includes('/message')) {
+    if (method === 'POST' && url.includes('agent-stream.') && url.includes('/message')) {
       return sseResponse(capturedSseBody());
     }
     if (method === 'DELETE' && /\/session\/\d+$/.test(url)) {
@@ -287,6 +288,35 @@ describe('classifyMinimaxInStreamError', () => {
     expect(classifyMinimaxInStreamError('too many requests')).toBeInstanceOf(MinimaxWebRateLimitError);
     expect(classifyMinimaxInStreamError('insufficient credit')).toBeInstanceOf(MinimaxWebTierError);
     expect(classifyMinimaxInStreamError('[Error] boom').message).toContain('web stream failed');
+  });
+});
+
+describe('deriveMinimaxWebStreamBaseUrl', () => {
+  it('swaps the leading agent. host for agent-stream. (the CN base-url switch moves both hosts)', () => {
+    expect(deriveMinimaxWebStreamBaseUrl('https://agent.minimax.io')).toBe(
+      'https://agent-stream.minimax.io'
+    );
+    expect(deriveMinimaxWebStreamBaseUrl('https://agent.minimaxi.com/')).toBe(
+      'https://agent-stream.minimaxi.com'
+    );
+  });
+
+  it('returns undefined for non-agent hosts so the default stream base stays', () => {
+    expect(deriveMinimaxWebStreamBaseUrl('https://example.com')).toBeUndefined();
+    expect(deriveMinimaxWebStreamBaseUrl('not-a-url')).toBeUndefined();
+  });
+
+  it('routes the message POST to the derived stream host when the base url is overridden', async () => {
+    const calls: RoutedCall[] = [];
+    const provider = new MinimaxWebProvider({
+      baseUrl: 'https://agent.minimaxi.com',
+      fetch: createHappyRouter({ calls })
+    });
+    await provider.chatCompletion!(chatRequest('minimax-m3'));
+    const message = calls.find((call) => call.url.includes('/message'));
+    expect(message?.url.startsWith('https://agent-stream.minimaxi.com/')).toBe(true);
+    const create = calls.find((call) => /\/agent\/\d+\/session/.test(call.url));
+    expect(create?.url.startsWith('https://agent.minimaxi.com/')).toBe(true);
   });
 });
 

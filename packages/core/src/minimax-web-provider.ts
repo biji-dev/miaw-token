@@ -494,6 +494,23 @@ export function parseMinimaxRetryAfterSeconds(
   return undefined;
 }
 
+/**
+ * Derives the SSE host the way the site does: swap the leading `agent.`
+ * host prefix for `agent-stream.` on the same domain. Returns undefined
+ * for non-agent hosts (the default stream base is used then).
+ */
+export function deriveMinimaxWebStreamBaseUrl(baseUrl: string): string | undefined {
+  try {
+    const parsed = new URL(baseUrl);
+    if (!parsed.hostname.startsWith('agent.')) {
+      return undefined;
+    }
+    return `${parsed.protocol}//agent-stream.${parsed.hostname.slice('agent.'.length)}`;
+  } catch {
+    return undefined;
+  }
+}
+
 export class MinimaxWebProvider implements ProviderAdapter {
   readonly id = MINIMAX_WEB_PROVIDER_ID;
   private readonly baseUrl: string;
@@ -508,8 +525,11 @@ export class MinimaxWebProvider implements ProviderAdapter {
 
   constructor(options: MinimaxWebProviderOptions = {}) {
     this.baseUrl = (options.baseUrl ?? MINIMAX_WEB_DEFAULT_BASE_URL).replace(/\/$/, '');
+    // The SSE host is the site's own agent.→agent-stream. host swap on the
+    // SAME domain (MINIMAX_WEB_BASE_URL=intl/CN switch moves both hosts).
+    const derivedStreamBase = deriveMinimaxWebStreamBaseUrl(this.baseUrl);
     this.streamBaseUrl = (
-      options.streamBaseUrl ?? MINIMAX_WEB_DEFAULT_STREAM_BASE_URL
+      options.streamBaseUrl ?? derivedStreamBase ?? MINIMAX_WEB_DEFAULT_STREAM_BASE_URL
     ).replace(/\/$/, '');
     this.fetchFn = options.fetch ?? fetch;
     this.now = options.now ?? Date.now;

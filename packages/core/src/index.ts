@@ -251,6 +251,7 @@ export {
   buildMinimaxWebModelObject,
   classifyMinimaxInStreamError,
   createMinimaxWebMessageBody,
+  deriveMinimaxWebStreamBaseUrl,
   flattenMinimaxMessages,
   parseMinimaxRetryAfterSeconds,
   parseMinimaxWebCredentialValue,
