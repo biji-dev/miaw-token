@@ -1,4 +1,4 @@
-export const SETUP_TARGETS = ['all', 'claude', 'chatgpt', 'chatgpt-web', 'gemini-web', 'zai', 'zai-web', 'qwen-web', 'qwencloud', 'qwencloud-web', 'deepseek', 'deepseek-web', 'mimo', 'mimo-web', 'openrouter', 'grok', 'grok-web', 'kimi', 'kimi-web', 'hunyuan', 'minimax', 'minimax-web', 'mistral', 'nim', 'openai', 'codex'] as const;
+export const SETUP_TARGETS = ['all', 'claude', 'chatgpt', 'chatgpt-web', 'gemini-web', 'zai', 'zai-web', 'qwen-web', 'qwencloud', 'qwencloud-web', 'deepseek', 'deepseek-web', 'mimo', 'mimo-web', 'openrouter', 'grok', 'grok-web', 'kimi', 'kimi-web', 'hunyuan', 'minimax', 'minimax-web', 'mistral', 'nim', 'openai-compatible', 'openai', 'codex'] as const;
 export type SetupTarget = (typeof SETUP_TARGETS)[number];
 
 export type CliCommand =

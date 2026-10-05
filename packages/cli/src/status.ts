@@ -167,6 +167,38 @@ async function readMinimaxTokenFile(envFilePath?: string): Promise<{ token: stri
   }
 }
 
+/**
+ * Reads configured openai-compatible endpoint names from the
+ * .miaw/openai-compatible.json sitting next to .env, if any. Best-effort:
+ * malformed files surface as none (the gateway reports the loud error).
+ */
+async function readOpenAICompatibleEndpoints(
+  envFilePath?: string,
+  env: EnvLike = process.env
+): Promise<string[]> {
+  try {
+    const { readFile } = await import('node:fs/promises');
+    const { dirname, isAbsolute, join, resolve } = await import('node:path');
+    const override = env.OPENAI_COMPATIBLE_ENDPOINTS_FILE;
+    const path = override
+      ? isAbsolute(override)
+        ? override
+        : resolve(process.cwd(), override)
+      : envFilePath
+        ? join(dirname(envFilePath), '.miaw', 'openai-compatible.json')
+        : undefined;
+    if (!path) {
+      return [];
+    }
+    const { parseOpenAICompatibleEndpointsFile } = await import('@miaw-token/core');
+    return parseOpenAICompatibleEndpointsFile(JSON.parse(await readFile(path, 'utf8'))).map(
+      (entry) => entry.name
+    );
+  } catch {
+    return [];
+  }
+}
+
 /** Session-blob hint: capture metadata (capture date, fingerprint presence), never the JWTs. */
 function maskMinimaxWebHint(token: string | undefined): string | undefined {
   if (!token) {
@@ -388,6 +420,7 @@ export async function collectStatus(options: StatusOptions = {}): Promise<Status
   const kimiTokenFile = await readKimiTokenFile(options.envFilePath);
   const mimoTokenFile = await readMimoTokenFile(options.envFilePath);
   const minimaxTokenFile = await readMinimaxTokenFile(options.envFilePath);
+  const compatEndpoints = await readOpenAICompatibleEndpoints(options.envFilePath, env);
   // Optional providers default to enabled (opt out with "false"), matching
   // the gateway's readServerOptionsFromEnv.
   const codexEnabled = env.ENABLE_CODEX_PROVIDER !== 'false';
@@ -600,6 +633,22 @@ export async function collectStatus(options: StatusOptions = {}): Promise<Status
       enabled: env.ENABLE_NVIDIA_PROVIDER !== 'false',
       source: env.NVIDIA_API_KEY ? 'env NVIDIA_API_KEY' : undefined,
       hint: env.NVIDIA_API_KEY ? maskCredentialValue(env.NVIDIA_API_KEY) : undefined
+    },
+    {
+      id: 'openai-compatible',
+      displayName: 'OpenAI-compatible endpoints (host presets + self-hosted)',
+      configured: Boolean(env.OPENAI_COMPATIBLE_BASE_URL || compatEndpoints.length > 0),
+      enabled: env.ENABLE_OPENAI_COMPATIBLE_PROVIDER !== 'false',
+      source:
+        env.OPENAI_COMPATIBLE_BASE_URL && compatEndpoints.length > 0
+          ? `env OPENAI_COMPATIBLE_BASE_URL + ${compatEndpoints.length} config file endpoint(s)`
+          : env.OPENAI_COMPATIBLE_BASE_URL
+            ? 'env OPENAI_COMPATIBLE_BASE_URL'
+            : compatEndpoints.length > 0
+              ? `.miaw/openai-compatible.json (${compatEndpoints.join(', ')})`
+              : undefined,
+      hint:
+        env.OPENAI_COMPATIBLE_API_KEY ?? undefined
     },
     {
       id: 'chatgpt-web',
