@@ -1208,3 +1208,97 @@ describe('listModels', () => {
     );
   });
 });
+
+describe('createDefaultProviders native Anthropic wiring', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  function anthropicMessageResponse(model: string): Response {
+    return new Response(
+      JSON.stringify({
+        id: `msg_${model}`,
+        type: 'message',
+        model,
+        content: [{ type: 'text', text: 'ok' }],
+        usage: { input_tokens: 5, output_tokens: 2 }
+      }),
+      { status: 200, headers: { 'content-type': 'application/json' } }
+    );
+  }
+
+  function messageRequest(providerModel: string, provider: string) {
+    return {
+      model: `${provider}/${providerModel}`,
+      providerModel,
+      credential: { provider, type: 'api-key' as const, value: `${provider}-fixture-key` },
+      maxTokens: 64,
+      messages: [{ role: 'user', content: 'hello' }]
+    };
+  }
+
+  it('exposes native messages() on deepseek, kimi, and minimax when enabled', () => {
+    const providers = createDefaultProviders({
+      enableDeepseekProvider: true,
+      enableKimiProvider: true,
+      enableMinimaxProvider: true
+    });
+
+    for (const id of ['deepseek', 'kimi', 'minimax']) {
+      expect(providers[id]?.messages, `${id} messages()`).toBeDefined();
+      expect(providers[id]?.streamMessages, `${id} streamMessages()`).toBeDefined();
+    }
+  });
+
+  it('honors deepseekAnthropicBaseUrl for the native messages endpoint', async () => {
+    const fetchMock = vi.fn(async () => anthropicMessageResponse('deepseek-flash'));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const providers = createDefaultProviders({
+      enableDeepseekProvider: true,
+      deepseekAnthropicBaseUrl: 'https://deepseek-anthropic.test/anthropic'
+    });
+
+    await providers['deepseek']!.messages!(messageRequest('deepseek-flash', 'deepseek'));
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      'https://deepseek-anthropic.test/anthropic/v1/messages',
+      expect.objectContaining({ method: 'POST' })
+    );
+  });
+
+  it('derives the kimi CN anthropic twin from kimiBaseUrl through the real wiring', async () => {
+    const fetchMock = vi.fn(async () => anthropicMessageResponse('kimi-k2.7-code'));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const providers = createDefaultProviders({
+      enableKimiProvider: true,
+      kimiBaseUrl: 'https://api.moonshot.cn/v1'
+    });
+
+    await providers['kimi']!.messages!(messageRequest('kimi-k2.7-code', 'kimi'));
+
+    // Trailing /v1 is stripped and /anthropic appended — the CN twin moves
+    // with KIMI_BASE_URL without a separate override.
+    expect(fetchMock).toHaveBeenCalledWith(
+      'https://api.moonshot.cn/anthropic/v1/messages',
+      expect.objectContaining({ method: 'POST' })
+    );
+  });
+
+  it('honors minimaxAnthropicBaseUrl with the capitalized model id intact', async () => {
+    const fetchMock = vi.fn(async () => anthropicMessageResponse('MiniMax-M3'));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const providers = createDefaultProviders({
+      enableMinimaxProvider: true,
+      minimaxAnthropicBaseUrl: 'https://minimax-anthropic.test/anthropic'
+    });
+
+    await providers['minimax']!.messages!(messageRequest('MiniMax-M3', 'minimax'));
+
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('https://minimax-anthropic.test/anthropic/v1/messages');
+    expect(JSON.parse(String(init.body)).model).toBe('MiniMax-M3');
+  });
+});

@@ -180,10 +180,35 @@ export function buildServer(options: ServerOptions = {}): FastifyInstance {
         const authToken = extractGatewayToken(request.headers);
         if (request.body.stream) {
           const stream = aggregator.streamAnthropicMessage({ authToken, body: request.body });
-          return reply
+          const frames = anthropicSseFrames(stream);
+          // Pull the first frame before committing to SSE so pre-flight
+          // failures (bad gateway key, unknown model, vendor 4xx) still
+          // reach the JSON error handler and its Anthropic error envelope
+          // instead of a half-open event stream. After that, frames are
+          // flushed as they arrive — native /anthropic providers stream
+          // their real SSE lifecycle through incrementally.
+          const first = await frames.next();
+          const sseHeaders = reply
             .header('content-type', 'text/event-stream; charset=utf-8')
-            .header('cache-control', 'no-cache')
-            .send(await encodeSse(stream, { includeEventName: true }));
+            .header('cache-control', 'no-cache');
+          if (first.done) {
+            return sseHeaders.send('');
+          }
+          const rest = async function* (): AsyncGenerator<string> {
+            yield first.value;
+            try {
+              for await (const frame of frames) {
+                yield frame;
+              }
+            } catch (failure) {
+              // Mid-stream the status code is already committed; Anthropic's
+              // own protocol delivers failures as in-band error events.
+              const message = failure instanceof Error ? failure.message : String(failure);
+              yield `event: error\ndata: ${JSON.stringify({ type: 'error', error: { type: 'api_error', message } })}\n\n`;
+            }
+          };
+          // Fastify sends Node streams; a bare async generator is rejected.
+          return sseHeaders.send(Readable.from(rest()));
         }
 
         const body = await aggregator.createAnthropicMessage({ authToken, body: request.body });
@@ -1137,6 +1162,27 @@ async function encodeSse(
     chunks.push('data: [DONE]\n\n');
   }
   return chunks.join('');
+}
+
+/**
+ * Frames the Anthropic event stream as named SSE events, yielded as produced
+ * so tokens reach the client as they arrive (native /anthropic providers
+ * stream their real lifecycle incrementally; buffering it would reintroduce
+ * the minutes-of-dead-air problem on reasoning models). Throws propagate to
+ * the caller: before the first frame the route's JSON error handler still
+ * applies; after it, the route converts failures to in-band `error` events.
+ */
+function anthropicSseFrames(
+  stream: AsyncIterable<{ type?: string; data: unknown }>
+): AsyncGenerator<string> {
+  return (async function* () {
+    for await (const event of stream) {
+      if (event.type) {
+        yield `event: ${event.type}\n`;
+      }
+      yield `data: ${JSON.stringify(event.data)}\n\n`;
+    }
+  })();
 }
 
 /**

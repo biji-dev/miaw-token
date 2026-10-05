@@ -297,6 +297,23 @@ describe('server compatibility endpoints', () => {
     );
   });
 
+  it('reads the *_ANTHROPIC_BASE_URL overrides for deepseek, kimi, and minimax', () => {
+    expect(
+      readServerOptionsFromEnv({
+        AGGREGATOR_API_KEYS: 'local-key',
+        DEEPSEEK_ANTHROPIC_BASE_URL: 'https://deepseek-anthropic.test/anthropic',
+        KIMI_ANTHROPIC_BASE_URL: 'https://moonshot-anthropic.test/anthropic',
+        MINIMAX_ANTHROPIC_BASE_URL: 'https://minimax-anthropic.test/anthropic'
+      })
+    ).toEqual(
+      expect.objectContaining({
+        deepseekAnthropicBaseUrl: 'https://deepseek-anthropic.test/anthropic',
+        kimiAnthropicBaseUrl: 'https://moonshot-anthropic.test/anthropic',
+        minimaxAnthropicBaseUrl: 'https://minimax-anthropic.test/anthropic'
+      })
+    );
+  });
+
   it('wires the minimax-web renewal write-back only for a session blob credential', () => {
     const unconfigured = readServerOptionsFromEnv({
       AGGREGATOR_API_KEYS: 'local-key'
@@ -911,6 +928,64 @@ describe('server compatibility endpoints', () => {
     expect(response.body).toContain('event: message_start');
     expect(response.body).toContain('event: content_block_delta');
     expect(response.body).toContain('event: message_stop');
+  });
+
+  it('keeps the JSON error envelope for pre-flight failures on streaming /v1/messages', async () => {
+    const app = buildServer({ gatewayApiKeys: ['local-key'] });
+
+    const response = await app.inject({
+      method: 'POST',
+      url: '/v1/messages',
+      headers: { authorization: 'Bearer local-key' },
+      payload: {
+        model: 'no-such-provider/no-such-model',
+        max_tokens: 64,
+        stream: true,
+        messages: [{ role: 'user', content: 'hello' }]
+      }
+    });
+
+    expect(response.statusCode).toBe(404);
+    expect(response.json()).toEqual({
+      type: 'error',
+      error: {
+        message: expect.stringContaining('no-such-provider/no-such-model'),
+        type: 'not_found_error'
+      }
+    });
+  });
+
+  it('delivers mid-stream failures as in-band error events', async () => {
+    const app = buildServer({
+      gatewayApiKeys: ['local-key'],
+      providers: {
+        anthropic: {
+          id: 'anthropic',
+          async *streamMessages() {
+            yield { type: 'message_start', data: { type: 'message_start' } };
+            throw new Error('upstream exploded mid-stream');
+          }
+        }
+      }
+    });
+
+    const response = await app.inject({
+      method: 'POST',
+      url: '/v1/messages',
+      headers: { authorization: 'Bearer local-key' },
+      payload: {
+        model: 'anthropic/claude-sonnet-4-6',
+        max_tokens: 64,
+        stream: true,
+        messages: [{ role: 'user', content: 'hello' }]
+      }
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.headers['content-type']).toContain('text/event-stream');
+    expect(response.body).toContain('event: message_start');
+    expect(response.body).toContain('event: error');
+    expect(response.body).toContain('upstream exploded mid-stream');
   });
 
   it('streams Anthropic-compatible messages as SSE', async () => {
