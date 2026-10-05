@@ -1242,3 +1242,48 @@ describe('Aggregator', () => {
     }
   });
 });
+
+describe('openai-compatible registry + dynamic models', () => {
+  it('curates preset models for configured endpoints', () => {
+    const models = createDefaultModelRegistry({
+      enableOpenaiCompatibleProvider: true,
+      openaiCompatibleBaseUrl: 'https://api.groq.com/openai/v1',
+      openaiCompatibleEndpoints: [{ name: 'siliconflow' }]
+    })
+      .list()
+      .filter((model) => String(model.provider).startsWith('openai-compatible'));
+
+    expect(models.map((model) => model.id)).toEqual([
+      'openai-compatible/openai/gpt-oss-120b',
+      'openai-compatible/llama-3.3-70b-versatile',
+      'openai-compatible/llama-3.1-8b-instant',
+      'openai-compatible:siliconflow/Qwen/Qwen3-235B-A22B-Instruct-2507',
+      'openai-compatible:siliconflow/deepseek-ai/DeepSeek-V3.2',
+      'openai-compatible:siliconflow/zai-org/GLM-4.6'
+    ]);
+  });
+
+  it('gives unconfigured custom endpoints no statics', () => {
+    const models = createDefaultModelRegistry({
+      enableOpenaiCompatibleProvider: true,
+      openaiCompatibleEndpoints: [{ name: 'work-vllm', baseUrl: 'http://10.0.0.5:8000/v1' }]
+    })
+      .list()
+      .filter((model) => model.provider === 'openai-compatible:work-vllm');
+
+    expect(models).toEqual([]);
+  });
+
+  it('adds configured endpoint ids to the default dynamic sync list', () => {
+    const aggregator = new Aggregator({
+      enableOpenaiCompatibleProvider: true,
+      openaiCompatibleBaseUrl: 'https://api.groq.com/openai/v1',
+      openaiCompatibleEndpoints: [{ name: 'siliconflow' }],
+      dynamicModelProviders: undefined
+    });
+
+    expect((aggregator as unknown as { dynamicModelProviders: string[] }).dynamicModelProviders).toEqual(
+      expect.arrayContaining(['openai-compatible', 'openai-compatible:siliconflow'])
+    );
+  });
+});

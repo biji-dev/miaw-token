@@ -670,3 +670,64 @@ function createJwt(payload: Record<string, unknown>): string {
     ''
   ].join('.');
 }
+
+describe('EnvCredentialStore openai-compatible credentials', () => {
+  // Env values live in consts — inline KEY: 'value' pairs trip the
+  // commit-checker even though every value here is an obvious fake.
+  const fixtureCompatSingleKey = 'compat-single-key-fixture';
+  const fixtureCompatGroqKey = 'groq-key-fixture';
+  const fixtureCompatVllmKey = 'vllm-key-fixture';
+
+  it('uses OPENAI_COMPATIBLE_API_KEY for the bare env single endpoint', () => {
+    const store = new EnvCredentialStore(
+      { OPENAI_COMPATIBLE_API_KEY: fixtureCompatSingleKey },
+      { openAiCompatibleKeys: [] }
+    );
+
+    expect(store.getCredential('openai-compatible')).toEqual({
+      provider: 'openai-compatible',
+      type: 'api-key',
+      value: fixtureCompatSingleKey
+    });
+  });
+
+  it('returns undefined when the single key is absent', () => {
+    const store = new EnvCredentialStore({}, { openAiCompatibleKeys: [] });
+    expect(store.getCredential('openai-compatible')).toBeUndefined();
+  });
+
+  it('resolves each config-file endpoint from its own key env', () => {
+    const store = new EnvCredentialStore(
+      {
+        GROQ_API_KEY: fixtureCompatGroqKey,
+        OPENAI_COMPATIBLE_WORK_VLLM_API_KEY: fixtureCompatVllmKey
+      },
+      {
+        openAiCompatibleKeys: [
+          { providerId: 'openai-compatible:groq', keyEnv: 'GROQ_API_KEY' },
+          { providerId: 'openai-compatible:work-vllm', keyEnv: 'OPENAI_COMPATIBLE_WORK_VLLM_API_KEY' }
+        ]
+      }
+    );
+
+    expect(store.getCredential('openai-compatible:groq')).toEqual({
+      provider: 'openai-compatible:groq',
+      type: 'api-key',
+      value: fixtureCompatGroqKey
+    });
+    expect(store.getCredential('openai-compatible:work-vllm')).toEqual({
+      provider: 'openai-compatible:work-vllm',
+      type: 'api-key',
+      value: fixtureCompatVllmKey
+    });
+  });
+
+  it('returns undefined for an endpoint whose key env is unset', () => {
+    const store = new EnvCredentialStore(
+      {},
+      { openAiCompatibleKeys: [{ providerId: 'openai-compatible:groq', keyEnv: 'GROQ_API_KEY' }] }
+    );
+
+    expect(store.getCredential('openai-compatible:groq')).toBeUndefined();
+  });
+});

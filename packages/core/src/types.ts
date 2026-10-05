@@ -335,6 +335,11 @@ export interface AggregatorOptions {
   mistralBaseUrl?: string;
   enableNvidiaProvider?: boolean;
   nvidiaBaseUrl?: string;
+  enableOpenaiCompatibleProvider?: boolean;
+  /** Env single mode: OPENAI_COMPATIBLE_BASE_URL. */
+  openaiCompatibleBaseUrl?: string;
+  /** Multi-endpoint mode: parsed config-file entries (.miaw/openai-compatible.json). */
+  openaiCompatibleEndpoints?: import('./openai-compatible-provider.js').OpenAICompatibleEndpointConfig[];
   dynamicModelProviders?: ProviderId[];
   now?: () => number;
 }

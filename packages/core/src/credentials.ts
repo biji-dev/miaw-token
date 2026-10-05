@@ -34,6 +34,11 @@ import { HUNYUAN_PROVIDER_ID } from './hunyuan-provider.js';
 import { MINIMAX_PROVIDER_ID } from './minimax-provider.js';
 import { MISTRAL_PROVIDER_ID } from './mistral-provider.js';
 import { NIM_PROVIDER_ID } from './nim-provider.js';
+import {
+  OPENAI_COMPATIBLE_KEY_ENV,
+  OPENAI_COMPATIBLE_PROVIDER_ID,
+  type OpenAICompatibleKeyBinding
+} from './openai-compatible-provider.js';
 import { CHATGPT_WEB_PROVIDER_ID } from './chatgpt-web-provider.js';
 import { GEMINI_WEB_PROVIDER_ID } from './gemini-web-provider.js';
 
@@ -88,6 +93,8 @@ export interface EnvCredentialStoreOptions {
   now?: () => number;
   platform?: NodeJS.Platform;
   homeDir?: string;
+  /** providerId → keyEnv for openai-compatible config-file endpoints. */
+  openAiCompatibleKeys?: OpenAICompatibleKeyBinding[];
 }
 
 export class EnvCredentialStore implements CredentialStore {
@@ -100,9 +107,13 @@ export class EnvCredentialStore implements CredentialStore {
     refreshToken: string
   ) => Promise<FetchOpenAISubscriptionTokenResult>;
   private readonly now: () => number;
+  private readonly openAiCompatibleKeys: Map<string, string>;
 
   constructor(env: EnvLike = process.env, options: EnvCredentialStoreOptions = {}) {
     this.env = env;
+    this.openAiCompatibleKeys = new Map(
+      (options.openAiCompatibleKeys ?? []).map((binding) => [binding.providerId, binding.keyEnv])
+    );
     this.claudeCodeCredentialSource =
       options.claudeCodeCredentialSource ??
       createDefaultClaudeCodeCredentialSource({
@@ -360,6 +371,36 @@ export class EnvCredentialStore implements CredentialStore {
           provider,
           type: 'api-key',
           value: this.env.NVIDIA_API_KEY
+        };
+      }
+
+      return undefined;
+    }
+
+    if (provider === OPENAI_COMPATIBLE_PROVIDER_ID) {
+      // Env single mode: one fixed key var for the bare endpoint.
+      const singleKey = this.env[OPENAI_COMPATIBLE_KEY_ENV];
+      if (singleKey) {
+        return {
+          provider,
+          type: 'api-key',
+          value: singleKey
+        };
+      }
+
+      return undefined;
+    }
+
+    const compatKeyEnv = this.openAiCompatibleKeys.get(provider);
+    if (compatKeyEnv) {
+      // Config-file endpoints each name their own key var (preset default
+      // like GROQ_API_KEY, or an explicit keyEnv in the endpoints file).
+      const value = this.env[compatKeyEnv];
+      if (value) {
+        return {
+          provider,
+          type: 'api-key',
+          value
         };
       }
 

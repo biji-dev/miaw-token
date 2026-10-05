@@ -33,6 +33,11 @@ import { HunyuanProvider, HUNYUAN_PROVIDER_ID } from './hunyuan-provider.js';
 import { MinimaxProvider, MINIMAX_PROVIDER_ID } from './minimax-provider.js';
 import { MistralProvider, MISTRAL_PROVIDER_ID } from './mistral-provider.js';
 import { NimProvider, NIM_PROVIDER_ID } from './nim-provider.js';
+import {
+  OpenAICompatibleProvider,
+  resolveOpenAICompatibleEndpoints,
+  type OpenAICompatibleEndpointConfig
+} from './openai-compatible-provider.js';
 import { GeminiWebProvider, GEMINI_WEB_PROVIDER_ID } from './gemini-web-provider.js';
 import { OpenAIChatGPTSubscriptionProvider } from './openai-subscription-provider.js';
 import { QwenWebProvider, QWEN_WEB_PROVIDER_ID } from './qwen-web-provider.js';
@@ -364,6 +369,9 @@ export function createDefaultProviders(
     mistralBaseUrl?: string;
     enableNvidiaProvider?: boolean;
     nvidiaBaseUrl?: string;
+    enableOpenaiCompatibleProvider?: boolean;
+    openaiCompatibleBaseUrl?: string;
+    openaiCompatibleEndpoints?: OpenAICompatibleEndpointConfig[];
   } = {}
 ): Partial<Record<string, ProviderAdapter>> {
   const providers: Partial<Record<string, ProviderAdapter>> = {
@@ -510,6 +518,23 @@ export function createDefaultProviders(
     providers[NIM_PROVIDER_ID] = new NimProvider({
       baseUrl: options.nvidiaBaseUrl
     });
+  }
+
+  if (options.enableOpenaiCompatibleProvider) {
+    // One class, N provider ids: the env single endpoint answers as the bare
+    // `openai-compatible` id, each config-file entry as
+    // `openai-compatible:<name>`. Nothing configured ⇒ nothing registered.
+    for (const endpoint of resolveOpenAICompatibleEndpoints({
+      baseUrl: options.openaiCompatibleBaseUrl,
+      endpoints: options.openaiCompatibleEndpoints
+    })) {
+      providers[endpoint.providerId] = new OpenAICompatibleProvider({
+        id: endpoint.providerId,
+        baseUrl: endpoint.baseUrl,
+        keyEnv: endpoint.keyEnv,
+        streamUsage: endpoint.streamUsage
+      });
+    }
   }
 
   if (options.enableChatgptWebProvider) {

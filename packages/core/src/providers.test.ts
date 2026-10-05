@@ -1302,3 +1302,78 @@ describe('createDefaultProviders native Anthropic wiring', () => {
     expect(JSON.parse(String(init.body)).model).toBe('MiniMax-M3');
   });
 });
+
+describe('createDefaultProviders openai-compatible registration', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('registers nothing when enabled but unconfigured', () => {
+    expect(createDefaultProviders({ enableOpenaiCompatibleProvider: true })).not.toHaveProperty(
+      'openai-compatible'
+    );
+    expect(createDefaultProviders()).not.toHaveProperty('openai-compatible');
+  });
+
+  it('registers the bare provider for the env single endpoint', () => {
+    const providers = createDefaultProviders({
+      enableOpenaiCompatibleProvider: true,
+      openaiCompatibleBaseUrl: 'https://api.groq.com/openai/v1'
+    });
+
+    const provider = providers['openai-compatible'];
+    expect(provider).toBeDefined();
+    expect(provider!.id).toBe('openai-compatible');
+    expect(provider!.chatCompletion).toBeDefined();
+    expect(provider!.streamChatCompletion).toBeDefined();
+  });
+
+  it('registers one namespaced provider per config-file endpoint', () => {
+    const providers = createDefaultProviders({
+      enableOpenaiCompatibleProvider: true,
+      openaiCompatibleEndpoints: [
+        { name: 'groq' },
+        { name: 'work-vllm', baseUrl: 'http://10.0.0.5:8000/v1', keyEnv: 'WORK_VLLM_API_KEY' }
+      ]
+    });
+
+    expect(providers['openai-compatible:groq']!.id).toBe('openai-compatible:groq');
+    expect(providers['openai-compatible:work-vllm']!.id).toBe('openai-compatible:work-vllm');
+    expect(providers).not.toHaveProperty('openai-compatible');
+  });
+
+  it('routes the preset entry at the preset base URL', async () => {
+    const fetchMock = vi.fn(async () => {
+      return new Response(
+        JSON.stringify({
+          id: 'chatcmpl_compat',
+          model: 'openai/gpt-oss-120b',
+          choices: [{ message: { content: 'pong' } }]
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const providers = createDefaultProviders({
+      enableOpenaiCompatibleProvider: true,
+      openaiCompatibleEndpoints: [{ name: 'groq' }]
+    });
+
+    await providers['openai-compatible:groq']!.chatCompletion!({
+      model: 'openai-compatible:groq/openai/gpt-oss-120b',
+      providerModel: 'openai/gpt-oss-120b',
+      credential: { provider: 'openai-compatible:groq', type: 'api-key', value: 'groq-key-fixture' },
+      messages: [{ role: 'user', content: 'hello' }]
+    });
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      'https://api.groq.com/openai/v1/chat/completions',
+      expect.objectContaining({
+        method: 'POST',
+        headers: expect.objectContaining({ authorization: 'Bearer groq-key-fixture' })
+      })
+    );
+  });
+});

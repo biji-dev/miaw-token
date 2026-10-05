@@ -299,6 +299,29 @@ export {
 } from './nim-provider.js';
 export type { NimProviderOptions } from './nim-provider.js';
 export {
+  OPENAI_COMPATIBLE_DEFAULT_ENDPOINTS_FILE,
+  OPENAI_COMPATIBLE_ENDPOINTS_FILE_ENV,
+  OPENAI_COMPATIBLE_KEY_ENV,
+  OPENAI_COMPATIBLE_PRESETS,
+  OPENAI_COMPATIBLE_PROVIDER_ID,
+  OpenAICompatibleProvider,
+  filterOpenAICompatibleModelIds,
+  findOpenAICompatiblePresetByBaseUrl,
+  findOpenAICompatiblePresetById,
+  isOpenAICompatibleProviderId,
+  openAICompatibleEndpointProviderId,
+  openAICompatibleKeyBindings,
+  parseOpenAICompatibleEndpointsFile,
+  resolveOpenAICompatibleEndpoints
+} from './openai-compatible-provider.js';
+export type {
+  OpenAICompatibleEndpoint,
+  OpenAICompatibleEndpointConfig,
+  OpenAICompatibleKeyBinding,
+  OpenAICompatiblePreset,
+  OpenAICompatibleProviderOptions
+} from './openai-compatible-provider.js';
+export {
   QwencloudWebProvider,
   QwencloudWebRiskControlError,
   QwencloudWebSessionExpiredError,

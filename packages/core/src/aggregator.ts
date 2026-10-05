@@ -15,6 +15,11 @@ import { HUNYUAN_CURATED_MODELS, HUNYUAN_PROVIDER_ID } from './hunyuan-provider.
 import { MINIMAX_CURATED_MODELS, MINIMAX_PROVIDER_ID } from './minimax-provider.js';
 import { MISTRAL_CURATED_MODELS, MISTRAL_PROVIDER_ID } from './mistral-provider.js';
 import { NVIDIA_CURATED_MODELS, NIM_PROVIDER_ID } from './nim-provider.js';
+import {
+  filterOpenAICompatibleModelIds,
+  isOpenAICompatibleProviderId,
+  resolveOpenAICompatibleEndpoints
+} from './openai-compatible-provider.js';
 import { CHATGPT_WEB_PROVIDER_ID } from './chatgpt-web-provider.js';
 import { GEMINI_WEB_PROVIDER_ID } from './gemini-web-provider.js';
 import type {
@@ -89,7 +94,10 @@ export class Aggregator {
           enableMinimaxProvider: options.enableMinimaxProvider,
           enableMinimaxWebProvider: options.enableMinimaxWebProvider,
           enableMistralProvider: options.enableMistralProvider,
-          enableNvidiaProvider: options.enableNvidiaProvider
+          enableNvidiaProvider: options.enableNvidiaProvider,
+          enableOpenaiCompatibleProvider: options.enableOpenaiCompatibleProvider,
+          openaiCompatibleBaseUrl: options.openaiCompatibleBaseUrl,
+          openaiCompatibleEndpoints: options.openaiCompatibleEndpoints
         }));
     this.gatewayAuthenticator =
       options.gatewayAuthenticator ?? new LocalApiKeyAuthenticator(options.gatewayApiKeys);
@@ -162,7 +170,10 @@ export class Aggregator {
         enableMistralProvider: options.enableMistralProvider,
         mistralBaseUrl: options.mistralBaseUrl,
         enableNvidiaProvider: options.enableNvidiaProvider,
-        nvidiaBaseUrl: options.nvidiaBaseUrl
+        nvidiaBaseUrl: options.nvidiaBaseUrl,
+        enableOpenaiCompatibleProvider: options.enableOpenaiCompatibleProvider,
+        openaiCompatibleBaseUrl: options.openaiCompatibleBaseUrl,
+        openaiCompatibleEndpoints: options.openaiCompatibleEndpoints
       }),
       ...options.providers
     };
@@ -184,6 +195,12 @@ export class Aggregator {
       MINIMAX_PROVIDER_ID,
       MISTRAL_PROVIDER_ID,
       NIM_PROVIDER_ID,
+      ...(options.enableOpenaiCompatibleProvider
+        ? resolveOpenAICompatibleEndpoints({
+            baseUrl: options.openaiCompatibleBaseUrl,
+            endpoints: options.openaiCompatibleEndpoints
+          }).map((endpoint) => endpoint.providerId)
+        : []),
       'codex',
       'openai-subscription'
     ];
@@ -316,6 +333,14 @@ export class Aggregator {
           // catalog to the curated ids so non-chat ids never route.
           if (providerId === NIM_PROVIDER_ID) {
             providerModels = providerModels.filter((id) => NVIDIA_CURATED_MODELS.includes(id));
+          }
+          // Generic bring-any-endpoint surface (bare id + every
+          // openai-compatible:<name> endpoint): trust the host's live
+          // catalog minus non-chat families (embedders, speech, image/video
+          // generation, moderation guards) — permissive like openrouter;
+          // the preset-curated statics in models.ts are the cold-start.
+          if (isOpenAICompatibleProviderId(providerId)) {
+            providerModels = filterOpenAICompatibleModelIds(providerModels);
           }
 
           this.dynamicModelSnapshots.set(
