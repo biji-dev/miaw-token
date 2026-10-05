@@ -410,6 +410,22 @@ describe('EnvCredentialStore Z.AI Coding Plan credentials', () => {
   });
 });
 
+describe('EnvCredentialStore minimax-web credentials', () => {
+  it('uses MINIMAX_WEB_TOKEN for minimax-web calls', () => {
+    const store = new EnvCredentialStore({ MINIMAX_WEB_TOKEN: 'unit-session-blob' });
+    expect(store.getCredential('minimax-web')).toEqual({
+      provider: 'minimax-web',
+      type: 'api-key',
+      value: 'unit-session-blob'
+    });
+  });
+
+  it('stays unconfigured without a token', () => {
+    const store = new EnvCredentialStore({});
+    expect(store.getCredential('minimax-web')).toBeUndefined();
+  });
+});
+
 describe('EnvCredentialStore Z.AI web-chat sidecar credentials', () => {
   it('uses ZAI_WEB_API_KEY for zai-web calls', () => {
     const store = new EnvCredentialStore({

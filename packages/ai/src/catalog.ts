@@ -392,6 +392,28 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
     enableEnvVar: 'ENABLE_MINIMAX_PROVIDER'
   },
   {
+    id: 'minimax-web',
+    displayName: 'MiniMax Agent Web Chat',
+    description:
+      'The free MiniMax Agent consumer chat (agent.minimax.io — a SEPARATE login from ' +
+      'the platform API) bridged natively over its signed-fingerprint HTTP dialect: a ' +
+      'hand-signed-in session (npm run auth:minimax-web) carries TWO rotating JWTs plus ' +
+      'per-request MD5 signatures (x-signature, yy) over an ordered fingerprint query. ' +
+      'The token pair auto-renews on 401 and is written back; every turn creates and ' +
+      'deletes a throwaway chat. Models are tier-honest, live-verified on the free ' +
+      '(Go) tier: MiniMax-M3.1-Flash-Preview, M3 (plain + :thinking), M2.7 and ' +
+      'M2.7-highspeed (thinking rides reasoning_content). Set MINIMAX_WEB_TOKEN to the ' +
+      'session blob or run the login capture. See docs/MINIMAX-WEB-GUIDE.md.',
+    auth: {
+      methods: ['api-key'],
+      preferred: 'api-key',
+      envVars: ['MINIMAX_WEB_TOKEN']
+    },
+    capabilities: ['chat', 'stream', 'messages'],
+    defaultEnabled: false,
+    enableEnvVar: 'ENABLE_MINIMAX_WEB_PROVIDER'
+  },
+  {
     id: 'mistral',
     displayName: 'Mistral API',
     description:
@@ -462,6 +484,7 @@ export function isProviderEnabled(
     enableKimiProvider?: boolean;
     enableHunyuanProvider?: boolean;
     enableMinimaxProvider?: boolean;
+    enableMinimaxWebProvider?: boolean;
     enableMistralProvider?: boolean;
     enableNvidiaProvider?: boolean;
   } = {}
@@ -514,6 +537,8 @@ export function isProviderEnabled(
       return options.enableHunyuanProvider === true;
     case 'minimax':
       return options.enableMinimaxProvider === true;
+    case 'minimax-web':
+      return options.enableMinimaxWebProvider === true;
     case 'mistral':
       return options.enableMistralProvider === true;
     case 'nim':

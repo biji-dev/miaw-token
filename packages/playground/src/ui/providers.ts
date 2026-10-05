@@ -78,6 +78,7 @@ const META: Record<string, PlatformMeta> = {
   'kimi-web': { displayName: 'Kimi Web', company: 'moonshot', billing: 'subs', monogram: 'KW' },
   hunyuan: { displayName: 'Hunyuan API', company: 'tencent', billing: 'metered', monogram: 'HY' },
   minimax: { displayName: 'MiniMax API', company: 'minimax', billing: 'metered', monogram: 'MX' },
+  'minimax-web': { displayName: 'MiniMax Web', company: 'minimax', billing: 'subs', monogram: 'MW' },
   mistral: { displayName: 'Mistral API', company: 'mistral', billing: 'metered', monogram: 'MA' },
   nim: { displayName: 'NVIDIA NIM API', company: 'nvidia', billing: 'metered', monogram: 'NV' }
 };
@@ -229,6 +230,8 @@ export function providerEnableVar(provider: ProviderId | string): string {
       return 'ENABLE_HUNYUAN_PROVIDER';
     case 'minimax':
       return 'ENABLE_MINIMAX_PROVIDER';
+    case 'minimax-web':
+      return 'ENABLE_MINIMAX_WEB_PROVIDER';
     case 'mistral':
       return 'ENABLE_MISTRAL_PROVIDER';
     case 'nim':
@@ -257,7 +260,8 @@ export function providerMethodLabel(provider: {
     provider.id === 'deepseek-web' ||
     provider.id === 'grok-web' ||
     provider.id === 'kimi-web' ||
-    provider.id === 'mimo-web'
+    provider.id === 'mimo-web' ||
+    provider.id === 'minimax-web'
   ) {
     return 'Web · session';
   }
@@ -285,7 +289,8 @@ export function providerTransport(provider: ProviderId | string): 'api' | 'web' 
     provider === 'deepseek-web' ||
     provider === 'grok-web' ||
     provider === 'kimi-web' ||
-    provider === 'mimo-web'
+    provider === 'mimo-web' ||
+    provider === 'minimax-web'
     ? 'web'
     : 'api';
 }
@@ -393,6 +398,11 @@ const LINKS: Record<string, ProviderLinks> = {
     docs: '/docs/mimo-web',
     cli: 'npm run setup mimo-web',
     setup: { label: 'Log in to MiMo AI Studio', url: 'https://aistudio.xiaomimimo.com' }
+  },
+  'minimax-web': {
+    docs: '/docs/minimax-web',
+    cli: 'npm run setup minimax-web',
+    setup: { label: 'Log in to MiniMax Agent', url: 'https://agent.minimax.io' }
   },
   hunyuan: {
     docs: '/docs/hunyuan',

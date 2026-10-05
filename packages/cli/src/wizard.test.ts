@@ -684,7 +684,7 @@ describe('runSetup all', () => {
 
     // create .env + 25 flow confirmations (deepseek-web, grok-web, kimi-web
     // and mimo-web added their own)
-    expect(ws.prompts.confirm.mock.calls.length).toBe(25);
+    expect(ws.prompts.confirm.mock.calls.length).toBe(26);
     expect(ws.logs.some((line) => line.includes('Claude (Anthropic OAuth)'))).toBe(true);
     expect(ws.logs.some((line) => line.includes('Setup summary'))).toBe(true);
     expect(ws.logs.some((line) => line.includes('miaw-token status'))).toBe(true);

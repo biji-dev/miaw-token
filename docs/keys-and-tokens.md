@@ -124,8 +124,9 @@ Eight providers bridge provider web chats natively — no sidecar except zai-web
 | Grok Web (`grok-web`) | grok.com free web chat session blob (browser login capture; resident Chrome speaks the WebSocket gateway) | `npm run setup grok-web` |
 | Kimi Web (`kimi-web`) | kimi.com free web chat session blob — refresh JWT + device id (browser login capture; the Connect-protocol bridge auto-exchanges tokens) | `npm run setup kimi-web` |
 | MiMo Web (`mimo-web`) | MiMo AI Studio free web chat session blob — SSO cookie trio + Xiaomi passport (browser login capture; the SSE bridge re-mints the short-lived serviceToken on 401) | `npm run setup mimo-web` |
+| MiniMax Web (`minimax-web`) | MiniMax Agent free web chat session blob — JWT pair + fingerprint (browser login capture; the signed-fingerprint bridge auto-renews the tokens on 401) | `npm run setup minimax-web` |
 
-Details: [QWEN-WEB-GUIDE.md](QWEN-WEB-GUIDE.md), [CHATGPT-WEB-GUIDE.md](CHATGPT-WEB-GUIDE.md), [GEMINI-WEB-GUIDE.md](GEMINI-WEB-GUIDE.md), [QWENCLOUD-WEB-GUIDE.md](QWENCLOUD-WEB-GUIDE.md), [DEEPSEEK-WEB-GUIDE.md](DEEPSEEK-WEB-GUIDE.md), [GROK-WEB-GUIDE.md](GROK-WEB-GUIDE.md), [KIMI-WEB-GUIDE.md](KIMI-WEB-GUIDE.md), [MIMO-WEB-GUIDE.md](MIMO-WEB-GUIDE.md). The QwenCloud official API also has its own key flow: [QWENCLOUD-GUIDE.md](QWENCLOUD-GUIDE.md) (`npm run setup qwencloud`), as do DeepSeek: [DEEPSEEK-GUIDE.md](DEEPSEEK-GUIDE.md) (`npm run setup deepseek`) and Xiaomi MiMo: [MIMO-GUIDE.md](MIMO-GUIDE.md) (`npm run setup mimo`).
+Details: [QWEN-WEB-GUIDE.md](QWEN-WEB-GUIDE.md), [CHATGPT-WEB-GUIDE.md](CHATGPT-WEB-GUIDE.md), [GEMINI-WEB-GUIDE.md](GEMINI-WEB-GUIDE.md), [QWENCLOUD-WEB-GUIDE.md](QWENCLOUD-WEB-GUIDE.md), [DEEPSEEK-WEB-GUIDE.md](DEEPSEEK-WEB-GUIDE.md), [GROK-WEB-GUIDE.md](GROK-WEB-GUIDE.md), [KIMI-WEB-GUIDE.md](KIMI-WEB-GUIDE.md), [MIMO-WEB-GUIDE.md](MIMO-WEB-GUIDE.md), [MINIMAX-WEB-GUIDE.md](MINIMAX-WEB-GUIDE.md). The QwenCloud official API also has its own key flow: [QWENCLOUD-GUIDE.md](QWENCLOUD-GUIDE.md) (`npm run setup qwencloud`), as do DeepSeek: [DEEPSEEK-GUIDE.md](DEEPSEEK-GUIDE.md) (`npm run setup deepseek`) and Xiaomi MiMo: [MIMO-GUIDE.md](MIMO-GUIDE.md) (`npm run setup mimo`).
 
 ## Where credentials live
 
@@ -145,6 +146,7 @@ Details: [QWEN-WEB-GUIDE.md](QWEN-WEB-GUIDE.md), [CHATGPT-WEB-GUIDE.md](CHATGPT-
 | Grok web session | `.grok-web-token.env` (mode 0600, the durable credential) + `.grok-web-profile/` (resident browser; sso cookies re-seed from the blob each launch) |
 | Kimi web session | `.kimi-web-token.env` (mode 0600, refresh + access JWTs + device id) + `.kimi-web-profile/` (login profile; refresh-minted access tokens are written back) |
 | MiMo web session | `.mimo-web-token.env` (mode 0600, cookie trio + Xiaomi passport) + `.mimo-web-profile/` (login profile; minted sessions are written back) |
+| MiniMax web session | `.minimax-web-token.env` (mode 0600, JWT pair + fingerprint) + `.minimax-web-profile/` (login profile; renewed tokens are written back) |
 | QwenCloud API key | `.env` (`QWENCLOUD_API_KEY`) |
 | DeepSeek API key | `.env` (`DEEPSEEK_API_KEY`) |
 | MiMo API key | `.env` (`MIMO_API_KEY`) |

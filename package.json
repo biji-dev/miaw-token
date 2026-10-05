@@ -20,6 +20,7 @@
     "auth:grok-web": "npm --workspace @miaw-token/server run auth:grok-web",
     "auth:kimi-web": "npm --workspace @miaw-token/server run auth:kimi-web",
     "auth:mimo-web": "npm --workspace @miaw-token/server run auth:mimo-web",
+    "auth:minimax-web": "npm --workspace @miaw-token/server run auth:minimax-web",
     "extract:chatgpt-web": "node scripts/extract-chatgpt-web-token.mjs",
     "clean": "rm -rf packages/*/dist coverage docs/.vitepress/dist docs/.vitepress/cache",
     "dev": "npm --workspace @miaw-token/server run dev",

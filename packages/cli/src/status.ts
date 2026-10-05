@@ -150,6 +150,46 @@ async function readMimoTokenFile(envFilePath?: string): Promise<{ token: string 
   }
 }
 
+/** Reads MINIMAX_WEB_TOKEN from the .minimax-web-token.env sitting next to .env, if any. */
+async function readMinimaxTokenFile(envFilePath?: string): Promise<{ token: string } | undefined> {
+  if (!envFilePath) {
+    return undefined;
+  }
+
+  try {
+    const { readFile } = await import('node:fs/promises');
+    const { dirname, join } = await import('node:path');
+    const contents = await readFile(join(dirname(envFilePath), '.minimax-web-token.env'), 'utf8');
+    const token = /^MINIMAX_WEB_TOKEN=(.+)$/m.exec(contents)?.[1]?.trim();
+    return token ? { token } : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Session-blob hint: capture metadata (capture date, fingerprint presence), never the JWTs. */
+function maskMinimaxWebHint(token: string | undefined): string | undefined {
+  if (!token) {
+    return undefined;
+  }
+  try {
+    const parsed = JSON.parse(token) as {
+      capturedAt?: string;
+      fingerprint?: Record<string, unknown>;
+    };
+    const bits = [
+      parsed.capturedAt ? `captured ${parsed.capturedAt.slice(0, 10)}` : undefined,
+      parsed.fingerprint?.user_id ? 'fingerprint on file' : 'no fingerprint (bootstrap mode)'
+    ].filter(Boolean);
+    if (bits.length > 0) {
+      return bits.join(', ');
+    }
+  } catch {
+    // Bare pastes fall through to the generic mask.
+  }
+  return maskCredentialValue(token);
+}
+
 /** Session-blob hint: capture metadata (capture date, passport presence), never the cookies. */
 function maskMimoHint(token: string | undefined): string | undefined {
   if (!token) {
@@ -347,6 +387,7 @@ export async function collectStatus(options: StatusOptions = {}): Promise<Status
   const grokTokenFile = await readGrokTokenFile(options.envFilePath);
   const kimiTokenFile = await readKimiTokenFile(options.envFilePath);
   const mimoTokenFile = await readMimoTokenFile(options.envFilePath);
+  const minimaxTokenFile = await readMinimaxTokenFile(options.envFilePath);
   // Optional providers default to enabled (opt out with "false"), matching
   // the gateway's readServerOptionsFromEnv.
   const codexEnabled = env.ENABLE_CODEX_PROVIDER !== 'false';
@@ -531,6 +572,18 @@ export async function collectStatus(options: StatusOptions = {}): Promise<Status
       enabled: env.ENABLE_MINIMAX_PROVIDER !== 'false',
       source: env.MINIMAX_API_KEY ? 'env MINIMAX_API_KEY' : undefined,
       hint: env.MINIMAX_API_KEY ? maskCredentialValue(env.MINIMAX_API_KEY) : undefined
+    },
+    {
+      id: 'minimax-web',
+      displayName: 'MiniMax Agent Web Chat (free, signed-fingerprint bridge)',
+      configured: Boolean(env.MINIMAX_WEB_TOKEN || minimaxTokenFile?.token),
+      enabled: env.ENABLE_MINIMAX_WEB_PROVIDER !== 'false',
+      source: env.MINIMAX_WEB_TOKEN
+        ? 'env MINIMAX_WEB_TOKEN'
+        : minimaxTokenFile?.token
+          ? '.minimax-web-token.env'
+          : undefined,
+      hint: maskMinimaxWebHint(env.MINIMAX_WEB_TOKEN ?? minimaxTokenFile?.token)
     },
     {
       id: 'mistral',

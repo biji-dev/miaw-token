@@ -9,6 +9,7 @@ import { loadDeepseekWebTokenFile } from './deepseek-web-token-file.js';
 import { loadGrokWebTokenFile } from './grok-web-token-file.js';
 import { loadKimiWebTokenFile } from './kimi-web-token-file.js';
 import { loadMimoWebTokenFile } from './mimo-web-token-file.js';
+import { loadMinimaxWebTokenFile } from './minimax-web-token-file.js';
 
 loadEnv();
 // Awaited: the chatgpt-web/gemini-web/grok-web transport decisions below read
@@ -22,6 +23,7 @@ await loadDeepseekWebTokenFile();
 await loadGrokWebTokenFile();
 await loadKimiWebTokenFile();
 await loadMimoWebTokenFile();
+await loadMinimaxWebTokenFile();
 
 const host = process.env.HOST ?? '127.0.0.1';
 const port = Number(process.env.PORT ?? 3000);

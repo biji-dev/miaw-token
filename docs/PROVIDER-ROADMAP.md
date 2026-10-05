@@ -13,9 +13,9 @@ section and the Current state table for what is already implemented
 (through `mimo-web`, everything in Tiers 1-3 is shipped and live-verified;
 Tier 4 is spec-only).
 
-## Current state (2026-10-04)
+## Current state (2026-10-05)
 
-Twenty-four connectors exist; every cataloged id has a working adapter (no
+Twenty-five connectors exist; every cataloged id has a working adapter (no
 stubs):
 
 | Provider id | Transport | Guide |
@@ -42,6 +42,7 @@ stubs):
 | `kimi-web` | Web HTTP — www.kimi.ai Connect-protocol bridge (`ChatService/Chat`) + refresh-token exchange | `kimi-web` |
 | `hunyuan` | API key — Tencent TokenHub intl (`tokenhub-intl.tencentcloudmaas.com/v1`), pay-per-token | `hunyuan` |
 | `minimax` | API key — MiniMax PAYG (`api.minimax.io/v1`), pay-per-token | `minimax` |
+| `minimax-web` | Web HTTP — MiniMax Agent (agent.minimax.io) signed-fingerprint bridge (two rotating JWTs + MD5 `x-signature`/`yy` over an ordered query; renewal on 401) | `minimax-web` |
 | `mistral` | API key — Mistral La Plateforme (`api.mistral.ai/v1`), pay-per-token | `mistral` |
 | `nim` | API key — NVIDIA NIM (`integrate.api.nvidia.com/v1`), trial credits / PAYG migration | `nim` |
 
@@ -101,7 +102,7 @@ and its web/subscription connector together, ordered by usage share.
 | 5 | Moonshot Kimi | `kimi` ✅ shipped + live-verified 2026-10-01 + `kimi-web` ✅ shipped + live-verified 2026-10-04 | Kimi K3 — best open-source on Arena; API + Anthropic endpoint; web token replay |
 | 6 | Tencent Hunyuan | `hunyuan` (API only) | #4 weekly / #2 monthly tokens; official OpenAI-compatible API exists now |
 | **Tier 3** | | | |
-| 7 | MiniMax | `minimax` + `minimax-web` | M3 open-weight; official Anthropic endpoint; Token Plan subscription matches zai-subscription pattern |
+| 7 | MiniMax | `minimax` ✅ shipped + live-verified 2026-10-02 + `minimax-web` ✅ shipped + live-verified 2026-10-05 | M3 open-weight; official Anthropic endpoint; Token Plan subscription matches zai-subscription pattern |
 | 8 | Mistral | `mistral` (API only) | Web reverse scene is dead; API + Vibe Pro $14.99/mo subscription |
 | **Tier 4 / backlog** | | | |
 | 9 | Generic custom endpoint | `openai-compatible` + host presets | One connector covers Groq/Cerebras/Together/Fireworks/DeepInfra/Novita/SiliconFlow |
@@ -1262,6 +1263,25 @@ routing in one provider; decide at implementation (**M**).
   signature extraction from a rotating JS bundle means real churn
   risk. Only build if the API + Token Plan surfaces leave demand
   (e.g. M3.1-Flash-Preview exclusivity is a reason).
+
+**Status 2026-10-05: shipped on `feat/minimax-web-connector` — all three
+verification layers pass (offline 821/77; MIAW_INTEGRATION live; playground
+E2E).** Live-verified constants: chat = POST
+`agent-stream.minimax.io/minimax-cloud/api/v1/session/{id}/message` (SSE)
+behind POST `agent.minimax.io/minimax-cloud/api/v1/agent/{agent_id}/session`;
+auth = TWO rotating JWTs (`token` header from `localStorage._token`, `token=`
+query from `user_detail_agent.token` — different tokens, renewed by POST
+`/v1/api/user/renewal`, ~40d life) + 18-digit `user_id` (realUserID, string
+everywhere) + MD5 `x-signature`/`yy` over an ORDERED 22-param fingerprint
+query (`op_ticket` signed-as-undefined but sent-dropped; yy signs the
+absolute URL only for the agent-stream POST, relative for everything else;
+clock second-floored — ms always `…000`); DELETE session works (cleanup
+after every turn); SSE frames dispatch by payload keys (role:user echo
+dropped; `thinking_content` on M3:thinking/M2.7; usage = input+cache on the
+final restatement); reference was WRONG about no-refresh and
+model-not-forwarded — the UI sends a per-model object and M3.1-Flash-Preview
+takes `thinking:{effort}` (M3 rejects it). Free (Go) tier completes all
+four config models. Recipe derivation + gotchas: docs/MINIMAX-WEB-RESEARCH.md.
 
 ### Reference implementations
 

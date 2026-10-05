@@ -239,6 +239,38 @@ export {
 } from './minimax-provider.js';
 export type { MinimaxProviderOptions } from './minimax-provider.js';
 export {
+  MINIMAX_WEB_MODEL_SPECS,
+  MINIMAX_WEB_PROVIDER_ID,
+  MINIMAX_WEB_DEFAULT_BASE_URL,
+  MINIMAX_WEB_DEFAULT_STREAM_BASE_URL,
+  MinimaxWebProvider,
+  MinimaxWebRateLimitError,
+  MinimaxWebSessionExpiredError,
+  MinimaxWebSignatureRejectedError,
+  MinimaxWebTierError,
+  buildMinimaxWebModelObject,
+  classifyMinimaxInStreamError,
+  createMinimaxWebMessageBody,
+  flattenMinimaxMessages,
+  parseMinimaxRetryAfterSeconds,
+  parseMinimaxWebCredentialValue,
+  parseMinimaxWebStream,
+  splitMinimaxWebModel
+} from './minimax-web-provider.js';
+export type { MinimaxWebProviderOptions, MinimaxWebSession } from './minimax-web-provider.js';
+export {
+  MINIMAX_WEB_FINGERPRINT_DEFAULTS,
+  MINIMAX_WEB_QUERY_ORDER,
+  MINIMAX_WEB_SIGNATURE_SALT,
+  MINIMAX_WEB_SIGNATURE_SUFFIX,
+  buildMinimaxWebQueryPairs,
+  generateMinimaxWebDeviceId,
+  generateMinimaxWebUuid,
+  minimaxWebClockMs,
+  signMinimaxWebRequest
+} from './minimax-web-signature.js';
+export type { MinimaxWebSignFamily, MinimaxWebSignInput, MinimaxWebSignedRequest } from './minimax-web-signature.js';
+export {
   MistralProvider,
   MISTRAL_CURATED_MODELS,
   MISTRAL_DEFAULT_BASE_URL,
