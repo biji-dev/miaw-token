@@ -120,6 +120,12 @@ function openAICompatibleIntegrationModel(): string | undefined {
   if (!baseUrl) {
     return undefined;
   }
+  // Custom hosts (self-hosted vLLM/ollama, or any non-preset URL) have no
+  // curated statics — OPENAI_COMPATIBLE_MODEL names the round-trip model.
+  const explicit = process.env.OPENAI_COMPATIBLE_MODEL?.trim();
+  if (explicit) {
+    return `openai-compatible/${explicit}`;
+  }
   const preset = findOpenAICompatiblePresetByBaseUrl(baseUrl);
   return preset ? `openai-compatible/${preset.models[0]}` : undefined;
 }

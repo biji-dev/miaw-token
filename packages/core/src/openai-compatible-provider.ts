@@ -330,7 +330,7 @@ export function openAICompatibleKeyBindings(
  * bring-your-catalog philosophy — permissive, not an allowlist.
  */
 const OPENAI_COMPATIBLE_NON_CHAT_MODEL_PATTERN =
-  /audio|tts|realtime|embedding|video|whisper|rerank|moderation|guard|ocr|flux|sdxl|stable-diffusion|speaker|voice|speech|bge/i;
+  /audio|tts|realtime|embedding|video|whisper|rerank|moderation|guard|ocr|image|flux|sdxl|stable-diffusion|speaker|voice|speech|bge/i;
 
 export function filterOpenAICompatibleModelIds(ids: string[]): string[] {
   return [...new Set(ids.map((id) => id.trim()))]

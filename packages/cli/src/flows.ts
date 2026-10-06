@@ -4,7 +4,6 @@ import {
   OPENAI_COMPATIBLE_ENDPOINTS_FILE_ENV,
   OPENAI_COMPATIBLE_PRESETS,
   findOpenAICompatiblePresetById,
-  parseOpenAICompatibleEndpointsFile,
   resolveClaudeOAuthCredentialsPath,
   resolveOpenAISubscriptionCredentialsPath,
   ZAI_WEB_DEFAULT_BASE_URL,
