@@ -442,3 +442,83 @@ describe('DeepseekProvider native Anthropic surface', () => {
     );
   });
 });
+
+describe('DeepseekProvider reasoningEffort → native effort body field', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  const baseRequest = {
+    model: 'deepseek/deepseek-flash',
+    providerModel: 'deepseek-flash',
+    credential: fixtureCredential,
+    messages: [{ role: 'user', content: 'hello' }]
+  };
+
+  function effortLevelResponses(): Response {
+    return sseResponse([
+      'data: {"id":"chatcmpl_ds_e","model":"deepseek-flash","choices":[{"index":0,"delta":{"role":"assistant"},"finish_reason":null}]}\n\n',
+      'data: {"id":"chatcmpl_ds_e","choices":[{"index":0,"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":1,"completion_tokens":1}}\n\n',
+      'data: [DONE]\n\n'
+    ]);
+  }
+
+  function sentBody(fetchMock: ReturnType<typeof vi.fn>): Record<string, unknown> {
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    return JSON.parse(String(init.body)) as Record<string, unknown>;
+  }
+
+  it.each([
+    ['minimal', 'low'],
+    ['low', 'low'],
+    ['medium', 'high'],
+    ['high', 'high'],
+    ['max', 'max']
+  ] as const)('non-stream: reasoningEffort %s sends effort %j', async (effort, expected) => {
+    const fetchMock = vi.fn(async () => createChatCompletionResponse());
+    const provider = new DeepseekProvider({ fetch: fetchMock });
+
+    await provider.chatCompletion({ ...baseRequest, reasoningEffort: effort });
+
+    expect(sentBody(fetchMock).effort).toBe(expected);
+    expect(sentBody(fetchMock).stream).toBe(false);
+  });
+
+  it.each([
+    ['minimal', 'low'],
+    ['low', 'low'],
+    ['medium', 'high'],
+    ['high', 'high'],
+    ['max', 'max']
+  ] as const)('stream: reasoningEffort %s sends effort %j', async (effort, expected) => {
+    const fetchMock = vi.fn(async () => effortLevelResponses());
+    const provider = new DeepseekProvider({ fetch: fetchMock });
+
+    await collectStream(provider, { ...baseRequest, reasoningEffort: effort });
+
+    expect(sentBody(fetchMock).effort).toBe(expected);
+    expect(sentBody(fetchMock).stream).toBe(true);
+  });
+
+  it('omits effort entirely when reasoningEffort is undefined on the non-stream path', async () => {
+    const fetchMock = vi.fn(async () => createChatCompletionResponse());
+    const provider = new DeepseekProvider({ fetch: fetchMock });
+
+    await provider.chatCompletion({ ...baseRequest });
+
+    const body = sentBody(fetchMock);
+    expect('effort' in body).toBe(false);
+    expect(body.stream).toBe(false);
+  });
+
+  it('omits effort entirely when reasoningEffort is undefined on the stream path', async () => {
+    const fetchMock = vi.fn(async () => effortLevelResponses());
+    const provider = new DeepseekProvider({ fetch: fetchMock });
+
+    await collectStream(provider, { ...baseRequest });
+
+    const body = sentBody(fetchMock);
+    expect('effort' in body).toBe(false);
+    expect(body.stream).toBe(true);
+  });
+});
