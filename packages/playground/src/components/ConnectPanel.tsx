@@ -7,8 +7,8 @@ import { ProviderCard, type TestState } from './ProviderCard';
 
 const CONNECT_COLLAPSED_STORAGE = 'miaw.playground.connectCollapsed';
 
-/** Providers whose Test action also reports per-key credit status. */
-const KEY_STATUS_PROVIDERS = new Set(['openrouter']);
+/** Providers whose Test action also reports per-key credit/quota status. */
+const KEY_STATUS_PROVIDERS = new Set(['openrouter', 'minimax-token-plan']);
 
 /** localStorage is absent under SSR render tests. */
 function peekStored(key: string): string | null {
@@ -155,8 +155,15 @@ export function ConnectPanel({
     }
   };
 
-  /** Test-state detail line for a per-key credit snapshot. */
+  /**
+   * Test-state detail line for a per-key credit/usage snapshot; a
+   * provider-supplied `detail` (MiniMax Token Plan quota windows) overrides the
+   * dollar-credit formatting.
+   */
 function formatKeyStatus(status: ProviderKeyStatus): string {
+  if (typeof status.detail === 'string' && status.detail.length > 0) {
+    return status.detail;
+  }
   const credits = (value: number) => `$${value.toFixed(2)}`;
   const core =
     status.limit !== undefined

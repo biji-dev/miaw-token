@@ -30,6 +30,11 @@ export interface ProviderKeyStatus {
   usage: number;
   limit?: number;
   isFreeTier?: boolean;
+  /**
+   * Ready-to-render status line for surfaces whose usage is not dollar
+   * credits (MiniMax Token Plan quota windows) — mirrors core's field.
+   */
+  detail?: string;
 }
 
 /**
