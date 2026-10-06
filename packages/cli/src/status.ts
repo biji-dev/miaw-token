@@ -607,6 +607,14 @@ export async function collectStatus(options: StatusOptions = {}): Promise<Status
       hint: env.MINIMAX_API_KEY ? maskCredentialValue(env.MINIMAX_API_KEY) : undefined
     },
     {
+      id: 'minimax-token-plan',
+      displayName: 'MiniMax Token Plan (flat-fee subscription, 5h + weekly windows)',
+      configured: Boolean(env.MINIMAX_TOKEN_PLAN_API_KEY),
+      enabled: env.ENABLE_MINIMAX_TOKEN_PLAN_PROVIDER !== 'false',
+      source: env.MINIMAX_TOKEN_PLAN_API_KEY ? 'env MINIMAX_TOKEN_PLAN_API_KEY' : undefined,
+      hint: env.MINIMAX_TOKEN_PLAN_API_KEY ? maskCredentialValue(env.MINIMAX_TOKEN_PLAN_API_KEY) : undefined
+    },
+    {
       id: 'minimax-web',
       displayName: 'MiniMax Agent Web Chat (free, signed-fingerprint bridge)',
       configured: Boolean(env.MINIMAX_WEB_TOKEN || minimaxTokenFile?.token),

@@ -969,6 +969,53 @@ export async function setupMinimaxApiKey(deps: FlowDeps): Promise<void> {
   deps.log('M2/M2.1/M2.5 generations and the highspeed variants stay un-curated).');
 }
 
+export const MINIMAX_TOKEN_PLAN_URL = 'https://platform.minimax.io/user-center/payment/token-plan';
+
+/**
+ * Token Plan twin of {@link setupMinimaxApiKey}: reads and writes only
+ * MINIMAX_TOKEN_PLAN_* — the PAYG MINIMAX_API_KEY is a different credential
+ * and is never touched.
+ */
+export async function setupMinimaxTokenPlanKey(deps: FlowDeps): Promise<void> {
+  const env = await readMergedEnv(deps);
+
+  if (env.MINIMAX_TOKEN_PLAN_API_KEY) {
+    deps.log(`A MiniMax Token Plan Subscription Key is already set (${maskKey(env.MINIMAX_TOKEN_PLAN_API_KEY)}).`);
+    if (!(await deps.prompts.confirm('Replace it?', { default: false }))) {
+      return;
+    }
+  }
+
+  deps.log('How to get a MiniMax Token Plan Subscription Key:');
+  deps.log(`  1. Sign in at ${MINIMAX_PLATFORM_URL} (the international platform —`);
+  deps.log('     CN accounts use the minimaxi.com family, a separate system).');
+  deps.log('  2. Subscribe to a Token Plan under Account → Billing → Token Plan —');
+  deps.log(`     ${MINIMAX_TOKEN_PLAN_URL}`);
+  deps.log('     Plus $22 / Max $55 / Ultra $132 per month, flat fee; usage is');
+  deps.log('     metered at PAYG-equivalent rates against your plan.');
+  deps.log('  3. Copy the Subscription Key (sk-cp-…) and paste it below. This is NOT');
+  deps.log('     the pay-as-you-go API key from the user center — the two are not');
+  deps.log('     interchangeable.');
+  deps.log('  4. The plan meters two quota windows: a 5-hour rolling window and a');
+  deps.log('     weekly window. Both start at your first use, reset independently,');
+  deps.log('     and unused usage does not carry over.');
+
+  if (await deps.prompts.confirm('Open platform.minimax.io in your browser now?', { default: true })) {
+    deps.openBrowser(MINIMAX_PLATFORM_URL);
+    deps.log(`If nothing opens, visit ${MINIMAX_TOKEN_PLAN_URL} manually.`);
+  }
+
+  const key = await deps.prompts.password('Paste your MiniMax Token Plan Subscription Key');
+  await updateEnvFile(deps.envFilePath, {
+    MINIMAX_TOKEN_PLAN_API_KEY: key,
+    ENABLE_MINIMAX_TOKEN_PLAN_PROVIDER: 'true'
+  });
+  deps.log(`Saved MINIMAX_TOKEN_PLAN_API_KEY and ENABLE_MINIMAX_TOKEN_PLAN_PROVIDER=true to ${deps.envFilePath}.`);
+  deps.log('The plan serves M3 and M2.7, plus the Token-Plan-only MiniMax-M3.1-Flash-Preview.');
+  deps.log('Curated models: minimax-token-plan/MiniMax-M3.1-Flash-Preview,');
+  deps.log('minimax-token-plan/MiniMax-M3, minimax-token-plan/MiniMax-M2.7.');
+}
+
 export const MISTRAL_PLATFORM_URL = 'https://console.mistral.ai';
 
 export async function setupMistralApiKey(deps: FlowDeps): Promise<void> {
