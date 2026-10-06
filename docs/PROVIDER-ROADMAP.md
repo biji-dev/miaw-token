@@ -112,6 +112,22 @@ and its web/subscription connector together, ordered by usage share.
 | 12 | Chinese clouds | triage | Doubao (only with CN Volcengine account), StepFun Step Plan (subscription pattern); skip Baidu/Spark/01.AI |
 | — | Watchlist | — | Stealth "Space Bunny Alpha", Meta muse-spark, "Hunter Alpha" (rumored MiMo V2-Pro on OpenRouter) |
 
+## Post-campaign maintenance queue (2026-10-06)
+
+The integration campaign is complete — every actionable item above shipped
+and live-verified. What remains is recurring maintenance, queued with
+triggers. Each entry says when to run it and which session shape to use
+(prompts live in the guide session / memory, not here).
+
+| # | Job | Trigger | Shape |
+| --- | --- | --- | --- |
+| M1 | **Web-bridge health check** — run the full live integration suite + per-bridge probes for the 5 web bridges (deepseek-web, grok-web, kimi-web, mimo-web, minimax-web) and the session-based surfaces (chatgpt-web, gemini-web, qwencloud-web); classify failures env-expiry vs churn; fix constants forward, spin churn into its own fix session using the per-provider research doc as the map. Known failure points: DeepSeek PoW scheme rotation, grok sso re-seed, kimi token refresh, mimo passport mint + ~24h serviceToken, minimax dual-JWT renewal, hy3 service gates drifting to Stopped on Tencent's side. | Every 4–6 weeks, or whenever the playground shows honest web-connector errors, or after a provider-side model/protocol change. First run: after the chatgpt-web + openai-subscription re-auths so the suite is clean of known env debt. | GLM-5.3 session (diagnosis is the work); `MIAW_INTEGRATION=1` full run + honest-error probes; fix-forward small commits directly on main (crosscheck precedent). |
+| M2 | **Connector-guides staleness sweep** — verify every published guide against live reality: curated model ids still served, pricing numbers, console key URLs, protocol constants vs the code, dead links. | First run ~2026-11 (guides are current as of 2026-10-06; each connector session updated its own), then quarterly. Also run after any M1 round that found churn. | `/delegate-tasks` **check-mode**: GLM-5.3 architect writes check specs (file-disjoint, one per guide cluster), Flash reviewer actors produce typed findings, no edits during the run; confirmed findings become small fix commits after review. |
+| M3 | **New-vendor intake** — when a new frontier provider cracks the OpenRouter top-10 or a notable model launches with an API: research wave (usage evidence + web/API/reference scan), write the roadmap section, then the standard one-session Part C prompt. Second-key-type vendors reuse the minimax-token-plan twin recipe. | Whenever a new vendor emerges worth covering. | Guide session researches + writes the roadmap section; execution session per the Part C playbook (Flash for Surface-A, flagship for Surface-B). |
+
+Standing prerequisite (user-side, blocks a clean M1 first run):
+re-auth `npm run auth:chatgpt-web` and `npm run auth:openai-subscription`.
+
 ## Cross-cutting architecture decisions
 
 Apply these to every connector below; they are the reuse map.
