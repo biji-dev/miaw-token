@@ -41,4 +41,4 @@ export type {
   SchemaDocument,
   SchemaEndpointDoc
 } from './types.js';
-export type { ChatMessage, ProviderCredential, ProviderId } from './types.js';
+export type { ChatMessage, ProviderCredential, ProviderId, ReasoningEffort } from './types.js';

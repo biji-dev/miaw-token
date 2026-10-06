@@ -12,6 +12,15 @@ import { useSelection } from './hooks/useSelection';
 import { CompanyIcon } from './ui/brand-icons';
 import { companyAvatarClass, providerCompany } from './ui/providers';
 
+/** Providers whose chat endpoints map the reasoning-effort knob. */
+function modelSupportsEffort(modelId: string): boolean {
+  return (
+    modelId.startsWith('deepseek/') ||
+    modelId.startsWith('kimi/') ||
+    modelId.startsWith('nim/')
+  );
+}
+
 export default function App() {
   const client = useMemo(() => new GatewayClient(), []);
   const gateway = useGateway(client);
@@ -88,7 +97,12 @@ export default function App() {
             ],
             system: turn.system,
             temperature: params.temperature,
-            maxTokens: params.maxTokens
+            maxTokens: params.maxTokens,
+            // Only models whose provider maps the knob carry the field; Auto
+            // (empty selection) leaves `reasoningEffort` off every request.
+            ...(modelSupportsEffort(modelId) && params.reasoningEffort
+              ? { reasoningEffort: params.reasoningEffort }
+              : {})
           }),
           (request, onDelta) => client.streamGenerate(request, onDelta),
           (run) => applyRun(turn.id, run),
@@ -231,6 +245,7 @@ export default function App() {
             selectedCount={selected.length}
             running={running}
             hasHistory={turns.length > 0}
+            supportsEffort={selected.some(modelSupportsEffort)}
             onRun={(prompt, system, params) => void runPrompt(prompt, system, params)}
             onNewComparison={() => setTurns([])}
           />
