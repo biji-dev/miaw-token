@@ -259,6 +259,106 @@ describe('KimiProvider', () => {
     ).rejects.toThrow('Kimi stream failed (200)');
   });
 
+  it.each([
+    ['minimal', 'low'],
+    ['low', 'low'],
+    ['medium', 'high'],
+    ['high', 'high'],
+    ['max', 'max']
+  ] as const)(
+    'forwards reasoningEffort %s as effort %s on kimi-k3 in both request bodies',
+    async (reasoningEffort, effort) => {
+      const request = {
+        model: 'kimi/kimi-k3',
+        providerModel: 'kimi-k3',
+        credential: fixtureCredential,
+        messages: [{ role: 'user' as const, content: 'hello' }],
+        temperature: 0.2,
+        maxTokens: 256,
+        reasoningEffort
+      };
+
+      const nonStreamMock = vi.fn(async () => createChatCompletionResponse());
+      await new KimiProvider({ fetch: nonStreamMock }).chatCompletion(request);
+      const [, nonStreamInit] = nonStreamMock.mock.calls[0] as [string, RequestInit];
+      expect(JSON.parse(String(nonStreamInit.body)).effort).toBe(effort);
+
+      const streamMock = vi.fn(async () => sseResponse(['data: [DONE]\n\n']));
+      await collectStream(new KimiProvider({ fetch: streamMock }), request);
+      const [, streamInit] = streamMock.mock.calls[0] as [string, RequestInit];
+      expect(JSON.parse(String(streamInit.body)).effort).toBe(effort);
+    }
+  );
+
+  it('omits effort when reasoningEffort is undefined on kimi-k3 in both request bodies', async () => {
+    const request = {
+      model: 'kimi/kimi-k3',
+      providerModel: 'kimi-k3',
+      credential: fixtureCredential,
+      messages: [{ role: 'user' as const, content: 'hello' }],
+      temperature: 0.2,
+      maxTokens: 256
+    };
+
+    const nonStreamMock = vi.fn(async () => createChatCompletionResponse());
+    await new KimiProvider({ fetch: nonStreamMock }).chatCompletion(request);
+    const [, nonStreamInit] = nonStreamMock.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(String(nonStreamInit.body))).toEqual({
+      model: 'kimi-k3',
+      messages: [{ role: 'user', content: 'hello' }],
+      temperature: 0.2,
+      max_tokens: 256,
+      stream: false
+    });
+
+    const streamMock = vi.fn(async () => sseResponse(['data: [DONE]\n\n']));
+    await collectStream(new KimiProvider({ fetch: streamMock }), request);
+    const [, streamInit] = streamMock.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(String(streamInit.body))).toEqual({
+      model: 'kimi-k3',
+      messages: [{ role: 'user', content: 'hello' }],
+      temperature: 0.2,
+      max_tokens: 256,
+      stream: true,
+      stream_options: { include_usage: true }
+    });
+  });
+
+  it('omits effort on kimi-k2.7-code even when reasoningEffort is set in both request bodies', async () => {
+    const request = {
+      model: 'kimi/kimi-k2.7-code',
+      providerModel: 'kimi-k2.7-code',
+      credential: fixtureCredential,
+      messages: [{ role: 'user' as const, content: 'hello' }],
+      temperature: 0.2,
+      maxTokens: 256,
+      reasoningEffort: 'max' as const
+    };
+
+    const nonStreamMock = vi.fn(async () => createChatCompletionResponse());
+    await new KimiProvider({ fetch: nonStreamMock }).chatCompletion(request);
+    const [, nonStreamInit] = nonStreamMock.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(String(nonStreamInit.body))).toEqual({
+      model: 'kimi-k2.7-code',
+      messages: [{ role: 'user', content: 'hello' }],
+      temperature: 0.2,
+      max_tokens: 256,
+      stream: false
+    });
+
+    const streamMock = vi.fn(async () => sseResponse(['data: [DONE]\n\n']));
+    await collectStream(new KimiProvider({ fetch: streamMock }), request);
+    const [, streamInit] = streamMock.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(String(streamInit.body))).toEqual({
+      model: 'kimi-k2.7-code',
+      messages: [{ role: 'user', content: 'hello' }],
+      temperature: 0.2,
+      max_tokens: 256,
+      stream: true,
+      stream_options: { include_usage: true }
+    });
+  });
+
   it('lists models from the OpenAI-compatible endpoint', async () => {
     const fetchMock = vi.fn(async () =>
       new Response(
