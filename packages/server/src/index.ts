@@ -322,7 +322,8 @@ export function buildServer(options: ServerOptions = {}): FastifyInstance {
                     label: { type: 'string' },
                     usage: { type: 'number' },
                     limit: { type: 'number' },
-                    isFreeTier: { type: 'boolean' }
+                    isFreeTier: { type: 'boolean' },
+                    detail: { type: 'string' }
                   }
                 }
               }

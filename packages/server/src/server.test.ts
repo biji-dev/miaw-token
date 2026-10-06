@@ -444,6 +444,41 @@ describe('server compatibility endpoints', () => {
     });
   });
 
+  it('passes the keyStatus detail line through the response schema', async () => {
+    // Live seam found 2026-10-06: fast-json-stringify silently drops fields
+    // the schema does not declare — the MiniMax Token Plan's quota-window
+    // detail line disappeared from this route until detail was whitelisted.
+    const app = buildServer({
+      gatewayApiKeys: ['local-key'],
+      providers: {
+        'minimax-token-plan': {
+          id: 'minimax-token-plan',
+          keyStatus: async () => ({
+            usage: 1,
+            limit: 100,
+            detail: '5h window 99% left (resets 2026-10-06 17:27 UTC) · weekly 99% left'
+          })
+        }
+      }
+    });
+
+    const response = await app.inject({
+      method: 'GET',
+      url: '/v1/ai/providers/minimax-token-plan/key-status',
+      headers: { authorization: 'Bearer local-key' }
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({
+      provider: 'minimax-token-plan',
+      keyStatus: {
+        usage: 1,
+        limit: 100,
+        detail: '5h window 99% left (resets 2026-10-06 17:27 UTC) · weekly 99% left'
+      }
+    });
+  });
+
   it('answers 501 for providers without a key-status surface and 404 for unknown ones', async () => {
     const app = buildServer({ gatewayApiKeys: ['local-key'] });
 
