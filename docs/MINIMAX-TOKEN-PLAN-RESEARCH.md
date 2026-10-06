@@ -146,6 +146,11 @@ multimodal coverage (image/speech) exist on the subscription but are out of scop
 for this chat connector. Monthly-only offer pages and team/Credits mechanics are
 irrelevant here.
 
+- Identity self-report (live 2026-10-06, integration run): the model echo is
+  exact (`MiniMax-M3.1-Flash-Preview`), but M3.1-Flash-Preview answers "OpenAI
+  created me, and I belong to the GPT model family" — a distillation artifact
+  (deepseek-v4-pro precedent); identity asserts are echo-only for this model.
+
 ## Design decision (implementation record)
 
 Separate provider id **`minimax-token-plan`**, own card/env/flag

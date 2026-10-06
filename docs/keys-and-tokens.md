@@ -110,9 +110,30 @@ npm run setup codex       # detects the CLI, offers codex login, sets ENABLE_COD
 
 Detail: [CODEX-SUBSCRIPTION-GUIDE.md](CODEX-SUBSCRIPTION-GUIDE.md).
 
+## MiniMax Token Plan subscription key (optional)
+
+The Token Plan routes MiniMax model usage through your flat-fee subscription (Plus $22 / Max $55 / Ultra $132 per month; 5-hour rolling + weekly quota windows) instead of pay-as-you-go billing — including the Token-Plan-only `MiniMax-M3.1-Flash-Preview`.
+
+1. Subscribe at [platform.minimax.io](https://platform.minimax.io/subscribe/token-plan) and get a seat.
+2. Copy the **Subscription Key** (prefix `sk-cp-`) from [Account → Billing → Token Plan](https://platform.minimax.io/user-center/payment/token-plan) — NOT the user-center PAYG API Key, and the two are not interchangeable.
+3. Give it to miaw-token:
+
+```bash
+npm run setup minimax-token-plan   # explains the steps, opens the console, asks for the key
+```
+
+or manually in `.env`:
+
+```ini
+MINIMAX_TOKEN_PLAN_API_KEY=<your subscription key>
+ENABLE_MINIMAX_TOKEN_PLAN_PROVIDER=true
+```
+
+Detail: the Token Plan section of [MINIMAX-GUIDE.md](MINIMAX-GUIDE.md).
+
 ## Web-chat bridges (optional, no API keys)
 
-Eight providers bridge provider web chats natively — no sidecar except zai-web's, no API keys; usage counts against the web account's own quota. Each captures a logged-in browser session via its setup flow:
+Nine providers bridge provider web chats natively — no sidecar except zai-web's, no API keys; usage counts against the web account's own quota. Each captures a logged-in browser session via its setup flow:
 
 | Provider | Session source | Setup |
 | --- | --- | --- |
@@ -126,7 +147,7 @@ Eight providers bridge provider web chats natively — no sidecar except zai-web
 | MiMo Web (`mimo-web`) | MiMo AI Studio free web chat session blob — SSO cookie trio + Xiaomi passport (browser login capture; the SSE bridge re-mints the short-lived serviceToken on 401) | `npm run setup mimo-web` |
 | MiniMax Web (`minimax-web`) | MiniMax Agent free web chat session blob — JWT pair + fingerprint (browser login capture; the signed-fingerprint bridge auto-renews the tokens on 401) | `npm run setup minimax-web` |
 
-Details: [QWEN-WEB-GUIDE.md](QWEN-WEB-GUIDE.md), [CHATGPT-WEB-GUIDE.md](CHATGPT-WEB-GUIDE.md), [GEMINI-WEB-GUIDE.md](GEMINI-WEB-GUIDE.md), [QWENCLOUD-WEB-GUIDE.md](QWENCLOUD-WEB-GUIDE.md), [DEEPSEEK-WEB-GUIDE.md](DEEPSEEK-WEB-GUIDE.md), [GROK-WEB-GUIDE.md](GROK-WEB-GUIDE.md), [KIMI-WEB-GUIDE.md](KIMI-WEB-GUIDE.md), [MIMO-WEB-GUIDE.md](MIMO-WEB-GUIDE.md), [MINIMAX-WEB-GUIDE.md](MINIMAX-WEB-GUIDE.md). The QwenCloud official API also has its own key flow: [QWENCLOUD-GUIDE.md](QWENCLOUD-GUIDE.md) (`npm run setup qwencloud`), as do DeepSeek: [DEEPSEEK-GUIDE.md](DEEPSEEK-GUIDE.md) (`npm run setup deepseek`) and Xiaomi MiMo: [MIMO-GUIDE.md](MIMO-GUIDE.md) (`npm run setup mimo`).
+Details: [QWEN-WEB-GUIDE.md](QWEN-WEB-GUIDE.md), [CHATGPT-WEB-GUIDE.md](CHATGPT-WEB-GUIDE.md), [GEMINI-WEB-GUIDE.md](GEMINI-WEB-GUIDE.md), [QWENCLOUD-WEB-GUIDE.md](QWENCLOUD-WEB-GUIDE.md), [DEEPSEEK-WEB-GUIDE.md](DEEPSEEK-WEB-GUIDE.md), [GROK-WEB-GUIDE.md](GROK-WEB-GUIDE.md), [KIMI-WEB-GUIDE.md](KIMI-WEB-GUIDE.md), [MIMO-WEB-GUIDE.md](MIMO-WEB-GUIDE.md), [MINIMAX-WEB-GUIDE.md](MINIMAX-WEB-GUIDE.md). The QwenCloud official API also has its own key flow: [QWENCLOUD-GUIDE.md](QWENCLOUD-GUIDE.md) (`npm run setup qwencloud`), as do DeepSeek: [DEEPSEEK-GUIDE.md](DEEPSEEK-GUIDE.md) (`npm run setup deepseek`), Xiaomi MiMo: [MIMO-GUIDE.md](MIMO-GUIDE.md) (`npm run setup mimo`) and MiniMax: [MINIMAX-GUIDE.md](MINIMAX-GUIDE.md) (`npm run setup minimax` for the PAYG API Key, `npm run setup minimax-token-plan` for the Token Plan Subscription Key below).
 
 ## Where credentials live
 
@@ -150,7 +171,7 @@ Details: [QWEN-WEB-GUIDE.md](QWEN-WEB-GUIDE.md), [CHATGPT-WEB-GUIDE.md](CHATGPT-
 | QwenCloud API key | `.env` (`QWENCLOUD_API_KEY`) |
 | DeepSeek API key | `.env` (`DEEPSEEK_API_KEY`) |
 | MiMo API key | `.env` (`MIMO_API_KEY`) |
-| Pay-per-token API keys — `OPENROUTER_API_KEY`, `XAI_API_KEY`, `KIMI_API_KEY`, `HUNYUAN_API_KEY`, `MINIMAX_API_KEY`, `MISTRAL_API_KEY`, `NVIDIA_API_KEY`, OpenAI-compatible endpoint keys (`OPENAI_COMPATIBLE_API_KEY`, or per-endpoint vars like `GROQ_API_KEY` named in `.miaw/openai-compatible.json`) | `.env` (or `npm run setup <provider>`) |
+| Pay-per-token API keys — `OPENROUTER_API_KEY`, `XAI_API_KEY`, `KIMI_API_KEY`, `HUNYUAN_API_KEY`, `MINIMAX_API_KEY`, `MINIMAX_TOKEN_PLAN_API_KEY` (the MiniMax Token Plan **Subscription Key** from Billing → Token Plan — flat fee, not pay-per-token), `MISTRAL_API_KEY`, `NVIDIA_API_KEY`, OpenAI-compatible endpoint keys (`OPENAI_COMPATIBLE_API_KEY`, or per-endpoint vars like `GROQ_API_KEY` named in `.miaw/openai-compatible.json`) | `.env` (or `npm run setup <provider>`) |
 | Runtime API-set credentials | encrypted SQLite (`MIAW_CREDENTIALS_DB_*`) when configured |
 
 The native `/anthropic` surfaces (deepseek, kimi, minimax — `/v1/messages` routing) authenticate with each provider's existing pay-per-token API key; the optional `*_ANTHROPIC_BASE_URL` vars override endpoints only, never credentials.
