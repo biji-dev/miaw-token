@@ -75,13 +75,15 @@ The dynamic sync from `GET /api.moonshot.ai/v1/models` is allowlisted to the sam
 
 Kimi's thinking models emit reasoning deltas (`reasoning_content`), which are forwarded when the model streams them; kimi-k3 is thinking-only (`supports_thinking_type: "only"`, reasoning efforts low/high/max with default **max**, 1M context). Like the other thinking-by-default flagships, give `max_tokens` generous headroom (the integration tests use 4096).
 
+**Reasoning effort**: a request carrying `reasoning_effort` / `reasoningEffort` is forwarded as Moonshot's native `effort` field with the shared ladder (`minimal`/`low` → `low`, `medium`/`high` → `high`, `max` → `max`) — but **only on `kimi-k3*` ids**, the thinking-only line; `kimi-k2.7*` does not think and never receives the field. An absent hint omits `effort` entirely (upstream default `max`). Live round-trip on k3 with effort low verified 2026-10-06.
+
 This connector rides the OpenAI-compatible surface for chat, and routes `/v1/messages` **natively** onto Moonshot's Anthropic-compatible endpoint at `https://api.moonshot.ai/anthropic` (CN twin: `https://api.moonshot.cn/anthropic`) — the zai-subscription pattern, live-verified 2026-10-05; see [Tradeoffs](#tradeoffs) for the surface's quirks.
 
 ## Local Integration Test
 
 All of the kimi surfaces below were crosschecked live with a funded key on 2026-10-01: `GET /v1/models` (exactly the 4 chat ids), `/v1/chat/completions` non-stream on kimi-k3 (usage with `reasoning_tokens`/`cache_write_tokens`), SSE on kimi-k2.7-code (reasoning deltas, inline + trailing usage chunks), the bad-key 401 body, the `MIAW_INTEGRATION=1` cases (2/2), and this page at `/docs/kimi`. The native `/anthropic` surface was crosschecked live 2026-10-05 (non-stream + SSE framing + bad-key + a direct tool-use round trip). If a page here 404s after editing guides, rebuild the site (`npm run docs:site`) — the gateway serves the built dist.
 
-The integration suite carries a generate + stream case on `kimi/kimi-k2.7-code` (top-up-safe) plus an identity crosscheck; both run only with `MIAW_INTEGRATION=1` and a funded key in `.env`:
+The integration suite carries a generate + stream case on `kimi/kimi-k2.7-code` (top-up-safe), an identity crosscheck, and a reasoning-effort case on `kimi/kimi-k3` with `reasoningEffort: 'low'` (live-verified 2026-10-06; paced through the RPM-3 retry helper); all run only with `MIAW_INTEGRATION=1` and a funded key in `.env`:
 
 ```bash
 MIAW_INTEGRATION=1 npx vitest run packages/server/src/library-integration.test.ts

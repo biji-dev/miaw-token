@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { ProviderInfo } from '@miaw-token/ai';
 import { ResultColumn } from './ResultColumn';
 import { TurnView } from './TurnView';
+import { PromptComposer, parseParams } from './PromptComposer';
 import type { ComparisonTurn } from '../comparison/runner';
 
 // The hoisted react-markdown resolves a different React copy than this package
@@ -82,6 +83,73 @@ describe('ResultColumn render', () => {
     expect(html).toContain('no credential configured');
     expect(html).toContain('Retry');
     expect(html).toContain('zai/glm-5.3');
+  });
+});
+
+describe('parseParams', () => {
+  it('maps a chosen effort level onto the parsed params', () => {
+    expect(parseParams('0.5', '256', 'low')).toEqual({
+      temperature: 0.5,
+      maxTokens: 256,
+      reasoningEffort: 'low'
+    });
+  });
+
+  it('omits reasoningEffort when the effort select is on Auto', () => {
+    expect(parseParams('0.5', '256', '')).toEqual({ temperature: 0.5, maxTokens: 256 });
+    expect('reasoningEffort' in parseParams('0.5', '256', '')).toBe(false);
+  });
+
+  it('maps each of the five effort levels to itself', () => {
+    for (const level of ['minimal', 'low', 'medium', 'high', 'max'] as const) {
+      expect(parseParams('1', '16', level).reasoningEffort).toBe(level);
+    }
+  });
+});
+
+describe('PromptComposer render', () => {
+  const composerProps = {
+    selectedCount: 1,
+    running: false,
+    hasHistory: false,
+    onRun: () => undefined,
+    onNewComparison: () => undefined
+  };
+
+  it('shows the Effort select with all six options (Auto selected) when supported and params row visible', () => {
+    const html = renderToString(
+      <PromptComposer {...composerProps} supportsEffort defaultShowParams />
+    );
+
+    expect(html).toContain('Effort');
+    expect(html).toContain('Auto');
+    expect(html).toContain('Minimal');
+    expect(html).toContain('Low');
+    expect(html).toContain('Medium');
+    expect(html).toContain('High');
+    expect(html).toContain('Max');
+    // Auto is the default: the empty-value option carries the selected marker.
+    expect(html).toMatch(/<option[^>]*selected[^>]*>Auto<\/option>/);
+  });
+
+  it('hides the Effort select when effort is unsupported (false or absent) but keeps the params row', () => {
+    for (const supportsEffort of [false, undefined]) {
+      const html = renderToString(
+        <PromptComposer {...composerProps} supportsEffort={supportsEffort} defaultShowParams />
+      );
+
+      expect(html).not.toContain('Effort');
+      expect(html).toContain('Temperature');
+      expect(html).toContain('Max tokens');
+    }
+  });
+
+  it('keeps the params row hidden when defaultShowParams is false', () => {
+    const html = renderToString(<PromptComposer {...composerProps} supportsEffort />);
+
+    expect(html).not.toContain('Effort');
+    expect(html).not.toContain('Temperature');
+    expect(html).not.toContain('Max tokens');
   });
 });
 

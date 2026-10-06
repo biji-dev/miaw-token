@@ -13,7 +13,8 @@ import type {
   ProviderCredential,
   ProviderModelListRequest,
   ProviderStreamEvent,
-  ProviderTextResult
+  ProviderTextResult,
+  ReasoningEffort
 } from './types.js';
 
 export const KIMI_PROVIDER_ID = 'kimi';
@@ -33,6 +34,19 @@ export const KIMI_CURATED_MODELS = [
   'kimi-k2.7-code',
   'kimi-k2.7-code-highspeed'
 ];
+
+// Kimi's effort ladder (documented low|high|max on kimi-k3) collapses the
+// gateway's five-level reasoningEffort. kimi-k3 is thinking-only with an
+// upstream default of max, so `effort` is sent ONLY on kimi-k3* ids; the
+// kimi-k2.7 line does not think and must not receive the field, and requests
+// without a reasoningEffort keep the upstream default by omitting it entirely.
+const KIMI_EFFORT_BY_REASONING_EFFORT: Record<ReasoningEffort, 'low' | 'high' | 'max'> = {
+  minimal: 'low',
+  low: 'low',
+  medium: 'high',
+  high: 'high',
+  max: 'max'
+};
 
 type FetchLike = typeof fetch;
 
@@ -336,7 +350,12 @@ function createKimiChatBody(
     stream,
     // Moonshot follows OpenAI's convention: streams omit usage unless asked
     // explicitly; when requested it rides a trailing choices-empty chunk.
-    ...(stream ? { stream_options: { include_usage: true } } : {})
+    ...(stream ? { stream_options: { include_usage: true } } : {}),
+    // effort is a kimi-k3 (thinking-only) knob: omitted for non-k3 ids and
+    // when the request carries no reasoningEffort (upstream default max).
+    ...(request.reasoningEffort && request.providerModel.startsWith('kimi-k3')
+      ? { effort: KIMI_EFFORT_BY_REASONING_EFFORT[request.reasoningEffort] }
+      : {})
   };
 }
 

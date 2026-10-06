@@ -101,11 +101,13 @@ Request body:
 | `system` | string | Optional system prompt. |
 | `temperature` | number | Optional. |
 | `maxTokens` | integer | Optional (defaults to 4096 on the Anthropic protocol). |
+| `reasoningEffort` | string | Optional. One of `minimal`/`low`/`medium`/`high`/`max` — see [Reasoning effort](#reasoning-effort). |
 | `stream` | boolean | SSE when true. |
 
 Response: the unified `ai.generation` object (see library example above).
 
-Streaming (`stream: true`) emits Server-Sent Events:
+Streaming (`stream: true`) emits Server-Sent Events, flushed to the client
+incrementally as the provider produces them:
 
 ```
 data: {"type":"delta","text":"Hel"}
@@ -114,8 +116,26 @@ data: {"type":"done"}
 data: [DONE]
 ```
 
-Note: like the compatibility endpoints, streams are currently buffered by the
-gateway before being sent (no incremental passthrough yet).
+Pre-flight failures (bad key, unknown model, provider 4xx) surface as the
+regular JSON error envelope with the right status; failures after the stream
+has started arrive as an in-band `data: {"type":"error","message":...}` event
+followed by `data: [DONE]`, and the same rule guards the compatibility
+endpoints — a failure that reaches the error handler on an already-committed
+SSE response is framed in-band (`data: {"error":...}` on OpenAI-shaped
+routes, `event: error` on `/v1/messages`) instead of a broken connection.
+
+## Reasoning effort
+
+`reasoningEffort` (`reasoning_effort` on the OpenAI-compatible
+`/v1/chat/completions` body) is a hint providers map onto their native
+reasoning knob; providers without such a knob ignore it. Omitting the field
+always means "provider default" — nothing is sent upstream.
+
+| Provider | Native knob | Mapping |
+| --- | --- | --- |
+| `deepseek/*` | `effort` (low/high/max, upstream default high) | `minimal`/`low` → `low`, `medium`/`high` → `high`, `max` → `max` |
+| `kimi/kimi-k3*` | `effort` (low/high/max, upstream default max; k3 thinking-only line) | same ladder — but only `kimi-k3*` ids receive the field (`kimi-k2.7*` does not think and never gets it) |
+| `nim/*` | `chat_template_kwargs: {"thinking": false}` (reasoning is ON by default) | `minimal` → thinking off (live-verified ~2.5x faster); every other level and absent → key omitted, default thinking-on |
 
 ### `GET /v1/ai/schema`
 

@@ -13,7 +13,8 @@ import type {
   ProviderCredential,
   ProviderModelListRequest,
   ProviderStreamEvent,
-  ProviderTextResult
+  ProviderTextResult,
+  ReasoningEffort
 } from './types.js';
 
 export const DEEPSEEK_PROVIDER_ID = 'deepseek';
@@ -23,6 +24,20 @@ export const DEEPSEEK_DEFAULT_BASE_URL = 'https://api.deepseek.com';
 // names map upstream (claude-opus* → deepseek-v4-pro, claude-sonnet* /
 // claude-haiku* → deepseek-flash) — the gateway always sends native ids.
 export const DEEPSEEK_ANTHROPIC_BASE_URL = 'https://api.deepseek.com/anthropic';
+
+/**
+ * DeepSeek's native `effort` body field accepts low|high|max (documented
+ * upstream default: high). One shared truth mapping the gateway's five-level
+ * ladder; an absent reasoningEffort sends no `effort` field at all so the
+ * upstream default stands.
+ */
+const DEEPSEEK_EFFORT_BY_REASONING_EFFORT: Record<ReasoningEffort, 'low' | 'high' | 'max'> = {
+  minimal: 'low',
+  low: 'low',
+  medium: 'high',
+  high: 'high',
+  max: 'max'
+};
 
 type FetchLike = typeof fetch;
 
@@ -325,6 +340,10 @@ function createDeepseekChatBody(
     messages: request.messages,
     temperature: request.temperature,
     max_tokens: request.maxTokens,
+    // Omitted when reasoningEffort is absent — upstream defaults to high.
+    ...(request.reasoningEffort
+      ? { effort: DEEPSEEK_EFFORT_BY_REASONING_EFFORT[request.reasoningEffort] }
+      : {}),
     stream
   };
 }

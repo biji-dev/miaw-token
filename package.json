@@ -37,7 +37,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:integration": "MIAW_INTEGRATION=1 vitest run packages/server/src/library-integration.test.ts",
-    "typecheck": "tsc -b packages/core packages/ai packages/client packages/server packages/cli --pretty false"
+    "typecheck": "tsc -b packages/core packages/ai packages/client packages/server packages/cli --pretty false && npm --workspace @miaw-token/playground run typecheck"
   },
   "devDependencies": {
     "@types/node": "^20.14.15",

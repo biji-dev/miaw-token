@@ -415,7 +415,8 @@ export class Aggregator {
       credential: await this.getProviderCredential(model.provider),
       messages: request.body.messages,
       temperature: request.body.temperature,
-      maxTokens: request.body.max_tokens
+      maxTokens: request.body.max_tokens,
+      reasoningEffort: request.body.reasoning_effort
     });
 
     return {
@@ -458,7 +459,8 @@ export class Aggregator {
         credential: await this.getProviderCredential(model.provider),
         messages: request.body.messages,
         temperature: request.body.temperature,
-        maxTokens: request.body.max_tokens
+        maxTokens: request.body.max_tokens,
+        reasoningEffort: request.body.reasoning_effort
       });
       return;
     }

@@ -23,12 +23,12 @@ npm run playground:dev      # terminal 2: the playground dev server
 ## Using it
 
 1. **Pick models in the sidebar** — grouped by collapsible provider sections, each with an auth/billing badge (`OAuth · subs`, `API · metered`, `API · plan`, `CLI · subs`, `Web · session`). The catalog refreshes from each provider that can list models when the gateway starts (and every minute after), so new upstream releases appear without code changes; the static registry remains the offline fallback. Filters narrow by kind (Chat vs Image), transport (Real API vs Web bridge), and provider, and **All** selects exactly what is visible. Providers without a credential live in the **Not connected** section with a Connect shortcut. Selections and collapsed sections are remembered across reloads.
-2. **Type a prompt** in the composer (Enter to run, Shift+Enter for a newline) and hit **Run**. The same prompt is dispatched to every selected model at the same moment, so the timing comparison is fair.
+2. **Type a prompt** in the composer (Enter to run, Shift+Enter for a newline) and hit **Run**. The same prompt is dispatched to every selected model at the same moment, so the timing comparison is fair. The **Parameters** toggle opens a params row with Temperature and Max-tokens inputs (blank = provider default) and, when at least one selected model is served by a provider that maps the reasoning-effort knob (`deepseek/`, `kimi/`, `nim/` prefixes), an **Effort** select (Auto/Minimal/Low/Medium/High/Max). Auto and blank inputs send nothing; a chosen level flows into `/v1/ai/generate` as `reasoningEffort` on exactly the supporting models — the others never carry the field (see [AI-API: Reasoning effort](/ai-api#reasoning-effort) for each provider's mapping).
 3. **Compare** — one column per model with markdown-rendered answers and a metrics footer: total time, output tokens, and tokens/sec (from the gateway's usage reporting), plus a per-column copy button.
 4. **Follow up** — each model keeps its own thread (its earlier answers are included as context on the next turn). **New comparison** resets everything.
 5. **Failures are per column** — a model that errors (missing credential, revoked token, rate limit) shows its message with a retry button and never blocks the others. A summary strip under the grid names the fastest successful run.
 
-Timing is measured in the browser around `POST /v1/ai/generate`. Note that upstream streaming is currently emulated (buffered) by the gateway, so responses arrive complete; time-to-first-token is future work.
+Timing is measured in the browser around `POST /v1/ai/generate`, which streams SSE incrementally — answers render token-by-token as the provider produces them.
 
 ## No login — unless the gateway has one
 

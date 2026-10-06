@@ -101,6 +101,109 @@ describe('NimProvider', () => {
     });
   });
 
+  it('maps reasoningEffort minimal to the thinking-off toggle in the non-stream body', async () => {
+    const fetchMock = vi.fn(async () => createChatCompletionResponse());
+    const provider = new NimProvider({ fetch: fetchMock });
+
+    await provider.chatCompletion({
+      model: 'nim/nvidia/nemotron-3-ultra-550b-a55b',
+      providerModel: 'nvidia/nemotron-3-ultra-550b-a55b',
+      credential: fixtureCredential,
+      messages: [{ role: 'user', content: 'hello' }],
+      reasoningEffort: 'minimal'
+    });
+
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    // Live-verified 2026-10-04: {"thinking": false} disables Nemotron's
+    // default-on upstream reasoning (~2.5x faster).
+    expect(JSON.parse(String(init.body)).chat_template_kwargs).toEqual({ thinking: false });
+  });
+
+  it('maps reasoningEffort minimal to the thinking-off toggle in the stream body', async () => {
+    const fetchMock = vi.fn(async () => sseResponse(['data: [DONE]\n\n']));
+    const provider = new NimProvider({ fetch: fetchMock });
+
+    await collectStream(provider, {
+      model: 'nim/nvidia/nemotron-3-ultra-550b-a55b',
+      providerModel: 'nvidia/nemotron-3-ultra-550b-a55b',
+      credential: fixtureCredential,
+      messages: [{ role: 'user', content: 'hello' }],
+      reasoningEffort: 'minimal'
+    });
+
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    const body = JSON.parse(String(init.body));
+    expect(body.stream).toBe(true);
+    expect(body.chat_template_kwargs).toEqual({ thinking: false });
+  });
+
+  it('omits chat_template_kwargs for reasoningEffort high (non-stream)', async () => {
+    const fetchMock = vi.fn(async () => createChatCompletionResponse());
+    const provider = new NimProvider({ fetch: fetchMock });
+
+    await provider.chatCompletion({
+      model: 'nim/nvidia/nemotron-3-ultra-550b-a55b',
+      providerModel: 'nvidia/nemotron-3-ultra-550b-a55b',
+      credential: fixtureCredential,
+      messages: [{ role: 'user', content: 'hello' }],
+      reasoningEffort: 'high'
+    });
+
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    // Default thinking-on is preserved — the key must not appear at all.
+    expect(JSON.parse(String(init.body))).not.toHaveProperty('chat_template_kwargs');
+  });
+
+  it('omits chat_template_kwargs for reasoningEffort high (stream)', async () => {
+    const fetchMock = vi.fn(async () => sseResponse(['data: [DONE]\n\n']));
+    const provider = new NimProvider({ fetch: fetchMock });
+
+    await collectStream(provider, {
+      model: 'nim/nvidia/nemotron-3-ultra-550b-a55b',
+      providerModel: 'nvidia/nemotron-3-ultra-550b-a55b',
+      credential: fixtureCredential,
+      messages: [{ role: 'user', content: 'hello' }],
+      reasoningEffort: 'high'
+    });
+
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    const body = JSON.parse(String(init.body));
+    expect(body.stream).toBe(true);
+    expect(body).not.toHaveProperty('chat_template_kwargs');
+  });
+
+  it('omits chat_template_kwargs when reasoningEffort is absent (non-stream)', async () => {
+    const fetchMock = vi.fn(async () => createChatCompletionResponse());
+    const provider = new NimProvider({ fetch: fetchMock });
+
+    await provider.chatCompletion({
+      model: 'nim/nvidia/nemotron-3-ultra-550b-a55b',
+      providerModel: 'nvidia/nemotron-3-ultra-550b-a55b',
+      credential: fixtureCredential,
+      messages: [{ role: 'user', content: 'hello' }]
+    });
+
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(String(init.body))).not.toHaveProperty('chat_template_kwargs');
+  });
+
+  it('omits chat_template_kwargs when reasoningEffort is absent (stream)', async () => {
+    const fetchMock = vi.fn(async () => sseResponse(['data: [DONE]\n\n']));
+    const provider = new NimProvider({ fetch: fetchMock });
+
+    await collectStream(provider, {
+      model: 'nim/nvidia/nemotron-3-ultra-550b-a55b',
+      providerModel: 'nvidia/nemotron-3-ultra-550b-a55b',
+      credential: fixtureCredential,
+      messages: [{ role: 'user', content: 'hello' }]
+    });
+
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    const body = JSON.parse(String(init.body));
+    expect(body.stream).toBe(true);
+    expect(body).not.toHaveProperty('chat_template_kwargs');
+  });
+
   it('lets an explicit base URL override the default', async () => {
     const fetchMock = vi.fn(async () => createChatCompletionResponse());
     const provider = new NimProvider({

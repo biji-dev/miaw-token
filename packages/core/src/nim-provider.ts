@@ -228,8 +228,9 @@ export class NimProvider implements ProviderAdapter {
         }
 
         // Nemotron reasoning is ON by default and streams as
-        // reasoning_content deltas (disable upstream via
-        // chat_template_kwargs {"thinking": false}; not plumbed here).
+        // reasoning_content deltas; reasoningEffort 'minimal' disables it
+        // upstream via chat_template_kwargs {"thinking": false} — see the
+        // effort mapping in createNimChatBody.
         if (typeof delta?.reasoning_content === 'string' && delta.reasoning_content.length > 0) {
           yield chunk({ reasoning_content: delta.reasoning_content });
         }
@@ -264,6 +265,14 @@ function createNimChatBody(
     temperature: request.temperature,
     max_tokens: request.maxTokens,
     stream,
+    // Nemotron reasoning is ON by default upstream. `reasoningEffort:
+    // 'minimal'` is the only level that maps to the live-verified
+    // thinking-off toggle (chat_template_kwargs {"thinking": false}, ~2.5x
+    // faster); every other level (low/medium/high/max) — and an absent
+    // field — omits the key entirely, preserving default thinking-on.
+    ...(request.reasoningEffort === 'minimal'
+      ? { chat_template_kwargs: { thinking: false } }
+      : {}),
     // Live-verified 2026-10-04: NIM streams omit the usage chunk entirely
     // unless stream_options.include_usage is requested; when requested it
     // rides the trailing choices-empty chunk before [DONE].
