@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { FastifyInstance } from 'fastify';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -1022,6 +1023,76 @@ describe('server compatibility endpoints', () => {
     expect(response.headers['content-type']).toContain('text/event-stream');
     expect(response.body).toContain('event: content_block_delta');
     expect(response.body).toContain('data: {"delta":{"type":"text_delta","text":"hello"}}');
+  });
+});
+
+describe('server committed-SSE error handler', () => {
+  // The masking is not reachable through the production routes on Fastify 5.9
+  // (they convert mid-stream failures to in-band events themselves), so these
+  // probes force the state the global handler must survive: a handler that
+  // commits a raw SSE response and then throws. On unfixed code the error
+  // handler's reply.send(object) throws ERR_HTTP_HEADERS_SENT inside the
+  // error path, the stream is never terminated, and the probe times out with
+  // the upstream message nowhere in the body — that failure IS the red.
+  const upstreamMessage = 'upstream rate-limited the committed-sse probe turn';
+
+  function registerCommittedSseProbe(app: FastifyInstance, url: string, firstFrame: string): void {
+    app.post(url, async (_request, reply) => {
+      reply.header('content-type', 'text/event-stream; charset=utf-8');
+      reply.raw.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8' });
+      reply.raw.write(firstFrame);
+      throw new Error(upstreamMessage);
+    });
+  }
+
+  it('frames an error on a committed raw response in-band with the OpenAI envelope', async () => {
+    const app = buildServer({ gatewayApiKeys: ['local-key'] });
+    registerCommittedSseProbe(app, '/__sse_probe_openai', 'data: {"partial":"chunk-one"}\n\n');
+
+    const response = await app.inject({ method: 'POST', url: '/__sse_probe_openai' });
+
+    expect(response.body).toContain('data: {"partial":"chunk-one"}');
+    const errorFrame = response.body
+      .split('\n\n')
+      .find((frame) => frame.startsWith('data: {"error"'));
+    expect(errorFrame).toBeDefined();
+    expect(JSON.parse(errorFrame!.slice('data: '.length))).toEqual({
+      error: {
+        message: upstreamMessage,
+        type: 'server_error',
+        code: 'internal_error'
+      }
+    });
+    expect(response.body.trim().endsWith('data: [DONE]')).toBe(true);
+    expect(response.body).not.toContain('FST_ERR');
+    expect(response.body).not.toContain('ERR_HTTP');
+  });
+
+  it('frames an error on a committed raw response in-band with the Anthropic envelope', async () => {
+    const app = buildServer({ gatewayApiKeys: ['local-key'] });
+    // The path prefix is what flips the error handler to the Anthropic
+    // envelope ((request.url ?? '').startsWith('/v1/messages')).
+    registerCommittedSseProbe(
+      app,
+      '/v1/messages/__sse_probe',
+      'event: message_start\ndata: {"type":"message_start"}\n\n'
+    );
+
+    const response = await app.inject({ method: 'POST', url: '/v1/messages/__sse_probe' });
+
+    expect(response.body).toContain('event: message_start');
+    const errorEvent = response.body
+      .split('\n\n')
+      .find((frame) => frame.startsWith('event: error'));
+    expect(errorEvent).toBeDefined();
+    const dataLine = errorEvent!.split('\n').find((line) => line.startsWith('data: '));
+    expect(dataLine).toBeDefined();
+    expect(JSON.parse(dataLine!.slice('data: '.length))).toEqual({
+      type: 'error',
+      error: { type: 'api_error', message: upstreamMessage }
+    });
+    expect(response.body).not.toContain('FST_ERR');
+    expect(response.body).not.toContain('ERR_HTTP');
   });
 });
 

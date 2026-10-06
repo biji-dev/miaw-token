@@ -668,6 +668,85 @@ export function buildServer(options: ServerOptions = {}): FastifyInstance {
   app.setErrorHandler((error, request, reply) => {
     const wantsAnthropicShape = (request.url ?? '').startsWith('/v1/messages');
 
+    // Once the raw response is committed, a JSON reply is impossible:
+    // `reply.code(...).send(...)` throws ERR_HTTP_HEADERS_SENT inside this
+    // handler, the stream is left truncated with no terminal event, and the
+    // real upstream failure is masked by framework plumbing (observed live:
+    // a mid-SSE rate limit surfaced as FST_ERR_REP_INVALID_PAYLOAD_TYPE
+    // instead of the vendor's 429). Production routes convert their own
+    // mid-stream failures to in-band events, so anything reaching this
+    // branch is defense-in-depth — frame it exactly like the routes do.
+    if (reply.raw.headersSent === true) {
+      try {
+        if (error instanceof AggregatorError) {
+          if (wantsAnthropicShape) {
+            reply.raw.write(
+              `event: error\ndata: ${JSON.stringify({
+                type: 'error',
+                error: { type: toAnthropicErrorType(error), message: error.message }
+              })}\n\n`
+            );
+          } else {
+            reply.raw.write(`data: ${JSON.stringify(toOpenAIError(error))}\n\n`);
+          }
+        } else if ((error as FastifyError).validation) {
+          const validationMessage = (error as FastifyError).message || 'Invalid request.';
+          if (wantsAnthropicShape) {
+            reply.raw.write(
+              `event: error\ndata: ${JSON.stringify({
+                type: 'error',
+                error: { type: 'invalid_request_error', message: validationMessage }
+              })}\n\n`
+            );
+          } else {
+            reply.raw.write(
+              `data: ${JSON.stringify({
+                error: {
+                  message: validationMessage,
+                  type: 'invalid_request_error',
+                  code: 'invalid_request'
+                }
+              })}\n\n`
+            );
+          }
+        } else {
+          const message = error instanceof Error ? error.message : 'Internal server error';
+          if (wantsAnthropicShape) {
+            reply.raw.write(
+              `event: error\ndata: ${JSON.stringify({
+                type: 'error',
+                error: { type: 'api_error', message }
+              })}\n\n`
+            );
+          } else {
+            reply.raw.write(
+              `data: ${JSON.stringify({
+                error: {
+                  message,
+                  type: 'server_error',
+                  code: 'internal_error'
+                }
+              })}\n\n`
+            );
+          }
+        }
+        if (!wantsAnthropicShape) {
+          reply.raw.write('data: [DONE]\n\n');
+        }
+        reply.raw.end();
+      } catch (writeFailure) {
+        // The socket may already be gone; this handler must never throw
+        // itself, or it would bury the failure it is reporting.
+        request.log.warn(
+          { err: writeFailure },
+          'Failed to deliver the in-band SSE error frame on a committed response'
+        );
+      }
+      // The raw frames are the answer — calling reply.send here would trip
+      // FST_ERR_REP_ALREADY_SENT.
+      return;
+    }
+
     if (error instanceof AggregatorError) {
       if (wantsAnthropicShape) {
         return reply.code(error.statusCode).send({
