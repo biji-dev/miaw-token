@@ -308,7 +308,7 @@ export function buildServer(options: ServerOptions = {}): FastifyInstance {
           tags: ['Unified AI'],
           summary: 'Fetch per-key credit status.',
           description:
-            'Per-key credit/usage snapshot for providers that expose one (currently OpenRouter, via GET /api/v1/key): usage against the key limit, free-tier flag. 501 for providers without a key-status surface, 404 for unknown providers.',
+            'Per-key credit/usage snapshot for providers that expose one (currently OpenRouter via GET /api/v1/key, and the MiniMax Token Plan via GET www.minimax.io/v1/token_plan/remains): usage against the key limit, free-tier flag. 501 for providers without a key-status surface, 404 for unknown providers.',
           response: {
             200: {
               type: 'object',
@@ -899,6 +899,10 @@ export function readServerOptionsFromEnv(
     enableMinimaxProvider: env.ENABLE_MINIMAX_PROVIDER !== 'false',
     minimaxBaseUrl: env.MINIMAX_BASE_URL,
     minimaxAnthropicBaseUrl: env.MINIMAX_ANTHROPIC_BASE_URL,
+    enableMinimaxTokenPlanProvider: env.ENABLE_MINIMAX_TOKEN_PLAN_PROVIDER !== 'false',
+    minimaxTokenPlanBaseUrl: env.MINIMAX_TOKEN_PLAN_BASE_URL,
+    minimaxTokenPlanAnthropicBaseUrl: env.MINIMAX_TOKEN_PLAN_ANTHROPIC_BASE_URL,
+    minimaxTokenPlanRemainsUrl: env.MINIMAX_TOKEN_PLAN_REMAINS_URL,
     enableMinimaxWebProvider: env.ENABLE_MINIMAX_WEB_PROVIDER !== 'false',
     minimaxWebBaseUrl: env.MINIMAX_WEB_BASE_URL,
     // Plain node fetch passes the Agent API (verified live 2026-10-05 —

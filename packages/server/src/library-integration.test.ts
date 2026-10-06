@@ -12,6 +12,7 @@ import {
   KimiWebProvider,
   KimiWebSessionExpiredError,
   MinimaxProvider,
+  MinimaxTokenPlanProvider,
   MinimaxWebProvider,
   MinimaxWebSessionExpiredError,
   MimoWebProvider,
@@ -194,6 +195,13 @@ const CASES: ProviderCase[] = [
   // generously like the other reasoning flagships; the 300s envelope
   // matches the hunyuan thinking-latency precedent.
   { id: 'minimax', model: 'minimax/MiniMax-M3', maxTokens: 4096, timeoutMs: 300_000 },
+  // MiniMax Token Plan (Subscription Key sk-cp-…): the same api.minimax.io
+  // protocol as the PAYG twin but a key-gated catalog — M3.1-Flash-Preview
+  // answers ONLY here (PAYG keys get 400 unknown model). M3.1-Flash-Preview
+  // answers without inline reasoning on /v1 (live 2026-10-06) but the budget
+  // stays generous like the reasoning flagships; 4096 + the 300s envelope
+  // match the minimax PAYG precedent.
+  { id: 'minimax-token-plan', model: 'minimax-token-plan/MiniMax-M3.1-Flash-Preview', maxTokens: 4096, timeoutMs: 300_000 },
   // Mistral La Plateforme is pay-per-token; the Large 3 flagship runs
   // $0.5/$1.5 per 1M so the case is a fraction of a cent. Live 2026-10-03:
   // the flagship is the dated mistral-large-2512 and neither curated model
@@ -348,6 +356,10 @@ const IDENTITY_CASES: IdentityCase[] = [
   // Direct MiniMax API. Echo-only asserts until live runs confirm the
   // self-report; 16384 is the thinking-model budget precedent (hunyuan).
   { id: 'minimax/MiniMax-M3', provider: 'minimax', providerModel: 'MiniMax-M3', family: /minimax/i, selfReportUnreliable: true, maxTokens: 16384 },
+  // Token Plan twin. Live 2026-10-06: echo exact, but the M3.1-Flash-Preview
+  // self-report claims "OpenAI … GPT model family" (a distillation artifact,
+  // deepseek-v4-pro precedent) — echo-only, as the flag already says.
+  { id: 'minimax-token-plan/MiniMax-M3.1-Flash-Preview', provider: 'minimax-token-plan', providerModel: 'MiniMax-M3.1-Flash-Preview', family: /minimax/i, selfReportUnreliable: true, maxTokens: 16384 },
   // Direct Mistral API. Identity live-verified 2026-10-03: echo exact +
   // self-report "created by Mistral AI, Mistral model family"; keep the
   // family-only assert until more runs confirm.
@@ -486,6 +498,7 @@ async function prepare(): Promise<{
     enableKimiProvider: true,
     enableHunyuanProvider: true,
     enableMinimaxProvider: true,
+    enableMinimaxTokenPlanProvider: true,
     enableMinimaxWebProvider: true,
     enableMistralProvider: true,
     enableNvidiaProvider: true,
@@ -550,6 +563,7 @@ async function prepare(): Promise<{
     kimi: configured.get('kimi') === true,
     hunyuan: configured.get('hunyuan') === true,
     minimax: configured.get('minimax') === true,
+    'minimax-token-plan': configured.get('minimax-token-plan') === true,
     mistral: configured.get('mistral') === true,
     nim: configured.get('nim') === true,
     'openai-compatible': Boolean(
@@ -772,6 +786,25 @@ const NATIVE_ANTHROPIC_CASES: NativeAnthropicCase[] = [
     //  request header"},"request_id":…}
     badKey: /Minimax messages request failed \(401\).*authentication_error.*login fail/,
     createProvider: () => new MinimaxProvider()
+  },
+  {
+    id: 'minimax-token-plan',
+    model: 'minimax-token-plan/MiniMax-M3.1-Flash-Preview',
+    providerModel: 'MiniMax-M3.1-Flash-Preview',
+    // The /anthropic surface emits proper thinking blocks for
+    // M3.1-Flash-Preview (live 2026-10-06: thinking + signature +
+    // output_tokens_details.thinking_tokens on a trivial prompt).
+    maxTokens: 4096,
+    timeoutMs: 300_000,
+    keyEnv: 'MINIMAX_TOKEN_PLAN_API_KEY',
+    anthropicBaseUrl: 'https://api.minimax.io/anthropic',
+    // Live 2026-10-06 (bad Subscription Key, /anthropic): 401 Anthropic-style
+    // envelope {"type":"error","error":{"type":"authentication_error",
+    // "message":"login fail: Please carry the API secret key in the
+    // 'X-Api-Key' field of the request header"},"request_id":…} — identical
+    // to the PAYG surface.
+    badKey: /Minimax messages request failed \(401\).*authentication_error.*login fail/,
+    createProvider: () => new MinimaxTokenPlanProvider()
   }
 ];
 

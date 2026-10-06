@@ -160,6 +160,7 @@ describe('server compatibility endpoints', () => {
     expect(defaults.enableKimiProvider).toBe(true);
     expect(defaults.enableHunyuanProvider).toBe(true);
     expect(defaults.enableMinimaxProvider).toBe(true);
+    expect(defaults.enableMinimaxTokenPlanProvider).toBe(true);
     expect(defaults.enableMistralProvider).toBe(true);
     expect(defaults.enableNvidiaProvider).toBe(true);
 
@@ -175,6 +176,7 @@ describe('server compatibility endpoints', () => {
       ENABLE_KIMI_PROVIDER: 'false',
       ENABLE_HUNYUAN_PROVIDER: 'false',
       ENABLE_MINIMAX_PROVIDER: 'false',
+      ENABLE_MINIMAX_TOKEN_PLAN_PROVIDER: 'false',
       ENABLE_MISTRAL_PROVIDER: 'false',
       ENABLE_NVIDIA_PROVIDER: 'false'
     });
@@ -188,6 +190,7 @@ describe('server compatibility endpoints', () => {
     expect(optedOut.enableKimiProvider).toBe(false);
     expect(optedOut.enableHunyuanProvider).toBe(false);
     expect(optedOut.enableMinimaxProvider).toBe(false);
+    expect(optedOut.enableMinimaxTokenPlanProvider).toBe(false);
     expect(optedOut.enableMistralProvider).toBe(false);
     expect(optedOut.enableNvidiaProvider).toBe(false);
   });
@@ -304,13 +307,19 @@ describe('server compatibility endpoints', () => {
         AGGREGATOR_API_KEYS: 'local-key',
         DEEPSEEK_ANTHROPIC_BASE_URL: 'https://deepseek-anthropic.test/anthropic',
         KIMI_ANTHROPIC_BASE_URL: 'https://moonshot-anthropic.test/anthropic',
-        MINIMAX_ANTHROPIC_BASE_URL: 'https://minimax-anthropic.test/anthropic'
+        MINIMAX_ANTHROPIC_BASE_URL: 'https://minimax-anthropic.test/anthropic',
+        MINIMAX_TOKEN_PLAN_BASE_URL: 'https://minimax-token-plan.test/v1',
+        MINIMAX_TOKEN_PLAN_ANTHROPIC_BASE_URL: 'https://minimax-token-plan.test/anthropic',
+        MINIMAX_TOKEN_PLAN_REMAINS_URL: 'https://minimax-token-plan.test/v1/token_plan/remains'
       })
     ).toEqual(
       expect.objectContaining({
         deepseekAnthropicBaseUrl: 'https://deepseek-anthropic.test/anthropic',
         kimiAnthropicBaseUrl: 'https://moonshot-anthropic.test/anthropic',
-        minimaxAnthropicBaseUrl: 'https://minimax-anthropic.test/anthropic'
+        minimaxAnthropicBaseUrl: 'https://minimax-anthropic.test/anthropic',
+        minimaxTokenPlanBaseUrl: 'https://minimax-token-plan.test/v1',
+        minimaxTokenPlanAnthropicBaseUrl: 'https://minimax-token-plan.test/anthropic',
+        minimaxTokenPlanRemainsUrl: 'https://minimax-token-plan.test/v1/token_plan/remains'
       })
     );
   });
