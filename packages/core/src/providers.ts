@@ -31,6 +31,10 @@ import { KimiProvider, KIMI_PROVIDER_ID } from './kimi-provider.js';
 import { KimiWebProvider, KIMI_WEB_PROVIDER_ID } from './kimi-web-provider.js';
 import { HunyuanProvider, HUNYUAN_PROVIDER_ID } from './hunyuan-provider.js';
 import { MinimaxProvider, MINIMAX_PROVIDER_ID } from './minimax-provider.js';
+import {
+  MinimaxTokenPlanProvider,
+  MINIMAX_TOKEN_PLAN_PROVIDER_ID
+} from './minimax-token-plan-provider.js';
 import { MistralProvider, MISTRAL_PROVIDER_ID } from './mistral-provider.js';
 import { NimProvider, NIM_PROVIDER_ID } from './nim-provider.js';
 import {
@@ -360,6 +364,10 @@ export function createDefaultProviders(
     enableMinimaxProvider?: boolean;
     minimaxBaseUrl?: string;
     minimaxAnthropicBaseUrl?: string;
+    enableMinimaxTokenPlanProvider?: boolean;
+    minimaxTokenPlanBaseUrl?: string;
+    minimaxTokenPlanAnthropicBaseUrl?: string;
+    minimaxTokenPlanRemainsUrl?: string;
     enableMinimaxWebProvider?: boolean;
     minimaxWebBaseUrl?: string;
     minimaxWebFetch?: typeof fetch;
@@ -497,6 +505,14 @@ export function createDefaultProviders(
     providers[MINIMAX_PROVIDER_ID] = new MinimaxProvider({
       baseUrl: options.minimaxBaseUrl,
       anthropicBaseUrl: options.minimaxAnthropicBaseUrl
+    });
+  }
+
+  if (options.enableMinimaxTokenPlanProvider) {
+    providers[MINIMAX_TOKEN_PLAN_PROVIDER_ID] = new MinimaxTokenPlanProvider({
+      baseUrl: options.minimaxTokenPlanBaseUrl,
+      anthropicBaseUrl: options.minimaxTokenPlanAnthropicBaseUrl,
+      remainsUrl: options.minimaxTokenPlanRemainsUrl
     });
   }
 
