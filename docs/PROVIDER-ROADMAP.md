@@ -1207,6 +1207,18 @@ error-codes doc); hy3 stayed gated until separately enabled while
 hy4-preview worked. Bad-key shapes stay as recorded above per surface.
 No follow-ups left open for this connector.
 
+**Re-verified end-to-end 2026-10-06** (crosscheck round on main at
+`1ecb03b`, same funded key still in `.env`, no code changes needed):
+live `GET /models` unchanged (86 ids, hy\* chat still exactly `hy3` +
+`hy4-preview`, allowlist + gateway dynamic sync serve the duo);
+`MIAW_INTEGRATION=1` hunyuan 2/2 (generate 2.6s `in=28 out=41`, stream
+4 deltas, identity echo); gateway non-stream round-trip (model echo,
+usage) and SSE round-trip (role frame → 70 reasoning deltas → content →
+trailing-only usage → `[DONE]`); playground card Test "✓ works · 1.5 s"
+and a real streamed round-trip through the web UI (3.95 s, 83 out
+tokens). Offline baseline 970/95 unchanged. The optional
+`HUNYUAN_BASE_URL` CN-surface switch stays unexercised (no CN key).
+
 **Effort:** **S**. **Risks:** TokenHub migration gating new models;
 CN-console signup friction.
 
