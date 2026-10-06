@@ -27,6 +27,7 @@ const ALL_FLAGS_ON = {
   enableKimiProvider: true,
   enableHunyuanProvider: true,
   enableMinimaxProvider: true,
+  enableMinimaxTokenPlanProvider: true,
   enableMinimaxWebProvider: true,
   enableMistralProvider: true,
   enableNvidiaProvider: true,
@@ -189,6 +190,12 @@ const PROVIDER_CASES = [
     model: 'minimax/MiniMax-M3',
     providerModel: 'MiniMax-M3',
     flags: { enableMinimaxProvider: true }
+  },
+  {
+    id: 'minimax-token-plan',
+    model: 'minimax-token-plan/MiniMax-M3.1-Flash-Preview',
+    providerModel: 'MiniMax-M3.1-Flash-Preview',
+    flags: { enableMinimaxTokenPlanProvider: true }
   },
   {
     id: 'minimax-web',

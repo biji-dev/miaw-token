@@ -24,6 +24,7 @@ const ALL_FLAGS_ON = {
   enableKimiProvider: true,
   enableHunyuanProvider: true,
   enableMinimaxProvider: true,
+  enableMinimaxTokenPlanProvider: true,
   enableMinimaxWebProvider: true,
   enableMistralProvider: true,
   enableNvidiaProvider: true,
@@ -125,6 +126,10 @@ describe('provider catalog', () => {
       preferred: 'api-key',
       envVars: ['MINIMAX_API_KEY']
     });
+    expect(getProviderDescriptor('minimax-token-plan')?.auth).toMatchObject({
+      preferred: 'api-key',
+      envVars: ['MINIMAX_TOKEN_PLAN_API_KEY']
+    });
     expect(getProviderDescriptor('minimax-web')?.auth).toMatchObject({
       preferred: 'api-key',
       envVars: ['MINIMAX_WEB_TOKEN']
@@ -223,6 +228,10 @@ describe('provider catalog', () => {
     const minimax = getProviderDescriptor('minimax')!;
     expect(isProviderEnabled(minimax)).toBe(false);
     expect(isProviderEnabled(minimax, { enableMinimaxProvider: true })).toBe(true);
+
+    const minimaxTokenPlan = getProviderDescriptor('minimax-token-plan')!;
+    expect(isProviderEnabled(minimaxTokenPlan)).toBe(false);
+    expect(isProviderEnabled(minimaxTokenPlan, { enableMinimaxTokenPlanProvider: true })).toBe(true);
 
     const minimaxWeb = getProviderDescriptor('minimax-web')!;
     expect(isProviderEnabled(minimaxWeb)).toBe(false);
