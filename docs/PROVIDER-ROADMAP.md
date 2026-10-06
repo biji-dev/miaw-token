@@ -1219,6 +1219,28 @@ and a real streamed round-trip through the web UI (3.95 s, 83 out
 tokens). Offline baseline 970/95 unchanged. The optional
 `HUNYUAN_BASE_URL` CN-surface switch stays unexercised (no CN key).
 
+**Crosscheck round (same day)** — standard-footprint checklist re-ticked
+against the code, every layer wired (core provider/types/providers/
+models/credentials/aggregator/barrel, ai catalog, cli flows, playground
+company/meta/links/QQ icon/humanize, docs rewrites + sidebar,
+`.env.example`, and the configuration.md row — already present, so the
+old "missing rows" backlog note is stale); the five kimi-template
+behaviors confirmed in the provider source (`max_tokens` body,
+`stream_options.include_usage` first call, `reasoning_content`
+forwarded, deferred closing chunk, verbatim error bodies). One drift
+fixed: the `baseUrl` option's JSDoc still named the pre-`c7d1047` CN
+default instead of the intl gateway. Live additions this round:
+`/v1/messages` round-trip verified (translated through chat, Anthropic
+usage shape), docs site rebuilt so `/docs/hunyuan` serves the deduped
+guide, card Test ✓ 1.5 s again, and a two-column UI run — hy4-preview
+answered exactly (4.21 s) while **hy3's Online Inference Service gate
+came back OFF (402 `401006` on both paths, surfaced verbatim in its own
+column)**: services drift to Stopped on their own, hy4-preview is
+unaffected, and re-enabling hy3 in the console
+(console.tencentcloud.com/tokenhub/inference) is an account-side action
+for the repo owner — not a connector bug; the guide's Common Failures
+row already covers it.
+
 **Effort:** **S**. **Risks:** TokenHub migration gating new models;
 CN-console signup friction.
 

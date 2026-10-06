@@ -24,7 +24,7 @@ export const HUNYUAN_CURATED_MODELS = ['hy4-preview', 'hy3', 'hy3-preview'];
 type FetchLike = typeof fetch;
 
 export interface HunyuanProviderOptions {
-  /** OpenAI-compatible base URL override (defaults to https://api.hunyuan.cloud.tencent.com/v1). */
+  /** OpenAI-compatible base URL override (defaults to the international TokenHub gateway, https://tokenhub-intl.tencentcloudmaas.com/v1). */
   baseUrl?: string;
   fetch?: FetchLike;
   now?: () => number;
