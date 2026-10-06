@@ -316,7 +316,9 @@ export function providerMethodLabel(provider: {
   if (provider.id === 'qwencloud') {
     return 'API · plan/PAYG';
   }
-  return provider.id === 'zai-subscription' ? 'API · plan' : 'API · metered';
+  return provider.id === 'zai-subscription' || provider.id === 'minimax-token-plan'
+    ? 'API · plan'
+    : 'API · metered';
 }
 
 /** Transport behind a provider: real API call vs web-chat bridge. */
