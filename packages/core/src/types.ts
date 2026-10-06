@@ -7,11 +7,16 @@ export interface ChatMessage {
   content: string;
 }
 
+/** Reasoning-effort levels accepted across the gateway's request surfaces. */
+export type ReasoningEffort = 'minimal' | 'low' | 'medium' | 'high' | 'max';
+
 export interface OpenAIChatCompletionRequest {
   model: string;
   messages: ChatMessage[];
   temperature?: number;
   max_tokens?: number;
+  /** Reasoning-effort hint; providers that support it map it to their native knob. */
+  reasoning_effort?: ReasoningEffort;
   stream?: boolean;
 }
 
@@ -158,6 +163,7 @@ export interface ProviderChatCompletionRequest extends ProviderRequestBase {
   messages: ChatMessage[];
   temperature?: number;
   maxTokens?: number;
+  reasoningEffort?: ReasoningEffort;
 }
 
 export interface ProviderAnthropicMessageRequest extends ProviderRequestBase {

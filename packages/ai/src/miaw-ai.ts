@@ -561,6 +561,7 @@ export class MiawAI {
         : messages,
       temperature: request.temperature,
       max_tokens: request.maxTokens,
+      reasoning_effort: request.reasoningEffort,
       stream: false
     };
   }

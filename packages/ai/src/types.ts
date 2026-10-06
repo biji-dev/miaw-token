@@ -1,6 +1,6 @@
-import type { ChatMessage, ProviderCredential, ProviderId } from '@miaw-token/core';
+import type { ChatMessage, ProviderCredential, ProviderId, ReasoningEffort } from '@miaw-token/core';
 
-export type { ChatMessage, ProviderCredential, ProviderId };
+export type { ChatMessage, ProviderCredential, ProviderId, ReasoningEffort };
 
 /**
  * Operations a provider can serve through the unified API. `stream` is listed
@@ -87,6 +87,8 @@ export interface AiGenerateRequest {
   system?: string;
   temperature?: number;
   maxTokens?: number;
+  /** Reasoning-effort hint; providers that support it map it to their native knob. */
+  reasoningEffort?: ReasoningEffort;
   stream?: boolean;
 }
 

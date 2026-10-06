@@ -51,6 +51,11 @@ const openAiChatCompletionRequestSchema: SharedSchema = {
     messages: { type: 'array', items: { $ref: 'ChatMessage#' } },
     temperature: { type: 'number' },
     max_tokens: { type: 'integer', minimum: 1 },
+    reasoning_effort: {
+      type: 'string',
+      enum: ['minimal', 'low', 'medium', 'high', 'max'],
+      description: 'Reasoning-effort hint; providers map it to their native knob (e.g. deepseek effort, kimi efforts, nim thinking).'
+    },
     stream: { type: 'boolean', description: 'When true, respond with an SSE stream of chat.completion.chunk events.' }
   }
 };
@@ -289,6 +294,11 @@ const aiGenerateRequestSchema: SharedSchema = {
     system: { type: 'string' },
     temperature: { type: 'number' },
     maxTokens: { type: 'integer', minimum: 1 },
+    reasoningEffort: {
+      type: 'string',
+      enum: ['minimal', 'low', 'medium', 'high', 'max'],
+      description: 'Reasoning-effort hint; providers map it to their native knob (e.g. deepseek effort, kimi efforts, nim thinking).'
+    },
     stream: { type: 'boolean', description: 'When true, respond with a unified SSE stream (delta/done events).' }
   }
 };

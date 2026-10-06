@@ -397,5 +397,6 @@ export type {
   ProviderStreamEvent,
   ProviderTextResult,
   QwenBaxiaTokenSource,
-  QwenBaxiaTokens
+  QwenBaxiaTokens,
+  ReasoningEffort
 } from './types.js';
