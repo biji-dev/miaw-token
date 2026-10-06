@@ -647,8 +647,9 @@ export async function collectStatus(options: StatusOptions = {}): Promise<Status
             : compatEndpoints.length > 0
               ? `.miaw/openai-compatible.json (${compatEndpoints.join(', ')})`
               : undefined,
-      hint:
-        env.OPENAI_COMPATIBLE_API_KEY ?? undefined
+      hint: env.OPENAI_COMPATIBLE_API_KEY
+        ? maskCredentialValue(env.OPENAI_COMPATIBLE_API_KEY)
+        : undefined
     },
     {
       id: 'chatgpt-web',

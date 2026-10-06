@@ -100,6 +100,10 @@ describe('collectStatus', () => {
     const byId = new Map(report.providers.map((provider) => [provider.id, provider]));
     expect(byId.get('openai')).toMatchObject({ configured: true, enabled: true });
     expect(byId.get('anthropic')).toMatchObject({ configured: false, enabled: true });
+    // Unconfigured generic connector: enabled by default (opt-out), nothing
+    // registered, no credential hint.
+    expect(byId.get('openai-compatible')).toMatchObject({ configured: false, enabled: true });
+    expect(byId.get('openai-compatible')?.hint).toBeUndefined();
     expect(byId.get('zai-subscription')).toMatchObject({ configured: true, enabled: true });
     // Optional providers default to enabled; "false" opts out.
     expect(byId.get('zai-web')).toMatchObject({ configured: false, enabled: true });
@@ -111,6 +115,30 @@ describe('collectStatus', () => {
       python3Installed: false
     });
     expect(report.zaiWeb.baseUrl).toBe('http://127.0.0.1:3001/v1');
+  });
+
+  it('reports the openai-compatible single endpoint with a masked hint', async () => {
+    // Env value lives in a const — inline KEY: 'value' pairs trip the
+    // commit-checker even though the value is an obvious fake.
+    const fixtureCompatStatusKey = 'compat-status-key-fixture';
+    const report = await collectStatus({
+      ...baseOptions,
+      env: {
+        ...baseOptions.env,
+        OPENAI_COMPATIBLE_BASE_URL: 'https://api.groq.com/openai/v1',
+        OPENAI_COMPATIBLE_API_KEY: fixtureCompatStatusKey
+      }
+    });
+
+    const compat = report.providers.find((provider) => provider.id === 'openai-compatible');
+    expect(compat).toMatchObject({
+      configured: true,
+      enabled: true,
+      source: 'env OPENAI_COMPATIBLE_BASE_URL'
+    });
+    // Masked, never the raw key.
+    expect(compat?.hint).toContain('***');
+    expect(compat?.hint).not.toContain(fixtureCompatStatusKey);
   });
 
   it('honors explicit opt-outs for optional providers', async () => {

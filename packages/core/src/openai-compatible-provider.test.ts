@@ -646,6 +646,7 @@ describe('filterOpenAICompatibleModelIds', () => {
         'openai/gpt-oss-120b',
         'text-embedding-3-small',
         'whisper-large-v3',
+        'ming-image-0.1-design',
         'bge-large-en',
         'flux-dev',
         'Qwen/Qwen3-235B-A22B-Instruct-2507',

@@ -1503,11 +1503,18 @@ is PUBLIC (121 ids, no key) and both `/v3/openai` + `/openai/v1` answer
 Fireworks ids `accounts/fireworks/models/kimi-k3`, `…/glm-5p2`; per-host
 casing pinned exactly (novita `moonshotai/kimi-k3` vs together/deepinfra
 `moonshotai/Kimi-K3`). All 8 preset /models endpoints fake-key probed
-(401 envelopes in the guide). Verification: offline 935/92 (baseline
-857/89); live groq honest-error + novita 119-model sync + gateway HTTP
-round-trips with fake keys (real happy-path generation pending a host
-key); playground E2E card + Test + chat honest-error pass
-(gui-test-screenshots/oc1-oc4).
+(401 envelopes in the guide). Verification: offline 937/92 (baseline
+857/89); live — groq honest-error + novita 119-model sync + gateway HTTP
+probes with fake keys, then REAL round-trips 2026-10-06 through the
+funded deepseek key via the generic path (env single mode +
+OPENAI_COMPATIBLE_MODEL for custom hosts, plus a
+`deepseek-compat` config-file entry): MiawAI generate+stream+identity
+(4/4), gateway non-stream ('purr') + SSE stream with trailing usage, web
+UI card Test ✓ 997ms + streamed chat answer 147 tok/s
+(gui-test-screenshots/oc1-oc6). Follow-up round (same day) fixed:
+status hint leaked the raw key (now masked), ming-image slipped the
+non-chat filter (bare `image` now dropped), integration case gained
+OPENAI_COMPATIBLE_MODEL for self-hosted hosts.
 
 ---
 
