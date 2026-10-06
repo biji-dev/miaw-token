@@ -1156,3 +1156,146 @@ describe.skipIf(!RUN)('openai-compatible generic connector specifics (real calls
     }
   );
 });
+
+describe.skipIf(!RUN)('reasoning-effort knobs (real calls)', () => {
+  // The reasoning_effort request surface mapped to each provider's native
+  // knob. None of the three vendors echoes the knob back, so deepseek/kimi
+  // assert accept-and-answer; nim's thinking-off toggle has a directly
+  // observable effect on the raw stream (no reasoning_content deltas), which
+  // is asserted two-sided against the default-on behavior of the main CASES
+  // round-trip above.
+
+  it.skipIf(!ready.deepseek)(
+    'deepseek accepts the native effort field at both ladder ends',
+    { timeout: 180_000 },
+    async (ctx) => {
+      try {
+        for (const reasoningEffort of ['low', 'max'] as const) {
+          const started = Date.now();
+          const result = await ai!.generate({
+            model: 'deepseek/deepseek-flash',
+            prompt: 'Reply with the single word: ok',
+            maxTokens: 4096,
+            reasoningEffort
+          });
+          expect(result.content.trim().length).toBeGreaterThan(0);
+          console.log(
+            `[integration] deepseek reasoningEffort=${reasoningEffort} ok in ${Date.now() - started}ms: ` +
+              `"${result.content.trim().slice(0, 40)}"`
+          );
+        }
+      } catch (error) {
+        if (isAccountQuotaError(error)) {
+          const message = error instanceof Error ? error.message : String(error);
+          ctx.skip(`account usage limit reached — not a code failure: ${message.slice(0, 140)}`);
+        }
+        throw error;
+      }
+    }
+  );
+
+  it.skipIf(!ready.kimi)(
+    'kimi accepts effort on kimi-k3 (the thinking-only line that receives it)',
+    { timeout: 180_000 },
+    async (ctx) => {
+      try {
+        // kimi's org limit is max RPM 3 — the main CASES and identity rounds
+        // already spent calls on this account, so pace and retry like the
+        // native-anthropic block does.
+        const result = await withRpmRetry(() =>
+          ai!.generate({
+            model: 'kimi/kimi-k3',
+            prompt: 'Reply with the single word: ok',
+            maxTokens: 4096,
+            reasoningEffort: 'low'
+          })
+        );
+        expect(result.content.trim().length).toBeGreaterThan(0);
+        console.log(
+          `[integration] kimi reasoningEffort=low on kimi-k3 ok: "${result.content.trim().slice(0, 40)}"`
+        );
+      } catch (error) {
+        if (isAccountQuotaError(error)) {
+          const message = error instanceof Error ? error.message : String(error);
+          ctx.skip(`account usage limit reached — not a code failure: ${message.slice(0, 140)}`);
+        }
+        throw error;
+      }
+    }
+  );
+
+  it.skipIf(!ready.nim)(
+    'nim reasoningEffort=minimal turns reasoning off in the raw stream',
+    { timeout: 300_000 },
+    async (ctx) => {
+      try {
+        // Raw aggregator stream (not the library facade) so reasoning_content
+        // deltas stay observable — the facade flattens them away.
+        const collect = async (reasoningEffort: 'minimal' | undefined) => {
+          let reasoning = '';
+          let content = '';
+          for await (const event of ai!.getAggregator().streamChatCompletion({
+            body: {
+              model: 'nim/nvidia/nemotron-3-ultra-550b-a55b',
+              max_tokens: 2048,
+              stream: true,
+              ...(reasoningEffort ? { reasoning_effort: reasoningEffort } : {}),
+              messages: [{ role: 'user', content: 'Reply with the single word: ok' }]
+            }
+          })) {
+            const delta = (event.data as {
+              choices?: Array<{ delta?: { reasoning_content?: string; content?: string } }>;
+            }).choices?.[0]?.delta;
+            if (typeof delta?.reasoning_content === 'string') {
+              reasoning += delta.reasoning_content;
+            }
+            if (typeof delta?.content === 'string') {
+              content += delta.content;
+            }
+          }
+          return { reasoning, content };
+        };
+
+        const started = Date.now();
+        // The flagship's shared pool answers intermittent 503 "Service
+        // temporarily overloaded" (documented in the NIM guide) — and under
+        // the same overload a stream can open and close with no content at
+        // all. Both shapes are the pool, not the knob: retry with spacing.
+        let minimal = { reasoning: '__unset__', content: '' };
+        for (let attempt = 0; attempt < 3; attempt++) {
+          if (attempt > 0) {
+            await sleep(10_000);
+          }
+          try {
+            minimal = await collect('minimal');
+          } catch (error) {
+            const message = error instanceof Error ? error.message : String(error);
+            if (attempt < 2 && /503|temporarily overloaded/.test(message)) {
+              console.log(`[integration] nim overloaded (attempt ${attempt + 1}), retrying: ${message.slice(0, 100)}`);
+              continue;
+            }
+            throw error;
+          }
+          if (minimal.content.trim().length > 0) {
+            break;
+          }
+          console.log(`[integration] nim empty stream (attempt ${attempt + 1}), retrying`);
+        }
+        // The live-verified toggle: thinking:false produces NO reasoning
+        // deltas at all, and the answer still arrives (~2.5x faster).
+        expect(minimal.reasoning).toBe('');
+        expect(minimal.content.trim().length).toBeGreaterThan(0);
+        console.log(
+          `[integration] nim reasoningEffort=minimal ok in ${Date.now() - started}ms ` +
+            `(reasoning deltas: none, answer: "${minimal.content.trim().slice(0, 40)}")`
+        );
+      } catch (error) {
+        if (isAccountQuotaError(error)) {
+          const message = error instanceof Error ? error.message : String(error);
+          ctx.skip(`account usage limit reached — not a code failure: ${message.slice(0, 140)}`);
+        }
+        throw error;
+      }
+    }
+  );
+});
