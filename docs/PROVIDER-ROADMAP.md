@@ -103,7 +103,7 @@ and its web/subscription connector together, ordered by usage share.
 | 5 | Moonshot Kimi | `kimi` ✅ shipped + live-verified 2026-10-01 + `kimi-web` ✅ shipped + live-verified 2026-10-04 + native `/anthropic` ✅ 2026-10-05 | Kimi K3 — best open-source on Arena; API + Anthropic endpoint; web token replay |
 | 6 | Tencent Hunyuan | `hunyuan` (API only) | #4 weekly / #2 monthly tokens; official OpenAI-compatible API exists now |
 | **Tier 3** | | | |
-| 7 | MiniMax | `minimax` ✅ shipped + live-verified 2026-10-02 + `minimax-web` ✅ shipped + live-verified 2026-10-05 + native `/anthropic` ✅ 2026-10-05 | M3 open-weight; official Anthropic endpoint; Token Plan subscription matches zai-subscription pattern |
+| 7 | MiniMax | `minimax` ✅ shipped + live-verified 2026-10-02 + `minimax-web` ✅ shipped + live-verified 2026-10-05 + native `/anthropic` ✅ 2026-10-05 + `minimax-token-plan` ✅ shipped + live-verified 2026-10-06 | M3 open-weight; official Anthropic endpoint; Token Plan subscription matches zai-subscription pattern |
 | 8 | Mistral | `mistral` (API only) | Web reverse scene is dead; API + Vibe Pro $14.99/mo subscription |
 | **Tier 4 / backlog** | | | |
 | 9 | Generic custom endpoint | `openai-compatible` + host presets | One connector covers Groq/Cerebras/Together/Fireworks/DeepInfra/Novita/SiliconFlow |
@@ -1320,10 +1320,43 @@ in `.env`; commits aee2153..e72fecb + docs):
   web-UI round-trip (2.3s, 12.6 tok/s, clean answer), gateway non-stream
   + `/v1/messages` translation clean.
 
-The Token Plan maps
-to the **zai-subscription pattern** (Anthropic-compatible base +
-subscription billing) — second sub-connector or a key-type-aware
-routing in one provider; decide at implementation (**M**).
+**Token Plan (live-verified 2026-10-06).** Shipped as its own
+`minimax-token-plan` provider (commit 81abe21) — a `MinimaxTokenPlanProvider`
+**subclass of `MinimaxProvider`** (same protocol; only id, credential hint,
+curated catalog, and the keyStatus surface differ — the
+zai-subscription/zai-web twin-connector precedent), NOT qwencloud-style
+in-provider key routing (both key types share one base and one protocol, so
+a single credential slot cannot serve both catalogs unambiguously). Own env
+`MINIMAX_TOKEN_PLAN_API_KEY` (never overloaded onto `MINIMAX_API_KEY`) +
+`ENABLE_MINIMAX_TOKEN_PLAN_PROVIDER`; curated trio `MiniMax-M3`,
+`MiniMax-M2.7`, `MiniMax-M3.1-Flash-Preview` (gateway ids prefixed
+`minimax-token-plan/`); `keyStatus` maps the quota-window endpoint onto
+`ProviderKeyStatus.detail` ("5h window N% left (resets …) · weekly N%
+left"). Constants, all probed with the real Subscription Key:
+
+- Subscription Key authenticates on the SAME `api.minimax.io/v1` +
+  `/anthropic` bases with the same Bearer header (prefix `sk-cp-`); docs
+  and probes agree it is NOT interchangeable with the PAYG API key — the
+  catalog is key-gated (M3.1-Flash-Preview 200 vs PAYG 400 `2013`).
+- `/models` returns the identical 8 PAYG ids under both key types — the
+  Token-Plan-only id is NEVER listed; the provider's `listModels` appends
+  it and the aggregator allowlist keeps the curated trio.
+- Chat + SSE shapes byte-identical to the PAYG surface (inline think-tag
+  reasoning on M3, trailing choices-empty usage chunk, no `[DONE]`);
+  M3.1-Flash-Preview answers WITHOUT inline reasoning on `/v1` but emits
+  proper Anthropic thinking blocks (signature + `thinking_tokens`) on
+  `/anthropic`.
+- Quota endpoint `GET www.minimax.io/v1/token_plan/remains` → one
+  `general` pool: 5h rolling window (`end_time` epoch ms, remaining
+  percent) + weekly window side by side; wired as `keyStatus`
+  (`ProviderKeyStatus.detail`, playground Test line "5h window N% left
+  (resets …) · weekly N% left").
+- Window exhaustion = documented error code **2056** "usage limit exceeded
+  — Please wait for the resource release in the next 5-hour window"; live
+  body unobserved (not forceable), errors surface verbatim.
+- Bad key = 401: PAYG-style own envelope on `/v1` (`authorized_error`
+  1004), Anthropic-style envelope on `/anthropic` (`authentication_error`
+  + "login fail: … 'X-Api-Key' …") — both live-recorded.
 
 ### Surface B — web (`minimax-web`) — clean-room required
 
@@ -1378,17 +1411,18 @@ expired error (renewal rejects it with statusInfo code 1000021).
 ### Requirements beyond the standard footprint
 
 - Env: `MINIMAX_API_KEY` (no GroupId needed — live-verified
-  2026-10-02), `MINIMAX_TOKEN_PLAN_KEY` if split, enable flags. Company
-  `minimax` + icon; humanize `MiniMax-M*` (live ids capitalized).
+  2026-10-02), `MINIMAX_TOKEN_PLAN_API_KEY` (shipped 2026-10-06), enable
+  flags. Company `minimax` + icon; humanize `MiniMax-M*` (live ids
+  capitalized).
 - If `minimax-web` ever ships: JS-bundle signature extractor module
   (swappable, churn-ready), region-aware routing (CN/intl), overseas
   exit-IP documentation.
 - Guides: `MINIMAX-GUIDE.md` (+ Token Plan section), internal research
   doc if web is attempted.
 
-**Effort:** `minimax` PAYG **S**, Token Plan **M**, `minimax-web`
-**L** (clean-room signatures). **Risks:** AGPL hygiene; JS-bundle
-rotation; region/IP gating.
+**Effort:** `minimax` PAYG **S**, Token Plan **M** ✅ shipped
+2026-10-06, `minimax-web` **L** (clean-room signatures). **Risks:** AGPL
+hygiene; JS-bundle rotation; region/IP gating.
 
 ---
 

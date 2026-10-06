@@ -768,6 +768,36 @@ describe('Aggregator', () => {
     expect(ids.filter((id) => /highspeed|M2\.5|M2\.1|MiniMax-M2$/.test(id))).toEqual([]);
   });
 
+  it('syncs the minimax-token-plan catalog to the curated trio incl. the Token-Plan-only id', async () => {
+    const aggregator = new Aggregator({
+      registry: [],
+      providers: {
+        'minimax-token-plan': {
+          id: 'minimax-token-plan',
+          async listModels() {
+            // The provider appends the Token-Plan-only id to the PAYG-shaped
+            // /models answer (live 2026-10-06: /models never lists it even
+            // under the Subscription Key); the allowlist keeps exactly the
+            // curated trio, so legacy generations never route.
+            return ['MiniMax-M3', 'MiniMax-M2.7', 'MiniMax-M2.5', 'MiniMax-M3.1-Flash-Preview'];
+          }
+        } as never
+      }
+    });
+
+    await aggregator.refreshDynamicModels();
+    const ids = aggregator.listModels().map((model) => model.id);
+
+    expect(ids).toEqual(
+      expect.arrayContaining([
+        'minimax-token-plan/MiniMax-M3',
+        'minimax-token-plan/MiniMax-M2.7',
+        'minimax-token-plan/MiniMax-M3.1-Flash-Preview'
+      ])
+    );
+    expect(ids.filter((id) => /M2\.5|highspeed/.test(id))).toEqual([]);
+  });
+
   it('syncs the mistral catalog allowlisted to the curated mistral chat ids', async () => {
     const aggregator = new Aggregator({
       registry: [],

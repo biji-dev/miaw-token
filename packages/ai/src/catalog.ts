@@ -392,6 +392,25 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
     enableEnvVar: 'ENABLE_MINIMAX_PROVIDER'
   },
   {
+    id: 'minimax-token-plan',
+    displayName: 'MiniMax Token Plan',
+    description:
+      "MiniMax's Token Plan subscription — one flat fee (Plus $22 / Max $55 / Ultra " +
+      '$132 per month) against 5-hour rolling + weekly quota windows, usage metered ' +
+      'at PAYG-equivalent rates. The Subscription Key comes from platform.minimax.io ' +
+      '→ Account → Billing → Token Plan and is NOT interchangeable with the PAYG API ' +
+      'key. Serves the M3/M2.7 pair plus the Token-Plan-only MiniMax-M3.1-Flash-Preview. ' +
+      'See docs/MINIMAX-GUIDE.md.',
+    auth: {
+      methods: ['api-key'],
+      preferred: 'api-key',
+      envVars: ['MINIMAX_TOKEN_PLAN_API_KEY']
+    },
+    capabilities: ['chat', 'stream', 'messages'],
+    defaultEnabled: false,
+    enableEnvVar: 'ENABLE_MINIMAX_TOKEN_PLAN_PROVIDER'
+  },
+  {
     id: 'minimax-web',
     displayName: 'MiniMax Agent Web Chat',
     description:
@@ -503,6 +522,7 @@ export function isProviderEnabled(
     enableKimiProvider?: boolean;
     enableHunyuanProvider?: boolean;
     enableMinimaxProvider?: boolean;
+    enableMinimaxTokenPlanProvider?: boolean;
     enableMinimaxWebProvider?: boolean;
     enableMistralProvider?: boolean;
     enableNvidiaProvider?: boolean;
@@ -557,6 +577,8 @@ export function isProviderEnabled(
       return options.enableHunyuanProvider === true;
     case 'minimax':
       return options.enableMinimaxProvider === true;
+    case 'minimax-token-plan':
+      return options.enableMinimaxTokenPlanProvider === true;
     case 'minimax-web':
       return options.enableMinimaxWebProvider === true;
     case 'mistral':

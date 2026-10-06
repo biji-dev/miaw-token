@@ -32,6 +32,7 @@ import { KIMI_PROVIDER_ID } from './kimi-provider.js';
 import { KIMI_WEB_PROVIDER_ID } from './kimi-web-provider.js';
 import { HUNYUAN_PROVIDER_ID } from './hunyuan-provider.js';
 import { MINIMAX_PROVIDER_ID } from './minimax-provider.js';
+import { MINIMAX_TOKEN_PLAN_PROVIDER_ID } from './minimax-token-plan-provider.js';
 import { MISTRAL_PROVIDER_ID } from './mistral-provider.js';
 import { NIM_PROVIDER_ID } from './nim-provider.js';
 import {
@@ -345,6 +346,20 @@ export class EnvCredentialStore implements CredentialStore {
           provider,
           type: 'api-key',
           value: this.env.MINIMAX_API_KEY
+        };
+      }
+
+      return undefined;
+    }
+
+    // Token Plan Subscription Key (sk-cp-…, Account → Billing → Token Plan) —
+    // a separate key type, never overloaded onto MINIMAX_API_KEY.
+    if (provider === MINIMAX_TOKEN_PLAN_PROVIDER_ID) {
+      if (this.env.MINIMAX_TOKEN_PLAN_API_KEY) {
+        return {
+          provider,
+          type: 'api-key',
+          value: this.env.MINIMAX_TOKEN_PLAN_API_KEY
         };
       }
 

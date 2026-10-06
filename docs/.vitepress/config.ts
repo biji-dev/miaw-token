@@ -26,7 +26,8 @@ export default defineConfig({
     '**/GROK-WEB-RESEARCH.md',
     '**/KIMI-WEB-RESEARCH.md',
     '**/MIMO-WEB-RESEARCH.md',
-    '**/MINIMAX-WEB-RESEARCH.md'
+    '**/MINIMAX-WEB-RESEARCH.md',
+    '**/MINIMAX-TOKEN-PLAN-RESEARCH.md'
   ],
 
   // Files keep their GitHub-friendly names on disk; the site serves them at

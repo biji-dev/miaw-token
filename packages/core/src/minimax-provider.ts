@@ -11,6 +11,7 @@ import type {
   ProviderAnthropicMessageRequest,
   ProviderChatCompletionRequest,
   ProviderCredential,
+  ProviderId,
   ProviderModelListRequest,
   ProviderStreamEvent,
   ProviderTextResult
@@ -48,6 +49,11 @@ export interface MinimaxProviderOptions {
   anthropicBaseUrl?: string;
   fetch?: FetchLike;
   now?: () => number;
+  /**
+   * Credential-missing message override. The Token Plan twin connector
+   * restyles this; the default text stays byte-identical to the PAYG surface.
+   */
+  credentialHint?: string;
 }
 
 type MinimaxSseUsage = {
@@ -66,11 +72,14 @@ interface MinimaxChunk {
 }
 
 export class MinimaxProvider implements ProviderAdapter {
-  readonly id = MINIMAX_PROVIDER_ID;
+  // Widened to ProviderId so the minimax-token-plan subclass can re-declare
+  // its own id (both connectors share this protocol implementation).
+  readonly id: ProviderId = MINIMAX_PROVIDER_ID;
   private readonly baseUrl: string;
   private readonly anthropicBaseUrl: string;
   private readonly fetchFn: FetchLike;
   private readonly now: () => number;
+  private readonly credentialHint: string;
 
   constructor(options: MinimaxProviderOptions = {}) {
     this.baseUrl = (options.baseUrl ?? MINIMAX_DEFAULT_BASE_URL).replace(/\/+$/, '');
@@ -80,10 +89,11 @@ export class MinimaxProvider implements ProviderAdapter {
     );
     this.fetchFn = options.fetch ?? fetch;
     this.now = options.now ?? Date.now;
+    this.credentialHint = options.credentialHint ?? MINIMAX_CREDENTIAL_HINT;
   }
 
   async chatCompletion(request: ProviderChatCompletionRequest): Promise<ProviderTextResult> {
-    const credential = assertMinimaxCredential(request.credential);
+    const credential = assertMinimaxCredential(request.credential, this.credentialHint);
     const response = await this.fetchFn(`${this.baseUrl}/chat/completions`, {
       method: 'POST',
       headers: createMinimaxHeaders(credential),
@@ -121,7 +131,7 @@ export class MinimaxProvider implements ProviderAdapter {
    * <think> splitting needed on this surface.
    */
   async messages(request: ProviderAnthropicMessageRequest): Promise<ProviderTextResult> {
-    const credential = assertMinimaxCredential(request.credential);
+    const credential = assertMinimaxCredential(request.credential, this.credentialHint);
     const response = await this.fetchFn(`${this.anthropicBaseUrl}/v1/messages`, {
       method: 'POST',
       headers: createVendorAnthropicHeaders(credential),
@@ -151,7 +161,7 @@ export class MinimaxProvider implements ProviderAdapter {
   async *streamMessages(
     request: ProviderAnthropicMessageRequest
   ): AsyncIterable<ProviderStreamEvent> {
-    const credential = assertMinimaxCredential(request.credential);
+    const credential = assertMinimaxCredential(request.credential, this.credentialHint);
     const response = await this.fetchFn(`${this.anthropicBaseUrl}/v1/messages`, {
       method: 'POST',
       headers: createVendorAnthropicHeaders(credential),
@@ -181,7 +191,7 @@ export class MinimaxProvider implements ProviderAdapter {
   async *streamChatCompletion(
     request: ProviderChatCompletionRequest
   ): AsyncIterable<ProviderStreamEvent> {
-    const credential = assertMinimaxCredential(request.credential);
+    const credential = assertMinimaxCredential(request.credential, this.credentialHint);
     const response = await this.fetchFn(`${this.baseUrl}/chat/completions`, {
       method: 'POST',
       headers: createMinimaxHeaders(credential),
@@ -430,14 +440,18 @@ function createMinimaxChatBody(
   };
 }
 
-function assertMinimaxCredential(credential: ProviderCredential | undefined): ProviderCredential {
+export const MINIMAX_CREDENTIAL_HINT =
+  'Minimax credentials are missing. Set MINIMAX_API_KEY to a pay-as-you-go API key from ' +
+  'platform.minimax.io (the user center API Key, not the Token Plan Subscription ' +
+  'Key) before using this provider (see docs/MINIMAX-GUIDE.md).';
+
+export function assertMinimaxCredential(
+  credential: ProviderCredential | undefined,
+  hint: string = MINIMAX_CREDENTIAL_HINT
+): ProviderCredential {
   if (credential?.type === 'api-key' && credential.value) {
     return credential;
   }
 
-  throw new ProviderCredentialMissingError(
-    'Minimax credentials are missing. Set MINIMAX_API_KEY to a pay-as-you-go API key from ' +
-      'platform.minimax.io (the user center API Key, not the Token Plan Subscription ' +
-      'Key) before using this provider (see docs/MINIMAX-GUIDE.md).'
-  );
+  throw new ProviderCredentialMissingError(hint);
 }

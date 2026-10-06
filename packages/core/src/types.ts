@@ -212,6 +212,12 @@ export interface ProviderKeyStatus {
   usage: number;
   limit?: number;
   isFreeTier?: boolean;
+  /**
+   * Ready-to-render status line for surfaces whose usage is not dollar
+   * credits (e.g. MiniMax Token Plan quota windows); consumers prefer it
+   * over the numeric fields when present.
+   */
+  detail?: string;
 }
 
 export interface ModelDefinition {
@@ -332,6 +338,12 @@ export interface AggregatorOptions {
   minimaxBaseUrl?: string;
   /** Anthropic-compatible base override (defaults to <minimax base>/anthropic). */
   minimaxAnthropicBaseUrl?: string;
+  enableMinimaxTokenPlanProvider?: boolean;
+  minimaxTokenPlanBaseUrl?: string;
+  /** Anthropic-compatible base override (defaults to <token-plan base>/anthropic). */
+  minimaxTokenPlanAnthropicBaseUrl?: string;
+  /** Quota-remains endpoint override (defaults to www.minimax.io/v1/token_plan/remains). */
+  minimaxTokenPlanRemainsUrl?: string;
   enableMinimaxWebProvider?: boolean;
   minimaxWebBaseUrl?: string;
   minimaxWebFetch?: typeof fetch;

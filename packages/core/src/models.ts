@@ -49,6 +49,7 @@ export function createDefaultModelRegistry(
     enableKimiWebProvider?: boolean;
     enableHunyuanProvider?: boolean;
     enableMinimaxProvider?: boolean;
+    enableMinimaxTokenPlanProvider?: boolean;
     enableMinimaxWebProvider?: boolean;
     enableMistralProvider?: boolean;
     enableNvidiaProvider?: boolean;
@@ -573,6 +574,35 @@ export function createDefaultModelRegistry(
         provider: 'minimax',
         providerModel: 'MiniMax-M2.7',
         displayName: 'MiniMax M2.7 via MiniMax API'
+      }
+    );
+  }
+
+  if (options.enableMinimaxTokenPlanProvider) {
+    // Subscription-Key twin of the minimax catalog (live 2026-10-06,
+    // docs/MINIMAX-TOKEN-PLAN-RESEARCH.md): the curated PAYG pair plus the
+    // Token-Plan-only MiniMax-M3.1-Flash-Preview, which /models never lists
+    // even under the Subscription Key — listModels() appends it so the
+    // dynamic sync can route it, and the aggregator allowlist keeps exactly
+    // these three ids.
+    models.push(
+      {
+        id: 'minimax-token-plan/MiniMax-M3',
+        provider: 'minimax-token-plan',
+        providerModel: 'MiniMax-M3',
+        displayName: 'MiniMax M3 via MiniMax Token Plan'
+      },
+      {
+        id: 'minimax-token-plan/MiniMax-M2.7',
+        provider: 'minimax-token-plan',
+        providerModel: 'MiniMax-M2.7',
+        displayName: 'MiniMax M2.7 via MiniMax Token Plan'
+      },
+      {
+        id: 'minimax-token-plan/MiniMax-M3.1-Flash-Preview',
+        provider: 'minimax-token-plan',
+        providerModel: 'MiniMax-M3.1-Flash-Preview',
+        displayName: 'MiniMax M3.1 Flash Preview via MiniMax Token Plan'
       }
     );
   }

@@ -16,6 +16,7 @@ const fixtureGrokKey = 'xai-env-key-fixture';
 const fixtureKimiKey = 'kimi-env-key-fixture';
 const fixtureHunyuanKey = 'hunyuan-env-key-fixture';
 const fixtureMinimaxKey = 'minimax-env-key-fixture';
+const fixtureMinimaxTokenPlanKey = 'minimax-token-plan-env-key-fixture';
 const fixtureMistralKey = 'mistral-env-key-fixture';
 const fixtureNvidiaKey = 'nvidia-env-key-fixture';
 
@@ -583,6 +584,36 @@ describe('EnvCredentialStore Minimax credentials', () => {
     const store = new EnvCredentialStore({});
 
     expect(store.getCredential('minimax')).toBeUndefined();
+  });
+});
+
+describe('EnvCredentialStore Minimax Token Plan credentials', () => {
+  it('uses MINIMAX_TOKEN_PLAN_API_KEY for minimax-token-plan calls', () => {
+    const store = new EnvCredentialStore({
+      MINIMAX_TOKEN_PLAN_API_KEY: fixtureMinimaxTokenPlanKey
+    });
+
+    expect(store.getCredential('minimax-token-plan')).toEqual({
+      provider: 'minimax-token-plan',
+      type: 'api-key',
+      value: fixtureMinimaxTokenPlanKey
+    });
+  });
+
+  it('never falls back to the pay-as-you-go MINIMAX_API_KEY', () => {
+    // The Subscription Key is a separate key type (live 2026-10-06): only the
+    // dedicated env var ever feeds this provider.
+    const store = new EnvCredentialStore({
+      MINIMAX_API_KEY: fixtureMinimaxKey
+    });
+
+    expect(store.getCredential('minimax-token-plan')).toBeUndefined();
+  });
+
+  it('returns undefined when MINIMAX_TOKEN_PLAN_API_KEY is absent', () => {
+    const store = new EnvCredentialStore({});
+
+    expect(store.getCredential('minimax-token-plan')).toBeUndefined();
   });
 });
 

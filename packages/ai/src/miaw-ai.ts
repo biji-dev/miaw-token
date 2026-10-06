@@ -85,6 +85,7 @@ type EnableOptions = Pick<
   | 'enableKimiProvider'
   | 'enableHunyuanProvider'
   | 'enableMinimaxProvider'
+  | 'enableMinimaxTokenPlanProvider'
   | 'enableMinimaxWebProvider'
   | 'enableMistralProvider'
   | 'enableNvidiaProvider'
@@ -135,6 +136,7 @@ export class MiawAI {
       enableKimiProvider: options.enableKimiProvider,
       enableHunyuanProvider: options.enableHunyuanProvider,
       enableMinimaxProvider: options.enableMinimaxProvider,
+      enableMinimaxTokenPlanProvider: options.enableMinimaxTokenPlanProvider,
       enableMinimaxWebProvider: options.enableMinimaxWebProvider,
       enableMistralProvider: options.enableMistralProvider,
       enableNvidiaProvider: options.enableNvidiaProvider,

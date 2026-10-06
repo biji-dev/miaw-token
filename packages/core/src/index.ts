@@ -250,6 +250,14 @@ export {
 } from './minimax-provider.js';
 export type { MinimaxProviderOptions } from './minimax-provider.js';
 export {
+  MinimaxTokenPlanProvider,
+  MINIMAX_TOKEN_PLAN_CURATED_MODELS,
+  MINIMAX_TOKEN_PLAN_ONLY_MODEL,
+  MINIMAX_TOKEN_PLAN_PROVIDER_ID,
+  MINIMAX_TOKEN_PLAN_REMAINS_URL
+} from './minimax-token-plan-provider.js';
+export type { MinimaxTokenPlanProviderOptions } from './minimax-token-plan-provider.js';
+export {
   MINIMAX_WEB_MODEL_SPECS,
   MINIMAX_WEB_PROVIDER_ID,
   MINIMAX_WEB_DEFAULT_BASE_URL,

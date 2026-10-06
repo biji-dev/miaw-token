@@ -13,6 +13,10 @@ import { GROK_PROVIDER_ID } from './grok-provider.js';
 import { KIMI_CURATED_MODELS, KIMI_PROVIDER_ID } from './kimi-provider.js';
 import { HUNYUAN_CURATED_MODELS, HUNYUAN_PROVIDER_ID } from './hunyuan-provider.js';
 import { MINIMAX_CURATED_MODELS, MINIMAX_PROVIDER_ID } from './minimax-provider.js';
+import {
+  MINIMAX_TOKEN_PLAN_CURATED_MODELS,
+  MINIMAX_TOKEN_PLAN_PROVIDER_ID
+} from './minimax-token-plan-provider.js';
 import { MISTRAL_CURATED_MODELS, MISTRAL_PROVIDER_ID } from './mistral-provider.js';
 import { NVIDIA_CURATED_MODELS, NIM_PROVIDER_ID } from './nim-provider.js';
 import {
@@ -92,6 +96,7 @@ export class Aggregator {
           enableKimiWebProvider: options.enableKimiWebProvider,
           enableHunyuanProvider: options.enableHunyuanProvider,
           enableMinimaxProvider: options.enableMinimaxProvider,
+          enableMinimaxTokenPlanProvider: options.enableMinimaxTokenPlanProvider,
           enableMinimaxWebProvider: options.enableMinimaxWebProvider,
           enableMistralProvider: options.enableMistralProvider,
           enableNvidiaProvider: options.enableNvidiaProvider,
@@ -163,6 +168,10 @@ export class Aggregator {
         enableMinimaxProvider: options.enableMinimaxProvider,
         minimaxBaseUrl: options.minimaxBaseUrl,
         minimaxAnthropicBaseUrl: options.minimaxAnthropicBaseUrl,
+        enableMinimaxTokenPlanProvider: options.enableMinimaxTokenPlanProvider,
+        minimaxTokenPlanBaseUrl: options.minimaxTokenPlanBaseUrl,
+        minimaxTokenPlanAnthropicBaseUrl: options.minimaxTokenPlanAnthropicBaseUrl,
+        minimaxTokenPlanRemainsUrl: options.minimaxTokenPlanRemainsUrl,
         enableMinimaxWebProvider: options.enableMinimaxWebProvider,
         minimaxWebBaseUrl: options.minimaxWebBaseUrl,
         minimaxWebFetch: options.minimaxWebFetch,
@@ -193,6 +202,7 @@ export class Aggregator {
       KIMI_PROVIDER_ID,
       HUNYUAN_PROVIDER_ID,
       MINIMAX_PROVIDER_ID,
+      MINIMAX_TOKEN_PLAN_PROVIDER_ID,
       MISTRAL_PROVIDER_ID,
       NIM_PROVIDER_ID,
       ...(options.enableOpenaiCompatibleProvider
@@ -319,6 +329,16 @@ export class Aggregator {
           // curated exact-cased pair so churn/legacy ids never route.
           if (providerId === MINIMAX_PROVIDER_ID) {
             providerModels = providerModels.filter((id) => MINIMAX_CURATED_MODELS.includes(id));
+          }
+          // The Token Plan twin keeps the PAYG pair plus the Token-Plan-only
+          // MiniMax-M3.1-Flash-Preview (appended by the provider's
+          // listModels — /models never lists it even under the Subscription
+          // Key, live 2026-10-06); every other id from the shared catalog
+          // stays on the PAYG connector.
+          if (providerId === MINIMAX_TOKEN_PLAN_PROVIDER_ID) {
+            providerModels = providerModels.filter((id) =>
+              MINIMAX_TOKEN_PLAN_CURATED_MODELS.includes(id)
+            );
           }
           // Mistral's /models mixes the current generalist pair with every
           // deprecated generation (Magistral/Devstral/Pixtral families, dated

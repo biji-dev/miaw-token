@@ -871,6 +871,114 @@ describe('createDefaultProviders minimax registration', () => {
   });
 });
 
+describe('createDefaultProviders minimax-token-plan registration', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('omits the minimax-token-plan provider unless enabled', () => {
+    expect(createDefaultProviders()).not.toHaveProperty('minimax-token-plan');
+    expect(createDefaultProviders({ enableMinimaxProvider: true })).not.toHaveProperty(
+      'minimax-token-plan'
+    );
+  });
+
+  it('registers minimax-token-plan against the shared MiniMax base when enabled', async () => {
+    const fetchMock = vi.fn(async () => {
+      return new Response(
+        JSON.stringify({
+          id: 'chatcmpl_tokenplan',
+          model: 'MiniMax-M3.1-Flash-Preview',
+          choices: [{ message: { role: 'assistant', content: 'pong' } }]
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const providers = createDefaultProviders({ enableMinimaxTokenPlanProvider: true });
+    const provider = providers['minimax-token-plan'];
+    expect(provider).toBeDefined();
+    expect(provider!.responses).toBeUndefined();
+    expect(provider!.chatCompletion).toBeDefined();
+    expect(provider!.streamChatCompletion).toBeDefined();
+    expect(provider!.keyStatus).toBeDefined();
+
+    const response = await provider!.chatCompletion!({
+      model: 'minimax-token-plan/MiniMax-M3.1-Flash-Preview',
+      providerModel: 'MiniMax-M3.1-Flash-Preview',
+      credential: {
+        provider: 'minimax-token-plan',
+        type: 'api-key',
+        value: 'token-plan-fixture-key'
+      },
+      messages: [{ role: 'user', content: 'hello' }]
+    });
+
+    expect(response.content).toBe('pong');
+    expect(fetchMock).toHaveBeenCalledWith(
+      'https://api.minimax.io/v1/chat/completions',
+      expect.objectContaining({
+        method: 'POST',
+        headers: expect.objectContaining({
+          authorization: 'Bearer token-plan-fixture-key',
+          'content-type': 'application/json'
+        })
+      })
+    );
+  });
+
+  it('honors custom minimax-token-plan base and remains URLs', async () => {
+    const fetchMock = vi.fn(async () => {
+      return new Response(
+        JSON.stringify({
+          id: 'chatcmpl_tokenplan',
+          model: 'MiniMax-M3',
+          choices: [{ message: { content: 'pong' } }]
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const providers = createDefaultProviders({
+      enableMinimaxTokenPlanProvider: true,
+      minimaxTokenPlanBaseUrl: 'https://token-plan.test/api/v1',
+      minimaxTokenPlanRemainsUrl: 'https://token-plan.test/v1/token_plan/remains'
+    });
+
+    await providers['minimax-token-plan']!.chatCompletion!({
+      model: 'minimax-token-plan/MiniMax-M3',
+      providerModel: 'MiniMax-M3',
+      credential: {
+        provider: 'minimax-token-plan',
+        type: 'api-key',
+        value: 'token-plan-fixture-key'
+      },
+      messages: [{ role: 'user', content: 'hello' }]
+    });
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      'https://token-plan.test/api/v1/chat/completions',
+      expect.anything()
+    );
+
+    await providers['minimax-token-plan']!.keyStatus!({
+      credential: {
+        provider: 'minimax-token-plan',
+        type: 'api-key',
+        value: 'token-plan-fixture-key'
+      }
+    });
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      'https://token-plan.test/v1/token_plan/remains',
+      expect.anything()
+    );
+  });
+});
+
 describe('createDefaultProviders mistral registration', () => {
   afterEach(() => {
     vi.restoreAllMocks();

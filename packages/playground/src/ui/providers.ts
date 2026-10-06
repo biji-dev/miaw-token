@@ -82,6 +82,7 @@ const META: Record<string, PlatformMeta> = {
   'kimi-web': { displayName: 'Kimi Web', company: 'moonshot', billing: 'subs', monogram: 'KW' },
   hunyuan: { displayName: 'Hunyuan API', company: 'tencent', billing: 'metered', monogram: 'HY' },
   minimax: { displayName: 'MiniMax API', company: 'minimax', billing: 'metered', monogram: 'MX' },
+  'minimax-token-plan': { displayName: 'MiniMax Token Plan', company: 'minimax', billing: 'subs', monogram: 'MT' },
   'minimax-web': { displayName: 'MiniMax Web', company: 'minimax', billing: 'subs', monogram: 'MW' },
   mistral: { displayName: 'Mistral API', company: 'mistral', billing: 'metered', monogram: 'MA' },
   nim: { displayName: 'NVIDIA NIM API', company: 'nvidia', billing: 'metered', monogram: 'NV' },
@@ -263,6 +264,8 @@ export function providerEnableVar(provider: ProviderId | string): string {
       return 'ENABLE_HUNYUAN_PROVIDER';
     case 'minimax':
       return 'ENABLE_MINIMAX_PROVIDER';
+    case 'minimax-token-plan':
+      return 'ENABLE_MINIMAX_TOKEN_PLAN_PROVIDER';
     case 'minimax-web':
       return 'ENABLE_MINIMAX_WEB_PROVIDER';
     case 'mistral':
@@ -313,7 +316,9 @@ export function providerMethodLabel(provider: {
   if (provider.id === 'qwencloud') {
     return 'API · plan/PAYG';
   }
-  return provider.id === 'zai-subscription' ? 'API · plan' : 'API · metered';
+  return provider.id === 'zai-subscription' || provider.id === 'minimax-token-plan'
+    ? 'API · plan'
+    : 'API · metered';
 }
 
 /** Transport behind a provider: real API call vs web-chat bridge. */
@@ -453,6 +458,14 @@ const LINKS: Record<string, ProviderLinks> = {
     docs: '/docs/minimax',
     cli: 'npm run setup minimax',
     setup: { label: 'Create a MiniMax API key (PAYG)', url: 'https://platform.minimax.io' }
+  },
+  'minimax-token-plan': {
+    docs: '/docs/minimax',
+    cli: 'npm run setup minimax-token-plan',
+    setup: {
+      label: 'Get the Token Plan Subscription Key',
+      url: 'https://platform.minimax.io/user-center/payment/token-plan'
+    }
   },
   mistral: {
     docs: '/docs/mistral',

@@ -23,9 +23,9 @@ MiniMax issues **two key types** on the international platform — pick the righ
 | Key type | Where | What it serves |
 | --- | --- | --- |
 | **API Key (this connector)** | [platform.minimax.io](https://platform.minimax.io) user center | The pay-as-you-go OpenAI-compatible API at `api.minimax.io/v1` |
-| Subscription Key | platform.minimax.io → Billing → Token Plan | The Token Plan seat surfaces ( activates with a Plus/Max/Ultra seat) — **not** this connector |
+| Subscription Key | platform.minimax.io → Account → Billing → Token Plan | The Token Plan seat surfaces (activates with a Plus/Max/Ultra seat) — **not** this connector; served by the `minimax-token-plan` provider (see the Token Plan section below) |
 
-The **Subscription Key does not work** here: this connector speaks the PAYG API surface, and the Token Plan seats ride separate subscription routing (a deliberate follow-up, see Tradeoffs). If a pasted key keeps getting rejected, check you copied the **API Key**, not the Subscription Key.
+The **Subscription Key does not work** here: this connector speaks the PAYG API surface, and the Token Plan rides its own connector (`minimax-token-plan` — see the section below). If a pasted key keeps getting rejected, check you copied the **API Key**, not the Subscription Key.
 
 **Billing is pay-as-you-go** — requests bill per token against your MiniMax account balance. M3 pricing is **tiered by cumulative input** (per 1M tokens, PAYG list prices):
 
@@ -38,6 +38,74 @@ The **Subscription Key does not work** here: this connector speaks the PAYG API 
 M3's list price is $0.60/$2.40 with a "permanent 50% off" tag bringing it to $0.30/$1.20; `service_tier: priority` costs 1.5× when you need it. Miaw Token passes pricing through untouched — there is no client-side tiering; your invoice reflects the tier your cumulative input lands in. M2.5 and below are the previous generations (still listed on the live catalog, un-curated here). M3.1-Flash-Preview is Token-Plan/MiniMax-Code-only and does not appear on the PAYG catalog at all.
 
 CN accounts (`minimaxi.com` family) are a separate account system with separate surfaces and are out of scope for this connector.
+
+## Token Plan (`minimax-token-plan` provider)
+
+MiniMax's **Token Plan** is the flat-fee subscription — **Plus $22 / Max $55 / Ultra $132 per month** — whose usage is metered at PAYG-equivalent rates against quota windows instead of billing per token: a **5-hour rolling** window and a **weekly** window, both starting at first use, resetting independently, with **no carryover** between them. It serves the same `api.minimax.io` bases as the PAYG connector plus the **Token-Plan-only** `MiniMax-M3.1-Flash-Preview`.
+
+The Subscription Key is **not interchangeable** with the PAYG API Key (MiniMax's docs are explicit, and live probes agree): the catalog is key-gated — `MiniMax-M3.1-Flash-Preview` answers 200 under the Subscription Key and 400 `unknown model` under a PAYG key on the identical request. That is why the plan ships as its own connector (`minimax-token-plan`, the zai-subscription twin-connector precedent) rather than as key-type routing inside `minimax`: both key types share one base and one protocol, so a single credential slot cannot serve both catalogs unambiguously.
+
+Miaw Token only reads the key you put in `MINIMAX_TOKEN_PLAN_API_KEY`; it does not read your MiniMax console, session, or billing page.
+
+**Key acquisition:** sign in at [platform.minimax.io](https://platform.minimax.io) → **Account → Billing → Token Plan** (`/user-center/payment/token-plan`) and copy the **Subscription Key** (prefix `sk-cp-` — PAYG keys are `sk-api-`/`sk-`). This is NOT the user-center PAYG API Key this guide's main connector uses, and the key is only usable once a seat (or Credits access) is active. Quick path:
+
+```bash
+npm run setup minimax-token-plan
+```
+
+Manual setup:
+
+```bash
+MINIMAX_TOKEN_PLAN_API_KEY=your-subscription-key
+ENABLE_MINIMAX_TOKEN_PLAN_PROVIDER=true
+```
+
+Optional overrides (defaults shown):
+
+```bash
+# default (leave unset): https://api.minimax.io/v1 — same host as the PAYG connector
+MINIMAX_TOKEN_PLAN_BASE_URL=
+# Native /v1/messages surface; default: <MINIMAX_TOKEN_PLAN_BASE_URL>/anthropic
+MINIMAX_TOKEN_PLAN_ANTHROPIC_BASE_URL=
+# Quota-window snapshot; default: https://www.minimax.io/v1/token_plan/remains
+# NOTE the www.minimax.io host — the remains endpoint is NOT on the api.minimax.io chat host
+MINIMAX_TOKEN_PLAN_REMAINS_URL=
+```
+
+**Models.** The curated set (gateway ids):
+
+| Model | Curated id | Surface notes |
+| --- | --- | --- |
+| MiniMax M3 | `minimax-token-plan/MiniMax-M3` | Thinking flagship; inline ` thinking…` reasoning on `/v1` |
+| MiniMax M2.7 | `minimax-token-plan/MiniMax-M2.7` | — |
+| MiniMax M3.1-Flash-Preview | `minimax-token-plan/MiniMax-M3.1-Flash-Preview` | **Token-Plan-only** — 200 under the Subscription Key, 400 `unknown model` under a PAYG key |
+
+Live-verified 2026-10-06:
+
+- `/models` returns the identical **8 PAYG capitalized ids under both key types** — the Token-Plan-only id is **never listed**, even under the Subscription Key. The connector's `listModels` appends it statically so the dynamic sync can route it, and the aggregator allowlist keeps exactly the curated trio.
+- On `/v1`, **M3.1-Flash-Preview answers without any reasoning** — no ` thinking` block, no `completion_tokens_details.reasoning_tokens` (the adapter needs no change; the inline splitter just never fires). On `/anthropic` it emits **proper Anthropic `thinking` blocks** with `signature` and `usage.output_tokens_details.thinking_tokens`. M3 keeps its PAYG behavior on both surfaces.
+- Ids resolve case-insensitively **only with the full `MiniMax-` prefix** (`minimax-m3.1-flash-preview` works and echoes canonical casing; bare `M3.1-Flash-Preview` → 400 `2013`).
+- Chat + SSE shapes are **byte-identical to the PAYG surface** the `minimax` connector parses (inline think-tag reasoning on M3; role frame → coarse deltas → finish_reason on the last content delta → trailing choices-empty usage chunk → no `data: [DONE]`), so the streaming and reasoning notes above apply unchanged.
+
+**Quota windows.** Three ways to read them:
+
+| Where | How |
+| --- | --- |
+| Console | [platform.minimax.io/console/usage](https://platform.minimax.io/console/usage) |
+| Connector key-status | `GET https://www.minimax.io/v1/token_plan/remains` (Bearer auth, **www** host) — wired as the provider's `keyStatus` and rendered as the playground Test line |
+| MiniMax CLI | `mmx quota` |
+
+The remains response carries one shared `general` pool (all non-video models share the limit) with both windows side by side: `end_time`/`weekly_end_time` (epoch ms) and `current_interval_remaining_percent`/`current_weekly_remaining_percent` (0-100). The playground Test line renders it as e.g. `5h window 99% left (resets 2026-10-06 15:02 UTC) · weekly 99% left (resets …)` — this is MiniMax's one key-status surface (the PAYG `minimax` connector has none), and no `api.minimax.io` usage route exists.
+
+**Window exhaustion.** Burning a window surfaces MiniMax's documented error **code 2056**: `usage limit exceeded — Please wait for the resource release in the next 5-hour window`. The live body shape is **unobserved** (exhaustion cannot be forced honestly), and the connector surfaces upstream error bodies **verbatim** — whatever arrives with 2056 passes through to the client unchanged, and the Test line's reset times are the honest way to see when the window reopens. The documented remedies: purchased **Credits auto-cover** overage within plan coverage; **upgrade** the plan tier; **switch to the PAYG key** (`MINIMAX_API_KEY`, whose billing is independent of the plan windows); or **wait for the window reset**. Request-rate limits (`1002` rate limit, `1041` conn limit) are **separate** from usage windows — "rate limited before reaching your usage limit" is a documented, non-quota condition.
+
+**Live integration + playground.** The integration suite carries a generate + stream case on `minimax-token-plan/MiniMax-M3.1-Flash-Preview` (4096 budget, 300s envelope) plus an identity crosscheck and a native `/anthropic` probe — all gated on `MIAW_INTEGRATION=1` and the Subscription Key in `.env`:
+
+```bash
+MIAW_INTEGRATION=1 npm run test:integration
+```
+
+In the playground, the card's **Test** action makes a real generation and then adds the quota-window detail line from the remains endpoint (both windows' remaining percent + reset times) — the same result-only Test the PAYG card shows, plus this connector's key-status readout.
 
 ## Setup
 
@@ -135,7 +203,7 @@ claude -p "hello" --model minimax/MiniMax-M3
 - Upstream responses carry MiniMax's legacy `base_resp: {status_code, status_msg}` envelope plus `service_tier`/sensitivity fields — ignored; errors are surfaced verbatim: `Minimax request failed (<status>): <body>`.
 - Tool calls, `service_tier`, and other advanced fields are not forwarded; only messages, system, temperature, and token limits. A per-call effort/quality parameter would be the natural follow-up.
 - **The Anthropic-compatible endpoint is wired natively** (live 2026-10-05): `/v1/messages` POSTs to `https://api.minimax.io/anthropic/v1/messages` with Bearer auth — the zai-subscription pattern. Everything crosschecked live: capitalized native ids pass through (`MiniMax-M3`/`MiniMax-M2.7` echoed verbatim); the upstream maps claude-* names to **MiniMax-M3** (echoed as the native id); the surface has **its own model list** (`GET /anthropic/v1/models` — the 8 capitalized ids incl. highspeed variants) and **prompt caching on by default** (a 15-token prompt reported `cache_read_input_tokens: 155`; the gateway sums cache fields into input tokens); thinking arrives as proper Anthropic `thinking` blocks with `signature` — **no inline `<think>` on this surface**, unlike the chat endpoint; streaming passes the vendor lifecycle through verbatim (ping first, `signature_delta` events, `message_delta` with `output_tokens_details.thinking_tokens`) — flushed incrementally, with in-band `event: error` frames for mid-stream failures; a bad key answers `401 {"type":"error","error":{"type":"authentication_error","message":"login fail: Please carry the API secret key in the 'X-Api-Key' field of the request header"},…}` (note: the message recommends `X-Api-Key`, but Bearer works), surfaced verbatim. Tools fully work upstream (live tool-use round trip); the gateway surface is text-only. `MINIMAX_ANTHROPIC_BASE_URL` overrides the derived `<MINIMAX_BASE_URL>/anthropic` default.
-- **Remaining follow-up surfaces**: a **Responses endpoint** on the OpenAI-compatible base (documented, not wired), and the **Token Plan subscription** ($22/$55/$132 per month, 5-hour rolling + weekly windows — the zai-subscription shape) as a separate sub-connector decision. The web bridge (`agent.minimax.io`) shipped separately as `minimax-web`.
+- **Remaining follow-up surfaces**: a **Responses endpoint** on the OpenAI-compatible base (documented, not wired). The **Token Plan subscription** ($22/$55/$132 per month, 5-hour rolling + weekly windows) shipped as the separate `minimax-token-plan` connector (section above). The web bridge (`agent.minimax.io`) shipped separately as `minimax-web`.
 
 ## Common Failures
 
