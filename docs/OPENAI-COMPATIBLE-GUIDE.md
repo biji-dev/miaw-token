@@ -140,8 +140,20 @@ MIAW_INTEGRATION=1 npx vitest run packages/server/src/library-integration.test.t
 ```
 
 Two cases always run — the Groq fake-key honest-error probe and the
-Novita public-catalog listing — the real round-trips need
-`OPENAI_COMPATIBLE_BASE_URL` + `OPENAI_COMPATIBLE_API_KEY`.
+Novita public-catalog listing. The real round-trip + identity cases need
+`OPENAI_COMPATIBLE_BASE_URL` + `OPENAI_COMPATIBLE_API_KEY`; preset hosts
+pick their first curated model automatically, custom hosts (including
+self-hosted) name the model explicitly with `OPENAI_COMPATIBLE_MODEL`:
+
+```bash
+OPENAI_COMPATIBLE_BASE_URL=https://api.deepseek.com/v1 \
+OPENAI_COMPATIBLE_API_KEY=$DEEPSEEK_API_KEY \
+OPENAI_COMPATIBLE_MODEL=deepseek-flash \
+MIAW_INTEGRATION=1 npx vitest run packages/server/src/library-integration.test.ts -t openai-compatible
+```
+
+(Live-verified 2026-10-06 exactly this way: real generate + stream +
+identity echo through the generic path in ~1.4s per round-trip.)
 
 ## Tradeoffs
 
