@@ -65,17 +65,19 @@ The curated static set keeps the sidebar usable before the first live sync:
 
 **Live-verified 2026-10-04:** the `/models` listing carries the flagship **with its size suffix — `nvidia/nemotron-3-ultra-550b-a55b`** (a literal `nvidia/nemotron-3-ultra` id does **not** exist; the spelling matches OpenRouter's gateway id minus the `:free` variant). The second curated id is the newer-generation fast companion `nvidia/nemotron-3.5-lightning-30b-a3b`, chat-verified the same day. Chat **echoes the requested id exactly**, so the curated spellings are stable. The dynamic sync is allowlisted to `NVIDIA_CURATED_MODELS` in `packages/core/src/nim-provider.ts`; the map is swappable in `packages/core/src/models.ts` when NVIDIA ships new ids.
 
-**Reasoning is ON by default.** The flagship streams `reasoning_content` deltas before the answer (non-stream responses carry a `message.reasoning_content` field alongside `content`, live-verified). The parser forwards reasoning deltas as `reasoning_content` chunks — the same surface Kimi's K3 uses. To disable thinking upstream, NIM accepts a chat-template toggle (`chat_template_kwargs: {"thinking": false}` — live-verified: output drops to plain content and latency falls ~2.5×); miaw-token does not plumb it, disable it per-request via the raw gateway if needed.
+**Reasoning is ON by default.** The flagship streams `reasoning_content` deltas before the answer (non-stream responses carry a `message.reasoning_content` field alongside `content`, live-verified). The parser forwards reasoning deltas as `reasoning_content` chunks — the same surface Kimi's K3 uses. To disable thinking upstream, NIM accepts a chat-template toggle (`chat_template_kwargs: {"thinking": false}` — live-verified: output drops to plain content and latency falls ~2.5×). **Plumbed since 2026-10-06:** a request with `reasoning_effort: "minimal"` (or `reasoningEffort` on `/v1/ai/generate`, the library, or the playground's Effort select) sends exactly that toggle — verified live: the raw stream carries **no `reasoning_content` deltas at all** and still answers; every other level and an absent hint omit the key, keeping default thinking-on.
 
 ## Local Integration Test
 
 **The NIM surfaces below were crosschecked live with a working key on 2026-10-04:** `GET /v1/models` (public — it answers 200 even without a key; ~80 ids, the allowlist carves out exactly the curated pair), `/v1/chat/completions` non-stream on both curated ids (exact model echo, `reasoning_content` + `content`, usage inline), SSE on the flagship (role frame riding the **first reasoning delta** → reasoning_content deltas → content deltas → finish chunk → **usage rides only the trailing choices-empty chunk** → `data: [DONE]`; without `stream_options.include_usage` no usage chunk arrives at all), the bad-key **403** body, and the unknown-model **404** plain-text body.
 
-The integration suite carries a generate + stream case on `nim/nvidia/nemotron-3-ultra-550b-a55b` plus an identity crosscheck; both run only with `MIAW_INTEGRATION=1` and a working key in `.env` (they skip gracefully otherwise). **Live-verified 2026-10-04, nim 2/2:** generate+stream 3.1s; identity echo exact + self-report "My name is Nemotron 3 Ultra". The flagship's shared pool answers intermittent `503 {"error":{"message":"Service temporarily overloaded",…}}` under load — retry the suite if a case trips it; the error surfaces verbatim either way:
+The integration suite carries a generate + stream case on `nim/nvidia/nemotron-3-ultra-550b-a55b`, an identity crosscheck, and a reasoning-effort case asserting `reasoning_effort: "minimal"` produces **no `reasoning_content` deltas** in the raw stream (live-verified 2026-10-06); all run only with `MIAW_INTEGRATION=1` and a working key in `.env` (they skip gracefully otherwise). **Live-verified 2026-10-04, nim 2/2:** generate+stream 3.1s; identity echo exact + self-report "My name is Nemotron 3 Ultra". The flagship's shared pool answers intermittent `503 {"error":{"message":"Service temporarily overloaded",…}}` under load — retry the suite if a case trips it; the error surfaces verbatim either way:
 
 ```bash
-MIAW_INTEGRATION=1 npx vitest run packages/server/src/library-integration.test.ts -t nim
+MIAW_INTEGRATION=1 npx vitest run packages/server/src/library-integration.test.ts
 ```
+
+(Use the exact file path — a `-t nim` name filter substring-matches the MiniMax cases too.)
 
 List models through the gateway:
 

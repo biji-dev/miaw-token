@@ -63,6 +63,8 @@ Only DeepSeek's current model ids are curated. The retired legacy names (`deepse
 
 `deepseek-flash` streams its reasoning as separate `reasoning_content` deltas before the answer content. Thinking output counts against `max_tokens`, so give reasoning-heavy calls generous headroom (a few thousand tokens for hard prompts).
 
+**Reasoning effort**: requests carrying `reasoning_effort` (OpenAI-compatible surface) or `reasoningEffort` (`/v1/ai/generate`, the library, the playground's Effort select) are forwarded as DeepSeek's native `effort` field — `minimal`/`low` → `low`, `medium`/`high` → `high`, `max` → `max`; omitted when the request has no effort hint, preserving the upstream default (`high`). Live round-trips at both ladder ends verified 2026-10-06.
+
 Both `/v1/chat/completions` (OpenAI clients) and `/v1/messages` (Anthropic clients, served **natively** from DeepSeek's `/anthropic` endpoint) work, so Claude Code can use DeepSeek through Miaw Token:
 
 ```bash
@@ -84,6 +86,8 @@ claude -p "hello" --model deepseek/deepseek-v4-pro
 - **Base URL override**: `DEEPSEEK_ANTHROPIC_BASE_URL` replaces the derived default (`<DEEPSEEK_BASE_URL>/anthropic`).
 
 ## Local Integration Test
+
+The `MIAW_INTEGRATION=1` suite carries a generate + stream case on `deepseek/deepseek-flash` plus a reasoning-effort case hitting both ladder ends (`low` and `max`, live-verified 2026-10-06); they skip without `DEEPSEEK_API_KEY`. The curl round-trips:
 
 List models:
 
@@ -114,7 +118,7 @@ Expected: HTTP 200, the reply contains the model answer, and `model` echoes the 
 - Pay-as-you-go only — a positive balance is a hard requirement, and `402` is the expected failure once it empties.
 - Off-peak discount: DeepSeek bills 50% less during off-peak windows (UTC nights + weekends); there is no client-side flag, the discount applies automatically server-side.
 - Requests through the direct connector are cheaper than the same models via `qwencloud/deepseek-v4-pro` (QwenCloud's serving surcharge) when you already hold a DeepSeek balance.
-- Tool calls and other advanced fields are not forwarded; only messages, system, temperature, and token limits.
+- Tool calls and other advanced fields are not forwarded; only messages, system, temperature, token limits, and the reasoning-effort hint (`reasoning_effort`, mapped to the native `effort`).
 
 ## Common Failures
 
