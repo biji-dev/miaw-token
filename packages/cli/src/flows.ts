@@ -816,7 +816,7 @@ export async function setupOpenrouterApiKey(deps: FlowDeps): Promise<void> {
   });
   deps.log(`Saved OPENROUTER_API_KEY and ENABLE_OPENROUTER_PROVIDER=true to ${deps.envFilePath}.`);
   deps.log('Requests are billed per token against your credit balance. Try a ":free"');
-  deps.log('model first (e.g. openrouter/qwen/qwen3.8-27b:free) — it costs nothing.');
+  deps.log('model first (e.g. openrouter/nvidia/nemotron-3-ultra-550b-a55b:free)');
 }
 
 export const XAI_CONSOLE_URL = 'https://console.x.ai';
