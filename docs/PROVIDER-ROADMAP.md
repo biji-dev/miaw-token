@@ -320,6 +320,52 @@ higher plan tier.
 Commits: `5ab4692` (fix(core) preset repair), `5662d55` (feat(core)
 flagship refresh), plus this docs commit (guides + bookkeeping).
 
+#### Anthropic OpenAI-surface bridge (2026-10-07) — coverage §3c row 1 closed
+
+Trigger: the freshness sweep's §3c — Claude models were the one
+asymmetry left on the gateway, unreachable from `/v1/chat/completions`
+and `/v1/responses`. Executed via the delegate-tasks pattern: 4
+file-disjoint specs (`.zcode/tasks/30–33`), Flash builders, offline
+suite + typecheck gate. What shipped:
+
+- **`AnthropicProvider` gained `chatCompletion`** (translation → native
+  `messages()` composition) **and `streamChatCompletion`** (POST
+  `/messages` `stream: true`, Anthropic SSE → `chat.completion.chunk`
+  events, `thinking_delta` mapped to `reasoning_content` deltas).
+- **New pure bridge** `packages/core/src/anthropic-chat-bridge.ts`; the
+  aggregator is unchanged (routing duck-types on method presence); the
+  native `/v1/messages` path is unchanged.
+- **`reasoning_effort` ladder**: `medium`/`high`/`max` →
+  `thinking {type:'enabled', budget_tokens: 2048|8192|16384}` with
+  `max_tokens` raised to `max(requested-or-4096, budget+2048)`;
+  `minimal`/`low`/absent → no thinking. `max_tokens` defaults to 4096;
+  `temperature` clamped ≤ 1.
+
+Verification: hermetic suites green (offline baseline 999/101 → **1022
+passed / 101 skipped**, +23 bridge/routing/surface tests; typecheck
+clean), and **live content verification through the gateway on the
+Claude Code OAuth credential** (fresh keychain token; the direct
+`sk-ant` API key remains credit-blocked — billing gates before model
+validation, so the API-key tier is env-blocked, not code-blocked):
+`anthropic/claude-sonnet-5-5` non-stream ✓ ("Hello! What are you
+working on?", usage mapped), SSE stream ✓ (incremental
+`chat.completion.chunk` frames carrying Anthropic's real `msg_…` id,
+final chunk `finish_reason:"stop"` + usage, `[DONE]` sentinel),
+`/v1/responses` ✓ (`output_text:"pong"` via the aggregator's chat
+emulation). `reasoning_effort:'high'` ✓ accepted (200, correct answer)
+but the OAuth surface emitted **no thinking blocks** —
+completion_tokens stayed at content-only counts; the
+thinking-field-and-raised-max_tokens request shape is unit-pinned on
+both provider paths, so this reads as an upstream OAuth-surface
+behavior (possibly thinking gated behind Claude Code's own
+interleaved-thinking beta flag), not a translation bug. Direct-curl
+controls for that hypothesis hit the subscription rate window
+(account-wide, both model buckets) — left unproven, watch on a fresh
+window.
+
+Commits: `d8a8edd` (feat(core) bridge + tests), plus this docs commit
+(bookkeeping).
+
 ## Cross-cutting architecture decisions
 
 Apply these to every connector below; they are the reuse map.

@@ -47,9 +47,10 @@ curl http://127.0.0.1:3000/v1/models \
 Subscription-backed upstream paths are local and single-user. They are not suitable for a hosted multi-user gateway.
 
 OpenAI-protocol models (including all `zai-web/*`) also serve Anthropic-protocol
-clients through built-in cross-protocol emulation, and vice versa is not
-available: Anthropic-native models answer only on the Anthropic-compatible
-endpoint.
+clients through built-in cross-protocol emulation, and the emulation is
+bidirectional: Anthropic-native `anthropic/claude-*` models answer on
+`/v1/chat/completions` and `/v1/responses` too, translated locally (with
+streaming chunks on the OpenAI surface).
 
 ## Claude Code
 
@@ -124,7 +125,7 @@ Override OpenAI Base URL: http://127.0.0.1:3000/v1
 Model: coding-fast-direct-subscription
 ```
 
-Use OpenAI-compatible models for Cursor. Claude models through Miaw Token need a client path that can call the Anthropic-compatible endpoint with `Authorization: Bearer dev-local-key`; if your Cursor version only exposes OpenAI base URL override, use an OpenAI-compatible alias.
+Use OpenAI-compatible models for Cursor. Claude models work directly through the same OpenAI base URL — set the model to an `anthropic/claude-*` id (e.g. `anthropic/claude-sonnet-5-5`); Miaw Token translates the OpenAI request to Anthropic locally.
 
 Reference: [Cursor models docs](https://docs.cursor.com/settings/models).
 
@@ -141,7 +142,7 @@ models:
     apiKey: dev-local-key
 ```
 
-For Claude models, prefer a Continue configuration that can send `Authorization: Bearer <gateway-key>` to `http://127.0.0.1:3000/v1/messages`. If the client only supports Anthropic's normal `x-api-key` header, use an OpenAI-compatible model alias instead.
+Claude models no longer need a `/v1/messages`-capable configuration — any OpenAI-compatible config reaches them: keep `apiBase: http://127.0.0.1:3000/v1` and set `model` to an `anthropic/claude-*` id (e.g. `anthropic/claude-sonnet-5-5`).
 
 Reference: [Continue model provider docs](https://docs.continue.dev/customize/model-providers).
 
@@ -182,7 +183,7 @@ API key: dev-local-key
 Model: coding-fast-direct-subscription
 ```
 
-For Claude models, only use the Anthropic-compatible route if the harness can send `Authorization: Bearer dev-local-key`.
+For Claude models, the OpenAI-compatible route above reaches them too — set the model to an `anthropic/claude-*` id. Use the Anthropic-compatible route only if the harness can send `Authorization: Bearer dev-local-key` and you prefer it.
 
 Reference: [Pi custom models docs](https://pi.dev/docs/latest/models).
 
@@ -225,7 +226,7 @@ API key: dev-local-key
 Model: coding-fast-direct-subscription
 ```
 
-For Claude models, the adapter must call `POST http://127.0.0.1:3000/v1/messages` with `Authorization: Bearer dev-local-key`.
+For Claude models, the OpenAI-compatible route above works too — set `model` to an `anthropic/claude-*` id. The Anthropic-shaped path is `POST http://127.0.0.1:3000/v1/messages` with `Authorization: Bearer dev-local-key`.
 
 Reference: [Paperclip agent adapters docs](https://paperclip.inc/docs/paperclip/guides/org/agent-adapters) and [custom local LLM adapter](https://github.com/codeg-dev/paperclip-adapter-custom-llm-local).
 

@@ -55,7 +55,7 @@ The unified `/v1/ai` surface is additionally self-describing at `GET /v1/ai/sche
 - Subscription connectors: Z.AI GLM Coding Plan and MiniMax Token Plan keys, plus direct ChatGPT subscription routing (OAuth, with separately gated experimental image generation) and the local Codex CLI provider.
 - Ten web-session bridges riding free tiers with your logged-in sessions: ChatGPT, Gemini, Qwen, QwenCloud, Z.AI (via a local GLM-Free-API sidecar), DeepSeek, Grok, Kimi, MiMo, and MiniMax web chats.
 - A generic OpenAI-compatible endpoint connector with built-in presets for Groq, Cerebras, Together, Fireworks, DeepInfra, Novita, SiliconFlow, and Chutes, plus self-hosted vLLM/ollama endpoints.
-- Cross-protocol emulation: OpenAI-protocol models also serve Anthropic-compatible `/v1/messages` requests, with native Anthropic upstreams for DeepSeek, Kimi, MiniMax, QwenCloud, and the Z.AI Coding Plan.
+- Cross-protocol emulation: OpenAI-protocol models also serve Anthropic-compatible `/v1/messages` requests, with native Anthropic upstreams for DeepSeek, Kimi, MiniMax, QwenCloud, and the Z.AI Coding Plan — and Anthropic-native Claude models now also serve the OpenAI-compatible surface (`/v1/chat/completions` with native chunk streaming, `/v1/responses`) through local translation.
 - The full 27-connector inventory, per-provider model catalogs, and surface-coverage matrix live in [docs/PROVIDER-COVERAGE-REPORT.md](docs/PROVIDER-COVERAGE-REPORT.md).
 - Claude OAuth-first Anthropic credentials with API-key fallback.
 - Environment credential loading and encrypted SQLite credential storage through `EncryptedSqliteCredentialStore`.

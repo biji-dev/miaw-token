@@ -239,6 +239,17 @@ Expected result:
 - `content[0].text` is `miaw oauth ok`
 - `model` is an Anthropic Claude model ID
 
+The same Claude models and the same OAuth credential also serve the OpenAI-compatible endpoint:
+
+```bash
+curl http://127.0.0.1:3000/v1/chat/completions \
+  -H "Authorization: Bearer dev-local-key" \
+  -H "Content-Type: application/json" \
+  -d '{"model": "anthropic/claude-sonnet-5-5", "messages": [{ "role": "user", "content": "Integration test." }]}'
+```
+
+Expected: HTTP 200 with a `chat.completion` object.
+
 ## Automated Coverage
 
 OAuth behavior is covered by unit tests:

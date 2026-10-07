@@ -11,7 +11,7 @@
 - **27 connectors shipped and registered** — the roadmap queue is fully drained: intended = shipped, zero stubs, zero silently-missing providers.
 - **Type breakdown:** 12 API (PAYG key) · 2 subscription-key · 2 OAuth/CLI-subscription · 10 web-session · 1 generic OpenAI-compatible (expands to 8 host presets + N self-hosted endpoints).
 - **~111 curated model ids** across all connectors (≈87 on named connectors + 24 across the 8 presets), plus live `/models` dynamic sync per provider (OpenRouter alone exposes ~465 live ids, NIM ~78).
-- **Every provider is reachable through the OpenAI-compatible surface** (`/v1/chat/completions`) **except `anthropic` itself** (Claude has no chat-completions path — the one asymmetry). **Every provider is reachable through the Anthropic surface** (`/v1/messages`), but only 6 go upstream natively; the rest are translated locally, and incremental streaming on `/v1/messages` exists only for 4 of them.
+- **Every provider is reachable through the OpenAI-compatible surface** (`/v1/chat/completions`). **Every provider is reachable through the Anthropic surface** (`/v1/messages`), but only 6 go upstream natively; the rest are translated locally, and incremental streaming on `/v1/messages` exists only for 4 of them.
 - **Missing:** Perplexity (now buildable — Router API), Doubao/StepFun (conditional), audio models anywhere, OpenRouter image generation wiring, tools forwarding, and a handful of param-forwarding gaps — all detailed below.
 - **Freshness (§4, 2026-10-07):** every curated id is still served upstream, but the Claude/OpenAI flagships are 1–2 generations behind, Mistral Large 4 shipped Oct 6, `glm-5.3-flashx` is live on our Z.AI key, and the groq + siliconflow host presets are broken. No model-sync script exists — this sweep is the manual sync.
 
@@ -34,7 +34,7 @@ Legend — **OC** = reachable via `/v1/chat/completions`: ✅ native streaming �
 | Provider | Key / flag | Curated models | OC | AC | Notes |
 |---|---|---|---|---|---|
 | `openai` | `OPENAI_API_KEY` | gpt-5.5, gpt-image-1-mini, gpt-image-1.5, gpt-image-2 (+`coding-fast`, `image-fast`) | ⚠️ | ✓ | Native `/v1/responses`; only provider with image gen+edit wired |
-| `anthropic` | OAuth or `ANTHROPIC_API_KEY` | claude-fable-5, claude-opus-4-8, claude-sonnet-4-6, claude-haiku-4-5 | **❌** | ★ | **Only provider unreachable on the OpenAI surface** (no chat-completions path upstream) |
+| `anthropic` | OAuth or `ANTHROPIC_API_KEY` | claude-opus-5-5, claude-sonnet-5-5, claude-fable-5-1, claude-haiku-4-5 | ✅ | ★ | Local OpenAI→Anthropic translation (chat bridge, native incremental SSE → `chat.completion.chunk`); `reasoning_effort` → thinking budgets |
 | `qwencloud` | `QWENCLOUD_API_KEY` | qwen3.8-max, qwen3.8-flash, qwen3.7-max, deepseek-v4-pro (+`qwen-fast`) | ✅ | ★ᐟ | Native `apps/anthropic` for PAYG keys; `sk-sp-` Token-Plan keys fall back to local translation |
 | `deepseek` | `DEEPSEEK_API_KEY` | deepseek-flash (thinking default), deepseek-v4-pro | ✅ | ★✦ | Native `/anthropic` **with native SSE passthrough** — best-in-class AC |
 | `grok` (xAI) | `XAI_API_KEY` | grok-4.7 | ✅ | ✓ | 5 imagine ids + audio exist upstream but are filtered out |
@@ -106,7 +106,6 @@ Legend — **OC** = reachable via `/v1/chat/completions`: ✅ native streaming �
 
 | Gap | Where | Impact |
 |---|---|---|
-| **`anthropic` not on the OpenAI surface** | `packages/core/src/providers.ts:236-297` | Claude models can't serve `/v1/chat/completions` or `/v1/responses` callers — the single biggest surface hole |
 | **OpenRouter image generation not wired** | `docs/OPENROUTER-GUIDE.md` L155 | nano-banana / gpt-5-image sit in the catalog but do text-only |
 | **Incremental `/v1/messages` streaming only for deepseek, kimi, minimax, minimax-token-plan** | `packages/core/src/aggregator.ts:641-670` | All 10 web providers + the rest deliver one buffered delta on the Anthropic surface even though they stream natively on the OpenAI surface |
 | **Tools forwarding** — nowhere | gateway request schemas are string-content only | Even where upstream Anthropic surfaces support tools (deepseek/kimi/minimax), tool_use is dropped |
@@ -165,10 +164,8 @@ Method: authenticated live `/models` probes with the project's own `.env` keys (
 
 ## Bottom line
 
-Everything the roadmap promised is implemented and live-verified (27/27). After the 2026-10-07 freshness sweep (§4), the gaps in priority order are:
+Everything the roadmap promised is implemented and live-verified (27/27). After the 2026-10-07 freshness sweep (§4) and its executed §4c catalog round, plus the Anthropic OpenAI-surface bridge, the remaining gaps in priority order are:
 
-1. **stale curated flagships** (§4c queue: Claude 5.x, GPT-6, Mistral Large 4, glm-5.3-flashx, broken groq/siliconflow presets),
-2. the `anthropic` provider missing from the OpenAI-compatible surface,
-3. Anthropic-surface streaming being single-buffered-delta for 23 of 27 connectors,
-4. tools/image/audio coverage,
-5. unbuilt providers that are now buildable (Perplexity Router API) or account-gated (Doubao).
+1. Anthropic-surface streaming being single-buffered-delta for 23 of 27 connectors,
+2. tools/image/audio coverage,
+3. unbuilt providers that are now buildable (Perplexity Router API) or account-gated (Doubao).
