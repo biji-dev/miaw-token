@@ -108,9 +108,9 @@ and its web/subscription connector together, ordered by usage share.
 | **Tier 4 / backlog** | | | |
 | 9 | Generic custom endpoint | `openai-compatible` + host presets | One connector covers Groq/Cerebras/Together/Fireworks/DeepInfra/Novita/SiliconFlow |
 | 10 | NVIDIA | `nim` ✅ shipped + live-verified 2026-10-04 | Free tier NIM API; Nemotron 3 Ultra top-10 on OpenRouter |
-| 11 | Perplexity | `perplexity` | Agent API (Sonar chat completions EOL 2026-09-27) |
-| 12 | Chinese clouds | triage | Doubao (only with CN Volcengine account), StepFun Step Plan (subscription pattern); skip Baidu/Spark/01.AI |
-| — | Watchlist | — | Stealth "Space Bunny Alpha", Meta muse-spark, "Hunter Alpha" (rumored MiMo V2-Pro on OpenRouter) |
+| 11 | Perplexity | `perplexity` | **Buildable now** (2026-10-07 re-verdict): Router API is OpenAI-compat chat + Responses + Anthropic Messages, 4 hosted models (`perplexity/kimi-k3`, `glm-5.3`, `glm-5.3-flash`, `nemotron-3-ultra-550b-a55b`); old hold reason (agentic-only Agent API after Sonar EOL) no longer blocks. Decide scope in the next intake round |
+| 12 | Chinese clouds | triage | Doubao (only with CN Volcengine account; flagship `doubao-seed-2-1-pro-260915` + `doubao-seed-evolving`, Coding Plan Anthropic-compatible since 2025-11), StepFun Step Plan (subscription pattern; `step-5-preview` spotted live on Tencent TokenHub 2026-10-07); skip Baidu/Spark/01.AI |
+| — | Watchlist | — | "Space Bunny Alpha" **confirmed real: #1 OpenRouter weekly usage (33T tokens) but hidden from the public `/models` catalog — a connector must hardcode the id**; Meta muse-spark confirmed (`meta/muse-spark-1.3` live); "Hunter Alpha" **resolved** = historical MiMo-V2-Pro — closed |
 
 ## Post-campaign maintenance queue (2026-10-06)
 
@@ -124,6 +124,7 @@ triggers. Each entry says when to run it and which session shape to use
 | M1 | **Web-bridge health check** — run the full live integration suite + per-bridge probes for the 5 web bridges (deepseek-web, grok-web, kimi-web, mimo-web, minimax-web) and the session-based surfaces (chatgpt-web, gemini-web, qwencloud-web); classify failures env-expiry vs churn; fix constants forward, spin churn into its own fix session using the per-provider research doc as the map. Known failure points: DeepSeek PoW scheme rotation, grok sso re-seed, kimi token refresh, mimo passport mint + ~24h serviceToken, minimax dual-JWT renewal, hy3 service gates drifting to Stopped on Tencent's side. | Every 4–6 weeks, or whenever the playground shows honest web-connector errors, or after a provider-side model/protocol change. First run: after the chatgpt-web + openai-subscription re-auths so the suite is clean of known env debt. | GLM-5.3 session (diagnosis is the work); `MIAW_INTEGRATION=1` full run + honest-error probes; fix-forward small commits directly on main (crosscheck precedent). |
 | M2 | **Connector-guides staleness sweep** — verify every published guide against live reality: curated model ids still served, pricing numbers, console key URLs, protocol constants vs the code, dead links. | First run ~2026-11 (guides are current as of 2026-10-06; each connector session updated its own), then quarterly. Also run after any M1 round that found churn. | `/delegate-tasks` **check-mode**: GLM-5.3 architect writes check specs (file-disjoint, one per guide cluster), Flash reviewer actors produce typed findings, no edits during the run; confirmed findings become small fix commits after review. |
 | M3 | **New-vendor intake** — when a new frontier provider cracks the OpenRouter top-10 or a notable model launches with an API: research wave (usage evidence + web/API/reference scan), write the roadmap section, then the standard one-session Part C prompt. Second-key-type vendors reuse the minimax-token-plan twin recipe. | Whenever a new vendor emerges worth covering. | Guide session researches + writes the roadmap section; execution session per the Part C playbook (Flash for Surface-A, flagship for Surface-B). |
+| M4 | **Model-freshness sweep** — probe every provider's `/models` with the local `.env` keys + the public OpenRouter catalog; diff against the curated `models.ts` lists; queue catalog updates for the next verified session; watch announced retirements (e.g. claude-haiku-4-5 ~Oct 15–19 2026) and launch waves (Mistral Large 4 + GPT-6.1 landed within a day of the first run). No script exists yet — candidate: `npm run models:check` wrapping the probe recipe from the 2026-10-07 run log. | Monthly, or right after a major launch wave. | Small read-only session; findings land in `docs/PROVIDER-COVERAGE-REPORT.md` §4 + the queue below; code edits follow the per-provider live-verify convention. |
 
 Standing prerequisite (user-side, blocks a clean M1 first run):
 re-auth `npm run auth:chatgpt-web` and `npm run auth:openai-subscription`.
@@ -213,6 +214,62 @@ client-rendered pricing pages). Fixed on `fix/m2-guide-sweep`, 14 fix commits:
   qwencloud "~$6/month" — client-rendered pages, no drift evidence).
   Known-backlog check: configuration.md's missing-connector rows were
   already resolved — all 27 covered.
+
+### Model-freshness sweep run log (2026-10-07) — M4, first run (early)
+
+Trigger: launch wave — Mistral Large 4 shipped 2026-10-06, GPT-6.1
+Sol 2026-09-29, Claude Opus 5.5 / Sonnet 5.5 / Fable 5.1 through
+September. Method: authenticated `/models` probes with the local `.env`
+keys for 13 providers (keys in headers only, ids-only output) + the
+public OpenRouter catalog (465 ids, each candidate checked LIVE/ABSENT)
++ official vendor docs via research agents. Full per-provider table:
+`docs/PROVIDER-COVERAGE-REPORT.md` §4. Also fixed same day:
+README.md + docs/index.md still advertised the original 6-provider set.
+
+**Headline: every curated id on every provider is still served upstream
+— zero model-id breakage in the shipped connectors.** The gaps:
+
+- 🔴 **Stale flagships (queue #2)**: anthropic is 1–2 generations behind
+  (opus-5-5 / sonnet-5-5 / fable-5-1 all live on our key; haiku-4-5
+  retiring ~Oct 15–19, no successor named; mythos-5-1 is pricing-page
+  only, not in `/models`); openai two generations behind (gpt-6-astra,
+  gpt-6-sol, gpt-6.1-sol, gpt-6-luna live; gpt-image-2.5-flare/sunburst
+  supersede the whole curated image line, so `image-fast` needs a
+  retarget); mistral-large-4 + mistral-large-4-0 live on our key;
+  zai glm-5.3-flashx live on our key.
+- 🔴 **Broken host presets (queue #1, fails live today)**: groq
+  `llama-3.3-70b-versatile` shut down 2026-08-16 (→ `qwen/qwen3.8-27b`);
+  cerebras shared inference now only `gpt-oss-120b` + `qwen-3.8-27b`;
+  siliconflow all three curated ids delisted (→ `Qwen/Qwen3.8-2.4T-A95B`,
+  `zai-org/GLM-5.3`(-Flash), `deepseek-ai/DeepSeek-V4.1-Flash`).
+  Preset hosts have no keys in `.env` — findings are docs-verified, not
+  live-probed; live-verify during the fix session.
+- 🟢 **Confirmed current**: deepseek (`/models` = exactly our 2 ids;
+  v4.1-pro announced, not launched, v4-pro is a transitional alias),
+  grok-4.7, kimi trio, hunyuan hy4-preview/hy3, minimax both keys
+  (identical 8-id lists; M3.1-Flash-Preview hidden from `/models` under
+  both, as modeled), mimo v2.6 trio, nim (nemotron-4-340b is a 2024
+  relic, not a new gen), qwencloud token-plan — including qwen3.7-max,
+  which survives on the Token-Plan host despite its Model Studio PAYG
+  retirement.
+- **Ecosystem notes**: Tencent TokenHub intl is now multi-vendor
+  (glm-5.3 family incl flashx, deepseek-v4.1-flash, kimi-k3 +
+  kimi-k2.8-preview, minimax-m3, mimo-v2.6, step-5-preview, plus an
+  image/video/3D/audio mall); Mistral hosts zai-glm-5-3 themselves;
+  OpenRouter's #1 weekly model `stealth/space-bunny-alpha` is absent
+  from the public catalog (hardcode-required); our 18 openrouter curated
+  ids all live but gpt-5.6-luna / mistral-large-2512 are superseded and
+  llama-4-maverick is an OR-only relic.
+- **Status changes**: Perplexity re-verdicted **buildable** (Router API:
+  OpenAI-compat chat + Responses + Anthropic Messages, 4 hosted models);
+  Doubao flagship ids current as of the sweep; Hunter Alpha watchlist
+  item closed (was MiMo-V2-Pro); space-bunny watchlist item upgraded to
+  a hardcode-required intake candidate.
+
+Catalog-update queue (§4c of the coverage report): 1) preset fixes,
+2) new flagships + alias retargets, 3) openrouter refresh, 4) watch
+list. Code edits intentionally **not** bundled with this sweep — each
+needs its own live-verified session per convention.
 
 ## Cross-cutting architecture decisions
 

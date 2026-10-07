@@ -1,0 +1,174 @@
+# Provider & Model Coverage Report
+
+> Snapshot date: 2026-10-07 · 27 connectors shipped · roadmap queue fully drained · §4 model-freshness sweep added same day
+>
+> Sources: `packages/ai/src/catalog.ts` (27 entries), `packages/core/src/providers.ts`,
+> `packages/core/src/models.ts`, `packages/core/src/aggregator.ts`, gateway routes in
+> `packages/server/src/index.ts` + `openapi.ts`, `docs/PROVIDER-ROADMAP.md`, per-provider guides.
+
+## TL;DR
+
+- **27 connectors shipped and registered** — the roadmap queue is fully drained: intended = shipped, zero stubs, zero silently-missing providers.
+- **Type breakdown:** 12 API (PAYG key) · 2 subscription-key · 2 OAuth/CLI-subscription · 10 web-session · 1 generic OpenAI-compatible (expands to 8 host presets + N self-hosted endpoints).
+- **~111 curated model ids** across all connectors (≈87 on named connectors + 24 across the 8 presets), plus live `/models` dynamic sync per provider (OpenRouter alone exposes ~465 live ids, NIM ~78).
+- **Every provider is reachable through the OpenAI-compatible surface** (`/v1/chat/completions`) **except `anthropic` itself** (Claude has no chat-completions path — the one asymmetry). **Every provider is reachable through the Anthropic surface** (`/v1/messages`), but only 6 go upstream natively; the rest are translated locally, and incremental streaming on `/v1/messages` exists only for 4 of them.
+- **Missing:** Perplexity (now buildable — Router API), Doubao/StepFun (conditional), audio models anywhere, OpenRouter image generation wiring, tools forwarding, and a handful of param-forwarding gaps — all detailed below.
+- **Freshness (§4, 2026-10-07):** every curated id is still served upstream, but the Claude/OpenAI flagships are 1–2 generations behind, Mistral Large 4 shipped Oct 6, `glm-5.3-flashx` is live on our Z.AI key, and the groq + siliconflow host presets are broken. No model-sync script exists — this sweep is the manual sync.
+
+## 1. API surfaces the gateway exposes
+
+| Surface | Routes | Notes |
+|---|---|---|
+| **OpenAI-compatible** | `POST /v1/chat/completions` (SSE stream ✓) · `GET /v1/models` · `POST /v1/responses` · `POST /v1/images/generations` · `POST /v1/images/edits` | Simplified subset: string content only, no tools. No legacy `/v1/completions`, no `/v1/embeddings`. |
+| **Anthropic-compatible** | `POST /v1/messages` (SSE `message_start`…`message_stop` ✓) · `POST /v1/messages/count_tokens` → **501 permanent** | Simplified subset: string content, no tool_use blocks, no Anthropic-native `/v1/models` (the OpenAI-shaped one serves both auth styles). |
+| **Unified / internal** | `/v1/ai/generate` · `/v1/ai/models` · `/v1/ai/providers` (+`/key-status`) · `/v1/ai/credentials` · `/v1/ai/schema` · OAuth login routes · `/openapi.json` | This is what the playground and the `@miaw-token/ai` library use. |
+
+Model ids are `provider/model` everywhere (e.g. `deepseek/deepseek-flash`), with 8 global aliases (`coding-fast`, `qwen-fast`, `coding-fast-glm`, …). The same id works on every surface.
+
+## 2. Master inventory — all 27 connectors
+
+Legend — **OC** = reachable via `/v1/chat/completions`: ✅ native streaming · ⚠️ works but stream emulated/buffered · ❌ not reachable. **AC** = reachable via `/v1/messages`: ★ native upstream Anthropic · ✓ translated locally (works, buffered). All rows are also on `/v1/ai/generate` + `GET /v1/models`.
+
+### Group A — API connectors (PAYG key) · 12
+
+| Provider | Key / flag | Curated models | OC | AC | Notes |
+|---|---|---|---|---|---|
+| `openai` | `OPENAI_API_KEY` | gpt-5.5, gpt-image-1-mini, gpt-image-1.5, gpt-image-2 (+`coding-fast`, `image-fast`) | ⚠️ | ✓ | Native `/v1/responses`; only provider with image gen+edit wired |
+| `anthropic` | OAuth or `ANTHROPIC_API_KEY` | claude-fable-5, claude-opus-4-8, claude-sonnet-4-6, claude-haiku-4-5 | **❌** | ★ | **Only provider unreachable on the OpenAI surface** (no chat-completions path upstream) |
+| `qwencloud` | `QWENCLOUD_API_KEY` | qwen3.8-max, qwen3.8-flash, qwen3.7-max, deepseek-v4-pro (+`qwen-fast`) | ✅ | ★ᐟ | Native `apps/anthropic` for PAYG keys; `sk-sp-` Token-Plan keys fall back to local translation |
+| `deepseek` | `DEEPSEEK_API_KEY` | deepseek-flash (thinking default), deepseek-v4-pro | ✅ | ★✦ | Native `/anthropic` **with native SSE passthrough** — best-in-class AC |
+| `grok` (xAI) | `XAI_API_KEY` | grok-4.7 | ✅ | ✓ | 5 imagine ids + audio exist upstream but are filtered out |
+| `kimi` (Moonshot) | `KIMI_API_KEY` | kimi-k3 (thinking-only), kimi-k2.7-code, kimi-k2.7-code-highspeed | ✅ | ★✦ | Native `/anthropic` + SSE passthrough; kimi-k2.6 un-curated |
+| `hunyuan` (Tencent) | `HUNYUAN_API_KEY` | hy4-preview, hy3 | ✅ | ✓ | hy3-preview is dynamic-sync-only (CN); hy3 service gate currently OFF upstream (402 401006) |
+| `minimax` (PAYG) | `MINIMAX_API_KEY` | MiniMax-M3, MiniMax-M2.7 | ✅ | ★✦ | Native `/anthropic` + SSE passthrough |
+| `mimo` (Xiaomi) | `MIMO_API_KEY` | mimo-v2.6-flash, -pro, -pro-ultraspeed (all thinking) | ✅ | ✓ | |
+| `mistral` | `MISTRAL_API_KEY` | mistral-large-2512, mistral-medium-3.5 | ✅ | ✓ | Deprecated Magistral/Devstral/Pixtral un-curated |
+| `nim` (NVIDIA) | `NVIDIA_API_KEY` | nvidia/nemotron-3-ultra-550b-a55b, nvidia/nemotron-3.5-lightning-30b-a3b | ✅ | ✓ | ~78 other public ids allowlisted out |
+| `openrouter` | `OPENROUTER_API_KEY` | 18 curated live ids (deepseek v4.1-flash/pro, glm-5.3-flash, hy4-preview, gpt-5.6-luna, gpt-6-luna, claude-opus-5.5, claude-sonnet-5.5, gemini-3.8-flash, nemotron-3-ultra:free, mimo flash/pro, kimi-k3, qwen3.8-max-prime, grok-4.7, minimax-m3, mistral-large-2512, llama-4-maverick) | ✅ | ✓ | `keyStatus` credits route ✓; **image generation NOT wired** (see gaps) |
+
+### Group B — Subscription-key connectors · 2
+
+| Provider | Key | Curated models | OC | AC | Notes |
+|---|---|---|---|---|---|
+| `zai-subscription` (GLM Coding Plan) | `ZAI_SUBSCRIPTION_API_KEY` | glm-5.3, glm-5.3-flash, glm-5.2, glm-4.7 (+`coding-fast-glm`) | ⚠️ (no streaming at all) | ★ | Origin of the vendor-`/anthropic` pattern (`api.z.ai/api/anthropic`) |
+| `minimax-token-plan` | `MINIMAX_TOKEN_PLAN_API_KEY` | MiniMax-M3, MiniMax-M2.7, **MiniMax-M3.1-Flash-Preview** (token-plan-only) | ✅ | ★✦ | Inherits minimax native AC; adds token-plan quota `keyStatus` |
+
+### Group C — OAuth / external-CLI subscription connectors · 2
+
+| Provider | Auth | Curated models | OC | AC | Notes |
+|---|---|---|---|---|---|
+| `codex` | `codex login` owns auth | gpt-5.5 (+`coding-fast-subscription`) | ⚠️ | ✓ | Native `/v1/responses`; listModels reads `~/.codex/models_cache.json` |
+| `openai-subscription` (ChatGPT) | OAuth PKCE (browser-login route ✓) | gpt-5.5 (+`coding-fast-direct-subscription`); `image-generation` behind `ENABLE_OPENAI_SUBSCRIPTION_IMAGE_PROVIDER=true` | ⚠️ | ✓ | Native `/v1/responses`; ⚠️ session currently env-pending re-login (M1) |
+
+### Group D — Web / session-automation connectors · 10 (all free-tier riding)
+
+| Provider | Credential | Curated models | OC | AC | Notes |
+|---|---|---|---|---|---|
+| `zai-web` | sidecar-managed | glm-5.3, glm-5.3-flash, glm-5.2 | ✅ | ✓ | Rides the vendored Go sidecar (`sidecar/glm-free-api`) |
+| `qwen-web` | `QWEN_WEB_TOKEN` | qwen3.8-max, qwen3.7-max, qwen3.7-plus | ✅ | ✓ | Baxia anti-bot harvested headlessly |
+| `chatgpt-web` | `CHATGPT_WEB_SESSION` | auto, gpt-5-6 | ✅ | ✓ | ⚠️ session expired — re-run `npm run auth:chatgpt-web` |
+| `gemini-web` | `GEMINI_WEB_SESSION` | auto, pro, flash, flash-lite | ✅ | ✓ | |
+| `qwencloud-web` | `QWENCLOUD_WEB_SESSION` | qwen3.8-max, qwen3.8-flash, qwen3.7-plus | ✅ | ✓ | Static-only (no listModels); qwen3.7-max deliberately dropped (broken upstream) |
+| `deepseek-web` | `DEEPSEEK_WEB_TOKEN` | deepseek-chat, deepseek-reasoner | ✅ | ✓ | |
+| `grok-web` | `GROK_WEB_SESSION` | grok-chat-fast(+`:thinking`), grok-chat-auto(+`:thinking`) | ✅ | ✓ | expert/heavy tiers subscription-gated → un-curated |
+| `kimi-web` | `KIMI_WEB_TOKEN` | kimi-chat, kimi-chat-thinking, kimi-k3 | ✅ | ✓ | k28-agent-preview free-tier-gated → un-curated |
+| `mimo-web` | `MIMO_WEB_TOKEN` | mimo-v2.6-flash, mimo-v2.6-pro | ✅ | ✓ | ultraspeed-studio rejected in-stream → un-curated |
+| `minimax-web` | `MINIMAX_WEB_TOKEN` | minimax-m3.1-flash-preview, minimax-m3, minimax-m3:thinking, minimax-m2.7, minimax-m2.7-highspeed | ✅ | ✓ | Two rotating JWTs + MD5 signature |
+
+### Group E — Generic connector · 1 (expands to 8+N)
+
+| Provider | Config | Curated models | OC | AC |
+|---|---|---|---|---|
+| `openai-compatible` | env single endpoint, or `.miaw/openai-compatible.json` multi-endpoint, or **8 built-in presets**: groq, cerebras, together, fireworks, deepinfra, novita, siliconflow, chutes (each with own key env + 2–3 curated ids, e.g. groq `llama-3.3-70b-versatile`, together `zai-org/GLM-5.3`); self-hosted vLLM/ollama supported | ✅ | ✓ |
+
+★ = native vendor Anthropic upstream · ★✦ = native **and** truly incremental `/v1/messages` streaming · ✓/⚠️ OC/AC as defined in the legend.
+
+## 3. What's missing
+
+### 3a. Providers deliberately not built (roadmap verdicts)
+
+| Provider | Type it would be | Status | Reason |
+|---|---|---|---|
+| **Perplexity** | API | **Buildable now** (2026-10-07 re-verdict) | The **Router API** (`api.perplexity.ai`) is OpenAI Chat-Completions-, Responses-, **and Anthropic-Messages-compatible**, hosting 4 open-weight models (`perplexity/kimi-k3`, `perplexity/glm-5.3`, `perplexity/glm-5.3-flash`, `perplexity/nemotron-3-ultra-550b-a55b`). The old "hold" verdict (agentic Agent API, Sonar EOL 2026-09-27) no longer blocks a small connector; remaining decision is whether the search-grounded Agent API is also wanted |
+| **Doubao** (Volcengine Ark) | API / Coding-Plan subscription | Conditional | Requires a CN Volcengine account. Current flagships to target (2026-10-07): `doubao-seed-2-1-pro-260915`, `doubao-seed-evolving`; the Anthropic-compatible Coding Plan has been live since 2025-11 |
+| **StepFun Step Plan** | Subscription | Conditional (marginal) | Only interesting as a Claude-Code-compatible subscription base. Note: `step-5-preview` is now served on Tencent TokenHub (seen live in the hunyuan /models probe) — reachable through the existing `hunyuan` connector's dynamic sync if allowlisted |
+| **Hunyuan web** (Yuanbao) | Web | Deferred | Official API + OpenRouter cover demand |
+| Baidu ERNIE, iFlytek Spark | API | Skip | Rankings/friction/niche |
+| 01.AI | API | Never | Pretraining halted |
+
+### 3b. Never-implemented backlog (mentioned in docs, no code)
+
+- **"zen" free upstream** (OpenCode free tier proxying DeepSeek/MiniMax/Qwen) and **dsh no-login free MiMo** — investigated, not built.
+- **MiMo Token Plan** (CN base, community-reported) + **MiMo Anthropic endpoint** (marketed but unpublished) + **MiMo Code CLI credential bridge** — blocked on upstream confirmation.
+- **Audio models anywhere** — mimo `-asr`/`-tts` and OpenRouter audio/realtime families are explicitly filtered out; no audio connector exists.
+
+### 3c. Shipped-but-not-wired functional gaps
+
+| Gap | Where | Impact |
+|---|---|---|
+| **`anthropic` not on the OpenAI surface** | `packages/core/src/providers.ts:236-297` | Claude models can't serve `/v1/chat/completions` or `/v1/responses` callers — the single biggest surface hole |
+| **OpenRouter image generation not wired** | `docs/OPENROUTER-GUIDE.md` L155 | nano-banana / gpt-5-image sit in the catalog but do text-only |
+| **Incremental `/v1/messages` streaming only for deepseek, kimi, minimax, minimax-token-plan** | `packages/core/src/aggregator.ts:641-670` | All 10 web providers + the rest deliver one buffered delta on the Anthropic surface even though they stream natively on the OpenAI surface |
+| **Tools forwarding** — nowhere | gateway request schemas are string-content only | Even where upstream Anthropic surfaces support tools (deepseek/kimi/minimax), tool_use is dropped |
+| Grok + MiniMax native `/v1/responses` | guides | Emulated via chat instead |
+| Param forwarding: DeepSeek `effort`, Kimi `reasoning_efforts`, MiniMax `service_tier`, OpenRouter per-request routing prefs | guides/roadmap | Accepted but not forwarded upstream |
+| Chat-completions SSE buffers whole response before flush | roadmap L270 | Latency on `/v1/chat/completions` for buffered providers |
+| No `/v1/embeddings`, no legacy `/v1/completions`, `count_tokens` = 501 | server routes | Coverage holes vs full OpenAI/Anthropic client compat |
+
+### 3d. Known model-coverage gaps inside shipped providers
+
+Un-curated (present upstream, deliberately not exposed): kimi `kimi-k2.6` · grok-web expert/heavy · kimi-web `k28-agent-preview` · mimo-web `ultraspeed-studio` · minimax M2/M2.1/M2.5 · mistral deprecated families · NIM ~78 ids · hunyuan `hy3-preview` (CN-only) · qwencloud-web `qwen3.7-max` (broken upstream).
+
+Also: `README.md` and `docs/index.md` advertised only the original 6 providers — **fixed 2026-10-07** (both now enumerate the full 27).
+
+## 4. Latest-model freshness sweep (2026-10-07)
+
+Method: authenticated live `/models` probes with the project's own `.env` keys (13 providers, keys in headers only) + the public OpenRouter catalog (465 ids, every curated/new candidate checked LIVE or ABSENT) + official vendor docs via research agents. **No model-sync script exists in the repo** — `scripts/` holds only token-extraction helpers and no package task touches models; the Aggregator's dynamic sync is runtime-only, and the curated `models.ts` catalogs are hand-maintained. This sweep *is* the sync.
+
+**Headline: every curated id on every provider is still served upstream — nothing is broken at the model-id level except two host presets (Groq, SiliconFlow). The real gaps are missing NEW flagships: the entire Claude lineup is 1–2 generations behind, OpenAI is two generations behind, and Mistral shipped a new flagship yesterday.**
+
+### 4a. Live-probe ground truth (our keys, 2026-10-07)
+
+| Provider | Our curated ids — live? | Newer / untracked ids now served upstream (probed live unless noted) | Verdict |
+|---|---|---|---|
+| `anthropic` | all 4 live (`/models` = 13 ids) | `claude-opus-5-5` (flagship, Sep 22), `claude-sonnet-5-5` (Sep 28), `claude-fable-5-1` (Sep 1), `claude-opus-5`, `claude-sonnet-5`, `claude-fable-5` — all live on our key. `claude-mythos-5-1` is docs/pricing-only, **not** in `/models`. `claude-haiku-4-5` retiring ~Oct 15–19 per Anthropic docs, no successor named | 🔴 lineup 1–2 generations behind |
+| `openai` | all 4 live | `gpt-6-astra` (flagship), `gpt-6-sol`, `gpt-6.1-sol`, `gpt-6-luna`, `gpt-5.6-sol`/`-terra`/`-luna`, `gpt-5.5-pro`, `gpt-image-2.5-flare`, `gpt-image-2.5-sunburst`, `chatgpt-image-latest` — all live on our key | 🔴 flagship 2 gens behind; whole image line superseded by 2.5 |
+| `grok` | `grok-4.7` live, still flagship | `grok-build-0.1` newer-ish; `grok-imagine-image-2.0`, `-video-1.5` (image/video, filtered by design) | 🟢 current |
+| `deepseek` | both live — `/models` returns **exactly** our 2 ids | none. `deepseek-v4.1-pro` announced but not launched; official news says `deepseek-v4-pro` is a transitional alias routing to V4.1-Flash until then | 🟢 current (watch v4.1-pro) |
+| `kimi` | all 3 live (+ un-curated `kimi-k2.6`) | none (no k3.5/k4) | 🟢 current |
+| `hunyuan` | `hy4-preview`, `hy3` live; `hy3-preview` absent (dead on intl, as modeled) | TokenHub intl is now a **multi-vendor mall**: `glm-5.3`/`-flash`/`-flashx`, `deepseek-v4.1-flash`, `deepseek-v4-pro-0813`, `kimi-k3`, **`kimi-k2.8-preview`**, `minimax-m3`/`m2.7`, `mimo-v2.6-pro`/`-flash`, **`step-5-preview`**, `glm-5.1`/`5`, plus image/video/3D/audio families (kling, seedream, mureka, wand, hy-image…) | 🟢 ours current; catalog richness notable |
+| `minimax` (PAYG + token-plan) | ours live under **both** keys; the two `/models` lists are identical (8 M-family ids) | none — `MiniMax-M3.1-Flash-Preview` absent from `/models` under both keys and from OpenRouter (token-plan-only, appended by our `listModels`, as modeled) | 🟢 current |
+| `mimo` | all 3 live | `mimo-v2.5` family + `-asr`/`-tts` (filtered by design) | 🟢 current |
+| `mistral` | both live | **`mistral-large-4` + `mistral-large-4-0` (new flagship, released 2026-10-06, live on our key)**; also `mistral-large-latest`, `mistral-medium-2604`, `mistral-small-2603`, hosted `zai-glm-5-3`/`zai-glm-latest`, `mistral-ocr-4-1`, voxtral/codestral families | 🔴 new flagship untracked |
+| `nim` | both live | `nvidia/nemotron-4-340b-instruct`/`-reward` are **legacy 2024 relics, not a new generation**; un-curated: `nemotron-3-super-120b-a12b`, `nemotron-nano-3-30b-a3b`, parse/safety/embed | 🟢 current (3.5 Lightning is still newest gen) |
+| `qwencloud` (Token-Plan key) | all 4 live on the token-plan host (`sk-sp-` keys are rejected by the PAYG host — routing as designed) | third-party on token-plan: `glm-5.3`, `glm-5.2`, `deepseek-v4-pro`, `deepseek-v4.1-flash`, `deepseek-v4-flash-0731`; plus `qwen3.7-plus`, `qwen3.6-flash`, `auto` router, `wan2.7-image`, qwen-audio. **`qwen3.7-max` survives on Token-Plan** despite its retirement from the Model Studio PAYG catalog — our curation stays valid | 🟢 current (no `qwen3.8-max-prime` on token-plan — that id is PAYG/OpenRouter) |
+| `zai-subscription` | all 4 live | **`glm-5.3-flashx` live on our key** (official pricing tier). `glm-5.3-prime` is LIVE on OpenRouter but absent from docs.z.ai pricing and our `/models` — verify before adding | 🟡 add flashx |
+| `openrouter` (18 curated) | **all 18 LIVE, none expiring** (public catalog, 465 ids) | stale picks: `openai/gpt-5.6-luna` (superseded by `gpt-6-luna`/`-luna-pro`), `mistralai/mistral-large-2512` (→ `mistralai/mistral-large-4-0`), `meta-llama/llama-4-maverick` (OR-only relic — dead on Groq/Novita). Candidates (all verified LIVE): `openai/gpt-6.1-sol`(+`-pro`), `openai/gpt-6-astra`, `z-ai/glm-5.3-prime`/`-flashx`, `qwen/qwen3.8-omni-flash`, `xiaomi/mimo-v2.6-pro-ultraspeed`, `google/gemini-nano-banana-2.1`, `fireworks/ember-1`, `meta/muse-spark-1.3`. **`stealth/space-bunny-alpha` is now #1 weekly usage (33T tokens) but absent from the public `/models` list — a connector must hardcode it** | 🟡 works; picks stale |
+| Gemini surfaces | `google/gemini-3.8-flash` LIVE on OR; web tiers current | `google/gemini-nano-banana-2.1` (Oct 6, image); no Gemini 4 exists | 🟢 current |
+
+### 4b. Host-preset status (research-based — no preset keys in `.env`, not live-probed)
+
+| Preset | Status |
+|---|---|
+| `groq` | 🔴 **BROKEN** — `llama-3.3-70b-versatile` shut down 2026-08-16 (enterprise-only now). Replace with `qwen/qwen3.8-27b`; `openai/gpt-oss-120b` still fine |
+| `cerebras` | 🔴 one dead id — shared inference now serves only `gpt-oss-120b` + `qwen-3.8-27b`; drop `llama-3.3-70b` |
+| `siliconflow` | 🔴 **BROKEN** — all three curated ids (`Qwen3-235B…`, `DeepSeek-V3.2`, `GLM-4.6`) delisted from the catalog. Replace with `Qwen/Qwen3.8-2.4T-A95B`, `zai-org/GLM-5.3`(-`Flash`), `deepseek-ai/DeepSeek-V4.1-Flash` |
+| `fireworks` | 🟡 `glm-5p2` superseded by `glm-5p3`(+`-flash`); new first-party flagship `accounts/fireworks/models/ember-1` |
+| `together`, `deepinfra`, `novita`, `chutes` | 🟢 curated ids still listed (chutes TEE trio alive; novita still recommends our picks) |
+
+### 4c. Catalog-update queue (code changes — each needs its own live-verified session per repo convention)
+
+1. 🔴 **Broken presets**: groq + cerebras + siliconflow id swaps (4b) — these fail live today for anyone configuring those hosts.
+2. 🔴 **New flagships**: `anthropic` claude-opus-5-5 / sonnet-5-5 / fable-5-1 (keep 4.x as legacy until retired; replace haiku-4-5 when its successor lands ~Oct 15+), `openai` gpt-6-astra (+sol/luna) + gpt-image-2.5-flare/sunburst (retarget `coding-fast` / `image-fast` aliases), `mistral` mistral-large-4, `zai-subscription` glm-5.3-flashx.
+3. 🟡 **OpenRouter curation refresh**: add gpt-6-luna/6.1-sol + mistral-large-4-0, decide llama-4-maverick's fate, decide space-bunny-alpha (hardcode; #1 usage).
+4. 🟡 **Watch**: deepseek-v4.1-pro launch; haiku successor; qwen3.7-max PAYG retirement (token-plan unaffected); Qwen4 (announced "in training"); GLM-5.4/5.5 (rumor only); `glm-5.3-prime` upstream availability.
+
+## Bottom line
+
+Everything the roadmap promised is implemented and live-verified (27/27). After the 2026-10-07 freshness sweep (§4), the gaps in priority order are:
+
+1. **stale curated flagships** (§4c queue: Claude 5.x, GPT-6, Mistral Large 4, glm-5.3-flashx, broken groq/siliconflow presets),
+2. the `anthropic` provider missing from the OpenAI-compatible surface,
+3. Anthropic-surface streaming being single-buffered-delta for 23 of 27 connectors,
+4. tools/image/audio coverage,
+5. unbuilt providers that are now buildable (Perplexity Router API) or account-gated (Doubao).

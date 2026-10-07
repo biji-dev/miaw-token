@@ -27,7 +27,7 @@ npm run dev
 
 `npm run setup` opens a wizard that automates every credential — it creates `.env`, generates a gateway key, and runs each provider's flow: Claude browser OAuth (or Claude Code reuse), the ChatGPT OAuth sign-in, the Z.AI Coding Plan key (explains the console steps and opens [z.ai/manage-apikey/apikey-list](https://z.ai/manage-apikey/apikey-list)), and the zai-web sidecar including chat.z.ai session-token extraction. `npm run setup:status` prints a masked report of what is configured. Per-provider: `npm run setup claude|chatgpt|zai|zai-web|openai|codex`. See [docs/keys-and-tokens.md](docs/keys-and-tokens.md) for what each flow does and where every key comes from.
 
-Default local auth accepts keys from `AGGREGATOR_API_KEYS`. Provider keys can be supplied through `OPENAI_API_KEY` and `ANTHROPIC_API_KEY`; the optional providers (ChatGPT subscription, Codex CLI, Z.AI Coding Plan, Z.AI web bridge) are enabled by default and each is disabled with its `ENABLE_..._PROVIDER=false` flag. OpenAI subscription usage can be routed directly through ChatGPT/Codex OAuth, or through the local Codex CLI fallback. Z.AI GLM Coding Plan usage routes with `ZAI_SUBSCRIPTION_API_KEY` (see [docs/ZAI-SUBSCRIPTION-GUIDE.md](docs/ZAI-SUBSCRIPTION-GUIDE.md)). The Z.AI web chat can be used with a logged-in session through a local GLM-Free-API sidecar with `ZAI_WEB_API_KEY` (see [docs/ZAI-WEB-GUIDE.md](docs/ZAI-WEB-GUIDE.md)). Anthropic supports Claude OAuth via `ANTHROPIC_AUTH_TOKEN` or Claude Code login credentials.
+Default local auth accepts keys from `AGGREGATOR_API_KEYS`. Provider keys can be supplied through each provider's documented env var (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `DEEPSEEK_API_KEY`, `OPENROUTER_API_KEY`, …); the optional providers are enabled by default and each is disabled with its `ENABLE_..._PROVIDER=false` flag. OpenAI subscription usage can be routed directly through ChatGPT/Codex OAuth, or through the local Codex CLI fallback. Z.AI GLM Coding Plan usage routes with `ZAI_SUBSCRIPTION_API_KEY` (see [docs/ZAI-SUBSCRIPTION-GUIDE.md](docs/ZAI-SUBSCRIPTION-GUIDE.md)). The Z.AI web chat can be used with a logged-in session through a local GLM-Free-API sidecar with `ZAI_WEB_API_KEY` (see [docs/ZAI-WEB-GUIDE.md](docs/ZAI-WEB-GUIDE.md)). Anthropic supports Claude OAuth via `ANTHROPIC_AUTH_TOKEN` or Claude Code login credentials.
 
 For the full setup and manual testing walkthrough, see [docs/setup-and-testing.md](docs/setup-and-testing.md). For third-party client setup, see [docs/THIRD-PARTY-CLIENTS.md](docs/THIRD-PARTY-CLIENTS.md).
 
@@ -50,13 +50,13 @@ The unified `/v1/ai` surface is additionally self-describing at `GET /v1/ai/sche
 - OpenAI-compatible `GET /v1/models`, `POST /v1/chat/completions`, `POST /v1/responses`, `POST /v1/images/generations`, and `POST /v1/images/edits`.
 - Anthropic-compatible `POST /v1/messages`.
 - Local gateway API-key auth, plus a pluggable JWT authenticator built on `jose`.
-- Official OpenAI and Anthropic API-key provider adapters.
-- Official OpenAI API-key image generation with `gpt-image-1-mini` as the low-cost default.
-- Optional direct ChatGPT subscription provider using local OAuth credentials, with separately gated experimental image generation.
-- Optional local Codex CLI provider for ChatGPT/Codex subscription-backed requests.
-- Optional Z.AI GLM Coding Plan provider covering both OpenAI- and Anthropic-compatible requests.
-- Optional Z.AI web-chat bridge provider (`zai-web`) routing through a local GLM-Free-API sidecar with your logged-in chat.z.ai session, with live model auto-sync from the sidecar catalog.
-- Cross-protocol emulation: OpenAI-protocol models (OpenAI API, Codex, ChatGPT subscription, zai-web) also serve Anthropic-compatible `/v1/messages` requests.
+- Official OpenAI and Anthropic API-key provider adapters, with official OpenAI image generation (`gpt-image-1-mini` as the low-cost default).
+- Twelve first-party API-key connectors: OpenAI, Anthropic, QwenCloud, DeepSeek, Grok (xAI), Kimi (Moonshot), Hunyuan (Tencent TokenHub), MiniMax, MiMo (Xiaomi), Mistral, NVIDIA NIM, and OpenRouter.
+- Subscription connectors: Z.AI GLM Coding Plan and MiniMax Token Plan keys, plus direct ChatGPT subscription routing (OAuth, with separately gated experimental image generation) and the local Codex CLI provider.
+- Ten web-session bridges riding free tiers with your logged-in sessions: ChatGPT, Gemini, Qwen, QwenCloud, Z.AI (via a local GLM-Free-API sidecar), DeepSeek, Grok, Kimi, MiMo, and MiniMax web chats.
+- A generic OpenAI-compatible endpoint connector with built-in presets for Groq, Cerebras, Together, Fireworks, DeepInfra, Novita, SiliconFlow, and Chutes, plus self-hosted vLLM/ollama endpoints.
+- Cross-protocol emulation: OpenAI-protocol models also serve Anthropic-compatible `/v1/messages` requests, with native Anthropic upstreams for DeepSeek, Kimi, MiniMax, QwenCloud, and the Z.AI Coding Plan.
+- The full 27-connector inventory, per-provider model catalogs, and surface-coverage matrix live in [docs/PROVIDER-COVERAGE-REPORT.md](docs/PROVIDER-COVERAGE-REPORT.md).
 - Claude OAuth-first Anthropic credentials with API-key fallback.
 - Environment credential loading and encrypted SQLite credential storage through `EncryptedSqliteCredentialStore`.
 - Async iterable stream adapters with SSE output for OpenAI-compatible chat completions.
