@@ -166,6 +166,54 @@ anonymous-session trap as the login capture — it already gates on an
 accessToken-bearing payload, no change needed. Offline baseline now
 998 / 101; live grok-web re-run 4/4.
 
+### M2 run log
+
+**2026-10-07 (first run, early — guides were current as of 2026-10-06 but
+the chatgpt-web login fix landed after)** — `/delegate-tasks` check-mode:
+6 file-disjoint spec clusters (CN API-key / western+generic API-key /
+5 web bridges / 5 session webs / 4 subscriptions / platform docs+site
+map, 30 published files), one GLM-5.3-Flash reviewer per spec, typed
+findings, no edits during the run; architect re-ran every
+command-decidable check in Phase D — **40 findings, all 38 decidable ones
+confirmed, 0 dropped** (1 high / 35 medium / 4 low; 2 unconfirmed =
+client-rendered pricing pages). Fixed on `fix/m2-guide-sweep`, 14 fix commits:
+
+- **1 high**: MISTRAL guide's list-models Expected named nonexistent
+  `mistral-large-3` (suite + catalog use `large-2512`).
+- **Code fixes found by the sweep's crosscheck**: openrouter curated ids
+  `stealth/space-bunny-alpha` + `qwen/qwen3.8-27b:free` departed upstream
+  (whole stealth/ vendor gone; other 18 curated ids live) — dropped from
+  `models.ts` + CLI setup hint; offline tests were reading the host env +
+  macOS Keychain through the default credential store (anthropic tier can
+  live-refresh the developer's Claude Code token) — server.test.ts now
+  injects a hermetic no-op fallback store.
+- **Guide drift fixes**: hunyuan Expected (hy3-preview not on intl),
+  kimi-web device id (generated, not replayed), chatgpt-web login section
+  (anonymous-cookie rejection + 10-min honest timeout from 4fd7295; bogus
+  Node≥22 row dropped — that error belongs to the qwen harvester),
+  gemini-web quota errors (500/in-band, never 429), qwencloud-web usage
+  bullet, qwencloud qwen3.7-plus note (back on the Token Plan catalog),
+  3 subscription guides' enable-flag framing (opt-out `!== 'false'`, not
+  opt-in), claude-oauth refresh body (`client_id` always sent),
+  THIRD-PARTY-CLIENTS Zed note (x-api-key supported all along), AI-API
+  anthropic row (browser login ships).
+- **Real-call verification of the fixes** (not mocks): live /models
+  crosscheck (openrouter 465 ids, hunyuan intl, mistral, qwencloud
+  token-plan); gateway round-trips non-stream + SSE on the deny-safe free
+  id — first pick `nemotron-3-ultra:free` 404s under
+  `data_collection: 'deny'` (the guide's own failure-table trap), swapped
+  to `dots-studio/dots-3-note-preview:free` (exact echo, usage 22/116 +
+  27/171); `MIAW_INTEGRATION=1` openrouter subset 3/3; playground web UI
+  3-model streamed compare green (grok-web 4.0s, kimi-web 4.9s,
+  openrouter 3.6s fastest); offline suite 999/101 after the fixes.
+- **Left deliberately**: the dead `github.com/mdedirudianto/miaw-token`
+  blob links in 19 guides' coverage sections (~60 links — repo is
+  local-first with no remote; they resolve the day a public remote
+  exists); 2 unconfirmed pricing rows (kimi highspeed $1.90/$8.00,
+  qwencloud "~$6/month" — client-rendered pages, no drift evidence).
+  Known-backlog check: configuration.md's missing-connector rows were
+  already resolved — all 27 covered.
+
 ## Cross-cutting architecture decisions
 
 Apply these to every connector below; they are the reuse map.

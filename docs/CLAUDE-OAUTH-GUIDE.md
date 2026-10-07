@@ -188,7 +188,7 @@ content-type: application/x-www-form-urlencoded
 With form body:
 
 ```text
-grant_type=refresh_token&refresh_token=<refresh-token>
+grant_type=refresh_token&client_id=9d1c250a-<claude-code-public-client-id>&refresh_token=<refresh-token>
 ```
 
 The response uses seconds:

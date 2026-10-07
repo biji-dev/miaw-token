@@ -26,7 +26,7 @@ client ──▶ miaw-token gateway
                 │  message.status COMPLETED → finish
 ```
 
-kimi.com's chat surface is the **Connect protocol** (gRPC-JSON over HTTP), not SSE: the request body is one binary-framed JSON message and the response is a sequence of framed events. Plain Node `fetch` passes the gateway (verified live — Cloudflare fronts the host but does not challenge these calls), so no resident browser runs for this provider. The connector replays your browser's real device id (`X-Msh-Device-Id`) and refreshes the access token automatically; every gateway turn is a fresh kimi.com conversation with the history flattened into one prompt.
+kimi.com's chat surface is the **Connect protocol** (gRPC-JSON over HTTP), not SSE: the request body is one binary-framed JSON message and the response is a sequence of framed events. Plain Node `fetch` passes the gateway (verified live — Cloudflare fronts the host but does not challenge these calls), so no resident browser runs for this provider. The connector sends a generated browser-shaped device id (`X-Msh-Device-Id`; the captured blob's deviceId is parsed but not replayed) and refreshes the access token automatically; every gateway turn is a fresh kimi.com conversation with the history flattened into one prompt.
 
 ## Setup
 

@@ -750,12 +750,6 @@ export function createDefaultModelRegistry(
         displayName: 'Z.AI GLM 5.3 Flash via OpenRouter'
       },
       {
-        id: 'openrouter/stealth/space-bunny-alpha',
-        provider: 'openrouter',
-        providerModel: 'stealth/space-bunny-alpha',
-        displayName: 'Space Bunny Alpha via OpenRouter'
-      },
-      {
         id: 'openrouter/tencent/hy4-preview',
         provider: 'openrouter',
         providerModel: 'tencent/hy4-preview',
@@ -844,12 +838,6 @@ export function createDefaultModelRegistry(
         provider: 'openrouter',
         providerModel: 'meta-llama/llama-4-maverick',
         displayName: 'Meta Llama 4 Maverick via OpenRouter'
-      },
-      {
-        id: 'openrouter/qwen/qwen3.8-27b:free',
-        provider: 'openrouter',
-        providerModel: 'qwen/qwen3.8-27b:free',
-        displayName: 'Qwen3.8 27B Free via OpenRouter'
       }
     );
   }

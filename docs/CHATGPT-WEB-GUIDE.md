@@ -20,8 +20,8 @@ and Cloudflare clearance are genuine and self-renewing.
 > - The session cookie lasts roughly a month but is invalidated when you log
 >   out or change your password. Re-run the login capture when requests start
 >   returning "session expired".
-> - The login capture needs a local Chromium/Chrome binary and Node ≥ 22; the
->   running gateway needs neither.
+> - The login capture needs a local Chromium/Chrome binary; the running
+>   gateway needs neither.
 
 ## Architecture
 
@@ -84,10 +84,14 @@ npm run auth:chatgpt-web
 A Chrome window opens on a **fresh throwaway profile** (Google login rejects
 automation browsers that carry stale state). Sign in with your ChatGPT
 account — email/Google/Apple, whatever you normally use. The capture polls
-the page's own `/api/auth/session` until the login completes, then stores the
-session cookies plus the user agent they are bound to in
-`.chatgpt-web-token.env` (mode 0600, gitignored). Nothing is printed to the
-terminal.
+the page's own `/api/auth/session` until a payload carrying an `accessToken`
+arrives — anonymous next-start session cookies are explicitly NOT a login
+(the poll keeps waiting and prints `an anonymous session cookie appeared —
+finish the real sign-in in the window`); if no signed-in session appears
+within 10 minutes, the capture fails with an honest timeout error instead
+of storing a dead blob. On success it stores the session cookies
+plus the user agent they are bound to in `.chatgpt-web-token.env` (mode
+0600, gitignored); progress lines are printed to the terminal.
 
 **Manual fallback:** from a normal browser where you are signed in to
 chatgpt.com, DevTools (F12) → **Application** → **Cookies** →
@@ -160,7 +164,6 @@ curl -N http://127.0.0.1:3000/v1/chat/completions \
 | `usage limit reached` | The subscription message cap for that model/window. Wait for the reset or switch models; the error is surfaced, never retried away. |
 | `interactive Cloudflare Turnstile challenge` | Rare for signed-in accounts. Re-run the login capture from a fresh profile; if it persists, your IP is being challenged — try another network. |
 | `needs a Chromium/Chrome binary … none was found` | Only the login capture needs it. Install Chrome or set `CHATGPT_BROWSER_PATH` / `QWEN_BROWSER_PATH`; the Playwright cache is picked up automatically. |
-| `Node >= 22 (native WebSocket)` | The login capture needs Node's built-in WebSocket. Run it on Node 22+. |
 
 ## Trade-offs
 

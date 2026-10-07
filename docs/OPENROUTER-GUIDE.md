@@ -20,7 +20,7 @@ Every request body also includes a routing object, `provider: { data_collection:
 
 ## Keys, credits, and the free tier
 
-Keys live at [openrouter.ai/keys](https://openrouter.ai/keys). Billing is usage-based — there is no subscription; you buy credits at [openrouter.ai/credits](https://openrouter.ai/credits) (a top-up fee applies, $0.80 floor) and spend them on any routed model. A small platform fee (~5.5% standard) applies on credit usage.
+Keys live at [openrouter.ai/keys](https://openrouter.ai/keys). Billing is usage-based — there is no subscription; you buy credits at [openrouter.ai/credits](https://openrouter.ai/credits) and spend them on any routed model. The credit **purchase** itself carries a ~5.5% fee via card ($0.80 minimum; 5% for crypto); inference pricing then passes through at upstream cost with no per-request markup.
 
 Per-key credit limits are first-class: each key can carry a one-time, daily, weekly, or monthly cap you set per key — a good way to bound what any one tool can spend. The connector surfaces the key's credit status through the gateway: `GET /v1/ai/providers/openrouter/key-status` (the playground's **Test** action shows it under the chat result).
 
@@ -79,7 +79,6 @@ The curated static set (top-20 from the live catalog on 2026-09-30, mirroring th
 | DeepSeek V4.1 Flash | `openrouter/deepseek/deepseek-v4.1-flash` |
 | DeepSeek V4 Pro | `openrouter/deepseek/deepseek-v4-pro` |
 | Z.AI GLM 5.3 Flash | `openrouter/z-ai/glm-5.3-flash` |
-| Space Bunny Alpha (Stealth) | `openrouter/stealth/space-bunny-alpha` |
 | Tencent Hy4 Preview | `openrouter/tencent/hy4-preview` |
 | GPT 5.6 Luna | `openrouter/openai/gpt-5.6-luna` |
 | GPT 6 Luna | `openrouter/openai/gpt-6-luna` |
@@ -95,9 +94,8 @@ The curated static set (top-20 from the live catalog on 2026-09-30, mirroring th
 | MiniMax M3 | `openrouter/minimax/minimax-m3` |
 | Mistral Large | `openrouter/mistralai/mistral-large-2512` |
 | Llama 4 Maverick | `openrouter/meta-llama/llama-4-maverick` |
-| Qwen3.8 27B (free) | `openrouter/qwen/qwen3.8-27b:free` |
 
-Any upstream id also resolves without a curated entry — `openrouter/<vendor>/<model>` routes straight through (e.g. `openrouter/qwen/qwen3.8-27b:free`). Thinking models burn reasoning tokens against `max_tokens`, so give them generous headroom (the integration tests use 4096).
+Any upstream id also resolves without a curated entry — `openrouter/<vendor>/<model>` routes straight through (e.g. `openrouter/qwen/qwen3.8-27b`). Thinking models burn reasoning tokens against `max_tokens`, so give them generous headroom (the integration tests use 4096).
 
 Both `/v1/chat/completions` (OpenAI clients) and `/v1/messages` (Anthropic clients, translated through the chat endpoint) work:
 
@@ -129,14 +127,14 @@ curl http://127.0.0.1:3000/v1/models \
 
 Expected: the response includes the curated `openrouter/…` ids (and, after a live sync, the rest of the vendor/model catalog).
 
-Call the OpenAI-compatible endpoint — a `:free` model makes this free:
+Call the OpenAI-compatible endpoint — a `:free` model makes this free (the Stealth space-bunny and `qwen3.8-27b:free` entries left the catalog in October 2026; the example uses `dots-3-note-preview:free` because it serves under the `data_collection: 'deny'` privacy default, which 404s training-only free endpoints like `nemotron-3-ultra:free` — see the failure table below):
 
 ```bash
 curl http://127.0.0.1:3000/v1/chat/completions \
   -H "Authorization: Bearer dev-local-key" \
   -H "Content-Type: application/json" \
   -d '{
-    "model": "openrouter/qwen/qwen3.8-27b:free",
+    "model": "openrouter/dots-studio/dots-3-note-preview:free",
     "max_tokens": 4096,
     "messages": [{ "role": "user", "content": "Reply with exactly: miaw openrouter ok" }]
   }'
@@ -153,7 +151,7 @@ curl http://127.0.0.1:3000/v1/ai/providers/openrouter/key-status \
 
 ## Tradeoffs
 
-- One key covers 500+ models, but requests pay OpenRouter's platform fee on top of upstream pricing — for a single vendor used heavily, a native connector (DeepSeek, MiMo, …) is cheaper.
+- One key covers 500+ models, but credits are bought with the ~5.5% purchase fee (no per-request markup) — for a single vendor used heavily, a native connector (DeepSeek, MiMo, …) avoids that fee.
 - Image-output models (nano banana family) appear in the catalog and handle text chat fine, but actual image *generation* is not wired yet: OpenRouter serves it over chat completions via a `modalities: ["image", "text"]` request parameter, replying with `message.images[]` data URLs — the adapter forwards neither the parameter nor the images array today.
 - Mid-stream upstream failures arrive as an SSE chunk with a top-level `error` object and `finish_reason: "error"` — the adapter surfaces it as a stream error instead of hanging. It can be the first and only event.
 - Upstream SSE streams carry keep-alive comment lines (`: OPENROUTER PROCESSING`); usage arrives on a trailing content-free chunk just before `data: [DONE]`.
@@ -167,7 +165,7 @@ curl http://127.0.0.1:3000/v1/ai/providers/openrouter/key-status \
 | --- | --- | --- |
 | `Provider unavailable: openrouter` or model not found | `ENABLE_OPENROUTER_PROVIDER` is `false`. | Set `ENABLE_OPENROUTER_PROVIDER=true` (or remove the opt-out) and restart. |
 | 401 `missing_provider_credentials` | `OPENROUTER_API_KEY` is unset or empty. | Set it to a key from [openrouter.ai/keys](https://openrouter.ai/keys). |
-| 401 `No auth credentials found` / invalid key | Key invalid or revoked. | Create a fresh key at openrouter.ai/keys. |
+| 401 invalid key (e.g. `User not found.`) | Key invalid or revoked. | Create a fresh key at openrouter.ai/keys. |
 | 402 `Insufficient credits` | Credit balance is spent or the key's credit cap is hit. | Top up at openrouter.ai/credits or raise the per-key limit. |
 | 404 `No endpoints found matching your data policy (Free model training)` | The `:free` variant only exists on endpoints that train on free-model traffic; `data_collection: 'deny'` filters them out. | Expected under the privacy default — pick a data-policy-serving `:free` id (e.g. `dots-studio/dots-3-note-preview:free`) or a paid model. |
 | 429 `temporarily rate-limited upstream` (`upstream_provider_shared_pool`) | The `:free` shared pool for that upstream is exhausted. | Transient — retry later or pick another `:free` id. |

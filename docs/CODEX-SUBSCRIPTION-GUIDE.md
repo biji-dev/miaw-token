@@ -29,11 +29,7 @@ codex login status
 
 `codex login status` should report that you are logged in using ChatGPT.
 
-Enable the provider in `.env`:
-
-```bash
-ENABLE_CODEX_PROVIDER=true
-```
+The provider is enabled by default; to disable it, set `ENABLE_CODEX_PROVIDER=false` in `.env`.
 
 Start Miaw Token:
 
@@ -100,7 +96,7 @@ Expected:
 
 | Symptom | Likely cause | Fix |
 | --- | --- | --- |
-| `Provider unavailable: codex` or model not found | `ENABLE_CODEX_PROVIDER` is not true. | Set `ENABLE_CODEX_PROVIDER=true` and restart the server. |
+| `Provider unavailable: codex` or model not found | `ENABLE_CODEX_PROVIDER` was set to `false`. | Remove the opt-out (or set it to any value other than `false`) and restart the server. |
 | `Codex CLI executable was not found` | `codex` is not installed or not on `PATH`. | Install Codex and confirm `codex --version` works. |
 | `not logged in` or auth failure from Codex | Codex CLI has no active ChatGPT login. | Run `codex login`, then `codex login status`. |
 | Request times out | Codex took too long to finish. | Retry with a smaller prompt or use direct `OPENAI_API_KEY` for low-latency API use. |

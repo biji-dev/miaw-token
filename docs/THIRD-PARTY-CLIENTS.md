@@ -110,7 +110,7 @@ Anthropic-compatible example:
 }
 ```
 
-Use the gateway key from `AGGREGATOR_API_KEYS` in Zed's API key field. If Zed sends `x-api-key` for Anthropic custom URLs in your version, use the OpenAI-compatible route until Miaw Token supports `x-api-key` gateway auth.
+Use the gateway key from `AGGREGATOR_API_KEYS` in Zed's API key field. The gateway accepts `x-api-key` (bearer wins when both are sent), so the Anthropic custom URL works regardless of which header your Zed version sends.
 
 Reference: [Zed API access docs](https://zed.dev/docs/ai/use-api-access).
 

@@ -73,7 +73,7 @@ When `ENABLE_QWENCLOUD_PROVIDER=true`, Miaw Token adds these model IDs:
 | `qwencloud/qwen3.7-max` | `qwencloud` | Previous generation flagship. |
 | `qwencloud/deepseek-v4-pro` | `qwencloud` | DeepSeek V4 Pro. |
 
-Only verified-live models are pinned (qwen3.7-plus currently fails upstream with a serving error and kimi-k3 answers 404; both are gone from the platform's own list). The provider also refreshes the live catalog from `GET /compatible-mode/v1/models` (60s TTL, image/audio/realtime entries filtered out), so new upstream models appear as `qwencloud/<upstream-id>` automatically — `glm-5.3`, `deepseek-v4.1-flash`, and `qwencloud/auto` show up this way today.
+Only verified-live models are pinned (kimi-k3 answers 404 and stays un-pinned; qwen3.7-plus failed upstream with a serving error at curation time but is listed again on the Token Plan catalog as of 2026-10-07 — it still does not route on the PAYG host, so it stays un-pinned). The provider also refreshes the live catalog from `GET /compatible-mode/v1/models` (60s TTL, image/audio/realtime entries filtered out), so new upstream models appear as `qwencloud/<upstream-id>` automatically — `glm-5.3`, `deepseek-v4.1-flash`, and `qwencloud/auto` show up this way today.
 
 Qwen3-family requests send `enable_thinking: true` (matching the QwenCloud playground's default); reasoning arrives as `reasoning_content` deltas on the streaming surface. Thinking output counts against `max_tokens`, so give reasoning models a few hundred tokens of headroom.
 

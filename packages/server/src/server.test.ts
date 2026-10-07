@@ -3,8 +3,29 @@ import type { FastifyInstance } from 'fastify';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { buildServer, readServerOptionsFromEnv } from './index.js';
-import { DeepseekProvider } from '@miaw-token/core';
+import { buildServer as buildServerBase, readServerOptionsFromEnv } from './index.js';
+import { DeepseekProvider, type CredentialStore } from '@miaw-token/core';
+
+// The default fallback credential store reads the host process env and the
+// macOS Keychain — including a live refresh of the developer's Claude Code
+// token when the stored one is expired. Offline tests must reach neither:
+// every server in this file builds against this no-op fallback instead, so
+// anthropic's place in the default dynamic-sync list resolves instantly and
+// never spawns `security` or hits the network. Tests that need credentials
+// pass their own `credentials` map or override the fallback explicitly.
+const hermeticFallbackStore: CredentialStore = {
+  async getCredential() {
+    return undefined;
+  }
+};
+
+function buildServer(options: Parameters<typeof buildServerBase>[0] = {}) {
+  return buildServerBase(
+    options.fallbackCredentialStore
+      ? options
+      : { ...options, fallbackCredentialStore: hermeticFallbackStore }
+  );
+}
 
 const latestOpenAIModelIds = ['coding-fast', 'openai/gpt-5.5'];
 const latestAnthropicModelIds = [

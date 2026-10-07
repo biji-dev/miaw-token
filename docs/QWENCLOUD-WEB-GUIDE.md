@@ -121,7 +121,7 @@ Expected: HTTP 200, the reply content (and `reasoning_content` deltas first when
 
 - Web-session capacity and stability are whatever qwencloud.com allows; there is no SLA, and usage counts against the account's fair-use expectations.
 - Multi-turn context is flattened into a single prompt (the predict RPC takes one text content), not preserved as native turns.
-- No usage accounting is returned (the event stream carries none); the aggregator reports what it can.
+- Real token usage from the event stream is reported on the final chunk (see the usage notes above).
 - Only the chat surface is bridged — images, audio, and the Realtime/Omni playgrounds are out of scope.
 
 ## Reference implementations
