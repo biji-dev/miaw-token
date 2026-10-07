@@ -17,6 +17,7 @@ import { findChromiumExecutable } from './qwen-baxia-harvester.js';
 
 const DEFAULT_LOGIN_TIMEOUT_MS = 10 * 60 * 1000;
 const POLL_INTERVAL_MS = 2_000;
+const SESSION_PROBE_INTERVAL_MS = 15_000;
 
 export interface ChatgptWebLoginOptions {
   /** Chromium/Chrome binary; defaults to system Chrome, then discovery (CHATGPT_BROWSER_PATH / QWEN_BROWSER_PATH, Playwright cache). */
@@ -159,7 +160,7 @@ interface SessionCookieCapture {
   accountId?: string;
 }
 
-async function pollForSessionCookie(
+export async function pollForSessionCookie(
   context: BrowserContext,
   siteUrl: string,
   timeoutMs: number,
@@ -167,6 +168,10 @@ async function pollForSessionCookie(
 ): Promise<SessionCookieCapture> {
   const deadline = Date.now() + timeoutMs;
   let announced = false;
+  let announcedAnonymous = false;
+  let announcedCookie = false;
+  let lastProbedToken: string | undefined;
+  let lastProbeAt = 0;
 
   while (Date.now() < deadline) {
     if (context.isClosed()) {
@@ -193,14 +198,39 @@ async function pollForSessionCookie(
       continue;
     }
 
-    log('chatgpt-web: login detected.');
+    if (!announcedCookie) {
+      announcedCookie = true;
+      log('chatgpt-web: session cookie detected, validating it...');
+    }
+    // Re-validate when the cookie value changes (the sign-in replaces it)
+    // or at a slow fallback cadence — polling the endpoint every 2s for a
+    // ten-minute window would look abusive.
+    if (sessionToken === lastProbedToken && Date.now() - lastProbeAt < SESSION_PROBE_INTERVAL_MS) {
+      continue;
+    }
+    lastProbedToken = sessionToken;
+    lastProbeAt = Date.now();
     const response = await context.request
       .get(`${siteUrl}/api/auth/session`)
       .catch(() => undefined);
     const payload = ((await response?.json().catch(() => undefined)) ?? {}) as {
       user?: { email?: string };
       chatgpt_account_id?: string;
+      accessToken?: string;
     };
+    // next-auth hands logged-out visitors a session cookie too, and answers
+    // /api/auth/session with an empty object for it. Only a payload the
+    // provider could actually use (an accessToken to exchange) is a login;
+    // otherwise keep waiting for the real sign-in to replace the cookie.
+    if (!payload.accessToken) {
+      if (!announcedAnonymous) {
+        announcedAnonymous = true;
+        log(
+          'chatgpt-web: an anonymous session cookie appeared — finish the real sign-in in the window.'
+        );
+      }
+      continue;
+    }
     return {
       cookies,
       email: payload.user?.email,
