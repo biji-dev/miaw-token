@@ -25,11 +25,10 @@ npm run setup zai
 
 Manual setup: subscribe to a GLM Coding Plan (Lite, Pro, or Max) at [z.ai/subscribe](https://z.ai/subscribe), then create a Coding Plan API key at [z.ai/manage-apikey/apikey-list](https://z.ai/manage-apikey/apikey-list).
 
-Enable the provider in `.env`:
+Set the key in `.env` (the provider is enabled unless you explicitly opt out with `ENABLE_ZAI_SUBSCRIPTION_PROVIDER=false`):
 
 ```bash
 ZAI_SUBSCRIPTION_API_KEY=your-coding-plan-api-key
-ENABLE_ZAI_SUBSCRIPTION_PROVIDER=true
 ```
 
 Start Miaw Token:
@@ -115,7 +114,7 @@ Expected for both:
 
 | Symptom | Likely cause | Fix |
 | --- | --- | --- |
-| `Provider unavailable: zai-subscription` or model not found | `ENABLE_ZAI_SUBSCRIPTION_PROVIDER` is not true. | Set `ENABLE_ZAI_SUBSCRIPTION_PROVIDER=true` and restart the server. |
+| `Provider unavailable: zai-subscription` or model not found | `ENABLE_ZAI_SUBSCRIPTION_PROVIDER` was set to `false`. | Remove the opt-out (or set it to any value other than `false`) and restart the server. |
 | 401 `missing_provider_credentials` | `ZAI_SUBSCRIPTION_API_KEY` is unset or empty. | Set it to the API key from your GLM Coding Plan console. |
 | 401/403 from upstream | The key is invalid, expired, or has no active Coding Plan. | Recreate the key in the Z.AI console and confirm the subscription is active. |
 | 401 with error code `1000` "Authentication Failed" on **every** endpoint (coding, paas, anthropic) and every header style | Account-side rejection: the auth service does not accept the key at all — not a request-format problem. | Confirm the key was created on the same account that holds the active Coding Plan (Google-SSO and email logins are separate Z.AI accounts), and that the plan shows Active. If Claude Code configured per [Z.AI's own instructions](https://docs.z.ai/devpack/tool/claude) also gets 401 with the same key, the request side is fully ruled out — escalate to Z.AI support with the key ID. |

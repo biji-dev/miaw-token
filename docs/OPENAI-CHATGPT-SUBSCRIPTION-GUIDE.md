@@ -158,7 +158,7 @@ curl http://127.0.0.1:3000/v1/images/generations \
 
 | Symptom | Likely cause | Fix |
 | --- | --- | --- |
-| Model not found | `ENABLE_OPENAI_SUBSCRIPTION_PROVIDER` is not true. | Set it to `true` and restart the server. |
+| Model not found | `ENABLE_OPENAI_SUBSCRIPTION_PROVIDER` was set to `false`. | Remove the opt-out (or set it to any value other than `false`) and restart the server. |
 | `chatgpt-image-subscription` not found | `ENABLE_OPENAI_SUBSCRIPTION_IMAGE_PROVIDER` is not true. | Set it to `true` and restart the server. |
 | Missing credentials error | Sign-in has not been run or the credential path differs. | Run `npm run auth:openai-subscription`. |
 | Token refresh fails and credentials disappear | Refresh token was revoked or expired. | Run the auth command again. |
