@@ -30,7 +30,7 @@ export function isOpenAICompatibleProviderId(providerId: string): boolean {
 /**
  * A known OpenAI-compatible host. Presets only carry defaults + display
  * metadata — the user always supplies the key. Curated model ids were
- * verified against each host's live catalog / model docs on 2026-10-06
+ * re-verified against each host's live catalog / model docs on 2026-10-07
  * (Novita's via its public /models; the casing differs per host, which is
  * exactly why each preset pins its own spellings).
  */
@@ -52,7 +52,7 @@ export const OPENAI_COMPATIBLE_PRESETS: OpenAICompatiblePreset[] = [
     baseUrl: 'https://api.groq.com/openai/v1',
     keyEnv: 'GROQ_API_KEY',
     signupUrl: 'https://console.groq.com/keys',
-    models: ['openai/gpt-oss-120b', 'llama-3.3-70b-versatile', 'llama-3.1-8b-instant'],
+    models: ['openai/gpt-oss-120b', 'openai/gpt-oss-20b', 'qwen/qwen3.8-27b'],
     notes: 'Free tier with per-model TPM/RPD caps; raw speed.'
   },
   {
@@ -61,7 +61,7 @@ export const OPENAI_COMPATIBLE_PRESETS: OpenAICompatiblePreset[] = [
     baseUrl: 'https://api.cerebras.ai/v1',
     keyEnv: 'CEREBRAS_API_KEY',
     signupUrl: 'https://cloud.cerebras.ai',
-    models: ['gpt-oss-120b', 'qwen-3.8-27b', 'llama-3.3-70b'],
+    models: ['gpt-oss-120b', 'qwen-3.8-27b'],
     notes: '$5 trial credit; wafer-scale throughput.'
   },
   {
@@ -81,7 +81,7 @@ export const OPENAI_COMPATIBLE_PRESETS: OpenAICompatiblePreset[] = [
     signupUrl: 'https://fireworks.ai',
     models: [
       'accounts/fireworks/models/kimi-k3',
-      'accounts/fireworks/models/glm-5p2',
+      'accounts/fireworks/models/glm-5p3',
       'accounts/fireworks/models/gpt-oss-120b'
     ],
     notes: 'Fireworks-optimized serving; ids carry the accounts/fireworks/models/ prefix.'
@@ -110,7 +110,7 @@ export const OPENAI_COMPATIBLE_PRESETS: OpenAICompatiblePreset[] = [
     baseUrl: 'https://api.siliconflow.com/v1',
     keyEnv: 'SILICONFLOW_API_KEY',
     signupUrl: 'https://cloud.siliconflow.com',
-    models: ['Qwen/Qwen3-235B-A22B-Instruct-2507', 'deepseek-ai/DeepSeek-V3.2', 'zai-org/GLM-4.6'],
+    models: ['Qwen/Qwen3.8-2.4T-A95B', 'zai-org/GLM-5.3', 'deepseek-ai/DeepSeek-V4.1-Flash'],
     notes: 'Cheapest Qwen/GLM/DeepSeek serving; .cn twin at api.siliconflow.cn/v1.'
   },
   {

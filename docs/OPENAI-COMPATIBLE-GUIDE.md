@@ -35,13 +35,13 @@ rest from each host's model docs).
 
 | Preset | Base URL | Key env | Curated models (cold start) | Notes |
 | --- | --- | --- | --- | --- |
-| `groq` | `https://api.groq.com/openai/v1` | `GROQ_API_KEY` | `openai/gpt-oss-120b`, `llama-3.3-70b-versatile`, `llama-3.1-8b-instant` | Free tier with per-model TPM/RPD caps; raw speed. Keys: console.groq.com/keys |
-| `cerebras` | `https://api.cerebras.ai/v1` | `CEREBRAS_API_KEY` | `gpt-oss-120b`, `qwen-3.8-27b`, `llama-3.3-70b` | $5 trial credit; wafer-scale throughput |
+| `groq` | `https://api.groq.com/openai/v1` | `GROQ_API_KEY` | `openai/gpt-oss-120b`, `openai/gpt-oss-20b`, `qwen/qwen3.8-27b` | Free tier with per-model TPM/RPD caps; raw speed. Keys: console.groq.com/keys |
+| `cerebras` | `https://api.cerebras.ai/v1` | `CEREBRAS_API_KEY` | `gpt-oss-120b`, `qwen-3.8-27b` | $5 trial credit; wafer-scale throughput |
 | `together` | `https://api.together.ai/v1` | `TOGETHER_API_KEY` | `deepseek-ai/DeepSeek-V4.1-Flash`, `zai-org/GLM-5.3`, `moonshotai/Kimi-K3` | $1 signup credit; large open-weight catalog |
-| `fireworks` | `https://api.fireworks.ai/inference/v1` | `FIREWORKS_API_KEY` | `accounts/fireworks/models/kimi-k3`, `…/glm-5p2`, `…/gpt-oss-120b` | Ids carry the `accounts/fireworks/models/` prefix; frequent serverless deprecation waves (Sep 2026 removed GLM 5.2-era Kimi/DeepSeek ids) |
+| `fireworks` | `https://api.fireworks.ai/inference/v1` | `FIREWORKS_API_KEY` | `accounts/fireworks/models/kimi-k3`, `…/glm-5p3`, `…/gpt-oss-120b` | Ids carry the `accounts/fireworks/models/` prefix; frequent serverless deprecation waves (Sep 2026 removed GLM 5.2-era Kimi/DeepSeek ids) |
 | `deepinfra` | `https://api.deepinfra.com/v1/openai` | `DEEPINFRA_API_KEY` | `deepseek-ai/DeepSeek-V4.1-Flash`, `zai-org/GLM-5.3`, `moonshotai/Kimi-K3` | Cheapest open-weight host; **note the `/v1/openai` path suffix** |
 | `novita` | `https://api.novita.ai/v3/openai` | `NOVITA_API_KEY` | `deepseek/deepseek-v4.1-flash`, `zai-org/glm-5.3`, `moonshotai/kimi-k3` | Public `/models` (121 ids, live-fetched 2026-10-06 — no key needed to list); the path has drifted before — `/openai/v1` also answers today |
-| `siliconflow` | `https://api.siliconflow.com/v1` | `SILICONFLOW_API_KEY` | `Qwen/Qwen3-235B-A22B-Instruct-2507`, `deepseek-ai/DeepSeek-V3.2`, `zai-org/GLM-4.6` | Cheapest Qwen/GLM/DeepSeek serving; `.cn` twin at `https://api.siliconflow.cn/v1` |
+| `siliconflow` | `https://api.siliconflow.com/v1` | `SILICONFLOW_API_KEY` | `Qwen/Qwen3.8-2.4T-A95B`, `zai-org/GLM-5.3`, `deepseek-ai/DeepSeek-V4.1-Flash` | Cheapest Qwen/GLM/DeepSeek serving; `.cn` twin at `https://api.siliconflow.cn/v1` |
 | `chutes` | `https://llm.chutes.ai/v1` | `CHUTES_API_KEY` | `moonshotai/Kimi-K3-TEE`, `Qwen/Qwen3.8-27B-TEE`, `zai-org/GLM-5.2-TEE` | **Free tier discontinued** (Feb 2026 announcement ended the 200 req/day early-access perk; now pay-as-you-go from ~$0.01/1M or ~$20/mo for 5000 req/day); default deployments carry a `-TEE` suffix in ids |
 
 Casing is per-host and pinned exactly (the minimax lesson): the same Kimi
@@ -125,8 +125,8 @@ immediately via the `<provider>/<any-id>` prefix fallback.
   sidebar works cold; every configured endpoint also live-syncs
   `<base>/models` (non-chat families — embedders, speech, image/video
   generation, moderation — are filtered out).
-- Identity is what you configured: `openai-compatible:groq/llama-3.1-8b-instant`
-  routes `llama-3.1-8b-instant` to the `groq` endpoint.
+- Identity is what you configured: `openai-compatible:groq/qwen/qwen3.8-27b`
+  routes `qwen/qwen3.8-27b` to the `groq` endpoint.
 - `stream_options: { include_usage: true }` is sent on streams (most
   hosts omit the usage chunk otherwise); disable per-endpoint with
   `"streamUsage": false` if a host rejects the field.

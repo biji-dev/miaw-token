@@ -1285,11 +1285,11 @@ describe('openai-compatible registry + dynamic models', () => {
 
     expect(models.map((model) => model.id)).toEqual([
       'openai-compatible/openai/gpt-oss-120b',
-      'openai-compatible/llama-3.3-70b-versatile',
-      'openai-compatible/llama-3.1-8b-instant',
-      'openai-compatible:siliconflow/Qwen/Qwen3-235B-A22B-Instruct-2507',
-      'openai-compatible:siliconflow/deepseek-ai/DeepSeek-V3.2',
-      'openai-compatible:siliconflow/zai-org/GLM-4.6'
+      'openai-compatible/openai/gpt-oss-20b',
+      'openai-compatible/qwen/qwen3.8-27b',
+      'openai-compatible:siliconflow/Qwen/Qwen3.8-2.4T-A95B',
+      'openai-compatible:siliconflow/zai-org/GLM-5.3',
+      'openai-compatible:siliconflow/deepseek-ai/DeepSeek-V4.1-Flash'
     ]);
   });
 
