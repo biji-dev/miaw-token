@@ -200,7 +200,7 @@ Each provider uses its best available auth:
 
 | Provider | Preferred auth | How to configure |
 | --- | --- | --- |
-| `anthropic` | OAuth (Claude) | Sign in with Claude Code (miaw-token reuses its Keychain/file credentials, auto-refreshed) or set `ANTHROPIC_AUTH_TOKEN`; `ANTHROPIC_API_KEY` as fallback. No third-party browser login exists. |
+| `anthropic` | OAuth (Claude) | Sign in with Claude Code (miaw-token reuses its Keychain/file credentials, auto-refreshed), run the browser sign-in (`ai.login('anthropic')`, the browser-login endpoint, `npm run setup claude` — a PKCE flow through Claude Code's public OAuth client), or set `ANTHROPIC_AUTH_TOKEN`; `ANTHROPIC_API_KEY` as fallback. |
 | `openai-subscription` | OAuth (PKCE browser flow) | `ai.login(...)`, the login endpoint, or `npm run auth:openai-subscription`. Tokens auto-refresh. |
 | `zai-subscription` | API key | `ZAI_SUBSCRIPTION_API_KEY`, library `credentials`, or the credentials API. |
 | `zai-web` | API key | Run the GLM-Free-API sidecar with your chat.z.ai session token, then set `ZAI_WEB_API_KEY` to the sidecar's `AUTH_TOKEN` (`ENABLE_ZAI_WEB_PROVIDER=true`; see [ZAI-WEB-GUIDE.md](./ZAI-WEB-GUIDE.md)). Serves both OpenAI- and Anthropic-compatible endpoints; models auto-sync from the sidecar. |
