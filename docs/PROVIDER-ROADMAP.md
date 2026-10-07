@@ -176,7 +176,7 @@ map, 30 published files), one GLM-5.3-Flash reviewer per spec, typed
 findings, no edits during the run; architect re-ran every
 command-decidable check in Phase D — **40 findings, all 38 decidable ones
 confirmed, 0 dropped** (1 high / 35 medium / 4 low; 2 unconfirmed =
-client-rendered pricing pages). Fixed on `fix/m2-guide-sweep`, 13 commits:
+client-rendered pricing pages). Fixed on `fix/m2-guide-sweep`, 14 fix commits:
 
 - **1 high**: MISTRAL guide's list-models Expected named nonexistent
   `mistral-large-3` (suite + catalog use `large-2512`).
