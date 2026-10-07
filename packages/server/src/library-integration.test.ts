@@ -244,7 +244,12 @@ function isAccountQuotaError(error: unknown): boolean {
     // OpenRouter :free models share a daily pool per upstream provider —
     // "temporarily rate-limited upstream" (429, upstream_provider_shared_pool)
     // is pool exhaustion, not a bug in this connector.
-    /temporarily rate-limited upstream|upstream_provider_shared_pool/i.test(message)
+    /temporarily rate-limited upstream|upstream_provider_shared_pool/i.test(message) ||
+    // grok.com's free tier answers back-to-back chats with a completed but
+    // empty turn (live twice in the 2026-10-07 M1 run, healthy minutes
+    // later); the provider raises GrokWebEmptyTurnError rather than a
+    // silent empty 200, and the burst pressure is account-side.
+    /grok\.com returned an empty turn/i.test(message)
   );
 }
 

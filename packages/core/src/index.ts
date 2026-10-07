@@ -169,6 +169,7 @@ export {
   GROK_WEB_PROVIDER_ID,
   GROK_WEB_THINKING_SUFFIX,
   GrokWebBlockedError,
+  GrokWebEmptyTurnError,
   GrokWebRateLimitError,
   GrokWebSessionExpiredError,
   GrokWebTierError,

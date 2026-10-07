@@ -4,6 +4,7 @@ import {
   GROK_WEB_GATEWAY_PATH,
   GROK_WEB_PROVIDER_ID,
   GrokWebBlockedError,
+  GrokWebEmptyTurnError,
   GrokWebProvider,
   GrokWebRateLimitError,
   GrokWebSessionExpiredError,
@@ -335,6 +336,50 @@ describe('parseGrokWebStream', () => {
       })
     );
     expect(events[events.length - 1].type).toBe('chat.completion.chunk');
+    expect(chunkData(events[events.length - 1]).choices[0].finish_reason).toBe('stop');
+  });
+
+  it('refuses a completed turn that never emitted any text (free-tier query window)', async () => {
+    // Live shape 2026-10-07: back-to-back turns on the free tier can answer
+    // response.done "completed" with zero CHANNEL_ASSISTANT_RESPONSE chunks.
+    // Returning an empty 200 silently would masquerade as success.
+    await expect(
+      collect(
+        parseGrokWebStream(
+          streamFrom([
+            frame({ type: 'conversation.live.updated', event_id: 'evt_fixture_0', streaming: true }),
+            frame({ type: 'response.done', response: { id: RESPONSE_ID, status: 'completed' } })
+          ]),
+          { model: 'm', includeThinking: false }
+        )
+      )
+    ).rejects.toBeInstanceOf(GrokWebEmptyTurnError);
+  });
+
+  it('rejects a silent bridge drop (no response.done, no text) instead of empty-closing', async () => {
+    await expect(
+      collect(
+        parseGrokWebStream(streamFrom([frame({ type: 'conversation.live.updated', event_id: 'evt_fixture_0', streaming: true })]), {
+          model: 'm',
+          includeThinking: false
+        })
+      )
+    ).rejects.toBeInstanceOf(GrokWebEmptyTurnError);
+  });
+
+  it('counts suppressed thinking as emitted text, not an empty turn', async () => {
+    // Plain (non-thinking) mode drops the notetaker channel entirely; a
+    // turn whose only channel was thinking must not raise the empty-turn
+    // error — the wire did carry a turn.
+    const events = await collect(
+      parseGrokWebStream(
+        streamFrom([
+          chunkFrame('internal scratchpad text', 'CHANNEL_ASSISTANT_NOTETAKER_HEADER', 1),
+          frame({ type: 'response.done', response: { id: RESPONSE_ID, status: 'completed' } })
+        ]),
+        { model: 'm', includeThinking: false }
+      )
+    );
     expect(chunkData(events[events.length - 1]).choices[0].finish_reason).toBe('stop');
   });
 });

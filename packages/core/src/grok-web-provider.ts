@@ -109,6 +109,24 @@ export class GrokWebRateLimitError extends Error {
   }
 }
 
+/**
+ * The turn completed (or the bridge ended) without a single character of
+ * answer or thinking text — grok.com does this when the free-tier query
+ * window is exhausted by back-to-back chats (live 2026-10-07: an empty
+ * completed turn twice in one suite run, healthy again minutes later).
+ * Never return a silent empty 200 for it.
+ */
+export class GrokWebEmptyTurnError extends Error {
+  constructor(detail?: string) {
+    super(
+      `grok.com returned an empty turn${detail ? ` (${detail})` : ''}. ` +
+        'This is usually the free-tier query window after back-to-back chats; ' +
+        'wait briefly and retry, and re-run the grok-web login capture if it persists.'
+    );
+    this.name = 'GrokWebEmptyTurnError';
+  }
+}
+
 /** The requested mode is gated above the account's tier — never pretend it served. */
 export class GrokWebTierError extends Error {
   constructor(mode: string, detail?: string) {
@@ -351,6 +369,7 @@ export async function* parseGrokWebStream(
   let buffer = '';
   let sentRole = false;
   let finished = false;
+  let emittedText = false;
 
   const chunk = (delta: Record<string, unknown>, finish: string | null = null) => ({
     type: 'chat.completion.chunk' as const,
@@ -365,12 +384,16 @@ export async function* parseGrokWebStream(
       return;
     }
     if (thinking && !options.includeThinking) {
+      // Suppressed thinking still proves the turn produced text; only a
+      // completely silent turn is an empty one.
+      emittedText = true;
       return;
     }
     if (!sentRole) {
       sentRole = true;
       yield chunk({ role: 'assistant', content: '' });
     }
+    emittedText = true;
     yield chunk(thinking ? { reasoning_content: text } : { content: text });
   };
 
@@ -404,6 +427,9 @@ export async function* parseGrokWebStream(
         finishReason = 'content_filter';
       }
       finished = true;
+      if (!emittedText) {
+        throw new GrokWebEmptyTurnError(`response.done status "${String(status)}" without any text`);
+      }
       if (!sentRole) {
         sentRole = true;
         yield chunk({ role: 'assistant', content: '' });
@@ -449,8 +475,13 @@ export async function* parseGrokWebStream(
   }
 
   // The agent closes the bridge after response.done; if the stream ended
-  // without one (socket dropped mid-turn), end politely anyway.
+  // without one (socket dropped mid-turn), end politely for whatever text
+  // made it through — but a completely silent drop is a failed turn, not
+  // an empty answer.
   if (!finished) {
+    if (!emittedText) {
+      throw new GrokWebEmptyTurnError('bridge ended before response.done without any text');
+    }
     if (!sentRole) {
       yield chunk({ role: 'assistant', content: '' });
     }
