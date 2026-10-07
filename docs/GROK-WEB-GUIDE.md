@@ -108,6 +108,7 @@ Every gateway turn is a fresh **temporary, memory-less** conversation (`is_tempo
 - **Honest re-login errors.** When the session is rejected (dead `sso` cookie, Cloudflare refusal), the gateway answers with an error telling you to re-run `npm run auth:grok-web` — it never silently falls back to another provider.
 - **Honest tier errors.** A mode above the account's tier surfaces a `GrokWebTierError` naming the required subscription, not a degraded answer.
 - **Rate limits are real.** The free tier caps queries per window; when the cap trips, the error says so and the window resets on its own.
+- **Empty turns are honest errors.** Under back-to-back chats the free tier can answer `response.done` *completed* with zero answer text (live twice in the 2026-10-07 M1 run, healthy minutes later). The bridge raises `GrokWebEmptyTurnError` naming the query window instead of returning a silent empty 200 — wait briefly and retry.
 - **Re-capture when the sso token is rejected.** The profile persists, but the `sso` cookie inside the blob is a living credential — when grok.com revokes it, re-run `npm run auth:grok-web` (the profile's Cloudflare clearance usually survives, so the re-capture is a plain manual sign-in).
 - **The gateway protocol may evolve.** The frame parser is pinned by live-recorded fixtures; if grok.com changes shapes, the fixtures fail loudly instead of mis-parsing.
 
@@ -125,6 +126,7 @@ Every gateway turn is a fresh **temporary, memory-less** conversation (`is_tempo
 | `grok.com web session has expired` | `sso` cookie signed out or revoked. | Re-run `npm run auth:grok-web`. |
 | `grok.com refused the request` | Cloudflare/anti-bot refusal or a stale `cf_clearance`. | Re-run the login capture; wait a few minutes if it persists. |
 | `grok.com web query limit reached` | Free-tier window exhausted. | Wait for the window to reset. |
+| `grok.com returned an empty turn` | Free-tier query window under back-to-back chats — the turn completes with no text. | Wait briefly and retry; re-run the login capture if it persists. |
 | `does not include the "expert" mode` | The mode is gated above the account's tier. | Use SuperGrok, or stick to the curated modes. |
 | Resident Chrome did not open | No Chromium binary found. | Set `GROK_BROWSER_PATH` or install Chrome. |
 | Model not found | `ENABLE_GROK_WEB_PROVIDER=false`. | Remove the opt-out and restart. |

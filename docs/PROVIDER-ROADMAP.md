@@ -142,7 +142,7 @@ keeps waiting otherwise). Offline baseline after the fix: 996 / 101.
 | Surface | Verdict | Evidence / notes |
 | --- | --- | --- |
 | deepseek-web | healthy | PoW solver intact; generate+stream+both identity cases green |
-| grok-web | healthy (transient) | suite stream + identity came back empty under back-to-back turns — free-tier query-window pressure; fresh probe generate 5.5s + stream 9 deltas clean |
+| grok-web | healthy (transient) | suite stream + identity came back empty under back-to-back turns — free-tier query-window pressure; fresh probe generate 5.5s + stream 9 deltas clean. Crosscheck follow-up (91d8ba9): the empty-completed-turn shape now raises `GrokWebEmptyTurnError` instead of a silent empty 200; live re-verified 4/4 + gateway SSE + playground |
 | kimi-web | healthy | refresh exchange ran; chat/chat-thinking/k3 identities + multi-turn + honest dead-token error green |
 | mimo-web | healthy | cookie trio intact (no mint needed); flash/pro identities + multi-turn green |
 | minimax-web | healthy | dual-JWT renewal + MD5 signature still accepted; 5-model identity sweep + multi-turn green |
@@ -156,6 +156,15 @@ keeps waiting otherwise). Offline baseline after the fix: 996 / 101.
 
 Playground spot-check: chatgpt-web card shows the honest session-expired
 error; minimax-web streamed a round-trip ("Meow~ 🐾", 5.28s).
+
+**Crosscheck round (same day)** — re-verified the session's fixes against
+the codebase and live surfaces. Second fix landed: grok-web empty turns
+(91d8ba9, details in the grok-web row + docs/GROK-WEB-RESEARCH.md
+"Empty-turn shape"). The extractor path
+(`scripts/extract-chatgpt-web-token.mjs`) was audited for the same
+anonymous-session trap as the login capture — it already gates on an
+accessToken-bearing payload, no change needed. Offline baseline now
+998 / 101; live grok-web re-run 4/4.
 
 ## Cross-cutting architecture decisions
 

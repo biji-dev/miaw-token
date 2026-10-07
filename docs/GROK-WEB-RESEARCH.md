@@ -152,3 +152,30 @@ round-trips through the shipped transport. The public-facing doc is
 - Docs catch-up: keys-and-tokens web-bridge table (now six, + grok-web
   row + credential-storage row) and configuration.md env table (grok +
   grok-web rows; the table had also been missing the grok API row).
+
+## Empty-turn shape (2026-10-07, M1 health check)
+
+The free-tier query window can answer back-to-back chats with a turn that
+is protocol-complete but text-empty: `response.done` arrives with
+`status: "completed"` and **zero `CHANNEL_ASSISTANT_RESPONSE` chunks ever
+fired** (no error frame, no tier gate — the turn just carries nothing).
+Observed twice within one integration-suite run (the CASES stream after a
+slow 29.7s generate, and the fast-mode identity minutes later); a fresh
+single probe minutes after the suite was healthy again (generate 5.5s +
+stream 9 deltas), so the trigger is burst pressure across the account,
+not a per-request protocol change.
+
+Handling (commit 91d8ba9): `parseGrokWebStream` tracks whether any
+answer or thinking text was emitted — suppressed notetaker text still
+counts, since the wire carried a real turn — and throws
+`GrokWebEmptyTurnError` (barrel-exported) when `response.done` lands with
+nothing emitted, or when the bridge drops without `response.done` and no
+text. The polite close for a mid-turn drop WITH text is unchanged
+(pinned by fixtures). The integration suite classifies the error
+message as account-side (`ctx.skip`) alongside the OpenRouter
+shared-pool precedent.
+
+Re-verified live post-fix: grok-web integration 4/4 (generate+stream +
+three identity routes incl. the previously-empty fast identity), gateway
+`/v1/chat/completions` SSE round-trip ("ok", clean `[DONE]`), and a
+playground streamed column ("miaw", 6.05s).
