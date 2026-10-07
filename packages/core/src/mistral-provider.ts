@@ -10,15 +10,16 @@ import type {
 
 export const MISTRAL_PROVIDER_ID = 'mistral';
 export const MISTRAL_DEFAULT_BASE_URL = 'https://api.mistral.ai/v1';
-// Curated to Mistral's current generalist pair — LIVE /models verified
-// 2026-10-03: the Large 3 flagship is the dated `mistral-large-2512`
-// (roadmap's `mistral-large-3` does not exist; `mistral-large-latest` and
-// `mistral-medium-latest`/`-3-5`/`-2604`/`-3` are aliases resolving to the
-// same models). Medium 3.5 is listed verbatim with the dot. Chat echoes the
-// requested id exactly, so the curated spellings are stable. Deprecated
-// Magistral/Devstral/Pixtral families and the embed/ocr/voxtral/moderation/
-// codestral/ministral/labs entries stay un-curated.
-export const MISTRAL_CURATED_MODELS = ['mistral-large-2512', 'mistral-medium-3.5'];
+// Curated to Mistral's current generalist pair — the Large 4 flagship was
+// released 2026-10-06; live /models (checked 2026-10-07 on our key) serves
+// both `mistral-large-4` and `mistral-large-4-0`, and chat echoes the
+// requested id exactly, so the curated spellings are stable.
+// `mistral-large-latest` and `mistral-medium-latest`/`-3-5`/`-2604`/`-3`
+// are aliases resolving to the same models; Medium 3.5 is listed verbatim
+// with the dot. Deprecated Magistral/Devstral/Pixtral families and the
+// embed/ocr/voxtral/moderation/codestral/ministral/labs entries stay
+// un-curated.
+export const MISTRAL_CURATED_MODELS = ['mistral-large-4', 'mistral-medium-3.5'];
 
 type FetchLike = typeof fetch;
 

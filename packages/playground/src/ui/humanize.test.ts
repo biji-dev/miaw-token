@@ -4,14 +4,16 @@ import { humanizeModelName, modelFamily } from './humanize';
 describe('humanizeModelName', () => {
   it('strips the provider prefix and humanizes segments', () => {
     expect(humanizeModelName('zai/glm-5.3-flash')).toBe('GLM 5.3 Flash');
-    expect(humanizeModelName('openai/gpt-5.5')).toBe('GPT 5.5');
+    expect(humanizeModelName('openai/gpt-6-astra')).toBe('GPT 6 Astra');
+    expect(humanizeModelName('openai/gpt-6.1-sol')).toBe('GPT 6.1 Sol');
     expect(humanizeModelName('qwen-web/qwen3.8-max')).toBe('Qwen3.8 Max');
     expect(humanizeModelName('qwencloud/deepseek-v4-pro')).toBe('DeepSeek V4 Pro');
     expect(humanizeModelName('gemini-web/flash-lite')).toBe('Flash Lite');
   });
 
   it('merges single-digit version pairs and drops snapshot suffixes', () => {
-    expect(humanizeModelName('anthropic/claude-sonnet-4-6')).toBe('Claude Sonnet 4.6');
+    expect(humanizeModelName('anthropic/claude-sonnet-5-5')).toBe('Claude Sonnet 5.5');
+    expect(humanizeModelName('anthropic/claude-opus-5-5')).toBe('Claude Opus 5.5');
     expect(humanizeModelName('anthropic/claude-opus-4-5-20251101')).toBe('Claude Opus 4.5');
     expect(humanizeModelName('openai/gpt-4-0613')).toBe('GPT 4');
     expect(humanizeModelName('chatgpt-web/gpt-5-6')).toBe('GPT 5.6');
@@ -21,6 +23,10 @@ describe('humanizeModelName', () => {
     expect(humanizeModelName('openai/chatgpt-image-latest')).toBe('ChatGPT Image Latest');
     expect(humanizeModelName('zai-web/GLM-5-Turbo')).toBe('GLM 5 Turbo');
     expect(humanizeModelName('openai/gpt-image-2.5-sunburst')).toBe('GPT Image 2.5 Sunburst');
+    expect(humanizeModelName('openai/gpt-image-2.5-flare')).toBe('GPT Image 2.5 Flare');
+    // Generic capitalization would yield "Flashx" — the internal caps come
+    // from BRANDS, like MiniMax/MiMo.
+    expect(humanizeModelName('zai/glm-5.3-flashx')).toBe('GLM 5.3 FlashX');
     expect(humanizeModelName('mimo/mimo-v2.6-flash')).toBe('MiMo V2.6 Flash');
     expect(humanizeModelName('mimo/mimo-v2.6-pro-ultraspeed')).toBe('MiMo V2.6 Pro UltraSpeed');
   });
@@ -56,11 +62,9 @@ describe('humanizeModelName', () => {
 
   it('renders mistral ids without a vendor prefix', () => {
     // Same as grok/kimi — generic capitalization already yields the brand
-    // casing. Pinned to the LIVE curated spellings (verified 2026-10-03):
-    // the dated `2512` suffix drops like a snapshot suffix, so the Large
-    // flagship renders generation-agnostic while Medium 3.5 keeps its
-    // version.
-    expect(humanizeModelName('mistral/mistral-large-2512')).toBe('Mistral Large');
+    // casing. Pinned to the curated ids: the Large flagship carries its
+    // generation number while Medium 3.5 keeps its version.
+    expect(humanizeModelName('mistral/mistral-large-4')).toBe('Mistral Large 4');
     expect(humanizeModelName('mistral/mistral-medium-3.5')).toBe('Mistral Medium 3.5');
   });
 
@@ -120,7 +124,7 @@ describe('modelFamily', () => {
     expect(modelFamily('minimax/MiniMax-M3')).toBe('MiniMax');
     expect(modelFamily('minimax/MiniMax-M2.7')).toBe('MiniMax');
     // Mistral's version suffixes drop, leaving Large/Medium line families.
-    expect(modelFamily('mistral/mistral-large-2512')).toBe('Mistral Large');
+    expect(modelFamily('mistral/mistral-large-4')).toBe('Mistral Large');
     expect(modelFamily('mistral/mistral-medium-3.5')).toBe('Mistral Medium');
     // NVIDIA ids group by their vendor segment (nim/nvidia/… is 3 segments).
     expect(modelFamily('nim/nvidia/nemotron-3-ultra-550b-a55b')).toBe('NVIDIA');
@@ -135,8 +139,9 @@ describe('modelFamily', () => {
     expect(modelFamily('openrouter/deepseek/deepseek-v4.1-flash')).toBe('DeepSeek');
     expect(modelFamily('openrouter/deepseek/deepseek-v4-pro')).toBe('DeepSeek');
     expect(modelFamily('openrouter/z-ai/glm-5.3-flash')).toBe('Z.AI');
-    expect(modelFamily('openrouter/openai/gpt-5.6-luna')).toBe('OpenAI');
-    expect(modelFamily('openrouter/meta-llama/llama-4-maverick')).toBe('Meta Llama');
+    expect(modelFamily('openrouter/openai/gpt-6.1-sol')).toBe('OpenAI');
+    expect(modelFamily('openrouter/z-ai/glm-5.3-prime')).toBe('Z.AI');
+    expect(modelFamily('openrouter/mistralai/mistral-large-4-0')).toBe('Mistral AI');
     expect(modelFamily('openrouter/nvidia/nemotron-3-ultra-550b-a55b:free')).toBe('NVIDIA');
   });
 });

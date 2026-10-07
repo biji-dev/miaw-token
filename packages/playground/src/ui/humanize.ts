@@ -5,6 +5,7 @@ const UPPERCASE = new Set(['gpt', 'glm', 'ai', 'llm', 'wm', 'api']);
 const BRANDS = new Map([
   ['chatgpt', 'ChatGPT'],
   ['deepseek', 'DeepSeek'],
+  ['flashx', 'FlashX'],
   ['minimax', 'MiniMax'],
   ['mimo', 'MiMo'],
   ['ultraspeed', 'UltraSpeed']

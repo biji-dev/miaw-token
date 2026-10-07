@@ -997,7 +997,7 @@ describe('createDefaultProviders mistral registration', () => {
       return new Response(
         JSON.stringify({
           id: 'chatcmpl_mistral',
-          model: 'mistral-large-2512',
+          model: 'mistral-large-4',
           choices: [{ message: { content: 'pong' } }]
         }),
         { status: 200, headers: { 'content-type': 'application/json' } }
@@ -1014,8 +1014,8 @@ describe('createDefaultProviders mistral registration', () => {
     expect(provider!.streamChatCompletion).toBeDefined();
 
     const response = await provider!.chatCompletion!({
-      model: 'mistral/mistral-large-2512',
-      providerModel: 'mistral-large-2512',
+      model: 'mistral/mistral-large-4',
+      providerModel: 'mistral-large-4',
       credential: { provider: 'mistral', type: 'api-key', value: 'mistral-fixture-key' },
       messages: [{ role: 'user', content: 'hello' }]
     });
@@ -1038,7 +1038,7 @@ describe('createDefaultProviders mistral registration', () => {
       return new Response(
         JSON.stringify({
           id: 'chatcmpl_mistral',
-          model: 'mistral-large-2512',
+          model: 'mistral-large-4',
           choices: [{ message: { content: 'pong' } }]
         }),
         { status: 200, headers: { 'content-type': 'application/json' } }
@@ -1052,8 +1052,8 @@ describe('createDefaultProviders mistral registration', () => {
     });
 
     await providers['mistral']!.chatCompletion!({
-      model: 'mistral/mistral-large-2512',
-      providerModel: 'mistral-large-2512',
+      model: 'mistral/mistral-large-4',
+      providerModel: 'mistral-large-4',
       credential: { provider: 'mistral', type: 'api-key', value: 'mistral-fixture-key' },
       messages: [{ role: 'user', content: 'hello' }]
     });
@@ -1161,7 +1161,7 @@ describe('AnthropicProvider', () => {
       return new Response(
         JSON.stringify({
           id: 'msg_test',
-          model: 'claude-sonnet-4-6',
+          model: 'claude-sonnet-5-5',
           content: [{ type: 'text', text: 'hello from oauth' }],
           usage: { input_tokens: 12, output_tokens: 4 }
         }),
@@ -1172,8 +1172,8 @@ describe('AnthropicProvider', () => {
 
     const provider = new AnthropicProvider();
     const response = await provider.messages({
-      model: 'claude-sonnet-4-6',
-      providerModel: 'claude-sonnet-4-6',
+      model: 'claude-sonnet-5-5',
+      providerModel: 'claude-sonnet-5-5',
       credential: {
         provider: 'anthropic',
         type: 'oauth',
@@ -1214,7 +1214,7 @@ describe('AnthropicProvider', () => {
       return new Response(
         JSON.stringify({
           id: 'msg_test',
-          model: 'claude-sonnet-4-6',
+          model: 'claude-sonnet-5-5',
           content: [{ type: 'text', text: 'hello from api key' }]
         }),
         { status: 200, headers: { 'content-type': 'application/json' } }
@@ -1224,8 +1224,8 @@ describe('AnthropicProvider', () => {
 
     const provider = new AnthropicProvider();
     await provider.messages({
-      model: 'claude-sonnet-4-6',
-      providerModel: 'claude-sonnet-4-6',
+      model: 'claude-sonnet-5-5',
+      providerModel: 'claude-sonnet-5-5',
       credential: {
         provider: 'anthropic',
         type: 'api-key',

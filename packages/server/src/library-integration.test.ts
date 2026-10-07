@@ -132,7 +132,7 @@ function openAICompatibleIntegrationModel(): string | undefined {
 }
 
 const CASES: ProviderCase[] = [
-  { id: 'openai', model: 'openai/gpt-5.5', maxTokens: 64, timeoutMs: 60_000 },
+  { id: 'openai', model: 'openai/gpt-6-astra', maxTokens: 64, timeoutMs: 60_000 },
   { id: 'anthropic', model: 'anthropic/claude-haiku-4-5', maxTokens: 64, timeoutMs: 60_000 },
   { id: 'codex', model: 'codex/gpt-5.5', maxTokens: 64, timeoutMs: 180_000 },
   { id: 'openai-subscription', model: 'chatgpt/gpt-5.5', maxTokens: 64, timeoutMs: 120_000 },
@@ -202,11 +202,11 @@ const CASES: ProviderCase[] = [
   // stays generous like the reasoning flagships; 4096 + the 300s envelope
   // match the minimax PAYG precedent.
   { id: 'minimax-token-plan', model: 'minimax-token-plan/MiniMax-M3.1-Flash-Preview', maxTokens: 4096, timeoutMs: 300_000 },
-  // Mistral La Plateforme is pay-per-token; the Large 3 flagship runs
-  // $0.5/$1.5 per 1M so the case is a fraction of a cent. Live 2026-10-03:
-  // the flagship is the dated mistral-large-2512 and neither curated model
-  // thinks by default — plain content streams, so 4096 is pure headroom.
-  { id: 'mistral', model: 'mistral/mistral-large-2512', maxTokens: 4096, timeoutMs: 120_000 },
+  // Mistral La Plateforme is pay-per-token; the Large flagship runs
+  // $0.5/$1.5 per 1M so the case is a fraction of a cent. The flagship is
+  // mistral-large-4 and neither curated model thinks by default — plain
+  // content streams, so 4096 is pure headroom.
+  { id: 'mistral', model: 'mistral/mistral-large-4', maxTokens: 4096, timeoutMs: 120_000 },
   // NVIDIA NIM. Reasoning is ON by default (reasoning_content deltas, live
   // 2026-10-04) so budget generously like the other reasoning flagships;
   // thinking latency scales with the budget (hunyuan/minimax precedents),
@@ -293,7 +293,7 @@ const IDENTITY_CASES: IdentityCase[] = [
   { id: 'qwencloud-web/qwen3.8-max', provider: 'qwencloud-web', providerModel: 'qwen3.8-max', family: /qwen|tongyi|alibaba/i, maxTokens: 0 },
   { id: 'qwencloud-web/qwen3.8-flash', provider: 'qwencloud-web', providerModel: 'qwen3.8-flash', family: /qwen|tongyi|alibaba/i, maxTokens: 0 },
   { id: 'qwencloud-web/qwen3.7-plus', provider: 'qwencloud-web', providerModel: 'qwen3.7-plus', family: /qwen|tongyi|alibaba/i, maxTokens: 0 },
-  { id: 'openai/gpt-5.5', provider: 'openai', providerModel: 'gpt-5.5', family: /gpt|openai/i, maxTokens: 256 },
+  { id: 'openai/gpt-6-astra', provider: 'openai', providerModel: 'gpt-6-astra', family: /gpt|openai/i, maxTokens: 256 },
   { id: 'anthropic/claude-haiku-4-5', provider: 'anthropic', providerModel: 'claude-haiku-4-5', family: /claude|anthropic/i, maxTokens: 256, api: 'messages' },
   { id: 'zai/glm-5.3-flash', provider: 'zai-subscription', providerModel: 'glm-5.3-flash', family: /glm|zhipu|z\.ai/i, maxTokens: 512 },
   { id: 'qwen-web/qwen3.7-plus', provider: 'qwen-web', providerModel: 'qwen3.7-plus', family: /qwen|tongyi|alibaba/i, maxTokens: 0 },
@@ -368,7 +368,7 @@ const IDENTITY_CASES: IdentityCase[] = [
   // Direct Mistral API. Identity live-verified 2026-10-03: echo exact +
   // self-report "created by Mistral AI, Mistral model family"; keep the
   // family-only assert until more runs confirm.
-  { id: 'mistral/mistral-large-2512', provider: 'mistral', providerModel: 'mistral-large-2512', family: /mistral/i, selfReportUnreliable: true, maxTokens: 4096 },
+  { id: 'mistral/mistral-large-4', provider: 'mistral', providerModel: 'mistral-large-4', family: /mistral/i, selfReportUnreliable: true, maxTokens: 4096 },
   // Direct NVIDIA NIM API. Identity live-verified 2026-10-04: echoes the
   // exact id + self-report "My name is Nemotron 3 Ultra"; keep the
   // family-only assert until more runs confirm.

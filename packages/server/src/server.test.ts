@@ -27,11 +27,11 @@ function buildServer(options: Parameters<typeof buildServerBase>[0] = {}) {
   );
 }
 
-const latestOpenAIModelIds = ['coding-fast', 'openai/gpt-5.5'];
+const latestOpenAIModelIds = ['coding-fast', 'openai/gpt-6-astra'];
 const latestAnthropicModelIds = [
-  'anthropic/claude-fable-5',
-  'anthropic/claude-opus-4-8',
-  'anthropic/claude-sonnet-4-6',
+  'anthropic/claude-fable-5-1',
+  'anthropic/claude-opus-5-5',
+  'anthropic/claude-sonnet-5-5',
   'anthropic/claude-haiku-4-5'
 ];
 const latestModelIds = [...latestOpenAIModelIds, ...latestAnthropicModelIds];
@@ -551,7 +551,9 @@ describe('server compatibility endpoints', () => {
         object: 'chat.completion',
         choices: [
           expect.objectContaining({
-            message: expect.objectContaining({ content: expect.stringMatching(/^hello from gpt-5\.5$/) })
+            message: expect.objectContaining({
+              content: expect.stringMatching(/^hello from (gpt-6\.1-sol|gpt-6-astra)$/)
+            })
           })
         ]
       })
@@ -621,7 +623,7 @@ describe('server compatibility endpoints', () => {
       url: '/v1/images/edits',
       headers: { authorization: 'Bearer local-key' },
       payload: {
-        model: 'openai/gpt-image-2',
+        model: 'openai/gpt-image-2.5-flare',
         prompt: 'add a hat',
         image: 'data:image/png;base64,input-image'
       }
@@ -642,7 +644,7 @@ describe('server compatibility endpoints', () => {
       url: '/v1/images/generations',
       headers: { authorization: 'Bearer local-key' },
       payload: {
-        model: 'anthropic/claude-sonnet-4-6',
+        model: 'anthropic/claude-sonnet-5-5',
         prompt: 'draw a cat'
       }
     });
@@ -849,7 +851,7 @@ describe('server compatibility endpoints', () => {
       url: '/v1/messages',
       headers: { 'x-api-key': 'wrong-key' },
       payload: {
-        model: 'anthropic/claude-fable-5',
+        model: 'anthropic/claude-fable-5-1',
         max_completion_tokens: 64,
         messages: [{ role: 'user', content: 'hello' }]
       }
@@ -890,7 +892,7 @@ describe('server compatibility endpoints', () => {
         'x-api-key': 'wrong-key'
       },
       payload: {
-        model: 'anthropic/claude-fable-5',
+        model: 'anthropic/claude-fable-5-1',
         max_completion_tokens: 64,
         messages: [{ role: 'user', content: 'hello' }]
       }
@@ -1040,7 +1042,7 @@ describe('server compatibility endpoints', () => {
       url: '/v1/messages',
       headers: { authorization: 'Bearer local-key' },
       payload: {
-        model: 'anthropic/claude-sonnet-4-6',
+        model: 'anthropic/claude-sonnet-5-5',
         max_tokens: 64,
         stream: true,
         messages: [{ role: 'user', content: 'hello' }]
@@ -1077,7 +1079,7 @@ describe('server compatibility endpoints', () => {
       url: '/v1/messages',
       headers: { authorization: 'Bearer local-key' },
       payload: {
-        model: 'anthropic/claude-sonnet-4-6',
+        model: 'anthropic/claude-sonnet-5-5',
         max_tokens: 256,
         stream: true,
         messages: [{ role: 'user', content: 'hello' }]

@@ -79,8 +79,8 @@ function recordingChatAdapter(id: string): { adapter: ProviderAdapter; calls: Re
 
 /** One case per catalog provider, using its real default-registry model. */
 const PROVIDER_CASES = [
-  { id: 'openai', model: 'openai/gpt-5.5', providerModel: 'gpt-5.5', flags: {} },
-  { id: 'anthropic', model: 'anthropic/claude-sonnet-4-6', providerModel: 'claude-sonnet-4-6', flags: {} },
+  { id: 'openai', model: 'openai/gpt-6-astra', providerModel: 'gpt-6-astra', flags: {} },
+  { id: 'anthropic', model: 'anthropic/claude-sonnet-5-5', providerModel: 'claude-sonnet-5-5', flags: {} },
   { id: 'codex', model: 'codex/gpt-5.5', providerModel: 'gpt-5.5', flags: { enableCodexProvider: true } },
   {
     id: 'openai-subscription',
@@ -205,8 +205,8 @@ const PROVIDER_CASES = [
   },
   {
     id: 'mistral',
-    model: 'mistral/mistral-large-2512',
-    providerModel: 'mistral-large-2512',
+    model: 'mistral/mistral-large-4',
+    providerModel: 'mistral-large-4',
     flags: { enableMistralProvider: true }
   },
   {
@@ -338,18 +338,18 @@ describe('library routing per provider', () => {
     const { adapter, calls } = recordingChatAdapter('openai');
     const ai = offlineAi({ providers: { openai: adapter } });
 
-    // Exact ids win over alias targets: requesting `openai/gpt-5.5` must not
-    // resolve to (and echo) the `coding-fast` alias that targets it.
-    const canonical = await ai.generate({ model: 'openai/gpt-5.5', prompt: 'hi' });
-    expect(canonical.model).toBe('openai/gpt-5.5');
+    // Exact ids win over alias targets: requesting `openai/gpt-6.1-sol` must
+    // not resolve to (and echo) the `coding-fast` alias that targets it.
+    const canonical = await ai.generate({ model: 'openai/gpt-6.1-sol', prompt: 'hi' });
+    expect(canonical.model).toBe('openai/gpt-6.1-sol');
     expect(canonical.provider).toBe('openai');
 
     const alias = await ai.generate({ model: 'coding-fast', prompt: 'hi' });
     expect(alias.model).toBe('coding-fast');
     expect(alias.provider).toBe('openai');
 
-    expect(calls.map((call) => call.providerModel)).toEqual(['gpt-5.5', 'gpt-5.5']);
+    expect(calls.map((call) => call.providerModel)).toEqual(['gpt-6.1-sol', 'gpt-6.1-sol']);
     const info = ai.listModels().find((model) => model.id === 'coding-fast');
-    expect(info?.aliases).toContain('openai/gpt-5.5');
+    expect(info?.aliases).toContain('openai/gpt-6.1-sol');
   });
 });

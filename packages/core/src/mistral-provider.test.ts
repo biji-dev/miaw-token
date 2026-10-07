@@ -17,7 +17,7 @@ function createChatCompletionResponse(): Response {
   return new Response(
     JSON.stringify({
       id: 'chatcmpl_mistral_123',
-      model: 'mistral-large-2512',
+      model: 'mistral-large-4',
       choices: [
         {
           index: 0,
@@ -65,8 +65,8 @@ describe('MistralProvider', () => {
     const provider = new MistralProvider({ fetch: fetchMock });
 
     const response = await provider.chatCompletion({
-      model: 'mistral/mistral-large-2512',
-      providerModel: 'mistral-large-2512',
+      model: 'mistral/mistral-large-4',
+      providerModel: 'mistral-large-4',
       credential: fixtureCredential,
       messages: [
         { role: 'system', content: 'You are helpful.' },
@@ -78,7 +78,7 @@ describe('MistralProvider', () => {
 
     expect(response).toEqual({
       id: 'chatcmpl_mistral_123',
-      model: 'mistral-large-2512',
+      model: 'mistral-large-4',
       content: 'Hello from Mistral',
       usage: { inputTokens: 11, outputTokens: 7 }
     });
@@ -94,7 +94,7 @@ describe('MistralProvider', () => {
     );
     const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(JSON.parse(String(init.body))).toEqual({
-      model: 'mistral-large-2512',
+      model: 'mistral-large-4',
       messages: [
         { role: 'system', content: 'You are helpful.' },
         { role: 'user', content: 'Say hello.' }
@@ -113,8 +113,8 @@ describe('MistralProvider', () => {
     });
 
     await provider.chatCompletion({
-      model: 'mistral/mistral-large-2512',
-      providerModel: 'mistral-large-2512',
+      model: 'mistral/mistral-large-4',
+      providerModel: 'mistral-large-4',
       credential: fixtureCredential,
       messages: [{ role: 'user', content: 'hello' }]
     });
@@ -127,8 +127,8 @@ describe('MistralProvider', () => {
 
     await expect(
       provider.chatCompletion({
-        model: 'mistral/mistral-large-2512',
-        providerModel: 'mistral-large-2512',
+        model: 'mistral/mistral-large-4',
+        providerModel: 'mistral-large-4',
         messages: [{ role: 'user', content: 'hello' }]
       })
     ).rejects.toThrow('MISTRAL_API_KEY');
@@ -145,8 +145,8 @@ describe('MistralProvider', () => {
 
     await expect(
       provider.chatCompletion({
-        model: 'mistral/mistral-large-2512',
-        providerModel: 'mistral-large-2512',
+        model: 'mistral/mistral-large-4',
+        providerModel: 'mistral-large-4',
         credential: fixtureCredential,
         messages: [{ role: 'user', content: 'hello' }]
       })
@@ -162,8 +162,8 @@ describe('MistralProvider', () => {
 
     await expect(
       provider.chatCompletion({
-        model: 'mistral/mistral-large-2512',
-        providerModel: 'mistral-large-2512',
+        model: 'mistral/mistral-large-4',
+        providerModel: 'mistral-large-4',
         credential: fixtureCredential,
         messages: [{ role: 'user', content: 'hello' }]
       })
@@ -173,7 +173,7 @@ describe('MistralProvider', () => {
   it('streams SSE chunks and defers usage to the trailing pre-DONE chunk', async () => {
     const fetchMock = vi.fn(async () =>
       sseResponse([
-        'data: {"id":"chatcmpl_mistral_s","model":"mistral-large-2512","choices":[{"index":0,"delta":{"role":"assistant","content":""},"finish_reason":null}]}\n\n',
+        'data: {"id":"chatcmpl_mistral_s","model":"mistral-large-4","choices":[{"index":0,"delta":{"role":"assistant","content":""},"finish_reason":null}]}\n\n',
         'data: {"id":"chatcmpl_mistral_s","choices":[{"index":0,"delta":{"content":"Hello"},"finish_reason":null}]}\n\n',
         'data: {"id":"chatcmpl_mistral_s","choices":[{"index":0,"delta":{"content":" world"},"finish_reason":null}]}\n\n',
         'data: {"id":"chatcmpl_mistral_s","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}\n\n',
@@ -186,8 +186,8 @@ describe('MistralProvider', () => {
     const provider = new MistralProvider({ fetch: fetchMock });
 
     const events = await collectStream(provider, {
-      model: 'mistral/mistral-large-2512',
-      providerModel: 'mistral-large-2512',
+      model: 'mistral/mistral-large-4',
+      providerModel: 'mistral-large-4',
       credential: fixtureCredential,
       messages: [{ role: 'user', content: 'hello' }]
     });
@@ -216,24 +216,25 @@ describe('MistralProvider', () => {
   });
 
   it('parses the live Mistral shape: usage inline on the finish chunk, [DONE], rolling "p" field', async () => {
-    // Captured live 2026-10-03 on mistral-large-2512 (stream_options
-    // include_usage): usage rides the finish_reason chunk itself (no
-    // trailing choices-empty chunk), the stream ends with [DONE], and
-    // chunks carry an undocumented rolling `"p"` field that must be
-    // ignored.
+    // Captured live 2026-10-03 on the then-current flagship (stream_options
+    // include_usage); the SSE strings below now carry the curated
+    // `mistral-large-4` id. The pinned shape: usage rides the finish_reason
+    // chunk itself (no trailing choices-empty chunk), the stream ends with
+    // [DONE], and chunks carry an undocumented rolling `"p"` field that must
+    // be ignored.
     const fetchMock = vi.fn(async () =>
       sseResponse([
-        'data: {"id":"e5ce98055a294205b4e7139c29e2c589","object":"chat.completion.chunk","created":1791035152,"model":"mistral-large-2512","choices":[{"index":0,"delta":{"role":"assistant","content":""},"finish_reason":null}]}\n\n',
-        'data: {"id":"e5ce98055a294205b4e7139c29e2c589","object":"chat.completion.chunk","created":1791035152,"model":"mistral-large-2512","choices":[{"index":0,"delta":{"content":"mia"},"finish_reason":null}],"p":"abcdefghijklmnopqrstuvwxyz0"}\n\n',
-        'data: {"id":"e5ce98055a294205b4e7139c29e2c589","object":"chat.completion.chunk","created":1791035152,"model":"mistral-large-2512","choices":[{"index":0,"delta":{"content":"w stream ok"},"finish_reason":"stop"}],"usage":{"prompt_tokens":11,"total_tokens":16,"completion_tokens":5,"prompt_tokens_details":{"cached_tokens":0},"service_tier":"standard"},"p":"abcdefghijklmnopqrstuvwxyz012"}\n\n',
+        'data: {"id":"e5ce98055a294205b4e7139c29e2c589","object":"chat.completion.chunk","created":1791035152,"model":"mistral-large-4","choices":[{"index":0,"delta":{"role":"assistant","content":""},"finish_reason":null}]}\n\n',
+        'data: {"id":"e5ce98055a294205b4e7139c29e2c589","object":"chat.completion.chunk","created":1791035152,"model":"mistral-large-4","choices":[{"index":0,"delta":{"content":"mia"},"finish_reason":null}],"p":"abcdefghijklmnopqrstuvwxyz0"}\n\n',
+        'data: {"id":"e5ce98055a294205b4e7139c29e2c589","object":"chat.completion.chunk","created":1791035152,"model":"mistral-large-4","choices":[{"index":0,"delta":{"content":"w stream ok"},"finish_reason":"stop"}],"usage":{"prompt_tokens":11,"total_tokens":16,"completion_tokens":5,"prompt_tokens_details":{"cached_tokens":0},"service_tier":"standard"},"p":"abcdefghijklmnopqrstuvwxyz012"}\n\n',
         'data: [DONE]\n\n'
       ])
     );
     const provider = new MistralProvider({ fetch: fetchMock });
 
     const events = await collectStream(provider, {
-      model: 'mistral/mistral-large-2512',
-      providerModel: 'mistral-large-2512',
+      model: 'mistral/mistral-large-4',
+      providerModel: 'mistral-large-4',
       credential: fixtureCredential,
       messages: [{ role: 'user', content: 'hello' }]
     });
@@ -263,8 +264,8 @@ describe('MistralProvider', () => {
     const provider = new MistralProvider({ fetch: fetchMock });
 
     const events = await collectStream(provider, {
-      model: 'mistral/mistral-large-2512',
-      providerModel: 'mistral-large-2512',
+      model: 'mistral/mistral-large-4',
+      providerModel: 'mistral-large-4',
       credential: fixtureCredential,
       messages: [{ role: 'user', content: 'hello' }]
     });
@@ -284,8 +285,8 @@ describe('MistralProvider', () => {
     const provider = new MistralProvider({ fetch: fetchMock });
 
     const events = await collectStream(provider, {
-      model: 'mistral/mistral-large-2512',
-      providerModel: 'mistral-large-2512',
+      model: 'mistral/mistral-large-4',
+      providerModel: 'mistral-large-4',
       credential: fixtureCredential,
       messages: [{ role: 'user', content: 'hello' }]
     });
@@ -307,8 +308,8 @@ describe('MistralProvider', () => {
     const provider = new MistralProvider({ fetch: fetchMock });
 
     const events = await collectStream(provider, {
-      model: 'mistral/mistral-large-2512',
-      providerModel: 'mistral-large-2512',
+      model: 'mistral/mistral-large-4',
+      providerModel: 'mistral-large-4',
       credential: fixtureCredential,
       messages: [{ role: 'user', content: 'hello' }]
     });
@@ -334,8 +335,8 @@ describe('MistralProvider', () => {
 
     await expect(
       collectStream(provider, {
-        model: 'mistral/mistral-large-2512',
-        providerModel: 'mistral-large-2512',
+        model: 'mistral/mistral-large-4',
+        providerModel: 'mistral-large-4',
         credential: fixtureCredential,
         messages: [{ role: 'user', content: 'hello' }]
       })
@@ -348,7 +349,7 @@ describe('MistralProvider', () => {
         JSON.stringify({
           object: 'list',
           data: [
-            { id: 'mistral-large-2512', object: 'model' },
+            { id: 'mistral-large-4', object: 'model' },
             { id: 'mistral-medium-3.5', object: 'model' },
             { id: '', object: 'model' }
           ]
@@ -360,7 +361,7 @@ describe('MistralProvider', () => {
 
     const models = await provider.listModels({ credential: fixtureCredential });
 
-    expect(models).toEqual(['mistral-large-2512', 'mistral-medium-3.5']);
+    expect(models).toEqual(['mistral-large-4', 'mistral-medium-3.5']);
     expect(fetchMock.mock.calls[0][0]).toBe(`${MISTRAL_DEFAULT_BASE_URL}/models`);
     const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect((init.headers as Record<string, string>)['authorization']).toBe(

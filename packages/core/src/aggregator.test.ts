@@ -29,10 +29,10 @@ describe('Aggregator', () => {
 
     expect(aggregator.listModels()).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ id: 'coding-fast', target: 'openai/gpt-5.5' }),
-        expect.objectContaining({ id: 'anthropic/claude-fable-5', provider: 'anthropic' }),
-        expect.objectContaining({ id: 'anthropic/claude-opus-4-8', provider: 'anthropic' }),
-        expect.objectContaining({ id: 'anthropic/claude-sonnet-4-6', provider: 'anthropic' }),
+        expect.objectContaining({ id: 'coding-fast', target: 'openai/gpt-6.1-sol' }),
+        expect.objectContaining({ id: 'anthropic/claude-fable-5-1', provider: 'anthropic' }),
+        expect.objectContaining({ id: 'anthropic/claude-opus-5-5', provider: 'anthropic' }),
+        expect.objectContaining({ id: 'anthropic/claude-sonnet-5-5', provider: 'anthropic' }),
         expect.objectContaining({ id: 'anthropic/claude-haiku-4-5', provider: 'anthropic' })
       ])
     );
@@ -47,7 +47,7 @@ describe('Aggregator', () => {
       id: 'coding-fast',
       provider: 'openai'
     });
-    expect(aggregator.findModel('openai/gpt-5.5')).toMatchObject({ provider: 'openai' });
+    expect(aggregator.findModel('openai/gpt-6-astra')).toMatchObject({ provider: 'openai' });
     expect(aggregator.findModel('not-a-model')).toBeUndefined();
 
     expect(aggregator.getProvider('openai')?.id).toBe('openai');
@@ -196,7 +196,7 @@ describe('Aggregator', () => {
       }
     });
 
-    expect(response.model).toBe('gpt-5.5');
+    expect(response.model).toBe('gpt-6.1-sol');
     expect(response.choices[0]?.message.content).toBe('openai:hello');
   });
 
@@ -809,7 +809,7 @@ describe('Aggregator', () => {
             // every deprecated generation (Magistral/Devstral/Pixtral, dated
             // legacy ids) — only the curated pair may route.
             return [
-              'mistral-large-2512',
+              'mistral-large-4',
               'mistral-medium-3.5',
               'magistral-medium-2509',
               'devstral-2512',
@@ -825,7 +825,7 @@ describe('Aggregator', () => {
     const ids = aggregator.listModels().map((model) => model.id);
 
     expect(ids).toEqual(
-      expect.arrayContaining(['mistral/mistral-large-2512', 'mistral/mistral-medium-3.5'])
+      expect.arrayContaining(['mistral/mistral-large-4', 'mistral/mistral-medium-3.5'])
     );
     expect(ids.filter((id) => /magistral|devstral|pixtral|2411/.test(id))).toEqual([]);
   });
@@ -1016,7 +1016,7 @@ describe('Aggregator', () => {
       expect.objectContaining({ type: 'chat.completion.chunk' }),
       expect.objectContaining({ type: 'chat.completion.chunk' })
     ]);
-    expect(events[0]?.data).toEqual(expect.objectContaining({ model: 'gpt-5.5' }));
+    expect(events[0]?.data).toEqual(expect.objectContaining({ model: 'gpt-6.1-sol' }));
   });
 
   it('routes Anthropic messages through the resolved provider adapter', async () => {
@@ -1040,17 +1040,17 @@ describe('Aggregator', () => {
     const response = await aggregator.createAnthropicMessage({
       authToken: 'local-key',
       body: {
-        model: 'anthropic/claude-sonnet-4-6',
+        model: 'anthropic/claude-sonnet-5-5',
         max_tokens: 256,
         messages: [{ role: 'user', content: 'hello' }]
       }
     });
 
-    expect(response.model).toBe('claude-sonnet-4-6');
+    expect(response.model).toBe('claude-sonnet-5-5');
     expect(response.content[0]?.text).toBe('anthropic:hello');
   });
 
-  it('routes Claude Fable 5 through the Anthropic provider adapter', async () => {
+  it('routes Claude Fable 5.1 through the Anthropic provider adapter', async () => {
     const aggregator = new Aggregator({
       registry: createDefaultModelRegistry(),
       gatewayApiKeys: ['local-key'],
@@ -1071,17 +1071,17 @@ describe('Aggregator', () => {
     const response = await aggregator.createAnthropicMessage({
       authToken: 'local-key',
       body: {
-        model: 'anthropic/claude-fable-5',
+        model: 'anthropic/claude-fable-5-1',
         max_tokens: 256,
         messages: [{ role: 'user', content: 'hello' }]
       }
     });
 
-    expect(response.model).toBe('claude-fable-5');
+    expect(response.model).toBe('claude-fable-5-1');
     expect(response.content[0]?.text).toBe('fable:hello');
   });
 
-  it('routes Claude Opus 4.8 through the Anthropic provider adapter', async () => {
+  it('routes Claude Opus 5.5 through the Anthropic provider adapter', async () => {
     const aggregator = new Aggregator({
       registry: createDefaultModelRegistry(),
       gatewayApiKeys: ['local-key'],
@@ -1102,13 +1102,13 @@ describe('Aggregator', () => {
     const response = await aggregator.createAnthropicMessage({
       authToken: 'local-key',
       body: {
-        model: 'anthropic/claude-opus-4-8',
+        model: 'anthropic/claude-opus-5-5',
         max_tokens: 256,
         messages: [{ role: 'user', content: 'hello' }]
       }
     });
 
-    expect(response.model).toBe('claude-opus-4-8');
+    expect(response.model).toBe('claude-opus-5-5');
     expect(response.content[0]?.text).toBe('opus:hello');
   });
 

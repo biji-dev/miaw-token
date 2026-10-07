@@ -320,7 +320,7 @@ describe('MiawAI catalogs and credentials', () => {
     const ai = new MiawAI({ runtimeCredentials: { env: {} },
       fallbackCredentialStore: emptyFallbackStore });
     const models = ai.listModels();
-    expect(models.find((model) => model.id === 'coding-fast')?.aliases).toContain('openai/gpt-5.5');
+    expect(models.find((model) => model.id === 'coding-fast')?.aliases).toContain('openai/gpt-6.1-sol');
     expect(ai.listModels({ provider: 'anthropic' }).every((model) => model.provider === 'anthropic')).toBe(true);
   });
 });

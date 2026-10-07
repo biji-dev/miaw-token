@@ -62,15 +62,21 @@ export function createDefaultModelRegistry(
     {
       id: 'coding-fast',
       provider: 'openai',
-      providerModel: 'gpt-5.5',
-      target: 'openai/gpt-5.5',
+      providerModel: 'gpt-6.1-sol',
+      target: 'openai/gpt-6.1-sol',
       displayName: 'Coding Fast'
     },
     {
-      id: 'openai/gpt-5.5',
+      id: 'openai/gpt-6-astra',
       provider: 'openai',
-      providerModel: 'gpt-5.5',
-      displayName: 'GPT 5.5'
+      providerModel: 'gpt-6-astra',
+      displayName: 'GPT 6 Astra'
+    },
+    {
+      id: 'openai/gpt-6.1-sol',
+      provider: 'openai',
+      providerModel: 'gpt-6.1-sol',
+      displayName: 'GPT 6.1 Sol'
     },
     {
       id: 'image-fast',
@@ -86,40 +92,40 @@ export function createDefaultModelRegistry(
       displayName: 'GPT Image 1 Mini'
     },
     {
-      id: 'openai/gpt-image-1.5',
+      id: 'openai/gpt-image-2.5-flare',
       provider: 'openai',
-      providerModel: 'gpt-image-1.5',
-      displayName: 'GPT Image 1.5'
+      providerModel: 'gpt-image-2.5-flare',
+      displayName: 'GPT Image 2.5 Flare'
     },
     {
-      id: 'openai/gpt-image-2',
+      id: 'openai/gpt-image-2.5-sunburst',
       provider: 'openai',
-      providerModel: 'gpt-image-2',
-      displayName: 'GPT Image 2'
+      providerModel: 'gpt-image-2.5-sunburst',
+      displayName: 'GPT Image 2.5 Sunburst'
     },
     {
-      id: 'anthropic/claude-fable-5',
+      id: 'anthropic/claude-fable-5-1',
       provider: 'anthropic',
-      providerModel: 'claude-fable-5',
-      displayName: 'Claude Fable 5'
+      providerModel: 'claude-fable-5-1',
+      displayName: 'Claude Fable 5.1'
     },
     {
-      id: 'anthropic/claude-opus-4-8',
+      id: 'anthropic/claude-opus-5-5',
       provider: 'anthropic',
-      providerModel: 'claude-opus-4-8',
-      displayName: 'Claude Opus 4.8'
+      providerModel: 'claude-opus-5-5',
+      displayName: 'Claude Opus 5.5'
     },
     {
-      id: 'anthropic/claude-sonnet-4-6',
+      id: 'anthropic/claude-sonnet-5-5',
       provider: 'anthropic',
-      providerModel: 'claude-sonnet-4-6',
-      displayName: 'Claude Sonnet 4.6'
+      providerModel: 'claude-sonnet-5-5',
+      displayName: 'Claude Sonnet 5.5'
     },
     {
       id: 'anthropic/claude-haiku-4-5',
       provider: 'anthropic',
       providerModel: 'claude-haiku-4-5',
-      displayName: 'Claude Haiku 4.5'
+      displayName: 'Claude Haiku 4.5' // Retires ~2026-10-15..19 per Anthropic docs; swap when a successor is announced.
     }
   ];
 
@@ -189,6 +195,12 @@ export function createDefaultModelRegistry(
         provider: 'zai-subscription',
         providerModel: 'glm-5.3-flash',
         displayName: 'GLM 5.3 Flash via Z.AI Coding Plan'
+      },
+      {
+        id: 'zai/glm-5.3-flashx',
+        provider: 'zai-subscription',
+        providerModel: 'glm-5.3-flashx',
+        displayName: 'GLM 5.3 FlashX via Z.AI Coding Plan'
       },
       {
         id: 'zai/glm-5.2',
@@ -651,21 +663,20 @@ export function createDefaultModelRegistry(
   }
 
   if (options.enableMistralProvider) {
-    // Curated to Mistral's current generalist pair — LIVE /models verified
-    // 2026-10-03: `mistral-large-2512` (the Large 3 flagship; the roadmap's
-    // `mistral-large-3` id does not exist) + `mistral-medium-3.5` (listed
-    // verbatim with the dot; `-latest`/`-3-5`/`-2604`/`-3` are aliases).
-    // Magistral/Devstral/Pixtral are deprecated upstream and stay un-curated,
-    // as do the embed/ocr/voxtral/moderation/codestral/ministral/labs
-    // entries. The dynamic /models sync allowlists the same
-    // MISTRAL_CURATED_MODELS ids, so aliases and un-curated entries never
-    // route.
+    // Curated to Mistral's current generalist pair — the Large 4 flagship was
+    // released 2026-10-06 and both curated ids were live-verified on our key
+    // 2026-10-07. `mistral-medium-3.5` is listed verbatim with the dot;
+    // `-latest`/`-3-5`/`-2604`/`-3` are aliases. Magistral/Devstral/Pixtral
+    // are deprecated upstream and stay un-curated, as do the
+    // embed/ocr/voxtral/moderation/codestral/ministral/labs entries. The
+    // dynamic /models sync allowlists the same MISTRAL_CURATED_MODELS ids,
+    // so aliases and un-curated entries never route.
     models.push(
       {
-        id: 'mistral/mistral-large-2512',
+        id: 'mistral/mistral-large-4',
         provider: 'mistral',
-        providerModel: 'mistral-large-2512',
-        displayName: 'Mistral Large 3 via Mistral API'
+        providerModel: 'mistral-large-4',
+        displayName: 'Mistral Large 4 via Mistral API'
       },
       {
         id: 'mistral/mistral-medium-3.5',
@@ -726,7 +737,7 @@ export function createDefaultModelRegistry(
   }
 
   if (options.enableOpenrouterProvider) {
-    // Curated top-20 from the live openrouter.ai catalog (verified 2026-09-30)
+    // Curated top-20 from the live openrouter.ai catalog (verified 2026-10-07)
     // — the weekly-token leaders from the provider roadmap plus the big-vendor
     // flagships — so the sidebar works before the dynamic /models sync lands.
     // providerModel is the full vendor/model id OpenRouter routes on.
@@ -756,10 +767,10 @@ export function createDefaultModelRegistry(
         displayName: 'Tencent Hy4 Preview via OpenRouter'
       },
       {
-        id: 'openrouter/openai/gpt-5.6-luna',
+        id: 'openrouter/z-ai/glm-5.3-prime',
         provider: 'openrouter',
-        providerModel: 'openai/gpt-5.6-luna',
-        displayName: 'OpenAI GPT 5.6 Luna via OpenRouter'
+        providerModel: 'z-ai/glm-5.3-prime',
+        displayName: 'Z.AI GLM 5.3 Prime via OpenRouter'
       },
       {
         id: 'openrouter/openai/gpt-6-luna',
@@ -828,16 +839,16 @@ export function createDefaultModelRegistry(
         displayName: 'MiniMax M3 via OpenRouter'
       },
       {
-        id: 'openrouter/mistralai/mistral-large-2512',
+        id: 'openrouter/mistralai/mistral-large-4-0',
         provider: 'openrouter',
-        providerModel: 'mistralai/mistral-large-2512',
-        displayName: 'Mistral Large via OpenRouter'
+        providerModel: 'mistralai/mistral-large-4-0',
+        displayName: 'Mistral Large 4 via OpenRouter'
       },
       {
-        id: 'openrouter/meta-llama/llama-4-maverick',
+        id: 'openrouter/openai/gpt-6.1-sol',
         provider: 'openrouter',
-        providerModel: 'meta-llama/llama-4-maverick',
-        displayName: 'Meta Llama 4 Maverick via OpenRouter'
+        providerModel: 'openai/gpt-6.1-sol',
+        displayName: 'OpenAI GPT 6.1 Sol via OpenRouter'
       }
     );
   }
