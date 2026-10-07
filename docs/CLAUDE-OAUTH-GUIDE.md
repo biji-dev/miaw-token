@@ -215,9 +215,9 @@ Then call the Anthropic-compatible endpoint for each current Anthropic model ali
 
 ```bash
 for model in \
-  anthropic/claude-fable-5 \
-  anthropic/claude-opus-4-8 \
-  anthropic/claude-sonnet-4-6 \
+  anthropic/claude-fable-5-1 \
+  anthropic/claude-opus-5-5 \
+  anthropic/claude-sonnet-5-5 \
   anthropic/claude-haiku-4-5; do
   curl http://127.0.0.1:3000/v1/messages \
     -H "Authorization: Bearer dev-local-key" \

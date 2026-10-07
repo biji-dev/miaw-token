@@ -81,11 +81,11 @@ The normal OpenAI API aliases remain API-billed:
 | Model | Provider |
 | --- | --- |
 | `coding-fast` | `openai` |
-| `openai/gpt-5.5` | `openai` |
+| `openai/gpt-6-astra` | `openai` |
 | `image-fast` | `openai` |
 | `openai/gpt-image-1-mini` | `openai` |
-| `openai/gpt-image-1.5` | `openai` |
-| `openai/gpt-image-2` | `openai` |
+| `openai/gpt-image-2.5-flare` | `openai` |
+| `openai/gpt-image-2.5-sunburst` | `openai` |
 
 When `ENABLE_OPENAI_SUBSCRIPTION_IMAGE_PROVIDER=true`, Miaw Token also adds:
 

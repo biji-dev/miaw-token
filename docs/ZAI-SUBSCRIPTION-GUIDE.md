@@ -48,6 +48,7 @@ When `ENABLE_ZAI_SUBSCRIPTION_PROVIDER=true`, Miaw Token adds these model IDs:
 | `coding-fast-glm` | `zai-subscription` | Friendly alias for `zai/glm-5.3`. |
 | `zai/glm-5.3` | `zai-subscription` | Flagship GLM 5.3. |
 | `zai/glm-5.3-flash` | `zai-subscription` | Faster GLM 5.3 Flash. |
+| `zai/glm-5.3-flashx` | `zai-subscription` | Fastest tier: GLM 5.3 FlashX. |
 | `zai/glm-5.2` | `zai-subscription` | Legacy name; Z.AI routes to GLM 5.3. |
 | `zai/glm-4.7` | `zai-subscription` | Legacy name; Z.AI routes to GLM 5.3 Flash. |
 
@@ -120,7 +121,7 @@ Expected for both:
 | 401 with error code `1000` "Authentication Failed" on **every** endpoint (coding, paas, anthropic) and every header style | Account-side rejection: the auth service does not accept the key at all — not a request-format problem. | Confirm the key was created on the same account that holds the active Coding Plan (Google-SSO and email logins are separate Z.AI accounts), and that the plan shows Active. If Claude Code configured per [Z.AI's own instructions](https://docs.z.ai/devpack/tool/claude) also gets 401 with the same key, the request side is fully ruled out — escalate to Z.AI support with the key ID. |
 | 429 from upstream | Coding Plan credit quota exhausted (5-hour or weekly window). | Wait for the window to reset or upgrade the plan tier. |
 | 200 but empty content | `max_tokens` too small; GLM spends the budget on internal reasoning before the final answer. | Raise `max_tokens` (hundreds or more) and retry. |
-| Wrong model in response for `zai/glm-5.2` or `zai/glm-4.7` | Expected behavior; Z.AI auto-routes legacy names. | Use `zai/glm-5.3` or `zai/glm-5.3-flash` for explicit routing. |
+| Wrong model in response for `zai/glm-5.2` or `zai/glm-4.7` | Expected behavior; Z.AI auto-routes legacy names. | Use `zai/glm-5.3`, `zai/glm-5.3-flash`, or `zai/glm-5.3-flashx` for explicit routing. |
 
 ## Automated Coverage
 

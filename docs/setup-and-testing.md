@@ -238,7 +238,7 @@ curl http://127.0.0.1:3000/v1/images/generations \
   }'
 ```
 
-If `model` is omitted, Miaw Token uses `openai/gpt-image-1-mini` to minimize API cost. You can override with `openai/gpt-image-2`, `openai/gpt-image-1.5`, or another configured image model alias.
+If `model` is omitted, Miaw Token uses `openai/gpt-image-1-mini` to minimize API cost. You can override with `openai/gpt-image-2.5-flare`, `openai/gpt-image-2.5-sunburst`, or another configured image model alias.
 
 ## Test Codex Subscription Routes
 
@@ -328,7 +328,7 @@ curl http://127.0.0.1:3000/v1/messages \
   -H "Authorization: Bearer dev-local-key" \
   -H "Content-Type: application/json" \
   -d '{
-    "model": "anthropic/claude-sonnet-4-6",
+    "model": "anthropic/claude-sonnet-5-5",
     "max_tokens": 128,
     "messages": [
       { "role": "user", "content": "Say hello in one short sentence." }
@@ -360,7 +360,7 @@ curl -N http://127.0.0.1:3000/v1/messages \
   -H "Authorization: Bearer dev-local-key" \
   -H "Content-Type: application/json" \
   -d '{
-    "model": "anthropic/claude-sonnet-4-6",
+    "model": "anthropic/claude-sonnet-5-5",
     "max_tokens": 128,
     "stream": true,
     "messages": [

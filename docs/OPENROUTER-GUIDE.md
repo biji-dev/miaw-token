@@ -80,7 +80,7 @@ The curated static set (top-20 from the live catalog on 2026-09-30, mirroring th
 | DeepSeek V4 Pro | `openrouter/deepseek/deepseek-v4-pro` |
 | Z.AI GLM 5.3 Flash | `openrouter/z-ai/glm-5.3-flash` |
 | Tencent Hy4 Preview | `openrouter/tencent/hy4-preview` |
-| GPT 5.6 Luna | `openrouter/openai/gpt-5.6-luna` |
+| Z.AI GLM 5.3 Prime | `openrouter/z-ai/glm-5.3-prime` |
 | GPT 6 Luna | `openrouter/openai/gpt-6-luna` |
 | Claude Opus 5.5 | `openrouter/anthropic/claude-opus-5.5` |
 | Claude Sonnet 5.5 | `openrouter/anthropic/claude-sonnet-5.5` |
@@ -92,8 +92,8 @@ The curated static set (top-20 from the live catalog on 2026-09-30, mirroring th
 | Qwen3.8 Max | `openrouter/qwen/qwen3.8-max-prime` |
 | Grok 4.7 | `openrouter/x-ai/grok-4.7` |
 | MiniMax M3 | `openrouter/minimax/minimax-m3` |
-| Mistral Large | `openrouter/mistralai/mistral-large-2512` |
-| Llama 4 Maverick | `openrouter/meta-llama/llama-4-maverick` |
+| Mistral Large 4 | `openrouter/mistralai/mistral-large-4-0` |
+| OpenAI GPT 6.1 Sol | `openrouter/openai/gpt-6.1-sol` |
 
 Any upstream id also resolves without a curated entry — `openrouter/<vendor>/<model>` routes straight through (e.g. `openrouter/qwen/qwen3.8-27b`). Thinking models burn reasoning tokens against `max_tokens`, so give them generous headroom (the integration tests use 4096).
 

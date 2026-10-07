@@ -158,9 +158,9 @@ Method: authenticated live `/models` probes with the project's own `.env` keys (
 
 ### 4c. Catalog-update queue (code changes — each needs its own live-verified session per repo convention)
 
-1. 🔴 **Broken presets**: groq + cerebras + siliconflow id swaps (4b) — these fail live today for anyone configuring those hosts.
-2. 🔴 **New flagships**: `anthropic` claude-opus-5-5 / sonnet-5-5 / fable-5-1 (keep 4.x as legacy until retired; replace haiku-4-5 when its successor lands ~Oct 15+), `openai` gpt-6-astra (+sol/luna) + gpt-image-2.5-flare/sunburst (retarget `coding-fast` / `image-fast` aliases), `mistral` mistral-large-4, `zai-subscription` glm-5.3-flashx.
-3. 🟡 **OpenRouter curation refresh**: add gpt-6-luna/6.1-sol + mistral-large-4-0, decide llama-4-maverick's fate, decide space-bunny-alpha (hardcode; #1 usage).
+1. ✅ **DONE 2026-10-07 (catalog-update round)** — **Broken presets**: groq → `openai/gpt-oss-120b`/`gpt-oss-20b`/`qwen/qwen3.8-27b`, cerebras → `gpt-oss-120b`/`qwen-3.8-27b`, siliconflow → `Qwen/Qwen3.8-2.4T-A95B`/`zai-org/GLM-5.3`/`deepseek-ai/DeepSeek-V4.1-Flash`, plus fireworks `glm-5p2`→`glm-5p3`. Preset hosts stay keyless in `.env` — docs-verified per §4b.
+2. ✅ **DONE 2026-10-07 (catalog-update round)** — **New flagships**: anthropic opus-5-5/sonnet-5-5/fable-5-1 (old 4.x replaced outright — they keep routing via prefix fallback + dynamic sync while upstream serves them; haiku-4-5 kept with a retire-comment ~Oct 15-19), openai gpt-6-astra + gpt-6.1-sol (`coding-fast`→`openai/gpt-6.1-sol`; `image-fast`/DEFAULT_OPENAI_IMAGE_MODEL deliberately stay on gpt-image-1-mini) + images gpt-image-2.5-flare/sunburst (1.5/2 dropped), mistral mistral-large-4 (no -4-0 fallback needed), zai-subscription glm-5.3-flashx (chat plan-gated code 1311 on our key — listed and routed, needs a higher tier).
+3. ✅ **DONE 2026-10-07 (catalog-update round)** — **OpenRouter curation refresh**: three swaps (gpt-5.6-luna→`z-ai/glm-5.3-prime`, mistral-large-2512→`mistralai/mistral-large-4-0`, llama-4-maverick removed→`openai/gpt-6.1-sol`); gpt-6-luna already curated; space-bunny-alpha deliberately deferred to a separate intake investigation.
 4. 🟡 **Watch**: deepseek-v4.1-pro launch; haiku successor; qwen3.7-max PAYG retirement (token-plan unaffected); Qwen4 (announced "in training"); GLM-5.4/5.5 (rumor only); `glm-5.3-prime` upstream availability.
 
 ## Bottom line

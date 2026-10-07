@@ -271,6 +271,55 @@ Catalog-update queue (§4c of the coverage report): 1) preset fixes,
 list. Code edits intentionally **not** bundled with this sweep — each
 needs its own live-verified session per convention.
 
+#### Catalog-update round (2026-10-07, same day) — §4c queue items 1–3 executed
+
+Executed via the delegate-tasks pattern: 5 file-disjoint specs
+(`.zcode/tasks/20–24`), Flash builders, full offline suite + typecheck
+gate (green, zero fixer rounds). What shipped:
+
+- **Presets repaired (#1)**: groq → `openai/gpt-oss-120b` +
+  `openai/gpt-oss-20b` + `qwen/qwen3.8-27b`; cerebras → `gpt-oss-120b` +
+  `qwen-3.8-27b`; siliconflow → `Qwen/Qwen3.8-2.4T-A95B` +
+  `zai-org/GLM-5.3` + `deepseek-ai/DeepSeek-V4.1-Flash`; fireworks
+  `glm-5p2` → `glm-5p3`. Preset hosts remain keyless in `.env` — the
+  §4b docs crosscheck stands as their verification.
+- **Flagships refreshed (#2)**: anthropic opus-5-5 / sonnet-5-5 /
+  fable-5-1 (old 4.x replaced outright; they keep routing via the
+  aggregator's prefix fallback and dynamic sync while upstream serves
+  them; haiku-4-5 kept with a retire-comment ~Oct 15–19); openai
+  gpt-6-astra + gpt-6.1-sol with `coding-fast` → `openai/gpt-6.1-sol`
+  (astra is the $10/$50 flagship; `image-fast` and
+  DEFAULT_OPENAI_IMAGE_MODEL deliberately stay on gpt-image-1-mini);
+  images → gpt-image-2.5-flare / -sunburst (1.5 and 2 dropped);
+  mistral-large-4 in constant + statics — the documented `-4-0`
+  fallback was NOT needed; zai glm-5.3-flashx added to the
+  subscription catalog.
+- **OpenRouter swaps (#3)**: `openai/gpt-5.6-luna` → `z-ai/glm-5.3-prime`,
+  `mistralai/mistral-large-2512` → `mistralai/mistral-large-4-0`,
+  `meta-llama/llama-4-maverick` removed → `openai/gpt-6.1-sol` (list
+  stays 18; gpt-6-luna already curated, not duplicated);
+  space-bunny-alpha deliberately left for a separate intake
+  investigation (hidden id, must be hardcoded).
+
+Live verification through the gateway (`npm run build` + `npm run dev`,
+AGGREGATOR key): gpt-6-astra ✓, gpt-6.1-sol ✓ non-stream + SSE,
+gpt-image-2.5-flare ✓ (PNG returned), mistral-large-4 ✓ direct echo,
+openrouter mistral-large-4-0 ✓ (Large 4 thinks by default — small
+max_tokens budgets burn on reasoning before any text; 64 produced an
+empty answer, 512 completed), z-ai/glm-5.3-prime ✓. Two environmental
+exceptions, recorded: (1) the anthropic direct surface is credit-blocked
+on our key — Anthropic gates billing before model validation (a
+bogus-id control returns the same low-credit 400), so opus-5-5 /
+sonnet-5-5 / fable-5-1 liveness was verified via the OpenRouter vendor
+rows instead (all three ✓); top up API credits or refresh the Claude
+Code login to re-verify direct. (2) `zai/glm-5.3-flashx` answers 429
+code 1311 "plan does not yet include access" on our Coding Plan key —
+listed upstream (§4a probe) and routed correctly, but chat needs a
+higher plan tier.
+
+Commits: `5ab4692` (fix(core) preset repair), `5662d55` (feat(core)
+flagship refresh), plus this docs commit (guides + bookkeeping).
+
 ## Cross-cutting architecture decisions
 
 Apply these to every connector below; they are the reuse map.
