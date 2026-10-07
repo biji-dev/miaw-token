@@ -97,7 +97,7 @@ curl http://127.0.0.1:3000/v1/models \
   -H "Authorization: Bearer dev-local-key"
 ```
 
-Expected: the response includes the curated `hunyuan/hy4-preview`, `hunyuan/hy3`, and `hunyuan/hy3-preview` ids.
+Expected: the response includes the curated `hunyuan/hy4-preview` and `hunyuan/hy3` ids (`hy3-preview` stays curated but only routes when the live catalog lists it — the international TokenHub surface does not; verified 2026-10-07).
 
 Call the OpenAI-compatible endpoint:
 
