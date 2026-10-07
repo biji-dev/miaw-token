@@ -76,7 +76,7 @@ Neither curated model **thinks by default**: Large 3 advertises `reasoning: fals
 
 **All Mistral surfaces below were crosschecked live with a funded key on 2026-10-03:** `GET /v1/models` (the alias-heavy catalog; the allowlist carves out exactly the curated pair), `/v1/chat/completions` non-stream on both curated ids (exact model echo, plain content, usage with `prompt_tokens_details.cached_tokens` + `service_tier`), SSE on `mistral-large-2512` (role frame → fine-grained content deltas → **usage rides INLINE on the finish_reason chunk** → `data: [DONE]`; chunks carry an undocumented rolling `"p"` field, ignored — the trailing choices-empty and missing-`[DONE]` shapes from the kimi/minimax lineage are handled defensively), the bad-key 401 body, the `MIAW_INTEGRATION=1` cases (generate 0.8s + stream 7 deltas + the identity crosscheck: echo `mistral-large-2512` exact, self-report "created by Mistral AI, Mistral model family"), the playground Test action ("✓ works · 1.1 s · ok"), and real streamed compare round-trips through the web UI on both curated ids (1.05s / 16.2 tok/s and 1.17s / 14.5 tok/s) plus the gateway's non-stream, SSE, and `/v1/messages` (Anthropic translation) paths. If a page here 404s after editing guides, rebuild the site (`npm run docs:site`) — the gateway serves the built dist.
 
-The integration suite carries a generate + stream case on `mistral/mistral-large-3` plus an identity crosscheck; both run only with `MIAW_INTEGRATION=1` and a funded key in `.env` (they skip gracefully otherwise):
+The integration suite carries a generate + stream case on `mistral/mistral-large-2512` plus an identity crosscheck; both run only with `MIAW_INTEGRATION=1` and a funded key in `.env` (they skip gracefully otherwise):
 
 ```bash
 MIAW_INTEGRATION=1 npx vitest run packages/server/src/library-integration.test.ts -t mistral
@@ -89,7 +89,7 @@ curl http://127.0.0.1:3000/v1/models \
   -H "Authorization: Bearer dev-local-key"
 ```
 
-Expected: the response includes the curated `mistral/mistral-large-3` and `mistral/mistral-medium-3.5` ids.
+Expected: the response includes the curated `mistral/mistral-large-2512` and `mistral/mistral-medium-3.5` ids.
 
 Call the OpenAI-compatible endpoint:
 
