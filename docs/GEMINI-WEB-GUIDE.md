@@ -107,8 +107,9 @@ profile that logged in natively serves the signed-in app.
 - **Temporary chats.** Requests set the temporary-chat flag so the bridge's
   throwaway conversations do not clutter your Gemini history.
 - **Quota.** The web quota (per model/window) applies;
-  `USAGE_LIMIT_EXCEEDED` surfaces as a 429-style error, `IP_TEMPORARILY_BLOCKED`
-  as a blocked error.
+  `USAGE_LIMIT_EXCEEDED` surfaces as an honest usage-limit error (HTTP 500 on
+  the non-streaming surface, an in-band SSE error frame once a stream is
+  committed — never a 429), `IP_TEMPORARILY_BLOCKED` as a blocked error.
 - **Protocol churn.** Google rotates its internal endpoints (the frontend
   itself no longer calls `StreamGenerate` — see
   `docs/GEMINI-WEB-RESEARCH.md`). The protocol constants live in one place
