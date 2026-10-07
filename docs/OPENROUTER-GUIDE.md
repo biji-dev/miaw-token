@@ -127,14 +127,14 @@ curl http://127.0.0.1:3000/v1/models \
 
 Expected: the response includes the curated `openrouter/…` ids (and, after a live sync, the rest of the vendor/model catalog).
 
-Call the OpenAI-compatible endpoint — a `:free` model makes this free (the Stealth space-bunny and `qwen3.8-27b:free` entries left the catalog in October 2026; `nemotron-3-ultra:free` is the current free pick):
+Call the OpenAI-compatible endpoint — a `:free` model makes this free (the Stealth space-bunny and `qwen3.8-27b:free` entries left the catalog in October 2026; the example uses `dots-3-note-preview:free` because it serves under the `data_collection: 'deny'` privacy default, which 404s training-only free endpoints like `nemotron-3-ultra:free` — see the failure table below):
 
 ```bash
 curl http://127.0.0.1:3000/v1/chat/completions \
   -H "Authorization: Bearer dev-local-key" \
   -H "Content-Type: application/json" \
   -d '{
-    "model": "openrouter/nvidia/nemotron-3-ultra-550b-a55b:free",
+    "model": "openrouter/dots-studio/dots-3-note-preview:free",
     "max_tokens": 4096,
     "messages": [{ "role": "user", "content": "Reply with exactly: miaw openrouter ok" }]
   }'
