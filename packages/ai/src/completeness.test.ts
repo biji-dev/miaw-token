@@ -284,6 +284,14 @@ describe('library provider/model completeness', () => {
     expect(byId.openai.models.length).toBeGreaterThan(0);
     expect(byId.anthropic.models.length).toBeGreaterThan(0);
   });
+
+  it('claims the real OpenAI chat surface in the anthropic descriptor capabilities', () => {
+    // The catalog already claims chat/stream (5662d55); the bridge in
+    // anthropic-chat-bridge.ts makes the claim literally true, and this pins
+    // the descriptor against regressions.
+    const anthropic = PROVIDER_CATALOG.find((provider) => provider.id === 'anthropic');
+    expect(anthropic?.capabilities).toEqual(['chat', 'stream', 'messages']);
+  });
 });
 
 describe('library routing per provider', () => {

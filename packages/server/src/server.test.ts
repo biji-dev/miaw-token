@@ -560,6 +560,261 @@ describe('server compatibility endpoints', () => {
     );
   });
 
+  // The bridge surface: anthropic/claude-* ids on /v1/chat/completions and
+  // /v1/responses, served by the REAL AnthropicProvider (spec 30's
+  // anthropic-chat-bridge) behind a stubbed global fetch — these tests pin the
+  // translated upstream request shape, so no fake provider is injected.
+  describe('anthropic chat-bridge surface (real provider, stubbed upstream)', () => {
+    afterEach(() => {
+      vi.restoreAllMocks();
+      vi.unstubAllGlobals();
+    });
+
+    const ANTHROPIC_MESSAGES_URL = 'https://api.anthropic.com/v1/messages';
+
+    // Verbatim Anthropic Messages SSE lifecycle: message_start (usage with
+    // cache fields → prompt 12+3+5=20), one thinking delta, text deltas
+    // 'Hel'+'lo', message_delta end_turn output_tokens 7, message_stop.
+    const ANTHROPIC_SSE_FIXTURE = `event: message_start
+data: {"type":"message_start","message":{"id":"msg_srv_01","type":"message","role":"assistant","model":"claude-sonnet-5-5","content":[],"stop_reason":null,"usage":{"input_tokens":12,"output_tokens":1,"cache_creation_input_tokens":3,"cache_read_input_tokens":5}}}
+
+event: content_block_start
+data: {"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":""}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"pondering"}}
+
+event: content_block_stop
+data: {"type":"content_block_stop","index":0}
+
+event: content_block_start
+data: {"type":"content_block_start","index":1,"content_block":{"type":"text","text":""}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"Hel"}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"lo"}}
+
+event: content_block_stop
+data: {"type":"content_block_stop","index":1}
+
+event: message_delta
+data: {"type":"message_delta","delta":{"stop_reason":"end_turn","stop_sequence":null},"usage":{"output_tokens":7}}
+
+event: message_stop
+data: {"type":"message_stop"}
+`;
+
+    function buildBridgeServer() {
+      return buildServer({
+        gatewayApiKeys: ['local-key'],
+        // Static catalogs only — the constructor's dynamic-model sync would
+        // otherwise race this fetch mock with a GET /models call.
+        dynamicModelProviders: [],
+        // Lib-tier credential (zai-web sidecar precedent): hermetic, never
+        // consults process env or the OS keychain; arrives as x-api-key.
+        credentials: {
+          anthropic: { provider: 'anthropic', type: 'api-key', value: 'sk-ant-local-test' }
+        }
+      });
+    }
+
+    function stubAnthropicJsonFetch(): ReturnType<typeof vi.fn> {
+      return vi.fn(async () =>
+        new Response(
+          JSON.stringify({
+            id: 'msg_srv_01',
+            type: 'message',
+            role: 'assistant',
+            model: 'claude-sonnet-5-5',
+            content: [{ type: 'text', text: 'hi there' }],
+            stop_reason: 'end_turn',
+            usage: { input_tokens: 9, output_tokens: 3 }
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } }
+        )
+      );
+    }
+
+    it('serves anthropic/claude-* chat completions with the request translated to Messages', async () => {
+      const fetchMock = stubAnthropicJsonFetch();
+      vi.stubGlobal('fetch', fetchMock);
+      const app = buildBridgeServer();
+
+      const response = await app.inject({
+        method: 'POST',
+        url: '/v1/chat/completions',
+        headers: { authorization: 'Bearer local-key' },
+        payload: {
+          model: 'anthropic/claude-sonnet-5-5',
+          messages: [
+            { role: 'system', content: 'Be terse.' },
+            { role: 'user', content: 'hello' }
+          ]
+        }
+      });
+
+      expect(response.statusCode).toBe(200);
+      expect(response.json()).toEqual(
+        expect.objectContaining({
+          object: 'chat.completion',
+          model: 'claude-sonnet-5-5',
+          choices: [
+            expect.objectContaining({
+              message: expect.objectContaining({ content: 'hi there' })
+            })
+          ],
+          usage: { prompt_tokens: 9, completion_tokens: 3 }
+        })
+      );
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(fetchMock).toHaveBeenCalledWith(
+        ANTHROPIC_MESSAGES_URL,
+        expect.objectContaining({
+          method: 'POST',
+          headers: expect.objectContaining({ 'x-api-key': 'sk-ant-local-test' })
+        })
+      );
+      const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+      // Exact body: system hoisted to the top-level string, max_tokens
+      // defaulted, no temperature/thinking/stream keys.
+      expect(JSON.parse(String(init.body))).toEqual({
+        model: 'claude-sonnet-5-5',
+        max_tokens: 4096,
+        system: 'Be terse.',
+        messages: [{ role: 'user', content: 'hello' }]
+      });
+    });
+
+    it('streams anthropic/claude-* chat completions from the Messages SSE lifecycle', async () => {
+      const fetchMock = vi.fn(async () =>
+        new Response(ANTHROPIC_SSE_FIXTURE, {
+          status: 200,
+          headers: { 'content-type': 'text/event-stream' }
+        })
+      );
+      vi.stubGlobal('fetch', fetchMock);
+      const app = buildBridgeServer();
+
+      const response = await app.inject({
+        method: 'POST',
+        url: '/v1/chat/completions',
+        headers: { authorization: 'Bearer local-key' },
+        payload: {
+          model: 'anthropic/claude-sonnet-5-5',
+          stream: true,
+          messages: [{ role: 'user', content: 'hello' }]
+        }
+      });
+
+      expect(response.statusCode).toBe(200);
+      expect(response.headers['content-type']).toContain('text/event-stream');
+
+      const frames = response.body
+        .split('\n\n')
+        .filter((frame) => frame.startsWith('data: ') && !frame.includes('[DONE]'))
+        .map((frame) => JSON.parse(frame.slice('data: '.length)));
+      expect(frames.length).toBe(5);
+      // message_start role chunk first; every frame shares the upstream id.
+      expect(frames[0]).toMatchObject({
+        id: 'msg_srv_01',
+        object: 'chat.completion.chunk',
+        choices: [{ delta: { role: 'assistant', content: '' }, finish_reason: null }]
+      });
+      expect(new Set(frames.map((frame) => frame.id))).toEqual(new Set(['msg_srv_01']));
+      // Thinking delta rides reasoning_content (deepseek/nim convention).
+      expect(response.body).toContain('"reasoning_content":"pondering"');
+      expect(response.body).toContain('"content":"Hel"');
+      expect(response.body).toContain('"content":"lo"');
+      // Final frame: joined content is NOT re-sent, mapped stop reason, and
+      // usage with cache tokens summed into prompt_tokens.
+      expect(frames[frames.length - 1]).toEqual({
+        id: 'msg_srv_01',
+        object: 'chat.completion.chunk',
+        created: expect.any(Number),
+        model: 'claude-sonnet-5-5',
+        choices: [{ index: 0, delta: {}, finish_reason: 'stop' }],
+        usage: { prompt_tokens: 20, completion_tokens: 7 }
+      });
+      expect(response.body.trim().endsWith('data: [DONE]')).toBe(true);
+
+      const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+      expect(JSON.parse(String(init.body)).stream).toBe(true);
+    });
+
+    it('emulates /v1/responses for anthropic/claude-* through the chat bridge', async () => {
+      const fetchMock = stubAnthropicJsonFetch();
+      vi.stubGlobal('fetch', fetchMock);
+      const app = buildBridgeServer();
+
+      const response = await app.inject({
+        method: 'POST',
+        url: '/v1/responses',
+        headers: { authorization: 'Bearer local-key' },
+        payload: {
+          model: 'anthropic/claude-sonnet-5-5',
+          input: 'Reply with the single word: pong'
+        }
+      });
+
+      expect(response.statusCode).toBe(200);
+      expect(response.json()).toEqual(
+        expect.objectContaining({
+          object: 'response',
+          status: 'completed',
+          model: 'claude-sonnet-5-5',
+          output_text: 'hi there'
+        })
+      );
+      // The responses-via-chat emulation carries the bridge upstream.
+      expect(fetchMock).toHaveBeenCalledWith(
+        ANTHROPIC_MESSAGES_URL,
+        expect.objectContaining({ method: 'POST' })
+      );
+      const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+      expect(JSON.parse(String(init.body)).messages).toEqual([
+        { role: 'user', content: 'Reply with the single word: pong' }
+      ]);
+    });
+
+    it('propagates an upstream Anthropic failure honestly instead of masking it', async () => {
+      const fetchMock = vi.fn(async () =>
+        new Response(
+          JSON.stringify({
+            type: 'error',
+            error: { type: 'invalid_request_error', message: 'low credits' }
+          }),
+          { status: 400, headers: { 'content-type': 'application/json' } }
+        )
+      );
+      vi.stubGlobal('fetch', fetchMock);
+      const app = buildBridgeServer();
+
+      const response = await app.inject({
+        method: 'POST',
+        url: '/v1/chat/completions',
+        headers: { authorization: 'Bearer local-key' },
+        payload: {
+          model: 'anthropic/claude-sonnet-5-5',
+          messages: [{ role: 'user', content: 'hello' }]
+        }
+      });
+
+      // Plain vendor failures ride the gateway's generic 500 branch (not an
+      // AggregatorError): readProviderError frames them as
+      // "Provider request failed (status): body" and the JSON envelope
+      // preserves that message verbatim — the vendor error is never masked.
+      // The "(400)" below is the UPSTREAM status inside the message; the
+      // HTTP envelope itself is deliberately 500 (architect-confirmed).
+      expect(response.statusCode).toBe(500);
+      const envelope = response.json();
+      expect(envelope.error.type).toBe('server_error');
+      expect(envelope.error.message).toContain('Provider request failed (400)');
+      expect(envelope.error.message).toContain('low credits');
+    });
+  });
+
   it('serves OpenAI-compatible image generations with the low-cost default model', async () => {
     const app = buildServer({
       gatewayApiKeys: ['local-key'],

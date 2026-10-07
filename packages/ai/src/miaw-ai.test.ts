@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ProviderAdapter, ProviderCredential } from '@miaw-token/core';
 import { InvalidRequestError, ModelNotFoundError } from '@miaw-token/core';
 import { MiawAI } from './miaw-ai.js';
@@ -192,6 +192,127 @@ describe('MiawAI.generate', () => {
 
     await ai.generate({ model: 'zai/glm-test', prompt: 'hi' });
     expect(calls[0]?.credential).toMatchObject({ type: 'api-key', value: 'sk-test-key' });
+  });
+});
+
+describe('MiawAI anthropic bridge (real provider, stubbed upstream)', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  // Verbatim Anthropic Messages SSE lifecycle: thinking delta, two text
+  // deltas, end_turn with output_tokens 7 (prompt = 12 + 3 + 5 = 20).
+  const ANTHROPIC_SSE_FIXTURE = `event: message_start
+data: {"type":"message_start","message":{"id":"msg_srv_01","type":"message","role":"assistant","model":"claude-sonnet-5-5","content":[],"stop_reason":null,"usage":{"input_tokens":12,"output_tokens":1,"cache_creation_input_tokens":3,"cache_read_input_tokens":5}}}
+
+event: content_block_start
+data: {"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":""}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"pondering"}}
+
+event: content_block_stop
+data: {"type":"content_block_stop","index":0}
+
+event: content_block_start
+data: {"type":"content_block_start","index":1,"content_block":{"type":"text","text":""}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"Hel"}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"lo"}}
+
+event: content_block_stop
+data: {"type":"content_block_stop","index":1}
+
+event: message_delta
+data: {"type":"message_delta","delta":{"stop_reason":"end_turn","stop_sequence":null},"usage":{"output_tokens":7}}
+
+event: message_stop
+data: {"type":"message_stop"}
+`;
+
+  /** Offline MiawAI running the REAL AnthropicProvider behind a stubbed fetch. */
+  function bridgeAi(): MiawAI {
+    return new MiawAI({
+      runtimeCredentials: { env: {} },
+      fallbackCredentialStore: emptyFallbackStore,
+      // Static catalogs only, so the fetch mock sees exactly the upstream call.
+      dynamicModelProviders: [],
+      credentials: {
+        anthropic: { provider: 'anthropic', type: 'api-key', value: 'sk-ant-local-test' }
+      }
+    });
+  }
+
+  it('generates through the real provider with the request translated to Messages', async () => {
+    const fetchMock = vi.fn(async () =>
+      new Response(
+        JSON.stringify({
+          id: 'msg_lib_01',
+          type: 'message',
+          role: 'assistant',
+          model: 'claude-sonnet-5-5',
+          content: [{ type: 'text', text: 'pong' }],
+          stop_reason: 'end_turn',
+          usage: { input_tokens: 9, output_tokens: 3 }
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      )
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    const ai = bridgeAi();
+
+    const result = await ai.generate({ model: 'anthropic/claude-sonnet-5-5', prompt: 'hello' });
+
+    expect(result).toMatchObject({
+      object: 'ai.generation',
+      model: 'anthropic/claude-sonnet-5-5',
+      provider: 'anthropic',
+      content: 'pong',
+      usage: { inputTokens: 9, outputTokens: 3 },
+      finishReason: 'stop'
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledWith(
+      'https://api.anthropic.com/v1/messages',
+      expect.objectContaining({
+        method: 'POST',
+        headers: expect.objectContaining({ 'x-api-key': 'sk-ant-local-test' })
+      })
+    );
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(String(init.body))).toEqual({
+      model: 'claude-sonnet-5-5',
+      max_tokens: 4096,
+      messages: [{ role: 'user', content: 'hello' }]
+    });
+  });
+
+  it('streams through the real provider as unified deltas with usage', async () => {
+    const fetchMock = vi.fn(async () =>
+      new Response(ANTHROPIC_SSE_FIXTURE, {
+        status: 200,
+        headers: { 'content-type': 'text/event-stream' }
+      })
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    const ai = bridgeAi();
+
+    const events = [];
+    for await (const event of ai.stream({ model: 'anthropic/claude-sonnet-5-5', prompt: 'hello' })) {
+      events.push(event);
+    }
+
+    expect(events).toEqual([
+      { type: 'delta', text: 'Hel' },
+      { type: 'delta', text: 'lo' },
+      { type: 'done', usage: { inputTokens: 20, outputTokens: 7 }, finishReason: 'stop' }
+    ]);
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(String(init.body)).stream).toBe(true);
   });
 });
 

@@ -149,6 +149,27 @@ export interface ProviderStreamEvent {
   data: unknown;
 }
 
+export interface ProviderChatCompletionChunk {
+  id: string;
+  object: 'chat.completion.chunk';
+  created: number;
+  model: string;
+  choices: Array<{
+    index: number;
+    delta: {
+      role?: 'assistant';
+      content?: string;
+      /** Extended-thinking text, deepseek/nim convention. */
+      reasoning_content?: string;
+    };
+    finish_reason: 'stop' | 'length' | 'content_filter' | null;
+  }>;
+  usage?: {
+    prompt_tokens?: number;
+    completion_tokens?: number;
+  };
+}
+
 export interface ProviderRequestBase {
   model: string;
   providerModel: string;
@@ -170,6 +191,8 @@ export interface ProviderAnthropicMessageRequest extends ProviderRequestBase {
   messages: AnthropicMessageRequest['messages'];
   system?: AnthropicSystemPrompt;
   maxTokens: number;
+  temperature?: number;
+  thinking?: { type: 'enabled'; budget_tokens: number };
 }
 
 export interface ProviderResponseRequest extends ProviderRequestBase {

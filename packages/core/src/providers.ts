@@ -7,9 +7,11 @@ import {
   ProviderModelListRequest,
   ProviderResponseRequest,
   ProviderCredential,
+  ProviderStreamEvent,
   ProviderTextResult,
   QwenBaxiaTokenSource
 } from './types.js';
+import { anthropicSseToChatChunks, openAiChatRequestToAnthropic } from './anthropic-chat-bridge.js';
 import { CodexCliProvider } from './codex-provider.js';
 import { ChatgptWebProvider, CHATGPT_WEB_PROVIDER_ID } from './chatgpt-web-provider.js';
 import { DeepseekProvider, DEEPSEEK_PROVIDER_ID } from './deepseek-provider.js';
@@ -241,6 +243,16 @@ export class AnthropicProvider implements ProviderAdapter {
     this.baseUrl = options.baseUrl ?? 'https://api.anthropic.com/v1';
   }
 
+  /**
+   * OpenAI chat-completions surface (anthropic-chat-bridge): translates the
+   * request onto Messages and reuses the native `messages` path, so
+   * anthropic/claude-* ids serve /v1/chat/completions without an aggregator
+   * translation layer.
+   */
+  async chatCompletion(request: ProviderChatCompletionRequest): Promise<ProviderTextResult> {
+    return this.messages(openAiChatRequestToAnthropic(request));
+  }
+
   async messages(request: ProviderAnthropicMessageRequest): Promise<ProviderTextResult> {
     const isOAuth = request.credential?.type === 'oauth';
     const response = await fetch(`${this.baseUrl}/messages`, {
@@ -249,6 +261,8 @@ export class AnthropicProvider implements ProviderAdapter {
       body: JSON.stringify({
         model: request.providerModel,
         max_tokens: request.maxTokens,
+        ...(request.temperature !== undefined ? { temperature: request.temperature } : {}),
+        ...(request.thinking !== undefined ? { thinking: request.thinking } : {}),
         system: isOAuth ? wrapOAuthSystemPrompt(request.system) : request.system,
         messages: request.messages
       })
@@ -274,6 +288,44 @@ export class AnthropicProvider implements ProviderAdapter {
         outputTokens: data.usage?.output_tokens
       }
     };
+  }
+
+  /**
+   * OpenAI streaming surface over Anthropic's Messages SSE: same OAuth
+   * wrap/header rules as `messages`, with the bridge translating
+   * message_start → content_block_delta → message_stop into
+   * chat.completion.chunk events (thinking deltas ride reasoning_content).
+   */
+  async *streamChatCompletion(
+    request: ProviderChatCompletionRequest
+  ): AsyncIterable<ProviderStreamEvent> {
+    const translated = openAiChatRequestToAnthropic(request);
+    const isOAuth = request.credential?.type === 'oauth';
+    const response = await fetch(`${this.baseUrl}/messages`, {
+      method: 'POST',
+      headers: createAnthropicHeaders(request.credential),
+      body: JSON.stringify({
+        model: translated.providerModel,
+        max_tokens: translated.maxTokens,
+        ...(translated.temperature !== undefined ? { temperature: translated.temperature } : {}),
+        ...(translated.thinking !== undefined ? { thinking: translated.thinking } : {}),
+        system: isOAuth ? wrapOAuthSystemPrompt(translated.system) : translated.system,
+        messages: translated.messages,
+        stream: true
+      })
+    });
+
+    if (!response.ok) {
+      throw await readProviderError(response);
+    }
+
+    const contentType = response.headers.get('content-type') ?? '';
+    if (!contentType.includes('text/event-stream')) {
+      // Some errors arrive as a 200 JSON body instead of an SSE stream.
+      throw new Error(`Anthropic chat stream failed (${response.status}): ${await response.text()}`);
+    }
+
+    yield* anthropicSseToChatChunks(response, request.providerModel);
   }
 
   async listModels(request: ProviderModelListRequest): Promise<string[]> {

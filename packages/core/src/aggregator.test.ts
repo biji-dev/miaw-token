@@ -21,6 +21,35 @@ const fixtureZaiWebKey = 'sidecar-key';
 const fixtureOpenaiEnvKey = 'sk-openai';
 const fixtureAnthropicEnvKey = 'sk-anthropic';
 
+// EnvCredentialStore falls back to the macOS keychain / Claude credential
+// files for the anthropic provider; these empty sources keep
+// getCredential('anthropic') deterministic on ANTHROPIC_API_KEY alone
+// (same pattern as the credential-store test below).
+function emptyCredentialSource() {
+  return {
+    async read() {
+      return undefined;
+    },
+    async write() {}
+  };
+}
+
+// Recorded Anthropic Messages SSE lifecycle (spec fixture, verbatim frames).
+const BRIDGE_SSE_FRAMES = [
+  'event: message_start\ndata: {"type":"message_start","message":{"id":"msg_bridge_01","type":"message","role":"assistant","model":"claude-sonnet-5-5","content":[],"stop_reason":null,"usage":{"input_tokens":12,"output_tokens":1,"cache_creation_input_tokens":3,"cache_read_input_tokens":5}}}',
+  'event: ping\ndata: {"type":"ping"}',
+  'event: content_block_start\ndata: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}',
+  'event: content_block_delta\ndata: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Hel"}}',
+  'event: content_block_delta\ndata: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"lo"}}',
+  'event: content_block_stop\ndata: {"type":"content_block_stop","index":0}',
+  'event: message_delta\ndata: {"type":"message_delta","delta":{"stop_reason":"end_turn","stop_sequence":null},"usage":{"output_tokens":7}}',
+  'event: message_stop\ndata: {"type":"message_stop"}'
+];
+
+function bridgeSseFixture(frames: string[] = BRIDGE_SSE_FRAMES): string {
+  return `${frames.join('\n\n')}\n`;
+}
+
 describe('Aggregator', () => {
   it('lists configured model aliases and provider model IDs', () => {
     const aggregator = new Aggregator({
@@ -260,6 +289,155 @@ describe('Aggregator', () => {
 
     expect(response.model).toBe('glm-5.2');
     expect(response.choices[0]?.message.content).toBe('zai-web:sidecar-key:hello');
+  });
+
+  it('routes anthropic/claude-* chat completions through the native Messages bridge', async () => {
+    const fetchMock = vi.fn(async () => {
+      return new Response(
+        JSON.stringify({
+          id: 'msg_bridge',
+          type: 'message',
+          role: 'assistant',
+          model: 'claude-sonnet-5-5',
+          content: [{ type: 'text', text: 'hello from messages' }],
+          usage: { input_tokens: 12, output_tokens: 4 }
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const aggregator = new Aggregator({
+      registry: createDefaultModelRegistry(),
+      gatewayApiKeys: ['local-key'],
+      credentialStore: new EnvCredentialStore(
+        { ANTHROPIC_API_KEY: fixtureAnthropicEnvKey },
+        {
+          claudeCodeCredentialSource: emptyCredentialSource(),
+          claudeOAuthCredentialSource: emptyCredentialSource()
+        }
+      )
+    });
+    // Drain the constructor's dynamic-model sync against the stub first.
+    await aggregator.refreshDynamicModels();
+
+    const response = await aggregator.createChatCompletion({
+      authToken: 'local-key',
+      body: { model: 'anthropic/claude-sonnet-5-5', messages: [{ role: 'user', content: 'hello' }] }
+    });
+
+    expect(response.object).toBe('chat.completion');
+    expect(response.model).toBe('claude-sonnet-5-5');
+    expect(response.choices[0]?.message.content).toBe('hello from messages');
+    expect(response.usage).toEqual({ prompt_tokens: 12, completion_tokens: 4 });
+
+    const messagesCall = fetchMock.mock.calls.find(
+      (call) => call[0] === 'https://api.anthropic.com/v1/messages'
+    );
+    expect(messagesCall).toBeDefined();
+    const [, init] = messagesCall as unknown as [string, RequestInit];
+    expect(init.headers).toEqual(expect.objectContaining({ 'x-api-key': 'sk-anthropic' }));
+    // Translated Messages body: default max_tokens, no stream key.
+    expect(JSON.parse(String(init.body))).toEqual({
+      model: 'claude-sonnet-5-5',
+      max_tokens: 4096,
+      messages: [{ role: 'user', content: 'hello' }]
+    });
+    vi.unstubAllGlobals();
+  });
+
+  it('streams anthropic/claude-* chat completions through the bridge', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        return new Response(bridgeSseFixture(), {
+          status: 200,
+          headers: { 'content-type': 'text/event-stream' }
+        });
+      })
+    );
+    const aggregator = new Aggregator({
+      registry: createDefaultModelRegistry(),
+      gatewayApiKeys: ['local-key'],
+      credentialStore: new EnvCredentialStore(
+        { ANTHROPIC_API_KEY: fixtureAnthropicEnvKey },
+        {
+          claudeCodeCredentialSource: emptyCredentialSource(),
+          claudeOAuthCredentialSource: emptyCredentialSource()
+        }
+      )
+    });
+    await aggregator.refreshDynamicModels();
+
+    const events = [];
+    for await (const event of aggregator.streamChatCompletion({
+      authToken: 'local-key',
+      body: {
+        model: 'anthropic/claude-sonnet-5-5',
+        stream: true,
+        messages: [{ role: 'user', content: 'hello' }]
+      }
+    })) {
+      events.push(event);
+    }
+
+    expect(events.length).toBeGreaterThan(0);
+    for (const event of events) {
+      expect(event.type).toBe('chat.completion.chunk');
+    }
+    const final = (
+      events.at(-1) as { data: { choices: Array<{ finish_reason: string | null }> } }
+    ).data;
+    expect(final.choices[0].finish_reason).toBe('stop');
+    vi.unstubAllGlobals();
+  });
+
+  it('serves /v1/responses for anthropic ids through the chat bridge emulation', async () => {
+    const fetchMock = vi.fn(async () => {
+      return new Response(
+        JSON.stringify({
+          id: 'msg_bridge',
+          type: 'message',
+          role: 'assistant',
+          model: 'claude-sonnet-5-5',
+          content: [{ type: 'text', text: 'pong' }],
+          usage: { input_tokens: 5, output_tokens: 1 }
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const aggregator = new Aggregator({
+      registry: createDefaultModelRegistry(),
+      gatewayApiKeys: ['local-key'],
+      credentialStore: new EnvCredentialStore(
+        { ANTHROPIC_API_KEY: fixtureAnthropicEnvKey },
+        {
+          claudeCodeCredentialSource: emptyCredentialSource(),
+          claudeOAuthCredentialSource: emptyCredentialSource()
+        }
+      )
+    });
+    await aggregator.refreshDynamicModels();
+
+    const response = await aggregator.createResponse({
+      authToken: 'local-key',
+      body: { model: 'anthropic/claude-sonnet-5-5', input: 'Reply with the single word: pong' }
+    });
+
+    // AnthropicProvider has no responses() surface; the aggregator's chat
+    // emulation carries the bridge — no aggregator changes needed.
+    expect(response).toEqual(
+      expect.objectContaining({ object: 'response', model: 'claude-sonnet-5-5', output_text: 'pong' })
+    );
+    const messagesCall = fetchMock.mock.calls.find(
+      (call) => call[0] === 'https://api.anthropic.com/v1/messages'
+    );
+    expect(messagesCall).toBeDefined();
+    const [, init] = messagesCall as unknown as [string, RequestInit];
+    expect(JSON.parse(String(init.body)).messages).toEqual([
+      { role: 'user', content: 'Reply with the single word: pong' }
+    ]);
+    vi.unstubAllGlobals();
   });
 
   it('serves Anthropic messages through chatCompletion-only providers', async () => {

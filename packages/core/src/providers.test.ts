@@ -1249,6 +1249,365 @@ describe('AnthropicProvider', () => {
   });
 });
 
+describe('AnthropicProvider chat bridge', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  const bridgeCredential = {
+    provider: 'anthropic',
+    type: 'api-key' as const,
+    value: 'sk-ant-api03-test'
+  };
+
+  const bridgeChatRequest = {
+    model: 'anthropic/claude-sonnet-5-5',
+    providerModel: 'claude-sonnet-5-5',
+    credential: bridgeCredential,
+    messages: [{ role: 'user' as const, content: 'hello' }]
+  };
+
+  // Recorded Messages SSE lifecycle, frame by frame (spec fixture, verbatim).
+  const BRIDGE_SSE_FRAMES = [
+    'event: message_start\ndata: {"type":"message_start","message":{"id":"msg_bridge_01","type":"message","role":"assistant","model":"claude-sonnet-5-5","content":[],"stop_reason":null,"usage":{"input_tokens":12,"output_tokens":1,"cache_creation_input_tokens":3,"cache_read_input_tokens":5}}}',
+    'event: ping\ndata: {"type":"ping"}',
+    'event: content_block_start\ndata: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}',
+    'event: content_block_delta\ndata: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Hel"}}',
+    'event: content_block_delta\ndata: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"lo"}}',
+    'event: content_block_stop\ndata: {"type":"content_block_stop","index":0}',
+    'event: message_delta\ndata: {"type":"message_delta","delta":{"stop_reason":"end_turn","stop_sequence":null},"usage":{"output_tokens":7}}',
+    'event: message_stop\ndata: {"type":"message_stop"}'
+  ];
+
+  function bridgeSseFixture(frames: string[] = BRIDGE_SSE_FRAMES): string {
+    return `${frames.join('\n\n')}\n`;
+  }
+
+  function sseResponse(fixture: string): Response {
+    return new Response(fixture, {
+      status: 200,
+      headers: { 'content-type': 'text/event-stream' }
+    });
+  }
+
+  function messageResponse(): Response {
+    return new Response(
+      JSON.stringify({
+        id: 'msg_bridge',
+        model: 'claude-sonnet-5-5',
+        content: [{ type: 'text', text: 'hello from messages' }],
+        usage: { input_tokens: 12, output_tokens: 4 }
+      }),
+      { status: 200, headers: { 'content-type': 'application/json' } }
+    );
+  }
+
+  type BridgeChunk = {
+    id: string;
+    object: string;
+    model: string;
+    choices: Array<{ index: number; delta: Record<string, unknown>; finish_reason: string | null }>;
+    usage?: { prompt_tokens?: number; completion_tokens?: number };
+  };
+
+  function sentBody(
+    fetchMock: { mock: { calls: unknown[][] } },
+    callIndex = 0
+  ): Record<string, unknown> {
+    const [, init] = fetchMock.mock.calls[callIndex] as [string, RequestInit];
+    return JSON.parse(String(init.body)) as Record<string, unknown>;
+  }
+
+  function countClosingChunks(events: unknown[]): number {
+    return events.filter(
+      (event) => (event as { data: BridgeChunk }).data.choices[0].finish_reason !== null
+    ).length;
+  }
+
+  async function collectStream(request: Parameters<AnthropicProvider['streamChatCompletion']>[0]) {
+    const provider = new AnthropicProvider();
+    const events = [];
+    for await (const event of provider.streamChatCompletion(request)) {
+      events.push(event);
+    }
+    return events;
+  }
+
+  it('translates chat completions onto the Messages API and maps the result', async () => {
+    const fetchMock = vi.fn(async () => messageResponse());
+    vi.stubGlobal('fetch', fetchMock);
+
+    const provider = new AnthropicProvider();
+    const response = await provider.chatCompletion({
+      model: 'anthropic/claude-sonnet-5-5',
+      providerModel: 'claude-sonnet-5-5',
+      credential: bridgeCredential,
+      messages: [
+        { role: 'system', content: 'A' },
+        { role: 'user', content: 'hello' }
+      ],
+      temperature: 1.7
+    });
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0][0]).toBe('https://api.anthropic.com/v1/messages');
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(init.headers).toEqual(expect.objectContaining({ 'x-api-key': 'sk-ant-api03-test' }));
+    // Exact body: temperature clamped to 1, no thinking key, no stream key.
+    expect(JSON.parse(String(init.body))).toEqual({
+      model: 'claude-sonnet-5-5',
+      max_tokens: 4096,
+      temperature: 1,
+      system: 'A',
+      messages: [{ role: 'user', content: 'hello' }]
+    });
+    expect(response.content).toBe('hello from messages');
+    expect(response.usage).toEqual({ inputTokens: 12, outputTokens: 4 });
+  });
+
+  it('joins system messages with blank lines and omits the system key when none exist', async () => {
+    const fetchMock = vi.fn(async () => messageResponse());
+    vi.stubGlobal('fetch', fetchMock);
+    const provider = new AnthropicProvider();
+
+    await provider.chatCompletion({
+      model: 'anthropic/claude-sonnet-5-5',
+      providerModel: 'claude-sonnet-5-5',
+      credential: bridgeCredential,
+      messages: [
+        { role: 'system', content: 'A' },
+        { role: 'system', content: 'B' },
+        { role: 'user', content: 'hello' }
+      ]
+    });
+    expect(sentBody(fetchMock).system).toBe('A\n\nB');
+
+    await provider.chatCompletion({
+      model: 'anthropic/claude-sonnet-5-5',
+      providerModel: 'claude-sonnet-5-5',
+      credential: bridgeCredential,
+      messages: [{ role: 'user', content: 'hello' }]
+    });
+    expect(sentBody(fetchMock, 1)).not.toHaveProperty('system');
+  });
+
+  it('omits temperature when absent and passes an explicit maxTokens verbatim', async () => {
+    const fetchMock = vi.fn(async () => messageResponse());
+    vi.stubGlobal('fetch', fetchMock);
+
+    const provider = new AnthropicProvider();
+    await provider.chatCompletion({
+      model: 'anthropic/claude-sonnet-5-5',
+      providerModel: 'claude-sonnet-5-5',
+      credential: bridgeCredential,
+      messages: [{ role: 'user', content: 'hello' }],
+      maxTokens: 512
+    });
+
+    const body = sentBody(fetchMock);
+    expect(body).not.toHaveProperty('temperature');
+    expect(body.max_tokens).toBe(512);
+  });
+
+  it('maps the reasoning-effort ladder onto thinking budgets with max_tokens headroom', async () => {
+    const fetchMock = vi.fn(async () => messageResponse());
+    vi.stubGlobal('fetch', fetchMock);
+    const provider = new AnthropicProvider();
+    const base = {
+      model: 'anthropic/claude-sonnet-5-5',
+      providerModel: 'claude-sonnet-5-5',
+      credential: bridgeCredential,
+      messages: [{ role: 'user', content: 'hello' }]
+    };
+
+    await provider.chatCompletion({ ...base, reasoningEffort: 'high' });
+    expect(sentBody(fetchMock).thinking).toEqual({ type: 'enabled', budget_tokens: 8192 });
+    expect(sentBody(fetchMock).max_tokens).toBe(10240);
+
+    await provider.chatCompletion({ ...base, reasoningEffort: 'medium' });
+    expect(sentBody(fetchMock, 1).thinking).toEqual({ type: 'enabled', budget_tokens: 2048 });
+    expect(sentBody(fetchMock, 1).max_tokens).toBe(4096);
+
+    await provider.chatCompletion({ ...base, reasoningEffort: 'max', maxTokens: 100 });
+    expect(sentBody(fetchMock, 2).thinking).toEqual({ type: 'enabled', budget_tokens: 16384 });
+    expect(sentBody(fetchMock, 2).max_tokens).toBe(18432);
+
+    await provider.chatCompletion({ ...base, reasoningEffort: 'low' });
+    expect(sentBody(fetchMock, 3)).not.toHaveProperty('thinking');
+    expect(sentBody(fetchMock, 3).max_tokens).toBe(4096);
+
+    await provider.chatCompletion({ ...base, reasoningEffort: 'minimal', maxTokens: 512 });
+    expect(sentBody(fetchMock, 4)).not.toHaveProperty('thinking');
+    expect(sentBody(fetchMock, 4).max_tokens).toBe(512);
+  });
+
+  it('uses OAuth headers and wraps the system prompt on the chat bridge', async () => {
+    const fetchMock = vi.fn(async () => messageResponse());
+    vi.stubGlobal('fetch', fetchMock);
+
+    const provider = new AnthropicProvider();
+    await provider.chatCompletion({
+      model: 'anthropic/claude-sonnet-5-5',
+      providerModel: 'claude-sonnet-5-5',
+      credential: { provider: 'anthropic', type: 'oauth', value: 'sk-ant-oat01-test' },
+      messages: [
+        { role: 'system', content: 'A' },
+        { role: 'user', content: 'hello' }
+      ]
+    });
+
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(init.headers).toEqual(
+      expect.objectContaining({
+        authorization: 'Bearer sk-ant-oat01-test',
+        'anthropic-beta': 'claude-code-20250219,oauth-2025-04-20'
+      })
+    );
+    expect(JSON.parse(String(init.body)).system).toEqual([
+      { type: 'text', text: "You are Claude Code, Anthropic's official CLI for Claude." },
+      { type: 'text', text: 'A' }
+    ]);
+  });
+
+  it('translates the Messages SSE lifecycle into chat.completion.chunk events', async () => {
+    const fetchMock = vi.fn(async () => sseResponse(bridgeSseFixture()));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const events = await collectStream(bridgeChatRequest);
+    const chunks = events.map((event) => (event as { data: BridgeChunk }).data);
+
+    expect(chunks.map((chunk) => chunk.object)).toEqual([
+      'chat.completion.chunk',
+      'chat.completion.chunk',
+      'chat.completion.chunk',
+      'chat.completion.chunk'
+    ]);
+    expect(chunks[0].choices).toEqual([
+      { index: 0, delta: { role: 'assistant', content: '' }, finish_reason: null }
+    ]);
+    expect(chunks[1].choices[0].delta).toEqual({ content: 'Hel' });
+    expect(chunks[2].choices[0].delta).toEqual({ content: 'lo' });
+    expect(chunks[3].choices).toEqual([{ index: 0, delta: {}, finish_reason: 'stop' }]);
+    // Prompt tokens = input 12 + cache_read 5 + cache_creation 3.
+    expect(chunks[3].usage).toEqual({ prompt_tokens: 20, completion_tokens: 7 });
+
+    for (const chunk of chunks) {
+      expect(chunk.id).toBe('msg_bridge_01');
+      expect(chunk.model).toBe('claude-sonnet-5-5');
+    }
+
+    expect(fetchMock.mock.calls[0][0]).toBe('https://api.anthropic.com/v1/messages');
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(String(init.body)).stream).toBe(true);
+  });
+
+  it('maps thinking deltas onto reasoning_content chunks before the text', async () => {
+    const fetchMock = vi.fn(async () =>
+      sseResponse(
+        bridgeSseFixture([
+          BRIDGE_SSE_FRAMES[0],
+          'event: content_block_start\ndata: {"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":""}}',
+          'event: content_block_delta\ndata: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"pondering"}}',
+          'event: content_block_stop\ndata: {"type":"content_block_stop","index":0}',
+          'event: content_block_start\ndata: {"type":"content_block_start","index":1,"content_block":{"type":"text","text":""}}',
+          'event: content_block_delta\ndata: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"Hel"}}',
+          'event: content_block_delta\ndata: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"lo"}}',
+          'event: content_block_stop\ndata: {"type":"content_block_stop","index":1}',
+          BRIDGE_SSE_FRAMES[6],
+          BRIDGE_SSE_FRAMES[7]
+        ])
+      )
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const events = await collectStream(bridgeChatRequest);
+    const deltas = events.map((event) => (event as { data: BridgeChunk }).data.choices[0].delta);
+
+    expect(deltas).toEqual([
+      { role: 'assistant', content: '' },
+      { reasoning_content: 'pondering' },
+      { content: 'Hel' },
+      { content: 'lo' },
+      {}
+    ]);
+  });
+
+  it.each([
+    ['max_tokens', 'length'],
+    ['refusal', 'content_filter'],
+    ['stop_sequence', 'stop']
+  ] as const)('maps stream stop_reason %s to finish_reason %s', async (stopReason, finishReason) => {
+    const fetchMock = vi.fn(async () =>
+      sseResponse(
+        bridgeSseFixture([
+          ...BRIDGE_SSE_FRAMES.slice(0, 6),
+          `event: message_delta\ndata: {"type":"message_delta","delta":{"stop_reason":"${stopReason}","stop_sequence":null},"usage":{"output_tokens":7}}`,
+          BRIDGE_SSE_FRAMES[7]
+        ])
+      )
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const events = await collectStream(bridgeChatRequest);
+    const final = (events.at(-1) as { data: BridgeChunk }).data;
+    expect(final.choices[0].finish_reason).toBe(finishReason);
+  });
+
+  it('rejects with an Anthropic stream error when the SSE carries an error event', async () => {
+    const fetchMock = vi.fn(async () =>
+      sseResponse(
+        bridgeSseFixture([
+          BRIDGE_SSE_FRAMES[0],
+          'event: error\ndata: {"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}'
+        ])
+      )
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(async () => {
+      for await (const _event of new AnthropicProvider().streamChatCompletion(bridgeChatRequest)) {
+        void _event;
+      }
+    }).rejects.toThrow('Anthropic stream error');
+  });
+
+  it('closes the stream politely when the SSE ends without message_stop', async () => {
+    const fetchMock = vi.fn(async () => sseResponse(bridgeSseFixture(BRIDGE_SSE_FRAMES.slice(0, 6))));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const truncated = await collectStream(bridgeChatRequest);
+    const truncatedFinal = (truncated.at(-1) as { data: BridgeChunk }).data;
+    expect(truncatedFinal.choices[0].finish_reason).toBe('stop');
+    expect(countClosingChunks(truncated)).toBe(1);
+
+    // The complete lifecycle closes exactly once too — no duplicate final.
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => sseResponse(bridgeSseFixture()))
+    );
+    const complete = await collectStream(bridgeChatRequest);
+    expect(countClosingChunks(complete)).toBe(1);
+  });
+
+  it('rejects a non-OK stream response without yielding chunks', async () => {
+    const fetchMock = vi.fn(async () =>
+      new Response(JSON.stringify({ error: { message: 'bad model' } }), {
+        status: 400,
+        headers: { 'content-type': 'application/json' }
+      })
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const events: unknown[] = [];
+    await expect(async () => {
+      for await (const event of new AnthropicProvider().streamChatCompletion(bridgeChatRequest)) {
+        events.push(event);
+      }
+    }).rejects.toThrow('400');
+    expect(events).toEqual([]);
+  });
+});
+
 describe('listModels', () => {
   it('returns nothing from the OpenAI provider without a credential', async () => {
     const provider = new OpenAIProvider();
