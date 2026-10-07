@@ -128,6 +128,35 @@ triggers. Each entry says when to run it and which session shape to use
 Standing prerequisite (user-side, blocks a clean M1 first run):
 re-auth `npm run auth:chatgpt-web` and `npm run auth:openai-subscription`.
 
+### M1 run log
+
+**2026-10-07 (first run)** — full `MIAW_INTEGRATION` suite (89 passed /
+6 failed / 6 skipped of 101) + per-bridge probes. **Zero protocol churn
+found** — every failure classified env-expiry, transient, or provider-side;
+no research-doc fix sessions needed. One tooling bug fixed forward:
+the chatgpt-web login capture accepted next-auth's *anonymous* session
+cookie as a login and reported "Signed in." for a dead blob (4fd7295; the
+poll now requires an accessToken-bearing `/api/auth/session` payload and
+keeps waiting otherwise). Offline baseline after the fix: 996 / 101.
+
+| Surface | Verdict | Evidence / notes |
+| --- | --- | --- |
+| deepseek-web | healthy | PoW solver intact; generate+stream+both identity cases green |
+| grok-web | healthy (transient) | suite stream + identity came back empty under back-to-back turns — free-tier query-window pressure; fresh probe generate 5.5s + stream 9 deltas clean |
+| kimi-web | healthy | refresh exchange ran; chat/chat-thinking/k3 identities + multi-turn + honest dead-token error green |
+| mimo-web | healthy | cookie trio intact (no mint needed); flash/pro identities + multi-turn green |
+| minimax-web | healthy | dual-JWT renewal + MD5 signature still accepted; 5-model identity sweep + multi-turn green |
+| chatgpt-web | env-pending | dead session + Cloudflare 403 on sentinel/auth endpoints; `/me` 200 was the *anonymous* shape — do not trust it as a session probe. Needs manual `npm run auth:chatgpt-web` sign-in (capture bug above fixed; re-run is now honest) |
+| gemini-web | healthy / provider-side capacity | live registry unchanged (`flash-lite, flash, pro`); all three + auto answer, but latency high (pro 30s for trivial turns; suite's 240s pro timeout was the extreme) and occasional Google-side oops turns ("Sorry, something went wrong") — free-tier load, not churn |
+| qwencloud-web | healthy | all identity cases green |
+| qwen-web (adjacent) | healthy (transient) | suite identity answer came back empty once (Alibaba WAF burst); identity prompt re-probe answers correctly |
+| nim (adjacent) | provider-side | 503 shared-pool overload once, recovered within the same suite run (known flake) |
+| openai-subscription | env-pending | `~/.miaw-token/openai-subscription.json` absent; needs `npm run auth:openai-subscription` |
+| zai-subscription / zai-web | env (quota) / not assessed | 429 code 1310 weekly-limit until 2026-10-07 ~15:00; sidecar down during the run (browser-profile lock), gateway restart brings it back |
+
+Playground spot-check: chatgpt-web card shows the honest session-expired
+error; minimax-web streamed a round-trip ("Meow~ 🐾", 5.28s).
+
 ## Cross-cutting architecture decisions
 
 Apply these to every connector below; they are the reuse map.
