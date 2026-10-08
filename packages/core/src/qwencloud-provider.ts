@@ -1,4 +1,6 @@
 import { ProviderCredentialMissingError } from './errors.js';
+import { parseAnthropicSseStream } from './anthropic-sse.js';
+import { openaiChunksToAnthropicEvents } from './openai-to-anthropic-stream.js';
 import type {
   ChatMessage,
   ProviderAdapter,
@@ -173,6 +175,60 @@ export class QwencloudProvider implements ProviderAdapter {
         outputTokens: data.usage?.output_tokens
       }
     };
+  }
+
+  async *streamMessages(
+    request: ProviderAnthropicMessageRequest
+  ): AsyncIterable<ProviderStreamEvent> {
+    const credential = assertQwencloudCredential(request.credential);
+
+    // Mirror of the messages() Token-Plan branch: the Anthropic-compatible
+    // endpoint lives on the PAYG host and rejects sk-sp-… keys, so stream via
+    // the OpenAI-compatible endpoint and translate chunk events locally.
+    if (credential.value.startsWith(TOKEN_PLAN_KEY_PREFIX) && !this.anthropicBaseUrlExplicit) {
+      const systemMessages: ChatMessage[] = request.system
+        ? [{ role: 'system', content: systemPromptText(request.system) }]
+        : [];
+      yield* openaiChunksToAnthropicEvents(
+        this.streamChatCompletion({
+          model: request.model,
+          providerModel: request.providerModel,
+          credential,
+          messages: [...systemMessages, ...request.messages],
+          maxTokens: request.maxTokens,
+          ...(request.temperature !== undefined ? { temperature: request.temperature } : {})
+        })
+      );
+      return;
+    }
+
+    const response = await this.fetchFn(`${this.anthropicBaseUrl}/v1/messages`, {
+      method: 'POST',
+      headers: {
+        'x-api-key': credential.value,
+        'anthropic-version': ANTHROPIC_VERSION,
+        'content-type': 'application/json'
+      },
+      body: JSON.stringify({
+        model: request.providerModel,
+        max_tokens: request.maxTokens,
+        system: request.system,
+        messages: request.messages,
+        stream: true
+      })
+    });
+
+    if (!response.ok) {
+      throw new Error(`QwenCloud messages request failed (${response.status}): ${await response.text()}`);
+    }
+
+    const contentType = response.headers.get('content-type') ?? '';
+    if (!contentType.includes('text/event-stream')) {
+      // Some errors arrive as a 200 JSON body instead of an SSE stream.
+      throw new Error(`QwenCloud message stream failed (${response.status}): ${await response.text()}`);
+    }
+
+    yield* parseAnthropicSseStream(response);
   }
 
   async listModels(request: ProviderModelListRequest): Promise<string[]> {

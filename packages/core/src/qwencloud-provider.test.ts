@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { QwencloudProvider } from './qwencloud-provider.js';
+import type { ProviderChatCompletionRequest, ProviderStreamEvent } from './types.js';
 
 const paygCredential = {
   provider: 'qwencloud',
@@ -65,6 +66,17 @@ async function collectStream(
 ) {
   const events = [];
   for await (const event of provider.streamChatCompletion(request)) {
+    events.push(event);
+  }
+  return events;
+}
+
+async function collectMessageStream(
+  provider: QwencloudProvider,
+  request: Parameters<QwencloudProvider['streamMessages']>[0]
+) {
+  const events = [];
+  for await (const event of provider.streamMessages(request)) {
     events.push(event);
   }
   return events;
@@ -341,6 +353,252 @@ describe('QwencloudProvider', () => {
         messages: [{ role: 'user', content: 'hello' }]
       })
     ).rejects.toThrow('QwenCloud stream failed (200)');
+  });
+
+  it('streams PAYG /v1/messages natively, passing the Anthropic SSE lifecycle through verbatim', async () => {
+    const fetchMock = vi.fn(async () =>
+      sseResponse([
+        'data: {"type":"message_start","message":{"id":"msg_qc_s","type":"message","role":"assistant","model":"qwen3.8-max","content":[],"stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":13,"output_tokens":0}}}\n\n',
+        'data: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}\n\n',
+        'data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Hello"}}\n\n',
+        'data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":" world"}}\n\n',
+        'data: {"type":"content_block_stop","index":0}\n\n',
+        'data: {"type":"message_delta","delta":{"stop_reason":"end_turn","stop_sequence":null},"usage":{"output_tokens":5}}\n\n',
+        'data: {"type":"message_stop"}\n\n'
+      ])
+    );
+    const provider = new QwencloudProvider({ fetch: fetchMock });
+
+    const events = await collectMessageStream(provider, {
+      model: 'qwencloud/qwen3.8-max',
+      providerModel: 'qwen3.8-max',
+      credential: paygCredential,
+      maxTokens: 512,
+      system: 'You are helpful.',
+      messages: [{ role: 'user', content: 'Say hello.' }]
+    });
+
+    expect(events).toEqual([
+      {
+        type: 'message_start',
+        data: {
+          type: 'message_start',
+          message: {
+            id: 'msg_qc_s',
+            type: 'message',
+            role: 'assistant',
+            model: 'qwen3.8-max',
+            content: [],
+            stop_reason: null,
+            stop_sequence: null,
+            usage: { input_tokens: 13, output_tokens: 0 }
+          }
+        }
+      },
+      {
+        type: 'content_block_start',
+        data: { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } }
+      },
+      {
+        type: 'content_block_delta',
+        data: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'Hello' } }
+      },
+      {
+        type: 'content_block_delta',
+        data: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: ' world' } }
+      },
+      { type: 'content_block_stop', data: { type: 'content_block_stop', index: 0 } },
+      {
+        type: 'message_delta',
+        data: {
+          type: 'message_delta',
+          delta: { stop_reason: 'end_turn', stop_sequence: null },
+          usage: { output_tokens: 5 }
+        }
+      },
+      { type: 'message_stop', data: { type: 'message_stop' } }
+    ]);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledWith(
+      'https://maas.qwencloudapi.com/apps/anthropic/v1/messages',
+      expect.objectContaining({
+        method: 'POST',
+        headers: {
+          'x-api-key': 'sk-payg-key',
+          'anthropic-version': '2023-06-01',
+          'content-type': 'application/json'
+        }
+      })
+    );
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(String(init.body)).stream).toBe(true);
+  });
+
+  it('streams Token Plan messages via streamChatCompletion composed with the local translator', async () => {
+    const fetchMock = vi.fn();
+    const provider = new QwencloudProvider({ fetch: fetchMock });
+
+    const chatChunk = (
+      delta: Record<string, unknown>,
+      finishReason: string | null = null,
+      usage?: Record<string, unknown>
+    ): ProviderStreamEvent => ({
+      type: 'chat.completion.chunk',
+      data: {
+        id: 'chatcmpl_fx',
+        object: 'chat.completion.chunk',
+        created: 0,
+        model: 'qwen3.8-max',
+        choices: [{ index: 0, delta, finish_reason: finishReason }],
+        ...(usage !== undefined ? { usage } : {})
+      }
+    });
+    const streamChatCompletion = vi.fn(async function* (): AsyncGenerator<ProviderStreamEvent> {
+      yield chatChunk({ role: 'assistant', content: '' });
+      yield chatChunk({ reasoning_content: 'thinking hard' });
+      yield chatChunk({ content: 'Hello' });
+      yield chatChunk({ content: ' world' });
+      yield chatChunk({}, 'stop');
+      // Trailing usage-only tail (kimi/qwencloud shape) — must be consumed
+      // before the closing lifecycle events are emitted.
+      yield {
+        type: 'chat.completion.chunk',
+        data: {
+          id: 'chatcmpl_fx',
+          object: 'chat.completion.chunk',
+          created: 0,
+          model: 'qwen3.8-max',
+          choices: [],
+          usage: { prompt_tokens: 9, completion_tokens: 4 }
+        }
+      };
+    });
+    provider.streamChatCompletion = streamChatCompletion;
+
+    const events = await collectMessageStream(provider, {
+      model: 'qwencloud/qwen3.8-max',
+      providerModel: 'qwen3.8-max',
+      credential: tokenPlanCredential,
+      maxTokens: 512,
+      system: 'You are helpful.',
+      messages: [{ role: 'user', content: 'Say hello.' }]
+    });
+
+    expect(events).toEqual([
+      {
+        type: 'message_start',
+        data: {
+          message: {
+            id: 'chatcmpl_fx',
+            type: 'message',
+            role: 'assistant',
+            model: 'qwen3.8-max',
+            content: [],
+            stop_reason: null,
+            stop_sequence: null,
+            usage: { input_tokens: 0, output_tokens: 0 }
+          }
+        }
+      },
+      { type: 'content_block_start', data: { index: 0, content_block: { type: 'thinking', thinking: '' } } },
+      {
+        type: 'content_block_delta',
+        data: { index: 0, delta: { type: 'thinking_delta', thinking: 'thinking hard' } }
+      },
+      { type: 'content_block_stop', data: { index: 0 } },
+      { type: 'content_block_start', data: { index: 1, content_block: { type: 'text', text: '' } } },
+      { type: 'content_block_delta', data: { index: 1, delta: { type: 'text_delta', text: 'Hello' } } },
+      { type: 'content_block_delta', data: { index: 1, delta: { type: 'text_delta', text: ' world' } } },
+      { type: 'content_block_stop', data: { index: 1 } },
+      {
+        type: 'message_delta',
+        data: { delta: { stop_reason: 'end_turn', stop_sequence: null }, usage: { output_tokens: 4 } }
+      },
+      { type: 'message_stop', data: { type: 'message_stop' } }
+    ]);
+
+    expect(streamChatCompletion).toHaveBeenCalledTimes(1);
+    const forwarded = streamChatCompletion.mock.calls[0][0] as ProviderChatCompletionRequest;
+    expect(forwarded.model).toBe('qwencloud/qwen3.8-max');
+    expect(forwarded.providerModel).toBe('qwen3.8-max');
+    expect(forwarded.maxTokens).toBe(512);
+    expect(forwarded.messages).toEqual([
+      { role: 'system', content: 'You are helpful.' },
+      { role: 'user', content: 'Say hello.' }
+    ]);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('streams Token Plan keys natively when an explicit anthropic base URL opts in', async () => {
+    const fetchMock = vi.fn(async () =>
+      sseResponse([
+        'data: {"type":"message_start","message":{"id":"msg_qc_t","type":"message","role":"assistant","model":"qwen3.8-max","content":[],"stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":1,"output_tokens":0}}}\n\n',
+        'data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"native"}}\n\n',
+        'data: {"type":"message_stop"}\n\n'
+      ])
+    );
+    const provider = new QwencloudProvider({
+      fetch: fetchMock,
+      anthropicBaseUrl: 'https://qwencloud.test/apps/anthropic'
+    });
+
+    const events = await collectMessageStream(provider, {
+      model: 'qwencloud/qwen3.8-max',
+      providerModel: 'qwen3.8-max',
+      credential: tokenPlanCredential,
+      maxTokens: 512,
+      messages: [{ role: 'user', content: 'Say hello.' }]
+    });
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0][0]).toBe('https://qwencloud.test/apps/anthropic/v1/messages');
+    expect(events.map((event) => event.type)).toEqual([
+      'message_start',
+      'content_block_delta',
+      'message_stop'
+    ]);
+  });
+
+  it('surfaces native message stream failures with status and body', async () => {
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({ code: 'Throttling.RateQuota', message: 'Request throttled' }),
+          { status: 429 }
+        )
+    );
+    const provider = new QwencloudProvider({ fetch: fetchMock });
+
+    await expect(
+      collectMessageStream(provider, {
+        model: 'qwencloud/qwen3.8-max',
+        providerModel: 'qwen3.8-max',
+        credential: paygCredential,
+        maxTokens: 512,
+        messages: [{ role: 'user', content: 'hello' }]
+      })
+    ).rejects.toThrow(/QwenCloud messages request failed \(429\).*Request throttled/s);
+  });
+
+  it('rejects a 200 message response that is not an event stream', async () => {
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(JSON.stringify({ code: 'InvalidParameter', message: 'bad model' }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' }
+        })
+    );
+    const provider = new QwencloudProvider({ fetch: fetchMock });
+
+    await expect(
+      collectMessageStream(provider, {
+        model: 'qwencloud/qwen3.8-max',
+        providerModel: 'qwen3.8-max',
+        credential: paygCredential,
+        maxTokens: 512,
+        messages: [{ role: 'user', content: 'hello' }]
+      })
+    ).rejects.toThrow('QwenCloud message stream failed (200)');
   });
 
   it('lists models from the OpenAI-compatible endpoint', async () => {
