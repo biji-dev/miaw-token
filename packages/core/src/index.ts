@@ -111,6 +111,12 @@ export {
 } from './anthropic-sse.js';
 export type { VendorAnthropicMessageResponse } from './anthropic-sse.js';
 export {
+  ANTHROPIC_THINKING_BUDGET_BY_REASONING_EFFORT,
+  anthropicSseToChatChunks,
+  anthropicStopReasonToFinishReason,
+  openAiChatRequestToAnthropic
+} from './anthropic-chat-bridge.js';
+export {
   DeepseekWebProvider,
   DEEPSEEK_WEB_DEFAULT_BASE_URL,
   DEEPSEEK_WEB_PROVIDER_ID,
@@ -399,6 +405,7 @@ export type {
   OpenAIResponseObject,
   OpenAIResponseRequest,
   ProviderAdapter,
+  ProviderChatCompletionChunk,
   ProviderCredential,
   ProviderId,
   ProviderImageEditRequest,
