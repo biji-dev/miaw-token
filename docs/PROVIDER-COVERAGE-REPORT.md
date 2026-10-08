@@ -11,7 +11,7 @@
 - **27 connectors shipped and registered** — the roadmap queue is fully drained: intended = shipped, zero stubs, zero silently-missing providers.
 - **Type breakdown:** 12 API (PAYG key) · 2 subscription-key · 2 OAuth/CLI-subscription · 10 web-session · 1 generic OpenAI-compatible (expands to 8 host presets + N self-hosted endpoints).
 - **~111 curated model ids** across all connectors (≈87 on named connectors + 24 across the 8 presets), plus live `/models` dynamic sync per provider (OpenRouter alone exposes ~465 live ids, NIM ~78).
-- **Every provider is reachable through the OpenAI-compatible surface** (`/v1/chat/completions`). **Every provider is reachable through the Anthropic surface** (`/v1/messages`), but only 6 go upstream natively; the rest are translated locally, and since 2026-10-08 `/v1/messages` streaming is incremental for every connector with a streaming method — native passthrough (anthropic, zai-subscription, qwencloud-PAYG included) or local translation — buffered single-delta only for `openai`, `zai-web`, `codex`, `openai-subscription`, which have no streaming method.
+- **Every provider is reachable through the OpenAI-compatible surface** (`/v1/chat/completions`). **Every provider is reachable through the Anthropic surface** (`/v1/messages`), but only 6 go upstream natively; the rest are translated locally, and since 2026-10-08 `/v1/messages` streaming is incremental for every connector with a streaming method — native passthrough (anthropic, zai-subscription, qwencloud-PAYG included) or local translation — buffered single-delta only for `codex` and `openai-subscription`, which have no streaming method.
 - **Missing:** Perplexity (now buildable — Router API), Doubao/StepFun (conditional), audio models anywhere, OpenRouter image generation wiring, tools forwarding, and a handful of param-forwarding gaps — all detailed below.
 - **Freshness (§4, 2026-10-07):** every curated id is still served upstream, but the Claude/OpenAI flagships are 1–2 generations behind, Mistral Large 4 shipped Oct 6, `glm-5.3-flashx` is live on our Z.AI key, and the groq + siliconflow host presets are broken. No model-sync script exists — this sweep is the manual sync.
 
@@ -27,13 +27,13 @@ Model ids are `provider/model` everywhere (e.g. `deepseek/deepseek-flash`), with
 
 ## 2. Master inventory — all 27 connectors
 
-Legend — **OC** = reachable via `/v1/chat/completions`: ✅ native streaming · ⚠️ works but stream emulated/buffered · ❌ not reachable. **AC** = reachable via `/v1/messages`: ★ native upstream Anthropic (native `streamMessages` SSE — incremental since 2026-10-08) · ✓ translated locally (streams incrementally since 2026-10-08; single-buffered-delta only for openai/zai-web/codex/openai-subscription, which have no streaming method). All rows are also on `/v1/ai/generate` + `GET /v1/models`.
+Legend — **OC** = reachable via `/v1/chat/completions`: ✅ native streaming · ⚠️ works but stream emulated/buffered · ❌ not reachable. **AC** = reachable via `/v1/messages`: ★ native upstream Anthropic (native `streamMessages` SSE — incremental since 2026-10-08) · ✓ translated locally (streams incrementally since 2026-10-08; single-buffered-delta only for codex/openai-subscription, which have no streaming method). All rows are also on `/v1/ai/generate` + `GET /v1/models`.
 
 ### Group A — API connectors (PAYG key) · 12
 
 | Provider | Key / flag | Curated models | OC | AC | Notes |
 |---|---|---|---|---|---|
-| `openai` | `OPENAI_API_KEY` | gpt-5.5, gpt-image-1-mini, gpt-image-1.5, gpt-image-2 (+`coding-fast`, `image-fast`) | ⚠️ | ✓ | Native `/v1/responses`; only provider with image gen+edit wired |
+| `openai` | `OPENAI_API_KEY` | gpt-5.5, gpt-image-1-mini, gpt-image-1.5, gpt-image-2 (+`coding-fast`, `image-fast`) | ✅ | ✓ | Native `/v1/responses`; only provider with image gen+edit wired; native chat streaming since 2026-10-08 |
 | `anthropic` | OAuth or `ANTHROPIC_API_KEY` | claude-opus-5-5, claude-sonnet-5-5, claude-fable-5-1, claude-haiku-4-5 | ✅ | ★✦ | Local OpenAI→Anthropic translation (chat bridge, native incremental SSE → `chat.completion.chunk`); `reasoning_effort` → thinking budgets; native `/v1/messages` SSE on both tiers (API key + OAuth) |
 | `qwencloud` | `QWENCLOUD_API_KEY` | qwen3.8-max, qwen3.8-flash, qwen3.7-max, deepseek-v4-pro (+`qwen-fast`) | ✅ | ★✦ᐟ | Native `apps/anthropic` + incremental SSE for PAYG keys; `sk-sp-` Token-Plan keys ✓ incremental via the local OpenAI-chunk translator (sk-sp- live streaming verification pending quota reset 2026-10-22) |
 | `deepseek` | `DEEPSEEK_API_KEY` | deepseek-flash (thinking default), deepseek-v4-pro | ✅ | ★✦ | Native `/anthropic` **with native SSE passthrough** — best-in-class AC |
@@ -167,4 +167,6 @@ Everything the roadmap promised is implemented and live-verified (27/27). After 
 1. tools/image/audio coverage,
 2. unbuilt providers that are now buildable (Perplexity Router API) or account-gated (Doubao).
 
-Streaming is off this list as of 2026-10-08: it is incremental everywhere a stream exists — `/v1/chat/completions` flushes per chunk for every provider on the route, and `/v1/messages` streams the full lifecycle through the native `/anthropic` passthrough (the native-upstream trio anthropic/qwencloud-PAYG/zai-subscription included since their 2026-10-08 `streamMessages` round; qwencloud `sk-sp-` Token-Plan keys via the local OpenAI-chunk translator) or the local OpenAI-chunk translator; only connectors without a streaming method on that surface (`openai`, `zai-web`, `codex`, `openai-subscription`) keep buffered single-delta responses there.
+Streaming is off this list as of 2026-10-08: it is incremental everywhere a stream exists — `/v1/chat/completions` flushes per chunk for every provider on the route, and `/v1/messages` streams the full lifecycle through the native `/anthropic` passthrough (the native-upstream trio anthropic/qwencloud-PAYG/zai-subscription included since their 2026-10-08 `streamMessages` round; qwencloud `sk-sp-` Token-Plan keys via the local OpenAI-chunk translator) or the local OpenAI-chunk translator.
+`openai` and `zai-web` stream via `OpenAIProvider.streamChatCompletion` (the shared `openai-chat-sse.ts` parser) and get translated incremental `/v1/messages` through the existing `openaiChunksToAnthropicEvents` branch.
+The only connectors keeping buffered single-delta responses on that surface are `codex` and `openai-subscription` — separate CLI/OAuth transports, deliberately out of this round.

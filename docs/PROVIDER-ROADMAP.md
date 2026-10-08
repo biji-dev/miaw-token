@@ -459,6 +459,51 @@ insufficient_quota, "token-plan 1-month quota has been exhausted… reset
 at 10-22 16:00:00 UTC") — sk-sp- live streaming verification stays
 pending until that reset.
 
+#### `OpenAIProvider` streaming for openai + zai-web (2026-10-08) — holdouts down to codex + openai-subscription
+
+Trigger: the "deliberately unchanged" tail of the incremental-SSE entry
+above — `openai` and `zai-web` ride the plain `OpenAIProvider`, which
+until this round had no streaming capability, so `/v1/chat/completions`
+stayed an emulated single chunk and `/v1/messages` a buffered synthetic
+lifecycle for both. What shipped:
+
+- **Shared parser `packages/core/src/openai-chat-sse.ts`**
+  (`parseOpenAiChatSse`) pre-shipped as the union of the per-provider
+  parsers this codebase grew (deepseek, qwencloud, openai-compatible):
+  role chunk emitted once, `reasoning_content`/`content` deltas as they
+  arrive, closing chunk deferred to `[DONE]`/end-of-stream carrying the
+  LAST usage seen (inline on the finish chunk or a trailing
+  `choices: []` chunk), `[DONE]` tolerated, polite close without a
+  finish_reason. Consumed by `OpenAIProvider.streamChatCompletion` (new —
+  `max_completion_tokens` body conventions, `stream_options.include_usage`
+  behind a ctor flag defaulting on) and by `OpenAICompatibleProvider`
+  (its private `parseCompatSse` copy deleted, behavior unchanged).
+- **`zai-web` rides the same method with no wiring change** (default
+  flag), so `/v1/chat/completions` streams for both ids and
+  `/v1/messages` gets translated incremental streaming — no `messages()`
+  on the provider, so the aggregator's `streamChatCompletion &&
+  !messages` translator branch applies.
+
+Live-probe facts (architect Phase 0 probes, 2026-10-08):
+
+- api.openai.com `gpt-5.5` with `include_usage`: role chunk (extra
+  `refusal` field), char deltas, finish chunk with `usage:null`, usage on
+  a TRAILING `choices: []` chunk, `[DONE]`.
+- deepseek exemplar: `reasoning_content` deltas with `content:null`
+  alongside, usage INLINE on the finish chunk.
+- zai-web sidecar `glm-5.3`: first chunk has NO role field, multi-token
+  `reasoning_content` bursts, usage NEVER arrives, `stream_options` AND
+  `max_completion_tokens` both tolerated (accepted-and-ignored).
+
+Environment note: probing the sidecar needed `npm run sidecar:collect`
+first (captcha token pool was empty — `tokenCount:0`, calls failed with
+"captcha generation returned empty payload") plus a sidecar-child bounce
+to reload the sqlite pool.
+
+Still buffered, deliberately: `codex` and `openai-subscription`
+(CLI/OAuth transports, own round); `/v1/responses` streaming remains
+unwired.
+
 ## Cross-cutting architecture decisions
 
 Apply these to every connector below; they are the reuse map.
