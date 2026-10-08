@@ -775,10 +775,12 @@ export function createDefaultModelRegistry(
   }
 
   if (options.enableOpenrouterProvider) {
-    // Curated top-20 from the live openrouter.ai catalog (verified 2026-10-07)
-    // — the weekly-token leaders from the provider roadmap plus the big-vendor
-    // flagships — so the sidebar works before the dynamic /models sync lands.
-    // providerModel is the full vendor/model id OpenRouter routes on.
+    // Curated top-20 chat ids from the live openrouter.ai catalog (verified
+    // 2026-10-07) — the weekly-token leaders from the provider roadmap plus
+    // the big-vendor flagships — plus the nano-banana image flagship (image
+    // generation round, 2026-10-09), so the sidebar works before the dynamic
+    // /models sync lands. providerModel is the full vendor/model id
+    // OpenRouter routes on.
     models.push(
       {
         id: 'openrouter/deepseek/deepseek-v4.1-flash',
@@ -887,6 +889,12 @@ export function createDefaultModelRegistry(
         provider: 'openrouter',
         providerModel: 'openai/gpt-6.1-sol',
         displayName: 'OpenAI GPT 6.1 Sol via OpenRouter'
+      },
+      {
+        id: 'openrouter/google/gemini-nano-banana-2.1',
+        provider: 'openrouter',
+        providerModel: 'google/gemini-nano-banana-2.1',
+        displayName: 'Google Nano Banana 2.1 via OpenRouter'
       }
     );
   }

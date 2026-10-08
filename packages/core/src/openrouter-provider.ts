@@ -1,9 +1,11 @@
 import { normalizeChatFinishReason, toProviderToolCalls } from './openai-chat-sse.js';
-import { ProviderCredentialMissingError } from './errors.js';
+import { InvalidRequestError, ProviderCredentialMissingError } from './errors.js';
 import type {
+  OpenAIImagesResponse,
   ProviderAdapter,
   ProviderChatCompletionRequest,
   ProviderCredential,
+  ProviderImageGenerationRequest,
   ProviderKeyStatus,
   ProviderModelListRequest,
   ProviderStreamEvent,
@@ -166,6 +168,47 @@ export class OpenrouterProvider implements ProviderAdapter {
       usage: data.data?.usage ?? 0,
       limit: data.data?.limit ?? undefined,
       isFreeTier: data.data?.is_free_tier
+    };
+  }
+
+  async imageGeneration(request: ProviderImageGenerationRequest): Promise<OpenAIImagesResponse> {
+    const credential = assertOpenrouterCredential(request.credential);
+
+    if (request.responseFormat === 'url') {
+      throw new InvalidRequestError(
+        'OpenRouter image generation returns b64_json only — response_format "url" is not supported (see docs/OPENROUTER-GUIDE.md).'
+      );
+    }
+
+    const response = await this.fetchFn(`${this.baseUrl}/images`, {
+      method: 'POST',
+      headers: createOpenrouterHeaders(credential),
+      body: JSON.stringify({
+        model: request.providerModel,
+        prompt: request.prompt,
+        ...(request.n ? { n: request.n } : {}),
+        ...(request.size ? { size: request.size } : {}),
+        ...(request.quality ? { quality: request.quality } : {}),
+        ...(request.outputFormat ? { output_format: request.outputFormat } : {}),
+        // Privacy default, same as chat (live-verified tolerated on /images).
+        provider: { data_collection: 'deny' }
+      })
+    });
+
+    if (!response.ok) {
+      throw new Error(`OpenRouter image generation failed (${response.status}): ${await response.text()}`);
+    }
+
+    const data = (await response.json()) as {
+      data?: Array<{ b64_json?: string; revised_prompt?: string }>;
+    };
+
+    return {
+      created: Math.floor(this.now() / 1000),
+      data: (data.data ?? []).map((image) => ({
+        b64_json: image.b64_json,
+        ...(image.revised_prompt !== undefined ? { revised_prompt: image.revised_prompt } : {})
+      }))
     };
   }
 
