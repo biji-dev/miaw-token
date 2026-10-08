@@ -1,9 +1,11 @@
 import { ProviderCredentialMissingError } from './errors.js';
+import { createVendorAnthropicHeaders, parseAnthropicSseStream } from './anthropic-sse.js';
 import type {
   ProviderAdapter,
   ProviderAnthropicMessageRequest,
   ProviderChatCompletionRequest,
   ProviderCredential,
+  ProviderStreamEvent,
   ProviderTextResult
 } from './types.js';
 
@@ -100,6 +102,41 @@ export class ZaiSubscriptionProvider implements ProviderAdapter {
         outputTokens: data.usage?.output_tokens
       }
     };
+  }
+
+  /**
+   * Native streaming Anthropic path (deepseek pattern): passes Z.AI's own SSE
+   * lifecycle through verbatim — glm-5.3 opens a thinking block (with
+   * signature field) at index 0 by default, text at index 1, usage rides
+   * message_delta.
+   */
+  async *streamMessages(
+    request: ProviderAnthropicMessageRequest
+  ): AsyncIterable<ProviderStreamEvent> {
+    const credential = assertZaiSubscriptionCredential(request.credential);
+    const response = await this.fetchFn(`${this.anthropicBaseUrl}/v1/messages`, {
+      method: 'POST',
+      headers: createVendorAnthropicHeaders(credential),
+      body: JSON.stringify({
+        model: request.providerModel,
+        max_tokens: request.maxTokens,
+        system: request.system,
+        messages: request.messages,
+        stream: true
+      })
+    });
+
+    if (!response.ok) {
+      throw new Error(`Z.AI subscription messages request failed (${response.status}): ${await response.text()}`);
+    }
+
+    const contentType = response.headers.get('content-type') ?? '';
+    if (!contentType.includes('text/event-stream')) {
+      // Some errors arrive as a 200 JSON body instead of an SSE stream.
+      throw new Error(`Z.AI subscription message stream failed (${response.status}): ${await response.text()}`);
+    }
+
+    yield* parseAnthropicSseStream(response);
   }
 }
 

@@ -40,6 +40,19 @@ function createMessagesResponse() {
   );
 }
 
+function sseResponse(events: string[]): Response {
+  const encoder = new TextEncoder();
+  const stream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      for (const event of events) {
+        controller.enqueue(encoder.encode(event));
+      }
+      controller.close();
+    }
+  });
+  return new Response(stream, { status: 200, headers: { 'content-type': 'text/event-stream' } });
+}
+
 describe('ZaiSubscriptionProvider', () => {
   afterEach(() => {
     vi.restoreAllMocks();
@@ -184,5 +197,174 @@ describe('ZaiSubscriptionProvider', () => {
         messages: [{ role: 'user', content: 'hello' }]
       })
     ).rejects.toThrow('Z.AI subscription request failed (429)');
+  });
+});
+
+describe('ZaiSubscriptionProvider native Anthropic streaming', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  const streamRequest = {
+    model: 'glm-5.3',
+    providerModel: 'glm-5.3',
+    credential: zaiCredential,
+    maxTokens: 512,
+    system: 'You are helpful.',
+    messages: [{ role: 'user', content: 'Say hello.' }]
+  };
+
+  async function collectMessagesStream(provider: ZaiSubscriptionProvider) {
+    const events = [];
+    for await (const event of provider.streamMessages(streamRequest)) {
+      events.push(event);
+    }
+    return events;
+  }
+
+  it('passes the vendor SSE lifecycle through verbatim on streamMessages', async () => {
+    // Recorded live 2026-10-08 on glm-5.3: thinking block (with signature
+    // field) opens at index 0, text at index 1, usage rides message_delta.
+    const fetchMock = vi.fn(async () =>
+      sseResponse([
+        'event: message_start\ndata: {"type":"message_start","message":{"id":"msg_zai_s","role":"assistant","model":"glm-5.3","usage":{"input_tokens":0,"output_tokens":0}}}\n\n',
+        'event: ping\ndata: {"type":"ping"}\n\n',
+        'event: content_block_start\ndata: {"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":"","signature":""}}\n\n',
+        'event: content_block_delta\ndata: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"Let me think"}}\n\n',
+        'event: content_block_delta\ndata: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":" about it"}}\n\n',
+        'event: content_block_stop\ndata: {"type":"content_block_stop","index":0}\n\n',
+        'event: content_block_start\ndata: {"type":"content_block_start","index":1,"content_block":{"type":"text","text":""}}\n\n',
+        'event: content_block_delta\ndata: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"Hello"}}\n\n',
+        'event: content_block_delta\ndata: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" from GLM"}}\n\n',
+        'event: content_block_stop\ndata: {"type":"content_block_stop","index":1}\n\n',
+        'event: message_delta\ndata: {"type":"message_delta","delta":{"stop_reason":"end_turn","stop_sequence":null},"usage":{"input_tokens":13,"output_tokens":42}}\n\n',
+        'event: message_stop\ndata: {"type":"message_stop"}\n\n'
+      ])
+    );
+    const provider = new ZaiSubscriptionProvider({ fetch: fetchMock });
+
+    const events = await collectMessagesStream(provider);
+
+    expect(events).toEqual([
+      {
+        type: 'message_start',
+        data: {
+          type: 'message_start',
+          message: {
+            id: 'msg_zai_s',
+            role: 'assistant',
+            model: 'glm-5.3',
+            usage: { input_tokens: 0, output_tokens: 0 }
+          }
+        }
+      },
+      { type: 'ping', data: { type: 'ping' } },
+      {
+        type: 'content_block_start',
+        data: {
+          type: 'content_block_start',
+          index: 0,
+          content_block: { type: 'thinking', thinking: '', signature: '' }
+        }
+      },
+      {
+        type: 'content_block_delta',
+        data: {
+          type: 'content_block_delta',
+          index: 0,
+          delta: { type: 'thinking_delta', thinking: 'Let me think' }
+        }
+      },
+      {
+        type: 'content_block_delta',
+        data: {
+          type: 'content_block_delta',
+          index: 0,
+          delta: { type: 'thinking_delta', thinking: ' about it' }
+        }
+      },
+      { type: 'content_block_stop', data: { type: 'content_block_stop', index: 0 } },
+      {
+        type: 'content_block_start',
+        data: {
+          type: 'content_block_start',
+          index: 1,
+          content_block: { type: 'text', text: '' }
+        }
+      },
+      {
+        type: 'content_block_delta',
+        data: {
+          type: 'content_block_delta',
+          index: 1,
+          delta: { type: 'text_delta', text: 'Hello' }
+        }
+      },
+      {
+        type: 'content_block_delta',
+        data: {
+          type: 'content_block_delta',
+          index: 1,
+          delta: { type: 'text_delta', text: ' from GLM' }
+        }
+      },
+      { type: 'content_block_stop', data: { type: 'content_block_stop', index: 1 } },
+      {
+        type: 'message_delta',
+        data: {
+          type: 'message_delta',
+          delta: { stop_reason: 'end_turn', stop_sequence: null },
+          usage: { input_tokens: 13, output_tokens: 42 }
+        }
+      },
+      { type: 'message_stop', data: { type: 'message_stop' } }
+    ]);
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      'https://api.z.ai/api/anthropic/v1/messages',
+      expect.objectContaining({
+        method: 'POST',
+        headers: {
+          authorization: 'Bearer zai-api-key',
+          'anthropic-version': '2023-06-01',
+          'content-type': 'application/json'
+        }
+      })
+    );
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(String(init.body))).toEqual({
+      model: 'glm-5.3',
+      max_tokens: 512,
+      system: 'You are helpful.',
+      messages: [{ role: 'user', content: 'Say hello.' }],
+      stream: true
+    });
+  });
+
+  it('surfaces upstream stream failures with status and body', async () => {
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(JSON.stringify({ error: { message: 'rate limited' } }), { status: 429 })
+    );
+    const provider = new ZaiSubscriptionProvider({ fetch: fetchMock });
+
+    await expect(collectMessagesStream(provider)).rejects.toThrow(
+      'Z.AI subscription messages request failed (429): {"error":{"message":"rate limited"}}'
+    );
+  });
+
+  it('rejects a stream response that is a 200 JSON body', async () => {
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(JSON.stringify({ error: { message: 'bad model' } }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' }
+        })
+    );
+    const provider = new ZaiSubscriptionProvider({ fetch: fetchMock });
+
+    await expect(collectMessagesStream(provider)).rejects.toThrow(
+      'Z.AI subscription message stream failed (200)'
+    );
   });
 });
