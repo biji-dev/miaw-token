@@ -18,6 +18,7 @@ const pastedOpenrouterKey = 'openrouter-env-key-fixture';
 const pastedGrokKey = 'xai-env-key-fixture';
 const pastedKimiKey = 'kimi-env-key-fixture';
 const pastedHunyuanKey = 'hunyuan-env-key-fixture';
+const pastedPerplexityKey = 'perplexity-env-key-fixture';
 
 vi.mock('@miaw-token/ai', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@miaw-token/ai')>();
@@ -542,6 +543,30 @@ describe('runSetup hunyuan', () => {
   });
 });
 
+describe('runSetup perplexity', () => {
+  it('explains the steps, opens the console, and writes the pasted key', async () => {
+    const ws = await createWorkspace();
+    ws.prompts.confirm.mockResolvedValueOnce(true); // create .env
+    ws.prompts.confirm.mockResolvedValueOnce(true); // open browser
+    ws.prompts.password.mockResolvedValueOnce(pastedPerplexityKey);
+
+    await runSetup('perplexity', {
+      ...baseOverrides(),
+      cwd: ws.dir,
+      prompts: ws.prompts,
+      log: (line) => ws.logs.push(line)
+    });
+
+    expect(openUrlInBrowser).toHaveBeenCalledWith('https://console.perplexity.ai');
+    expect(ws.logs.some((line) => line.includes('api.perplexity.ai/v1'))).toBe(true);
+    expect(ws.logs.some((line) => line.includes('Pay-as-you-go'))).toBe(true);
+    expect(await readEnvFile(ws.envFilePath)).toMatchObject({
+      PERPLEXITY_API_KEY: pastedPerplexityKey,
+      ENABLE_PERPLEXITY_PROVIDER: 'true'
+    });
+  });
+});
+
 describe('runSetup zai-web', () => {
   it('reports the unreachable sidecar, writes the sidecar key, and enables the provider', async () => {
     const ws = await createWorkspace();
@@ -682,9 +707,9 @@ describe('runSetup all', () => {
       log: (line) => ws.logs.push(line)
     });
 
-    // create .env + 27 flow confirmations (deepseek-web, grok-web, kimi-web,
-    // mimo-web, minimax-token-plan and openai-compatible added their own)
-    expect(ws.prompts.confirm.mock.calls.length).toBe(28);
+    // create .env + 28 flow confirmations (deepseek-web, grok-web, kimi-web,
+    // mimo-web, minimax-token-plan, openai-compatible and perplexity added their own)
+    expect(ws.prompts.confirm.mock.calls.length).toBe(29);
     expect(ws.logs.some((line) => line.includes('Claude (Anthropic OAuth)'))).toBe(true);
     expect(ws.logs.some((line) => line.includes('Setup summary'))).toBe(true);
     expect(ws.logs.some((line) => line.includes('miaw-token status'))).toBe(true);

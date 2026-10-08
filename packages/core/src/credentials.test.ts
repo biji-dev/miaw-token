@@ -18,6 +18,7 @@ const fixtureHunyuanKey = 'hunyuan-env-key-fixture';
 const fixtureMinimaxKey = 'minimax-env-key-fixture';
 const fixtureMinimaxTokenPlanKey = 'minimax-token-plan-env-key-fixture';
 const fixtureMistralKey = 'mistral-env-key-fixture';
+const fixturePerplexityKey = 'perplexity-env-key-fixture';
 const fixtureNvidiaKey = 'nvidia-env-key-fixture';
 
 describe('EnvCredentialStore OpenAI API credentials', () => {
@@ -634,6 +635,26 @@ describe('EnvCredentialStore Mistral credentials', () => {
     const store = new EnvCredentialStore({});
 
     expect(store.getCredential('mistral')).toBeUndefined();
+  });
+});
+
+describe('EnvCredentialStore Perplexity credentials', () => {
+  it('uses PERPLEXITY_API_KEY for perplexity calls', () => {
+    const store = new EnvCredentialStore({
+      PERPLEXITY_API_KEY: fixturePerplexityKey
+    });
+
+    expect(store.getCredential('perplexity')).toEqual({
+      provider: 'perplexity',
+      type: 'api-key',
+      value: fixturePerplexityKey
+    });
+  });
+
+  it('returns undefined when PERPLEXITY_API_KEY is absent', () => {
+    const store = new EnvCredentialStore({});
+
+    expect(store.getCredential('perplexity')).toBeUndefined();
   });
 });
 

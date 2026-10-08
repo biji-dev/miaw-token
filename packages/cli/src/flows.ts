@@ -1095,6 +1095,43 @@ export async function setupNvidiaApiKey(deps: FlowDeps): Promise<void> {
   deps.log('nvidia/nemotron-3-ultra-550b-a55b, nvidia/nemotron-3.5-lightning-30b-a3b.');
 }
 
+export const PERPLEXITY_CONSOLE_URL = 'https://console.perplexity.ai';
+
+export async function setupPerplexityApiKey(deps: FlowDeps): Promise<void> {
+  const env = await readMergedEnv(deps);
+
+  if (env.PERPLEXITY_API_KEY) {
+    deps.log(`A Perplexity API key is already set (${maskKey(env.PERPLEXITY_API_KEY)}).`);
+    if (!(await deps.prompts.confirm('Replace it?', { default: false }))) {
+      return;
+    }
+  }
+
+  deps.log('How to get a Perplexity API key:');
+  deps.log(`  1. Sign in at ${PERPLEXITY_CONSOLE_URL}.`);
+  deps.log('  2. Create an API key (pplx-…) under API Keys — it serves the Agent');
+  deps.log('     API at api.perplexity.ai/v1 (OpenAI Responses protocol).');
+  deps.log('  3. Pay-as-you-go USD per 1M: kimi-k3 $3/$15, glm-5.3 $1.40/$4.40,');
+  deps.log('     glm-5.3-flash $0.15/$0.50, nemotron-3-ultra-550b-a55b $0.25/$2.50.');
+  deps.log('  4. Note: the separate Router API (/router/v1, chat+Anthropic Messages');
+  deps.log('     protocols) is limited-preview (api@perplexity.ai) — this connector');
+  deps.log('     uses the generally-available Agent API.');
+
+  if (await deps.prompts.confirm('Open console.perplexity.ai in your browser now?', { default: true })) {
+    deps.openBrowser(PERPLEXITY_CONSOLE_URL);
+    deps.log(`If nothing opens, visit ${PERPLEXITY_CONSOLE_URL} manually.`);
+  }
+
+  const key = await deps.prompts.password('Paste your Perplexity API key');
+  await updateEnvFile(deps.envFilePath, {
+    PERPLEXITY_API_KEY: key,
+    ENABLE_PERPLEXITY_PROVIDER: 'true'
+  });
+  deps.log(`Saved PERPLEXITY_API_KEY and ENABLE_PERPLEXITY_PROVIDER=true to ${deps.envFilePath}.`);
+  deps.log('Requests are billed per token against your Perplexity account. Curated models:');
+  deps.log('kimi-k3, glm-5.3, glm-5.3-flash, nemotron-3-ultra-550b-a55b.');
+}
+
 export async function setupQwencloudWeb(deps: FlowDeps): Promise<void> {
   const env = await readMergedEnv(deps);
 

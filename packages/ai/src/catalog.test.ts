@@ -27,6 +27,7 @@ const ALL_FLAGS_ON = {
   enableMinimaxTokenPlanProvider: true,
   enableMinimaxWebProvider: true,
   enableMistralProvider: true,
+  enablePerplexityProvider: true,
   enableNvidiaProvider: true,
   enableOpenaiCompatibleProvider: true,
   // Env single mode pointed at the groq preset so the bare provider
@@ -138,6 +139,10 @@ describe('provider catalog', () => {
       preferred: 'api-key',
       envVars: ['MISTRAL_API_KEY']
     });
+    expect(getProviderDescriptor('perplexity')?.auth).toMatchObject({
+      preferred: 'api-key',
+      envVars: ['PERPLEXITY_API_KEY']
+    });
     expect(getProviderDescriptor('nim')?.auth).toMatchObject({
       preferred: 'api-key',
       envVars: ['NVIDIA_API_KEY']
@@ -240,6 +245,10 @@ describe('provider catalog', () => {
     const mistral = getProviderDescriptor('mistral')!;
     expect(isProviderEnabled(mistral)).toBe(false);
     expect(isProviderEnabled(mistral, { enableMistralProvider: true })).toBe(true);
+
+    const perplexity = getProviderDescriptor('perplexity')!;
+    expect(isProviderEnabled(perplexity)).toBe(false);
+    expect(isProviderEnabled(perplexity, { enablePerplexityProvider: true })).toBe(true);
 
     const nim = getProviderDescriptor('nim')!;
     expect(isProviderEnabled(nim)).toBe(false);

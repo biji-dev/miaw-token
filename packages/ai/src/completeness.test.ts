@@ -30,6 +30,7 @@ const ALL_FLAGS_ON = {
   enableMinimaxTokenPlanProvider: true,
   enableMinimaxWebProvider: true,
   enableMistralProvider: true,
+  enablePerplexityProvider: true,
   enableNvidiaProvider: true,
   enableOpenaiCompatibleProvider: true,
   // Env single mode pointed at the groq preset so the bare provider
@@ -208,6 +209,32 @@ const PROVIDER_CASES = [
     model: 'mistral/mistral-large-4',
     providerModel: 'mistral-large-4',
     flags: { enableMistralProvider: true }
+  },
+  // Perplexity Agent API: the curated quartet, double-prefixed ids over the
+  // upstream perplexity/* slugs (openrouter/nim precedent).
+  {
+    id: 'perplexity',
+    model: 'perplexity/perplexity/kimi-k3',
+    providerModel: 'perplexity/kimi-k3',
+    flags: { enablePerplexityProvider: true }
+  },
+  {
+    id: 'perplexity',
+    model: 'perplexity/perplexity/glm-5.3',
+    providerModel: 'perplexity/glm-5.3',
+    flags: { enablePerplexityProvider: true }
+  },
+  {
+    id: 'perplexity',
+    model: 'perplexity/perplexity/glm-5.3-flash',
+    providerModel: 'perplexity/glm-5.3-flash',
+    flags: { enablePerplexityProvider: true }
+  },
+  {
+    id: 'perplexity',
+    model: 'perplexity/perplexity/nemotron-3-ultra-550b-a55b',
+    providerModel: 'perplexity/nemotron-3-ultra-550b-a55b',
+    flags: { enablePerplexityProvider: true }
   },
   {
     id: 'openai-compatible',

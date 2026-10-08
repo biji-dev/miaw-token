@@ -635,6 +635,14 @@ export async function collectStatus(options: StatusOptions = {}): Promise<Status
       hint: env.MISTRAL_API_KEY ? maskCredentialValue(env.MISTRAL_API_KEY) : undefined
     },
     {
+      id: 'perplexity',
+      displayName: 'Perplexity Agent API (pay-as-you-go)',
+      configured: Boolean(env.PERPLEXITY_API_KEY),
+      enabled: env.ENABLE_PERPLEXITY_PROVIDER !== 'false',
+      source: env.PERPLEXITY_API_KEY ? 'env PERPLEXITY_API_KEY' : undefined,
+      hint: env.PERPLEXITY_API_KEY ? maskCredentialValue(env.PERPLEXITY_API_KEY) : undefined
+    },
+    {
       id: 'nim',
       displayName: 'NVIDIA NIM API (Nemotron family)',
       configured: Boolean(env.NVIDIA_API_KEY),

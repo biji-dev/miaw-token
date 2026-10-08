@@ -935,6 +935,8 @@ export function readServerOptionsFromEnv(
     ...readMinimaxWebTokenWriteBack(env),
     enableMistralProvider: env.ENABLE_MISTRAL_PROVIDER !== 'false',
     mistralBaseUrl: env.MISTRAL_BASE_URL,
+    enablePerplexityProvider: env.ENABLE_PERPLEXITY_PROVIDER !== 'false',
+    perplexityBaseUrl: env.PERPLEXITY_BASE_URL,
     enableNvidiaProvider: env.ENABLE_NVIDIA_PROVIDER !== 'false',
     nvidiaBaseUrl: env.NVIDIA_BASE_URL,
     // Enabled unless opted out; unconfigured means simply nothing registered.

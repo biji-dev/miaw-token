@@ -52,6 +52,7 @@ export function createDefaultModelRegistry(
     enableMinimaxTokenPlanProvider?: boolean;
     enableMinimaxWebProvider?: boolean;
     enableMistralProvider?: boolean;
+    enablePerplexityProvider?: boolean;
     enableNvidiaProvider?: boolean;
     enableOpenaiCompatibleProvider?: boolean;
     openaiCompatibleBaseUrl?: string;
@@ -683,6 +684,43 @@ export function createDefaultModelRegistry(
         provider: 'mistral',
         providerModel: 'mistral-medium-3.5',
         displayName: 'Mistral Medium 3.5 via Mistral API'
+      }
+    );
+  }
+
+  if (options.enablePerplexityProvider) {
+    // Curated to Perplexity's Agent-API-hosted open-weight quartet (live
+    // /models verified 2026-10-08; slugs are `perplexity/<name>` on every
+    // endpoint). The catalog also hosts cross-vendor slugs (anthropic/*,
+    // openai/*, …) plus perplexity/deepseek-v4-pro-0813 and perplexity/sonar —
+    // all stay un-curated. The dynamic /models sync allowlists the same
+    // PERPLEXITY_CURATED_MODELS slugs. Registry ids carry the double
+    // `perplexity/` prefix (provider namespace + upstream slug), the
+    // openrouter/nim precedent.
+    models.push(
+      {
+        id: 'perplexity/perplexity/kimi-k3',
+        provider: 'perplexity',
+        providerModel: 'perplexity/kimi-k3',
+        displayName: 'Kimi K3 via Perplexity API'
+      },
+      {
+        id: 'perplexity/perplexity/glm-5.3',
+        provider: 'perplexity',
+        providerModel: 'perplexity/glm-5.3',
+        displayName: 'GLM 5.3 via Perplexity API'
+      },
+      {
+        id: 'perplexity/perplexity/glm-5.3-flash',
+        provider: 'perplexity',
+        providerModel: 'perplexity/glm-5.3-flash',
+        displayName: 'GLM 5.3 Flash via Perplexity API'
+      },
+      {
+        id: 'perplexity/perplexity/nemotron-3-ultra-550b-a55b',
+        provider: 'perplexity',
+        providerModel: 'perplexity/nemotron-3-ultra-550b-a55b',
+        displayName: 'Nemotron 3 Ultra 550B via Perplexity API'
       }
     );
   }

@@ -88,6 +88,7 @@ type EnableOptions = Pick<
   | 'enableMinimaxTokenPlanProvider'
   | 'enableMinimaxWebProvider'
   | 'enableMistralProvider'
+  | 'enablePerplexityProvider'
   | 'enableNvidiaProvider'
   | 'enableOpenaiCompatibleProvider'
 >;
@@ -139,6 +140,7 @@ export class MiawAI {
       enableMinimaxTokenPlanProvider: options.enableMinimaxTokenPlanProvider,
       enableMinimaxWebProvider: options.enableMinimaxWebProvider,
       enableMistralProvider: options.enableMistralProvider,
+      enablePerplexityProvider: options.enablePerplexityProvider,
       enableNvidiaProvider: options.enableNvidiaProvider,
       enableOpenaiCompatibleProvider: options.enableOpenaiCompatibleProvider
     };

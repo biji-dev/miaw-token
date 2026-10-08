@@ -209,6 +209,11 @@ const CASES: ProviderCase[] = [
   // mistral-large-4 and neither curated model thinks by default — plain
   // content streams, so 4096 is pure headroom.
   { id: 'mistral', model: 'mistral/mistral-large-4', maxTokens: 4096, timeoutMs: 120_000 },
+  // Perplexity Agent API is pay-per-token; glm-5.3-flash is the cheap id
+  // ($0.15/$0.50 per 1M). The glm family can burn output tokens on hidden
+  // reasoning, so give the budget generous headroom like the other thinking
+  // models.
+  { id: 'perplexity', model: 'perplexity/perplexity/glm-5.3-flash', maxTokens: 1024, timeoutMs: 120_000 },
   // NVIDIA NIM. Reasoning is ON by default (reasoning_content deltas, live
   // 2026-10-04) so budget generously like the other reasoning flagships;
   // thinking latency scales with the budget (hunyuan/minimax precedents),
@@ -371,6 +376,10 @@ const IDENTITY_CASES: IdentityCase[] = [
   // self-report "created by Mistral AI, Mistral model family"; keep the
   // family-only assert until more runs confirm.
   { id: 'mistral/mistral-large-4', provider: 'mistral', providerModel: 'mistral-large-4', family: /mistral/i, selfReportUnreliable: true, maxTokens: 4096 },
+  // Perplexity Agent API: upstream slug rides the provider namespace
+  // (perplexity/perplexity/<slug>); the glm family self-reports reliably
+  // like its Z.AI/QwenCloud siblings.
+  { id: 'perplexity/perplexity/glm-5.3-flash', provider: 'perplexity', providerModel: 'perplexity/glm-5.3-flash', family: /glm/i, maxTokens: 1024 },
   // Direct NVIDIA NIM API. Identity live-verified 2026-10-04: echoes the
   // exact id + self-report "My name is Nemotron 3 Ultra"; keep the
   // family-only assert until more runs confirm.
@@ -508,6 +517,7 @@ async function prepare(): Promise<{
     enableMinimaxTokenPlanProvider: true,
     enableMinimaxWebProvider: true,
     enableMistralProvider: true,
+    enablePerplexityProvider: true,
     enableNvidiaProvider: true,
     enableOpenaiCompatibleProvider: true,
     openaiCompatibleBaseUrl: process.env.OPENAI_COMPATIBLE_BASE_URL,
@@ -572,6 +582,7 @@ async function prepare(): Promise<{
     minimax: configured.get('minimax') === true,
     'minimax-token-plan': configured.get('minimax-token-plan') === true,
     mistral: configured.get('mistral') === true,
+    perplexity: configured.get('perplexity') === true,
     nim: configured.get('nim') === true,
     'openai-compatible': Boolean(
       openAICompatibleIntegrationModel() && process.env.OPENAI_COMPATIBLE_API_KEY

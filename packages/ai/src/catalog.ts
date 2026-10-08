@@ -453,6 +453,25 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
     enableEnvVar: 'ENABLE_MISTRAL_PROVIDER'
   },
   {
+    id: 'perplexity',
+    displayName: 'Perplexity Agent API',
+    description:
+      "Perplexity's Agent API at api.perplexity.ai/v1 — an OpenAI Responses-protocol " +
+      'endpoint hosting open-weight models under vendor-slug ids (the catalog also lists ' +
+      'cross-vendor anthropic/openai/google/xai slugs). Pay-as-you-go pplx- keys from ' +
+      'console.perplexity.ai serve the curated quartet: Kimi K3, GLM 5.3, GLM 5.3 Flash, ' +
+      'Nemotron 3 Ultra. Chat and /v1/messages ride the gateway chat translation over ' +
+      'Responses. Set PERPLEXITY_API_KEY. See docs/PERPLEXITY-GUIDE.md.',
+    auth: {
+      methods: ['api-key'],
+      preferred: 'api-key',
+      envVars: ['PERPLEXITY_API_KEY']
+    },
+    capabilities: ['chat', 'stream', 'responses'],
+    defaultEnabled: false,
+    enableEnvVar: 'ENABLE_PERPLEXITY_PROVIDER'
+  },
+  {
     id: 'nim',
     displayName: 'NVIDIA NIM API',
     description:
@@ -525,6 +544,7 @@ export function isProviderEnabled(
     enableMinimaxTokenPlanProvider?: boolean;
     enableMinimaxWebProvider?: boolean;
     enableMistralProvider?: boolean;
+    enablePerplexityProvider?: boolean;
     enableNvidiaProvider?: boolean;
     enableOpenaiCompatibleProvider?: boolean;
   } = {}
@@ -583,6 +603,8 @@ export function isProviderEnabled(
       return options.enableMinimaxWebProvider === true;
     case 'mistral':
       return options.enableMistralProvider === true;
+    case 'perplexity':
+      return options.enablePerplexityProvider === true;
     case 'nim':
       return options.enableNvidiaProvider === true;
     case 'openai-compatible':

@@ -33,6 +33,7 @@ import {
   setupMinimaxTokenPlanKey,
   setupMistralApiKey,
   setupNvidiaApiKey, setupOpenAICompatible,
+  setupPerplexityApiKey,
   setupMimoApiKey,
   setupOpenAiKey,
   setupOpenrouterApiKey,
@@ -100,6 +101,7 @@ const FLOW_ORDER: Array<{ target: Exclude<SetupTarget, 'all'>; title: string; ru
   { target: 'mistral', title: 'Mistral API key (La Plateforme, pay-as-you-go)', run: setupMistralApiKey },
   { target: 'nim', title: 'NVIDIA NIM API key (Nemotron family)', run: setupNvidiaApiKey },
   { target: 'openai-compatible', title: 'OpenAI-compatible endpoint (host preset or self-hosted)', run: setupOpenAICompatible },
+  { target: 'perplexity', title: 'Perplexity Agent API key (pay-as-you-go)', run: setupPerplexityApiKey },
   { target: 'openai', title: 'OpenAI API key', run: setupOpenAiKey },
   { target: 'codex', title: 'Codex CLI', run: setupCodex }
 ];
@@ -131,6 +133,7 @@ const TARGET_TO_PROVIDER: Record<Exclude<SetupTarget, 'all'>, string> = {
   mistral: 'mistral',
   nim: 'nim',
   'openai-compatible': 'openai-compatible',
+  perplexity: 'perplexity',
   openai: 'openai',
   codex: 'codex'
 };

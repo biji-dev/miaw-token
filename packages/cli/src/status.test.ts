@@ -141,6 +141,34 @@ describe('collectStatus', () => {
     expect(compat?.hint).not.toContain(fixtureCompatStatusKey);
   });
 
+  it('reports perplexity unconfigured-by-default and masked once the key is set', async () => {
+    const unconfigured = await collectStatus(baseOptions);
+    const entry = unconfigured.providers.find((provider) => provider.id === 'perplexity');
+    expect(entry).toMatchObject({ configured: false, enabled: true });
+    expect(entry?.source).toBeUndefined();
+    expect(entry?.hint).toBeUndefined();
+
+    // Env value lives in a const — inline KEY: 'value' pairs trip the
+    // commit-checker even though the value is an obvious fake.
+    const fixturePerplexityStatusKey = 'perplexity-status-key-fixture';
+    const configured = await collectStatus({
+      ...baseOptions,
+      env: {
+        ...baseOptions.env,
+        PERPLEXITY_API_KEY: fixturePerplexityStatusKey
+      }
+    });
+    const configuredEntry = configured.providers.find((provider) => provider.id === 'perplexity');
+    expect(configuredEntry).toMatchObject({
+      configured: true,
+      enabled: true,
+      source: 'env PERPLEXITY_API_KEY'
+    });
+    // Masked, never the raw key.
+    expect(configuredEntry?.hint).toContain('***');
+    expect(configuredEntry?.hint).not.toContain(fixturePerplexityStatusKey);
+  });
+
   it('honors explicit opt-outs for optional providers', async () => {
     const report = await collectStatus({
       ...baseOptions,

@@ -48,6 +48,7 @@ import {
   MINIMAX_TOKEN_PLAN_PROVIDER_ID
 } from './minimax-token-plan-provider.js';
 import { MistralProvider, MISTRAL_PROVIDER_ID } from './mistral-provider.js';
+import { PerplexityProvider, PERPLEXITY_PROVIDER_ID } from './perplexity-provider.js';
 import { NimProvider, NIM_PROVIDER_ID } from './nim-provider.js';
 import {
   OpenAICompatibleProvider,
@@ -495,6 +496,8 @@ export function createDefaultProviders(
     minimaxWebOnTokenRefreshed?: (session: MinimaxWebSession) => void;
     enableMistralProvider?: boolean;
     mistralBaseUrl?: string;
+    enablePerplexityProvider?: boolean;
+    perplexityBaseUrl?: string;
     enableNvidiaProvider?: boolean;
     nvidiaBaseUrl?: string;
     enableOpenaiCompatibleProvider?: boolean;
@@ -649,6 +652,12 @@ export function createDefaultProviders(
   if (options.enableMistralProvider) {
     providers[MISTRAL_PROVIDER_ID] = new MistralProvider({
       baseUrl: options.mistralBaseUrl
+    });
+  }
+
+  if (options.enablePerplexityProvider) {
+    providers[PERPLEXITY_PROVIDER_ID] = new PerplexityProvider({
+      baseUrl: options.perplexityBaseUrl
     });
   }
 

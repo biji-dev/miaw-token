@@ -1368,6 +1368,30 @@ describe('createDefaultProviders mistral registration', () => {
   });
 });
 
+describe('createDefaultProviders perplexity registration', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('omits the perplexity provider unless enabled', () => {
+    expect(createDefaultProviders()).not.toHaveProperty('perplexity');
+    expect(createDefaultProviders({ enableZaiSubscriptionProvider: true })).not.toHaveProperty(
+      'perplexity'
+    );
+  });
+
+  it('registers the perplexity provider with end-to-end tool support when enabled', () => {
+    const providers = createDefaultProviders({ enablePerplexityProvider: true });
+    const provider = providers['perplexity'];
+    expect(provider).toBeDefined();
+    // The Responses-native upstream carries tools through chatCompletion, so
+    // the aggregator's tools gate stays open (chat + /v1/messages emulation).
+    expect(provider!.supportsTools).toBe(true);
+    expect(provider!.chatCompletion).toBeDefined();
+  });
+});
+
 describe('createDefaultProviders nim registration', () => {
   afterEach(() => {
     vi.restoreAllMocks();

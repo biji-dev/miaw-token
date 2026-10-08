@@ -8,7 +8,7 @@ describe('parseArgs', () => {
   });
 
   it('accepts each setup target', () => {
-    for (const target of ['claude', 'chatgpt', 'zai', 'zai-web', 'openai', 'codex'] as const) {
+    for (const target of ['claude', 'chatgpt', 'zai', 'zai-web', 'perplexity', 'openai', 'codex'] as const) {
       expect(parseArgs(['setup', target])).toEqual({ command: { kind: 'setup', target } });
     }
   });

@@ -22,6 +22,7 @@ export type ProviderHue =
   | 'minimax'
   | 'mistral'
   | 'nvidia'
+  | 'perplexity'
   | 'compat';
 export type ProviderBilling = 'subs' | 'metered';
 
@@ -47,6 +48,7 @@ const COMPANIES: Record<string, CompanyMeta> = {
   minimax: { displayName: 'MiniMax', monogram: 'MX', hue: 'minimax' },
   mistral: { displayName: 'Mistral', monogram: 'M', hue: 'mistral' },
   nvidia: { displayName: 'NVIDIA', monogram: 'NV', hue: 'nvidia' },
+  perplexity: { displayName: 'Perplexity', monogram: 'P', hue: 'perplexity' },
   // Generic OpenAI-compatible endpoints (host presets + self-hosted) share
   // one teal company group; each configured endpoint renders as its own card.
   'openai-compatible': { displayName: 'OpenAI-compatible', monogram: 'OC', hue: 'compat' }
@@ -85,6 +87,12 @@ const META: Record<string, PlatformMeta> = {
   'minimax-token-plan': { displayName: 'MiniMax Token Plan', company: 'minimax', billing: 'subs', monogram: 'MT' },
   'minimax-web': { displayName: 'MiniMax Web', company: 'minimax', billing: 'subs', monogram: 'MW' },
   mistral: { displayName: 'Mistral API', company: 'mistral', billing: 'metered', monogram: 'MA' },
+  perplexity: {
+    displayName: 'Perplexity Agent API',
+    company: 'perplexity',
+    billing: 'metered',
+    monogram: 'P'
+  },
   nim: { displayName: 'NVIDIA NIM API', company: 'nvidia', billing: 'metered', monogram: 'NV' },
   'openai-compatible': {
     displayName: 'OpenAI-compatible Endpoint',
@@ -131,6 +139,9 @@ const HUE_AVATAR_CLASSES: Record<ProviderHue, string> = {
   // (Tailwind's emerald-500 #10b981 is a different family), so the brand
   // value itself anchors it.
   nvidia: 'bg-[#76b900]/15 text-[#5a8f00] dark:text-[#a3d94a] ring-[#76b900]/30',
+  // Perplexity's brand teal (#20808D) anchors its own band — the compat teal
+  // (#14b8a6) sits nearby, so the darker brand value keeps the two apart.
+  perplexity: 'bg-[#20808d]/15 text-[#136e7a] dark:text-[#5cc4d1] ring-[#20808d]/30',
   compat: 'bg-[#14b8a6]/15 text-[#0f766e] dark:text-[#5eead4] ring-[#14b8a6]/30'
 };
 
@@ -149,6 +160,7 @@ const HUE_CHIP_CLASSES: Record<ProviderHue, string> = {
   minimax: 'border-[#ff3763]/40 bg-[#ff3763]/10 text-[#d61f52] dark:text-[#ff7d9d]',
   mistral: 'border-[#e10500]/40 bg-[#e10500]/10 text-[#b00500] dark:text-[#ff7066]',
   nvidia: 'border-[#76b900]/40 bg-[#76b900]/10 text-[#5a8f00] dark:text-[#a3d94a]',
+  perplexity: 'border-[#20808d]/40 bg-[#20808d]/10 text-[#136e7a] dark:text-[#5cc4d1]',
   compat: 'border-[#14b8a6]/40 bg-[#14b8a6]/10 text-[#0f766e] dark:text-[#5eead4]'
 };
 
@@ -270,6 +282,8 @@ export function providerEnableVar(provider: ProviderId | string): string {
       return 'ENABLE_MINIMAX_WEB_PROVIDER';
     case 'mistral':
       return 'ENABLE_MISTRAL_PROVIDER';
+    case 'perplexity':
+      return 'ENABLE_PERPLEXITY_PROVIDER';
     case 'nim':
       return 'ENABLE_NVIDIA_PROVIDER';
     case 'openai-compatible':
@@ -471,6 +485,11 @@ const LINKS: Record<string, ProviderLinks> = {
     docs: '/docs/mistral',
     cli: 'npm run setup mistral',
     setup: { label: 'Create a Mistral API key (La Plateforme)', url: 'https://console.mistral.ai' }
+  },
+  perplexity: {
+    docs: '/docs/perplexity',
+    cli: 'npm run setup perplexity',
+    setup: { label: 'Create a Perplexity API key', url: 'https://console.perplexity.ai' }
   },
   nim: {
     docs: '/docs/nim',

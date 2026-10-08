@@ -1012,6 +1012,51 @@ describe('Aggregator', () => {
     expect(ids.filter((id) => /magistral|devstral|pixtral|2411/.test(id))).toEqual([]);
   });
 
+  it('syncs the perplexity catalog allowlisted to the curated open-weight quartet', async () => {
+    const aggregator = new Aggregator({
+      registry: [],
+      // Hermetic: no credentials, so the other default dynamic providers
+      // (anthropic, zai-web) skip their listing instead of hitting the network.
+      credentialStore: { getCredential: async () => undefined },
+      providers: {
+        perplexity: {
+          id: 'perplexity',
+          async listModels() {
+            // Live /models (2026-10-08): 52 cross-vendor slugs — anthropic/*,
+            // openai/*, google/*, xai/* — plus perplexity/sonar and
+            // perplexity/deepseek-v4-pro-0813 next to the curated open-weight
+            // quartet; only the quartet may route.
+            return [
+              'perplexity/kimi-k3',
+              'perplexity/glm-5.3',
+              'perplexity/glm-5.3-flash',
+              'perplexity/nemotron-3-ultra-550b-a55b',
+              'perplexity/sonar',
+              'perplexity/deepseek-v4-pro-0813',
+              'anthropic/claude-sonnet-5-5',
+              'openai/gpt-6.1-sol',
+              'google/gemini-3-pro',
+              'xai/grok-4.7'
+            ];
+          }
+        } as never
+      }
+    });
+
+    await aggregator.refreshDynamicModels();
+    const ids = aggregator.listModels().map((model) => model.id);
+
+    // The double `perplexity/` prefix is provider namespace + upstream slug
+    // (the openrouter/nim precedent); nothing else from the 52-id catalog
+    // leaks into the gateway catalog.
+    expect(ids).toEqual([
+      'perplexity/perplexity/kimi-k3',
+      'perplexity/perplexity/glm-5.3',
+      'perplexity/perplexity/glm-5.3-flash',
+      'perplexity/perplexity/nemotron-3-ultra-550b-a55b'
+    ]);
+  });
+
   it('syncs the nim catalog allowlisted to the curated Nemotron chat ids', async () => {
     const aggregator = new Aggregator({
       registry: [],

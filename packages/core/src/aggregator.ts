@@ -25,6 +25,7 @@ import {
   MINIMAX_TOKEN_PLAN_PROVIDER_ID
 } from './minimax-token-plan-provider.js';
 import { MISTRAL_CURATED_MODELS, MISTRAL_PROVIDER_ID } from './mistral-provider.js';
+import { PERPLEXITY_CURATED_MODELS, PERPLEXITY_PROVIDER_ID } from './perplexity-provider.js';
 import { NVIDIA_CURATED_MODELS, NIM_PROVIDER_ID } from './nim-provider.js';
 import {
   filterOpenAICompatibleModelIds,
@@ -131,6 +132,7 @@ export class Aggregator {
           enableMinimaxTokenPlanProvider: options.enableMinimaxTokenPlanProvider,
           enableMinimaxWebProvider: options.enableMinimaxWebProvider,
           enableMistralProvider: options.enableMistralProvider,
+          enablePerplexityProvider: options.enablePerplexityProvider,
           enableNvidiaProvider: options.enableNvidiaProvider,
           enableOpenaiCompatibleProvider: options.enableOpenaiCompatibleProvider,
           openaiCompatibleBaseUrl: options.openaiCompatibleBaseUrl,
@@ -210,6 +212,8 @@ export class Aggregator {
         minimaxWebOnTokenRefreshed: options.minimaxWebOnTokenRefreshed,
         enableMistralProvider: options.enableMistralProvider,
         mistralBaseUrl: options.mistralBaseUrl,
+        enablePerplexityProvider: options.enablePerplexityProvider,
+        perplexityBaseUrl: options.perplexityBaseUrl,
         enableNvidiaProvider: options.enableNvidiaProvider,
         nvidiaBaseUrl: options.nvidiaBaseUrl,
         enableOpenaiCompatibleProvider: options.enableOpenaiCompatibleProvider,
@@ -236,6 +240,7 @@ export class Aggregator {
       MINIMAX_PROVIDER_ID,
       MINIMAX_TOKEN_PLAN_PROVIDER_ID,
       MISTRAL_PROVIDER_ID,
+      PERPLEXITY_PROVIDER_ID,
       NIM_PROVIDER_ID,
       ...(options.enableOpenaiCompatibleProvider
         ? resolveOpenAICompatibleEndpoints({
@@ -378,6 +383,15 @@ export class Aggregator {
           // deprecated/un-curated ids never route.
           if (providerId === MISTRAL_PROVIDER_ID) {
             providerModels = providerModels.filter((id) => MISTRAL_CURATED_MODELS.includes(id));
+          }
+          // Perplexity's /models lists 52 cross-vendor slugs (anthropic/*,
+          // openai/*, google/*, xai/* plus perplexity/sonar and
+          // perplexity/deepseek-v4-pro-0813); keep the dynamic catalog to the
+          // curated open-weight quartet.
+          if (providerId === PERPLEXITY_PROVIDER_ID) {
+            providerModels = providerModels.filter((id) =>
+              (PERPLEXITY_CURATED_MODELS as readonly string[]).includes(id)
+            );
           }
           // NIM's /models is public and mixes ~80 multi-vendor ids (guard
           // models, embedders, rerankers, video/ocr adapters, legacy

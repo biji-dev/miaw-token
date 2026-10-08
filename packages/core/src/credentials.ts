@@ -34,6 +34,7 @@ import { HUNYUAN_PROVIDER_ID } from './hunyuan-provider.js';
 import { MINIMAX_PROVIDER_ID } from './minimax-provider.js';
 import { MINIMAX_TOKEN_PLAN_PROVIDER_ID } from './minimax-token-plan-provider.js';
 import { MISTRAL_PROVIDER_ID } from './mistral-provider.js';
+import { PERPLEXITY_PROVIDER_ID } from './perplexity-provider.js';
 import { NIM_PROVIDER_ID } from './nim-provider.js';
 import {
   OPENAI_COMPATIBLE_KEY_ENV,
@@ -372,6 +373,18 @@ export class EnvCredentialStore implements CredentialStore {
           provider,
           type: 'api-key',
           value: this.env.MISTRAL_API_KEY
+        };
+      }
+
+      return undefined;
+    }
+
+    if (provider === PERPLEXITY_PROVIDER_ID) {
+      if (this.env.PERPLEXITY_API_KEY) {
+        return {
+          provider,
+          type: 'api-key',
+          value: this.env.PERPLEXITY_API_KEY
         };
       }
 

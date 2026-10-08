@@ -314,6 +314,18 @@ export {
 } from './mistral-provider.js';
 export type { MistralProviderOptions } from './mistral-provider.js';
 export {
+  PerplexityProvider,
+  PERPLEXITY_CONSOLE_URL,
+  PERPLEXITY_CURATED_MODELS,
+  PERPLEXITY_DEFAULT_BASE_URL,
+  PERPLEXITY_PROVIDER_ID,
+  chatMessagesToResponsesInput,
+  createPerplexityHeaders,
+  createPerplexityResponsesBody,
+  perplexityResponseToTextResult
+} from './perplexity-provider.js';
+export type { PerplexityProviderOptions } from './perplexity-provider.js';
+export {
   NimProvider,
   NVIDIA_CURATED_MODELS,
   NIM_DEFAULT_BASE_URL,

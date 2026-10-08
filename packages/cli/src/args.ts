@@ -1,4 +1,4 @@
-export const SETUP_TARGETS = ['all', 'claude', 'chatgpt', 'chatgpt-web', 'gemini-web', 'zai', 'zai-web', 'qwen-web', 'qwencloud', 'qwencloud-web', 'deepseek', 'deepseek-web', 'mimo', 'mimo-web', 'openrouter', 'grok', 'grok-web', 'kimi', 'kimi-web', 'hunyuan', 'minimax', 'minimax-token-plan', 'minimax-web', 'mistral', 'nim', 'openai-compatible', 'openai', 'codex'] as const;
+export const SETUP_TARGETS = ['all', 'claude', 'chatgpt', 'chatgpt-web', 'gemini-web', 'zai', 'zai-web', 'qwen-web', 'qwencloud', 'qwencloud-web', 'deepseek', 'deepseek-web', 'mimo', 'mimo-web', 'openrouter', 'grok', 'grok-web', 'kimi', 'kimi-web', 'hunyuan', 'minimax', 'minimax-token-plan', 'minimax-web', 'mistral', 'nim', 'openai-compatible', 'perplexity', 'openai', 'codex'] as const;
 export type SetupTarget = (typeof SETUP_TARGETS)[number];
 
 export type CliCommand =
@@ -48,6 +48,7 @@ Setup targets:
   nim          NVIDIA NIM API key, Nemotron family (opens build.nvidia.com)
   openai-compatible  Any OpenAI-compatible endpoint — host preset (Groq, SiliconFlow, …)
                or self-hosted vLLM/ollama (writes .miaw/openai-compatible.json)
+  perplexity   Perplexity Agent API key, pay-as-you-go (opens console.perplexity.ai)
   openai       Official OpenAI API key (paste)
   codex        Codex CLI login + provider flag
 

@@ -223,6 +223,46 @@ describe('server compatibility endpoints', () => {
     expect(optedOut.enableNvidiaProvider).toBe(false);
   });
 
+  it('registers perplexity by default and leaves it unregistered under ENABLE_PERPLEXITY_PROVIDER=false', async () => {
+    const defaulted = buildServer(readServerOptionsFromEnv({ AGGREGATOR_API_KEYS: 'local-key' }));
+    const defaultResponse = await defaulted.inject({
+      method: 'GET',
+      url: '/v1/ai/providers',
+      headers: { authorization: 'Bearer local-key' }
+    });
+    expect(defaultResponse.statusCode).toBe(200);
+    const defaultById = Object.fromEntries(
+      defaultResponse.json().providers.map((provider: { id: string }) => [provider.id, provider])
+    );
+    expect(defaultById.perplexity.enabled).toBe(true);
+    expect(defaultById.perplexity.models.map((model: { id: string }) => model.id)).toEqual(
+      expect.arrayContaining([
+        'perplexity/perplexity/kimi-k3',
+        'perplexity/perplexity/glm-5.3',
+        'perplexity/perplexity/glm-5.3-flash',
+        'perplexity/perplexity/nemotron-3-ultra-550b-a55b'
+      ])
+    );
+
+    const optedOut = buildServer(
+      readServerOptionsFromEnv({
+        AGGREGATOR_API_KEYS: 'local-key',
+        ENABLE_PERPLEXITY_PROVIDER: 'false'
+      })
+    );
+    const optedOutResponse = await optedOut.inject({
+      method: 'GET',
+      url: '/v1/ai/providers',
+      headers: { authorization: 'Bearer local-key' }
+    });
+    expect(optedOutResponse.statusCode).toBe(200);
+    const optedOutById = Object.fromEntries(
+      optedOutResponse.json().providers.map((provider: { id: string }) => [provider.id, provider])
+    );
+    expect(optedOutById.perplexity.enabled).toBe(false);
+    expect(optedOutById.perplexity.models).toEqual([]);
+  });
+
   it('reads ENABLE_OPENAI_SUBSCRIPTION_PROVIDER from environment options', () => {
     expect(
       readServerOptionsFromEnv({
@@ -819,6 +859,108 @@ data: {"type":"message_stop"}
       expect(envelope.error.type).toBe('server_error');
       expect(envelope.error.message).toContain('Provider request failed (400)');
       expect(envelope.error.message).toContain('low credits');
+    });
+  });
+
+  describe('perplexity Responses bridge (real provider, stubbed upstream)', () => {
+    afterEach(() => {
+      vi.restoreAllMocks();
+      vi.unstubAllGlobals();
+    });
+
+    const PERPLEXITY_RESPONSES_URL = 'https://api.perplexity.ai/v1/responses';
+
+    // Verbatim Agent API POST /responses payload (live shape 2026-10-08): a
+    // resp_ id, one message output item carrying output_text, usage in
+    // input/output_tokens.
+    const PERPLEXITY_RESPONSE_FIXTURE = {
+      id: 'resp_0b6f2e6d',
+      object: 'response',
+      model: 'perplexity/glm-5.3-flash',
+      status: 'completed',
+      output: [
+        {
+          type: 'message',
+          id: 'msg_0a4c9e11',
+          role: 'assistant',
+          status: 'completed',
+          content: [{ type: 'output_text', text: 'pong from perplexity', annotations: [] }]
+        }
+      ],
+      incomplete_details: null,
+      usage: { input_tokens: 37, output_tokens: 36, total_tokens: 73 }
+    };
+
+    it('serves perplexity/perplexity/* chat completions translated to Responses upstream', async () => {
+      const fetchMock = vi.fn(async () =>
+        new Response(JSON.stringify(PERPLEXITY_RESPONSE_FIXTURE), {
+          status: 200,
+          headers: { 'content-type': 'application/json' }
+        })
+      );
+      vi.stubGlobal('fetch', fetchMock);
+      const app = buildServer({
+        gatewayApiKeys: ['local-key'],
+        // Static catalogs only — the constructor's dynamic-model sync would
+        // otherwise race this fetch mock with a GET /models call.
+        dynamicModelProviders: [],
+        enablePerplexityProvider: true,
+        // Lib-tier credential (anthropic bridge precedent): hermetic, never
+        // consults process env or the OS keychain.
+        credentials: {
+          perplexity: { provider: 'perplexity', type: 'api-key', value: 'pplx-local-test' }
+        }
+      });
+
+      const response = await app.inject({
+        method: 'POST',
+        url: '/v1/chat/completions',
+        headers: { authorization: 'Bearer local-key' },
+        payload: {
+          model: 'perplexity/perplexity/glm-5.3-flash',
+          messages: [
+            { role: 'system', content: 'Be terse.' },
+            { role: 'user', content: 'hello' }
+          ]
+        }
+      });
+
+      expect(response.statusCode).toBe(200);
+      expect(response.json()).toEqual(
+        expect.objectContaining({
+          object: 'chat.completion',
+          model: 'perplexity/glm-5.3-flash',
+          choices: [
+            expect.objectContaining({
+              message: expect.objectContaining({ content: 'pong from perplexity' })
+            })
+          ],
+          usage: { prompt_tokens: 37, completion_tokens: 36 }
+        })
+      );
+      // The chat surface rode the Responses-native upstream.
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(fetchMock).toHaveBeenCalledWith(
+        PERPLEXITY_RESPONSES_URL,
+        expect.objectContaining({
+          method: 'POST',
+          headers: expect.objectContaining({ authorization: 'Bearer pplx-local-test' })
+        })
+      );
+      const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+      // Chat messages mapped onto Responses input items, the upstream slug
+      // verbatim, the stateless pin set, streaming off.
+      expect(JSON.parse(String(init.body))).toEqual(
+        expect.objectContaining({
+          model: 'perplexity/glm-5.3-flash',
+          input: [
+            { role: 'system', content: 'Be terse.' },
+            { role: 'user', content: 'hello' }
+          ],
+          store: false,
+          stream: false
+        })
+      );
     });
   });
 
