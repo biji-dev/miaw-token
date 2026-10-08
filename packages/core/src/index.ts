@@ -116,6 +116,7 @@ export {
   anthropicStopReasonToFinishReason,
   openAiChatRequestToAnthropic
 } from './anthropic-chat-bridge.js';
+export { openaiChunksToAnthropicEvents } from './openai-to-anthropic-stream.js';
 export {
   DeepseekWebProvider,
   DEEPSEEK_WEB_DEFAULT_BASE_URL,

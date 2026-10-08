@@ -3,6 +3,7 @@ import { LocalApiKeyAuthenticator } from './auth.js';
 import { EnvCredentialStore } from './credentials.js';
 import { createDefaultModelRegistry, StaticModelRegistry } from './models.js';
 import { ZAI_WEB_PROVIDER_ID, createDefaultProviders, isChatOrImageModelId } from './providers.js';
+import { openaiChunksToAnthropicEvents } from './openai-to-anthropic-stream.js';
 import { QWEN_WEB_PROVIDER_ID } from './qwen-web-provider.js';
 import { QWENCLOUD_PROVIDER_ID } from './qwencloud-provider.js';
 import { QWENCLOUD_WEB_PROVIDER_ID } from './qwencloud-web-provider.js';
@@ -635,6 +636,23 @@ export class Aggregator {
         messages: request.body.messages,
         system: request.body.system
       });
+      return;
+    }
+
+    if (provider.streamChatCompletion && !provider.messages) {
+      const system = flattenAnthropicSystem(request.body.system);
+      const messages: ChatMessage[] = system
+        ? [{ role: 'system', content: system }, ...request.body.messages]
+        : [...request.body.messages];
+      yield* openaiChunksToAnthropicEvents(
+        provider.streamChatCompletion({
+          model: model.providerModel,
+          providerModel: model.providerModel,
+          credential: await this.getProviderCredential(model.provider),
+          maxTokens: request.body.max_tokens,
+          messages
+        })
+      );
       return;
     }
 
