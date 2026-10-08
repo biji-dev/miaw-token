@@ -75,9 +75,9 @@ When `ENABLE_QWENCLOUD_PROVIDER=true`, Miaw Token adds these model IDs:
 
 Only verified-live models are pinned (kimi-k3 answers 404 and stays un-pinned; qwen3.7-plus failed upstream with a serving error at curation time but is listed again on the Token Plan catalog as of 2026-10-07 — it still does not route on the PAYG host, so it stays un-pinned). The provider also refreshes the live catalog from `GET /compatible-mode/v1/models` (60s TTL, image/audio/realtime entries filtered out), so new upstream models appear as `qwencloud/<upstream-id>` automatically — `glm-5.3`, `deepseek-v4.1-flash`, and `qwencloud/auto` show up this way today.
 
-Qwen3-family requests send `enable_thinking: true` (matching the QwenCloud playground's default); reasoning arrives as `reasoning_content` deltas on the streaming surface. Thinking output counts against `max_tokens`, so give reasoning models a few hundred tokens of headroom.
+Qwen3-family requests send `enable_thinking: true` (matching the QwenCloud playground's default); reasoning arrives as `reasoning_content` deltas on the `/v1/chat/completions` streaming surface, and as Anthropic `thinking` blocks on `/v1/messages` streaming. Thinking output counts against `max_tokens`, so give reasoning models a few hundred tokens of headroom.
 
-Both `/v1/chat/completions` (OpenAI clients, `Authorization: Bearer`) and `/v1/messages` (Anthropic clients, `x-api-key`) work, so Claude Code can use QwenCloud through Miaw Token:
+Both `/v1/chat/completions` (OpenAI clients, `Authorization: Bearer`) and `/v1/messages` (Anthropic clients, `x-api-key`) work. `/v1/messages` also streams now (`stream: true`): pay-as-you-go keys stream natively through the `apps/anthropic` endpoint, while Token Plan `sk-sp-…` keys stream incrementally through miaw-token's local OpenAI-chunk translation (the `sk-sp-` streaming path is live-verification-pending — Token Plan quota exhausted until 2026-10-22 16:00 UTC). Either surface works for Claude Code through Miaw Token:
 
 ```bash
 ANTHROPIC_BASE_URL=http://127.0.0.1:3000 \
@@ -126,7 +126,7 @@ Expected for both: HTTP 200, the reply contains the model answer, and `model` ec
 ## Tradeoffs
 
 - Rate limits are per account (RPM/TPM shared across keys and workspaces); 429 responses surface the upstream `Throttling.*` code verbatim.
-- The Anthropic-compatible endpoint only accepts pay-as-you-go keys — Token Plan `sk-sp-…` keys get 401 `InvalidApiKey` there. miaw-token translates `/v1/messages` through the OpenAI-compatible endpoint for Token Plan keys automatically, so the surface works either way (verified live).
+- The Anthropic-compatible endpoint only accepts pay-as-you-go keys — Token Plan `sk-sp-…` keys get 401 `InvalidApiKey` there. miaw-token translates `/v1/messages` through the OpenAI-compatible endpoint for Token Plan keys automatically, so the surface works either way (verified live). Both key types stream on `/v1/messages` — PAYG natively via `apps/anthropic`, `sk-sp-` incrementally via the local translation — but the `sk-sp-` streaming path is live-verification-pending (Token Plan quota exhausted until 2026-10-22 16:00 UTC).
 - Tool calls and other advanced fields are not forwarded; only messages, system, temperature, and token limits.
 
 ## Common Failures

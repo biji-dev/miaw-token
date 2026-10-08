@@ -254,7 +254,15 @@ Note: on this OAuth (Claude Code subscription) surface Anthropic ignores the
 `thinking` field — `reasoning_effort` requests still succeed, but no thinking
 blocks are produced (verified 2026-10-08: the same request shape returns a
 `thinking` block on the `ANTHROPIC_API_KEY` tier). Streaming, translation, and
-everything else behave identically on both tiers.
+everything else behave identically on both tiers — `/v1/messages` streams
+natively on either credential (`stream: true` passes the real Anthropic SSE
+lifecycle through, including `ping` frames and per-delta text blocks). One
+upstream quirk to know when sending `thinking` yourself (verified 2026-10-08):
+newer Claude models such as `claude-sonnet-5-5` reject `thinking.type.enabled`
+with 400 `invalid_request_error` — upstream wants `thinking.type.adaptive`
+(plus `output_config.effort`); `{"type":"adaptive"}` streams fine, and the
+model may still spend 0 thinking tokens on easy prompts. Miaw Token forwards
+`thinking` verbatim.
 
 ## Automated Coverage
 

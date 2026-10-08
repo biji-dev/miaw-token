@@ -106,7 +106,7 @@ Expected for both:
 
 ## Tradeoffs
 
-- Streaming currently falls back to the gateway's non-streaming response path.
+- `/v1/messages` streams natively through Z.AI's own Anthropic endpoint — `glm-5.3` opens a thinking block (with `signature`) at index 0 by default (no thinking parameter needed), text follows at index 1, and usage rides `message_delta`. `/v1/chat/completions` still has no streaming method on this provider and falls back to the gateway's non-streaming response path.
 - The Coding Plan endpoints are restricted to coding-tool usage by the Z.AI usage policy.
 - 5-hour and weekly credit windows apply; heavy bursts can hit the quota mid-session.
 - Tool-call payloads and other advanced OpenAI/Anthropic fields are not forwarded in this MVP; only messages, system, temperature, and token limits.

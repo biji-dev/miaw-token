@@ -412,6 +412,53 @@ What shipped:
   `/v1/chat/completions` emulated-single-chunk for them, same as
   codex/openai-subscription; `/v1/responses` streaming is still unwired.
 
+#### Native `streamMessages` on the upstream trio (2026-10-08) — /v1/messages buffered set down to the four no-stream connectors
+
+Trigger: the "deliberately unchanged" tail of the incremental-SSE entry above —
+the native-upstream trio had `messages()` but no `streamMessages`, so their
+`/v1/messages` stayed a buffered synthetic lifecycle. What shipped — three
+`streamMessages` implementations, closing that set:
+
+- **`AnthropicProvider.streamMessages`** — native incremental `/v1/messages`
+  on both tiers (API key and Claude OAuth): `stream: true` to the same
+  Messages endpoint, the real Anthropic SSE lifecycle passed through.
+- **`ZaiSubscriptionProvider.streamMessages`** — native incremental via
+  `api.z.ai/api/anthropic` (the deepseek/kimi/minimax SSE-passthrough
+  pattern applied to the vendor endpoint this whole pattern originated
+  from).
+- **`QwencloudProvider.streamMessages`** — branch on key type, mirroring
+  its `messages()`: PAYG keys stream natively through `apps/anthropic`;
+  `sk-sp-` Token-Plan keys stream incrementally through the local
+  OpenAI-chunk translator (`openaiChunksToAnthropicEvents` composed over
+  the provider's own `streamChatCompletion`) — first incremental
+  `/v1/messages` streaming for Token-Plan keys.
+- **`/v1/chat/completions` unchanged for all three** — zai-subscription
+  chat streaming is still absent (no `streamChatCompletion` on the
+  provider); only its `/v1/messages` streams now.
+
+Live-probe facts (architect Phase 0 probes, 2026-10-08):
+
+- anthropic `claude-sonnet-5-5` native SSE confirmed: message_start →
+  content_block_start → ping → multiple text_delta (real spread over
+  ~500ms) → message_delta (usage including `thinking_tokens` detail) →
+  message_stop; JSON payloads carry trailing-space padding.
+- Thinking quirk (forwarded verbatim, no code change): sonnet-5-5 rejects
+  `thinking.type.enabled` (400 invalid_request_error) — upstream wants
+  `thinking.type.adaptive` + `output_config.effort`;
+  `{"type":"adaptive"}` streams fine and the model may still choose
+  thinking_tokens:0 on easy prompts.
+- zai `glm-5.3` native SSE confirmed: full lifecycle with ping; glm-5.3
+  opens a thinking block (with `signature` field) at index 0 by default
+  (no thinking param sent), text at index 1; usage on message_delta;
+  message_stop.
+
+Pending-live notes: the qwencloud PAYG native branch is hermetic-tested
+only (no PAYG key in `.env` — pending a live PAYG key), and the `sk-sp-`
+Token-Plan key is quota-blocked until 2026-10-22 16:00 UTC (429
+insufficient_quota, "token-plan 1-month quota has been exhausted… reset
+at 10-22 16:00:00 UTC") — sk-sp- live streaming verification stays
+pending until that reset.
+
 ## Cross-cutting architecture decisions
 
 Apply these to every connector below; they are the reuse map.
