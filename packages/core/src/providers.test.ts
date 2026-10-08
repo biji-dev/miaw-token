@@ -1247,6 +1247,222 @@ describe('AnthropicProvider', () => {
     expect(init.headers).not.toHaveProperty('authorization');
     expect(init.headers).not.toHaveProperty('anthropic-beta');
   });
+
+  // Recorded Anthropic Messages SSE lifecycle, frame by frame ([event, data]
+  // pairs). The second content_block_delta carries the trailing-space padding
+  // the live API emits inside its JSON payloads.
+  const STREAM_FRAMES: Array<[string, string]> = [
+    [
+      'message_start',
+      '{"type":"message_start","message":{"id":"msg_stream_01","type":"message","role":"assistant","model":"claude-sonnet-5-5","content":[],"stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":12,"output_tokens":1}}}'
+    ],
+    ['content_block_start', '{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}'],
+    ['ping', '{"type":"ping"}'],
+    ['content_block_delta', '{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Hel"}}'],
+    ['content_block_delta', '{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"lo" }  }'],
+    ['content_block_stop', '{"type":"content_block_stop","index":0}'],
+    [
+      'message_delta',
+      '{"type":"message_delta","delta":{"stop_reason":"end_turn","stop_sequence":null},"usage":{"input_tokens":12,"output_tokens":7}}'
+    ],
+    ['message_stop', '{"type":"message_stop"}']
+  ];
+
+  function streamSseFixture(frames: Array<[string, string]> = STREAM_FRAMES): string {
+    return `${frames.map(([name, data]) => `event: ${name}\ndata: ${data}`).join('\n\n')}\n\n`;
+  }
+
+  function streamSseResponse(fixture: string): Response {
+    return new Response(fixture, {
+      status: 200,
+      headers: { 'content-type': 'text/event-stream' }
+    });
+  }
+
+  async function collectMessagesStream(
+    provider: AnthropicProvider,
+    request: Parameters<AnthropicProvider['streamMessages']>[0]
+  ) {
+    const events = [];
+    for await (const event of provider.streamMessages(request)) {
+      events.push(event);
+    }
+    return events;
+  }
+
+  const apiKeyStreamRequest = {
+    model: 'claude-sonnet-5-5',
+    providerModel: 'claude-sonnet-5-5',
+    credential: { provider: 'anthropic', type: 'api-key' as const, value: 'sk-ant-api03-test' },
+    maxTokens: 256,
+    temperature: 0.4,
+    system: 'Reply briefly.',
+    messages: [{ role: 'user' as const, content: 'hello' }]
+  };
+
+  it('streams the Anthropic SSE lifecycle verbatim with API-key headers', async () => {
+    const fetchMock = vi.fn(async () => streamSseResponse(streamSseFixture()));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const provider = new AnthropicProvider();
+    const events = await collectMessagesStream(provider, apiKeyStreamRequest);
+
+    // Types + payloads match the fixture exactly (the padded data payload
+    // still parses to the same object).
+    expect(events).toEqual(STREAM_FRAMES.map(([type, data]) => ({ type, data: JSON.parse(data) })));
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0][0]).toBe('https://api.anthropic.com/v1/messages');
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(init.headers).toEqual(
+      expect.objectContaining({
+        'x-api-key': 'sk-ant-api03-test',
+        'anthropic-version': '2023-06-01',
+        'content-type': 'application/json'
+      })
+    );
+    expect(JSON.parse(String(init.body))).toEqual({
+      model: 'claude-sonnet-5-5',
+      max_tokens: 256,
+      temperature: 0.4,
+      system: 'Reply briefly.',
+      messages: [{ role: 'user', content: 'hello' }],
+      stream: true
+    });
+  });
+
+  it('uses OAuth headers and the wrapped system prompt on streamMessages, passing thinking through', async () => {
+    const fetchMock = vi.fn(async () =>
+      streamSseResponse(
+        streamSseFixture([
+          [
+            'message_start',
+            '{"type":"message_start","message":{"id":"msg_stream_02","type":"message","role":"assistant","model":"claude-sonnet-5-5","content":[],"stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":9,"output_tokens":1}}}'
+          ],
+          ['content_block_start', '{"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":"","signature":""}}'],
+          ['content_block_delta', '{"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"pondering "}}'],
+          ['content_block_delta', '{"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"out loud"}}'],
+          ['content_block_stop', '{"type":"content_block_stop","index":0}'],
+          ['content_block_start', '{"type":"content_block_start","index":1,"content_block":{"type":"text","text":""}}'],
+          ['content_block_delta', '{"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"Hi"}}'],
+          ['content_block_stop', '{"type":"content_block_stop","index":1}'],
+          [
+            'message_delta',
+            '{"type":"message_delta","delta":{"stop_reason":"end_turn","stop_sequence":null},"usage":{"input_tokens":9,"output_tokens":6}}'
+          ],
+          ['message_stop', '{"type":"message_stop"}']
+        ])
+      )
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const provider = new AnthropicProvider();
+    const events = await collectMessagesStream(provider, {
+      ...apiKeyStreamRequest,
+      credential: { provider: 'anthropic', type: 'oauth', value: 'sk-ant-oat01-test' },
+      thinking: { type: 'enabled', budget_tokens: 2048 }
+    });
+
+    expect(events.map((event) => event.type)).toEqual([
+      'message_start',
+      'content_block_start',
+      'content_block_delta',
+      'content_block_delta',
+      'content_block_stop',
+      'content_block_start',
+      'content_block_delta',
+      'content_block_stop',
+      'message_delta',
+      'message_stop'
+    ]);
+    expect((events[0].data as { message: { model: string } }).message.model).toBe('claude-sonnet-5-5');
+    expect((events[2].data as { delta: { thinking: string } }).delta.thinking).toBe('pondering ');
+    expect((events.at(-1)?.data as { type: string }).type).toBe('message_stop');
+
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(init.headers).toEqual(
+      expect.objectContaining({
+        authorization: 'Bearer sk-ant-oat01-test',
+        'anthropic-beta': 'claude-code-20250219,oauth-2025-04-20',
+        'user-agent': 'claude-cli/2.1.75',
+        'x-app': 'cli'
+      })
+    );
+    expect(init.headers).not.toHaveProperty('x-api-key');
+    const body = JSON.parse(String(init.body));
+    expect(body.system).toEqual([
+      { type: 'text', text: "You are Claude Code, Anthropic's official CLI for Claude." },
+      { type: 'text', text: 'Reply briefly.' }
+    ]);
+    expect(body.thinking).toEqual({ type: 'enabled', budget_tokens: 2048 });
+    expect(body.stream).toBe(true);
+  });
+
+  it('rejects a non-OK stream response with the status and body text', async () => {
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            type: 'error',
+            error: { type: 'invalid_request_error', message: 'max_tokens: Field required' }
+          }),
+          { status: 400, headers: { 'content-type': 'application/json' } }
+        )
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const events: unknown[] = [];
+    await expect(async () => {
+      for await (const event of new AnthropicProvider().streamMessages(apiKeyStreamRequest)) {
+        events.push(event);
+      }
+    }).rejects.toThrow(
+      'Provider request failed (400): {"type":"error","error":{"type":"invalid_request_error","message":"max_tokens: Field required"}}'
+    );
+    expect(events).toEqual([]);
+  });
+
+  it('rejects a stream response that is a 200 JSON body', async () => {
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(JSON.stringify({ error: { type: 'not_found_error', message: 'model not found' } }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' }
+        })
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const provider = new AnthropicProvider();
+    await expect(collectMessagesStream(provider, apiKeyStreamRequest)).rejects.toThrow(
+      'Anthropic message stream failed (200)'
+    );
+  });
+
+  it('keeps the non-streaming messages() body free of a stream field', async () => {
+    const fetchMock = vi.fn(async () => {
+      return new Response(
+        JSON.stringify({
+          id: 'msg_test',
+          model: 'claude-sonnet-5-5',
+          content: [{ type: 'text', text: 'hello from messages' }]
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const provider = new AnthropicProvider();
+    await provider.messages(apiKeyStreamRequest);
+
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(String(init.body))).toEqual({
+      model: 'claude-sonnet-5-5',
+      max_tokens: 256,
+      temperature: 0.4,
+      system: 'Reply briefly.',
+      messages: [{ role: 'user', content: 'hello' }]
+    });
+  });
 });
 
 describe('AnthropicProvider chat bridge', () => {

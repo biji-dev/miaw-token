@@ -11,6 +11,7 @@ import {
   ProviderTextResult,
   QwenBaxiaTokenSource
 } from './types.js';
+import { parseAnthropicSseStream } from './anthropic-sse.js';
 import { anthropicSseToChatChunks, openAiChatRequestToAnthropic } from './anthropic-chat-bridge.js';
 import { CodexCliProvider } from './codex-provider.js';
 import { ChatgptWebProvider, CHATGPT_WEB_PROVIDER_ID } from './chatgpt-web-provider.js';
@@ -254,18 +255,10 @@ export class AnthropicProvider implements ProviderAdapter {
   }
 
   async messages(request: ProviderAnthropicMessageRequest): Promise<ProviderTextResult> {
-    const isOAuth = request.credential?.type === 'oauth';
     const response = await fetch(`${this.baseUrl}/messages`, {
       method: 'POST',
       headers: createAnthropicHeaders(request.credential),
-      body: JSON.stringify({
-        model: request.providerModel,
-        max_tokens: request.maxTokens,
-        ...(request.temperature !== undefined ? { temperature: request.temperature } : {}),
-        ...(request.thinking !== undefined ? { thinking: request.thinking } : {}),
-        system: isOAuth ? wrapOAuthSystemPrompt(request.system) : request.system,
-        messages: request.messages
-      })
+      body: JSON.stringify(createAnthropicMessageBody(request))
     });
 
     if (!response.ok) {
@@ -288,6 +281,35 @@ export class AnthropicProvider implements ProviderAdapter {
         outputTokens: data.usage?.output_tokens
       }
     };
+  }
+
+  /**
+   * Native streaming Anthropic path (deepseek streamMessages pattern): streams
+   * Anthropic's own SSE lifecycle (message_start → content_block_delta →
+   * message_stop, ping and thinking deltas included) through verbatim instead
+   * of the aggregator's buffered single-delta pseudo-stream. Same OAuth
+   * wrap/header rules as `messages`.
+   */
+  async *streamMessages(
+    request: ProviderAnthropicMessageRequest
+  ): AsyncIterable<ProviderStreamEvent> {
+    const response = await fetch(`${this.baseUrl}/messages`, {
+      method: 'POST',
+      headers: createAnthropicHeaders(request.credential),
+      body: JSON.stringify(createAnthropicMessageBody(request, { stream: true }))
+    });
+
+    if (!response.ok) {
+      throw await readProviderError(response);
+    }
+
+    const contentType = response.headers.get('content-type') ?? '';
+    if (!contentType.includes('text/event-stream')) {
+      // Some errors arrive as a 200 JSON body instead of an SSE stream.
+      throw new Error(`Anthropic message stream failed (${response.status}): ${await response.text()}`);
+    }
+
+    yield* parseAnthropicSseStream(response);
   }
 
   /**
@@ -670,6 +692,27 @@ function createOpenAIHeaders(credential: ProviderCredential | undefined): Record
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
+}
+
+/**
+ * Body shared by `messages` and `streamMessages` — identical fields and key
+ * order, `stream: true` only on the streaming surface. OAuth credentials get
+ * the Claude Code system wrap, mirroring `createAnthropicHeaders`'s branch.
+ */
+function createAnthropicMessageBody(
+  request: ProviderAnthropicMessageRequest,
+  options: { stream?: boolean } = {}
+): Record<string, unknown> {
+  const isOAuth = request.credential?.type === 'oauth';
+  return {
+    model: request.providerModel,
+    max_tokens: request.maxTokens,
+    ...(request.temperature !== undefined ? { temperature: request.temperature } : {}),
+    ...(request.thinking !== undefined ? { thinking: request.thinking } : {}),
+    system: isOAuth ? wrapOAuthSystemPrompt(request.system) : request.system,
+    messages: request.messages,
+    ...(options.stream ? { stream: true } : {})
+  };
 }
 
 function createAnthropicHeaders(credential: ProviderCredential | undefined): Record<string, string> {
