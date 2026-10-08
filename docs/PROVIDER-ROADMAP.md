@@ -641,6 +641,67 @@ reproduced through the gateway at `max_tokens:100`; dev-server
 restarts must kill the tsx runtime child by port-owner PID
 (`pkill -f "tsx src/cli.ts"` misses its argv).
 
+#### OpenRouter image generation round (2026-10-09) — §3c image row closed
+
+Trigger: the §3c "OpenRouter image generation not wired" row — image ids
+sat in the catalog doing text-only while OpenRouter serves generation
+over a dedicated endpoint. What shipped:
+
+- **`imageGeneration` on `OpenrouterProvider`** — upstream `POST
+  /api/v1/images` (same Bearer key + attribution headers as chat; the
+  `data_collection: 'deny'` routing default carries over, verified
+  tolerated live), b64-only responses mapped onto the OpenAI images
+  shape (`created` synthesized locally, `b64_json` + `revised_prompt`
+  per item; `media_type` and `usage.cost` have no field in the gateway
+  response — documented in the guide).
+- **`openrouter/google/gemini-nano-banana-2.1` curated static**
+  (shipped upstream 2026-10-06) — the one image id pre-seeded before
+  any sync; every other image id routes after the dynamic /models sync,
+  which already keeps image ids (59 image-capable ids on
+  `GET /api/v1/images/models` as of 2026-10-09 — that endpoint carries
+  no pricing; per-unit pricing rides the main `/models` catalog).
+
+Live verification (our key, 2026-10-09): happy path on nano-banana-2.1
+— jpeg/b64 at $0.0357/image (default 1K, image_tokens 1120); `n` /
+`size` / `output_format` probes (`output_format` honored only by models
+listing it in `supported_parameters` — ming, riverflow, flux.2 family —
+nano-banana accepts-and-ignores it); failure envelopes pinned
+(text-only id → 404 `No model found for "…"`; param violation → 400
+routing-funnel "No provider … supports the requested parameter(s)";
+`response_format:'url'` → gateway-honest 400 `invalid_request`
+"OpenRouter image generation returns b64_json only").
+
+Quirks pinned: `data[]` may come back SHORTER than `n` (seedream-5-0-lite
+accepted `n:2`, returned 1 image, cost $0.035) — mapped verbatim, never
+padded, never errored; per-image `media_type` authoritative (jpeg is the
+nano-banana default, not png); upstream `created` unreliable (observed
+`0` on nano-banana, real epoch on seedream) — the gateway synthesizes
+it; response `usage.cost` treated as truth (per-image `image_output`
+list price plus token components).
+
+Gateway live round (same day, post-build): static visible in
+`/v1/models` + 9 more image ids after the dynamic sync; nano-banana
+happy path 15s (real 1376×768 JPEG, 825KB decoded); honest-400 url /
+bogus-id / text-only-id / n-max envelopes all surfaced as designed;
+positive `n:2` via prefix-fallback on seedream-5-0-lite reproduced the
+short-data quirk (1 of 2 returned); regressions clean (gpt-image-1-mini
+PNG, OR chat non-stream 1s, OR stream incremental + usage + [DONE]).
+Vendor outage found: OpenRouter's `openai/*` image endpoints 401
+upstream with OpenRouter's own `sk-proj-…` credential
+(`provider_name:OpenAI`, hit gpt-5-image-mini AND gpt-5.4-image-2) —
+vendor-side, relayed verbatim; guide's Common Failures documents it.
+
+Follow-ups noted (v1 out of scope): streaming generation
+(`partial_image` events), img2img + image EDIT via `input_references`,
+per-model `resolution`/`aspect_ratio` beyond the `size` passthrough,
+chat-surface `modalities`/`message.images` passthrough (unchanged).
+Full endpoint/pricing/quirk write-up: OPENROUTER-GUIDE.md "Image
+generation".
+
+Commits: `dc86011` (feat core — provider `imageGeneration` + curated
+static, tasks 90–91) + `c0b5be2` (hermetic tests, tasks 90–92), plus
+this docs commit (task 93 bookkeeping).
+
 ## Cross-cutting architecture decisions
 
 Apply these to every connector below; they are the reuse map.

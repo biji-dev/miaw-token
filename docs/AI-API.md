@@ -139,6 +139,16 @@ that surface (`codex`, `openai-subscription`, `openai`, `zai-web`,
 `zai-subscription`, `qwencloud`, `anthropic`) still answer with a single
 buffered delta wrapped in the same framing.
 
+### Images model scope — `POST /v1/images/generations` + `/v1/images/edits`
+
+Both images routes accept **any image-capable model id the catalog
+resolves**, not just `openai/*` (the gpt-image family — the default is
+`openai/gpt-image-1-mini`): `openrouter/*` image ids work too (e.g.
+`openrouter/google/gemini-nano-banana-2.1` — see the
+[OpenRouter guide](./OPENROUTER-GUIDE.md#image-generation)), as does the
+`chatgpt-image-subscription` alias (gated behind
+`ENABLE_OPENAI_SUBSCRIPTION_IMAGE_PROVIDER=true`).
+
 ## Reasoning effort
 
 `reasoningEffort` (`reasoning_effort` on the OpenAI-compatible
