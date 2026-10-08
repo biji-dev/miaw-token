@@ -250,6 +250,12 @@ curl http://127.0.0.1:3000/v1/chat/completions \
 
 Expected: HTTP 200 with a `chat.completion` object.
 
+Note: on this OAuth (Claude Code subscription) surface Anthropic ignores the
+`thinking` field — `reasoning_effort` requests still succeed, but no thinking
+blocks are produced (verified 2026-10-08: the same request shape returns a
+`thinking` block on the `ANTHROPIC_API_KEY` tier). Streaming, translation, and
+everything else behave identically on both tiers.
+
 ## Automated Coverage
 
 OAuth behavior is covered by unit tests:

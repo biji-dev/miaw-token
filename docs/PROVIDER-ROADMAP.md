@@ -354,14 +354,21 @@ final chunk `finish_reason:"stop"` + usage, `[DONE]` sentinel),
 `/v1/responses` ✓ (`output_text:"pong"` via the aggregator's chat
 emulation). `reasoning_effort:'high'` ✓ accepted (200, correct answer)
 but the OAuth surface emitted **no thinking blocks** —
-completion_tokens stayed at content-only counts; the
-thinking-field-and-raised-max_tokens request shape is unit-pinned on
-both provider paths, so this reads as an upstream OAuth-surface
-behavior (possibly thinking gated behind Claude Code's own
-interleaved-thinking beta flag), not a translation bug. Direct-curl
-controls for that hypothesis hit the subscription rate window
-(account-wide, both model buckets) — left unproven, watch on a fresh
-window.
+completion_tokens stayed at content-only counts.
+
+**Crosscheck round (2026-10-08, API key funded)**: the direct-key
+credit block lifted, so both tiers were verified. The real Messages
+API **honors the thinking field** — a direct API-key control
+(`thinking budget 2048` on haiku-4-5) returned a `thinking` block
+(49 thinking tokens), and a new real-call integration case streams
+`reasoning_effort:'high'` through the full stack with two-sided
+assertions (absent → zero reasoning deltas; high → 91 chars of
+reasoning_content + answer, and `max_tokens:64` surviving proves the
+budget headroom raise — a naive pass-through 400s there). Verdict on
+the quirk: **OAuth-surface-specific** (the Claude Code subscription
+surface ignores the thinking field); the bridge is correct. Also
+fixed in the crosscheck: the bridge module + chunk type were missing
+from the core package exports.
 
 Commits: `d8a8edd` (feat(core) bridge + tests), plus this docs commit
 (bookkeeping).

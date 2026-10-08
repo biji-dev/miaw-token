@@ -25,7 +25,7 @@ features:
     details: 'POST /v1/messages with OAuth-first Claude credentials — Claude Code logins and auth tokens work out of the box.'
   - icon: 🔁
     title: Cross-protocol emulation
-    details: OpenAI-protocol models (OpenAI API, Codex, ChatGPT subscription, zai-web) also serve Anthropic-compatible /v1/messages requests.
+    details: 'OpenAI-protocol models (OpenAI API, Codex, ChatGPT subscription, zai-web) also serve Anthropic-compatible /v1/messages requests — and Claude models serve /v1/chat/completions and /v1/responses, streamed.'
   - icon: 🧩
     title: Unified AI API
     details: Pick a model by one string — routing, protocol translation, and credential resolution follow from the provider. Same surface as a library (@miaw-token/ai) and over HTTP (/v1/ai).
