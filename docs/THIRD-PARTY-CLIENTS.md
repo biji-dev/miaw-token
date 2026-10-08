@@ -59,6 +59,39 @@ method stream the full `message_start`…`message_stop` Anthropic lifecycle on
 surface — `zai-web/*`, `openai/*`, `codex/*`, `chatgpt/*`, `zai/*`,
 `qwencloud/*`, `anthropic/*` — still arrive as one buffered delta there.
 
+## Function Calling (Tools)
+
+Both protocols forward function-calling payloads end to end, so agentic
+clients (Claude Code, Cursor, Continue, agent harnesses) can use tools
+through Miaw Token.
+
+- **OpenAI-protocol clients** send the standard `tools` / `tool_choice`
+  fields plus assistant `tool_calls` / `role:'tool'` history on
+  `/v1/chat/completions`; responses carry `message.tool_calls` with
+  `finish_reason: "tool_calls"`, and streams carry `delta.tool_calls`
+  fragments.
+- **Anthropic-protocol clients** send `tools` / `tool_choice` and
+  `tool_use` / `tool_result` blocks on `/v1/messages`; responses carry
+  `tool_use` blocks with `stop_reason: "tool_use"`, and streams emit
+  the `content_block_start` / `input_json_delta` / `content_block_stop`
+  lifecycle per call. Claude Code's tool use therefore works against any
+  supported model.
+
+Tools are supported on: `openai`, `anthropic`, `deepseek`, `kimi`,
+`minimax`, `minimax-token-plan`, `qwencloud`, `zai-subscription`,
+`grok`, `mistral`, `nim`, `hunyuan`, `openrouter`, and
+`openai-compatible` (+ its config-file endpoints). Live-verified with
+real tool round-trips 2026-10-08 (anthropic direct, deepseek/kimi/
+minimax `/anthropic`, glm-5.3, mistral-large-4, grok-4.7 chat).
+
+On every other model — `mimo/*`, all `*-web` web-session bridges,
+`codex/*`, `openai-subscription`/`chatgpt/*`, `zai-web/*` — a request
+carrying `tools` is rejected up front with **HTTP 400**
+(`unsupported_operation` on the OpenAI surface, `invalid_request_error`
+on the Anthropic surface) instead of silently dropping the tools. If an
+agent needs tools, point it at one of the supported models above.
+`/v1/responses` takes no `tools` field.
+
 ## Claude Code
 
 Claude Code talks the Anthropic protocol and authenticates with `x-api-key`, which Miaw Token accepts directly. Point it at the gateway with environment variables:

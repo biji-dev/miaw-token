@@ -166,6 +166,11 @@ identity echo through the generic path in ~1.4s per round-trip.)
   bring-your-own.
 - **No native Anthropic surface**: the gateway's `/v1/messages` still
   works through the automatic chat-completions translation.
+- **Tools are forwarded** (2026-10-08 tools round): `tools`/`tool_choice`
+  pass through verbatim next to the rest of the body, and the endpoint
+  ids are in the gateway's `supportsTools` set — requests carrying
+  `tools` reach the host instead of being gated. Hermetic-tested;
+  actual tool support depends on each host/model.
 
 ## Common Failures
 

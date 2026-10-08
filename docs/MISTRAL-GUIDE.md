@@ -112,7 +112,7 @@ Both `/v1/chat/completions` (OpenAI clients) and `/v1/messages` (Anthropic clien
 
 - **No key-status surface**: the Mistral API has no credit/usage endpoint wired here, so the playground's Test action shows the chat result only. Vibe credit balances live on the console.
 - Streaming usage is requested via `stream_options: { include_usage: true }` from the first call. **Live-verified 2026-10-03:** usage rides **inline on the finish_reason chunk** and the stream ends with `data: [DONE]` — the deferred closing chunk lands on [DONE]. Surfaces that instead send a trailing choices-empty chunk or omit [DONE] entirely (the kimi/minimax shapes) are handled by the same parser.
-- Tool calls, `safe_prompt`, `random_seed`, and other advanced Mistral fields are not forwarded; only messages, system, temperature, and token limits.
+- Tool calls are forwarded since the 2026-10-08 tools round (live-verified on mistral-large-4; quirks tolerated: tool_calls items carry an extra `index` field, and thinking models answer with `content` as an array of thinking blocks). `safe_prompt`, `random_seed`, and other advanced Mistral fields are still not forwarded.
 - The official `mistralai` SDK is unnecessary — the surface is OpenAI-compatible, same as every other API-key connector here.
 - Upstream errors are surfaced verbatim: `Mistral request failed (<status>): <body>`. A wrong key reads `Mistral request failed (401): {"detail":"Invalid API Key"}` — note the `detail` envelope is Mistral's own, not OpenAI's error object.
 - **Follow-up surfaces, deliberately out of scope v1**: Mistral's embeddings/OCR/voxtral/audio families (chat-only connector), and the Vibe consumer app (not an API surface — the $30/mo credit note is the whole subscription story).

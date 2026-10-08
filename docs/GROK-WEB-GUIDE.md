@@ -115,7 +115,7 @@ Every gateway turn is a fresh **temporary, memory-less** conversation (`is_tempo
 ## Tradeoffs
 
 - The web chat is free but rate-limited and unsuitable for heavy or concurrent use.
-- No tool calls, vision, or search are forwarded — the bridge sends plain text.
+- No tool calls, vision, or search — the bridge sends plain text. Since the 2026-10-08 tools round, a request carrying `tools` is rejected up front with HTTP 400 `unsupported_operation` (capability gate) instead of silently dropped.
 - Web-only latency: each turn opens a WebSocket, creates a session, and waits for the gateway's turn (a few seconds on `fast`).
 - The profile is a living credential: keep `.grok-web-profile/` and `.grok-web-token.env` private (both gitignored; the token file is written mode 0600).
 

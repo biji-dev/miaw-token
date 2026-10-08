@@ -127,7 +127,7 @@ Expected for both: HTTP 200, the reply contains the model answer, and `model` ec
 
 - Rate limits are per account (RPM/TPM shared across keys and workspaces); 429 responses surface the upstream `Throttling.*` code verbatim.
 - The Anthropic-compatible endpoint only accepts pay-as-you-go keys — Token Plan `sk-sp-…` keys get 401 `InvalidApiKey` there. miaw-token translates `/v1/messages` through the OpenAI-compatible endpoint for Token Plan keys automatically, so the surface works either way (verified live). Both key types stream on `/v1/messages` — PAYG natively via `apps/anthropic`, `sk-sp-` incrementally via the local translation — but the `sk-sp-` streaming path is live-verification-pending (Token Plan quota exhausted until 2026-10-22 16:00 UTC).
-- Tool calls and other advanced fields are not forwarded; only messages, system, temperature, and token limits.
+- Tool calls are forwarded since the 2026-10-08 tools round — PAYG keys natively via `apps/anthropic` (Anthropic tools passthrough), Token Plan `sk-sp-` keys via the local translation to OpenAI tools; hermetic-tested only so far (live round trip pending the quota reset 2026-10-22). Besides tools, only messages, system, temperature, and token limits are forwarded.
 
 ## Common Failures
 

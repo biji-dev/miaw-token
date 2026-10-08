@@ -112,7 +112,7 @@ Expected: HTTP 200, the reply contains the model answer, and `model` echoes the 
 - **No key-status surface**: the playground's Test action shows the chat result only (OpenRouter-style credit lines are an OpenRouter-specific feature).
 - grok-4.7 **thinks by default**: reasoning deltas (`reasoning_content`) stream before the answer and reasoning tokens bill as output even for trivial prompts. Streaming usage is only emitted when the adapter requests `stream_options: { include_usage: true }` (it does) and then rides a trailing choices-empty chunk just before `data: [DONE]` — the closing chunk is deferred to the end of the stream so the usage lands on it.
 - xAI serves a large server-side default system prompt: a trivial prompt reports ~1.2k prompt tokens (mostly cached) regardless of input length.
-- Tool calls and other advanced fields are not forwarded; only messages, system, temperature, and token limits.
+- Tool calls are forwarded since the 2026-10-08 tools round (live-verified on grok-4.7 chat; xAI quirk: `tool_calls` items omit the `index` field — the gateway tolerates that). Besides tools, only messages, system, temperature, and token limits are forwarded.
 - Model ids rotate: the roadmap spec pins the curation to what the live `/models` listing confirms, and xAI has historically renamed/re-pricing models fast (grok-4.7 replaced grok-4.6 at the same rates in September 2026).
 
 ## Common Failures

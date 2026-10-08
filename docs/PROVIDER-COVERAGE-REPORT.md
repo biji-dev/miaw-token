@@ -1,6 +1,6 @@
 # Provider & Model Coverage Report
 
-> Snapshot date: 2026-10-07 · 27 connectors shipped · roadmap queue fully drained · §4 model-freshness sweep added same day
+> Snapshot date: 2026-10-07 · 27 connectors shipped · roadmap queue fully drained · §4 model-freshness sweep added same day · §3c tools-forwarding row closed 2026-10-08
 >
 > Sources: `packages/ai/src/catalog.ts` (27 entries), `packages/core/src/providers.ts`,
 > `packages/core/src/models.ts`, `packages/core/src/aggregator.ts`, gateway routes in
@@ -12,15 +12,15 @@
 - **Type breakdown:** 12 API (PAYG key) · 2 subscription-key · 2 OAuth/CLI-subscription · 10 web-session · 1 generic OpenAI-compatible (expands to 8 host presets + N self-hosted endpoints).
 - **~111 curated model ids** across all connectors (≈87 on named connectors + 24 across the 8 presets), plus live `/models` dynamic sync per provider (OpenRouter alone exposes ~465 live ids, NIM ~78).
 - **Every provider is reachable through the OpenAI-compatible surface** (`/v1/chat/completions`). **Every provider is reachable through the Anthropic surface** (`/v1/messages`), but only 6 go upstream natively; the rest are translated locally, and since 2026-10-08 `/v1/messages` streaming is incremental for every connector with a streaming method — native passthrough (anthropic, zai-subscription, qwencloud-PAYG included) or local translation — buffered single-delta only for `codex` and `openai-subscription`, which have no streaming method.
-- **Missing:** Perplexity (now buildable — Router API), Doubao/StepFun (conditional), audio models anywhere, OpenRouter image generation wiring, tools forwarding, and a handful of param-forwarding gaps — all detailed below.
+- **Missing:** Perplexity (now buildable — Router API), Doubao/StepFun (conditional), audio models anywhere, OpenRouter image generation wiring, and a handful of param-forwarding gaps — all detailed below. (Tools forwarding is **closed** as of 2026-10-08 — §3c.)
 - **Freshness (§4, 2026-10-07):** every curated id is still served upstream, but the Claude/OpenAI flagships are 1–2 generations behind, Mistral Large 4 shipped Oct 6, `glm-5.3-flashx` is live on our Z.AI key, and the groq + siliconflow host presets are broken. No model-sync script exists — this sweep is the manual sync.
 
 ## 1. API surfaces the gateway exposes
 
 | Surface | Routes | Notes |
 |---|---|---|
-| **OpenAI-compatible** | `POST /v1/chat/completions` (incremental SSE stream ✓) · `GET /v1/models` · `POST /v1/responses` · `POST /v1/images/generations` · `POST /v1/images/edits` | Simplified subset: string content only, no tools. No legacy `/v1/completions`, no `/v1/embeddings`. |
-| **Anthropic-compatible** | `POST /v1/messages` (incremental SSE `message_start`…`message_stop` ✓) · `POST /v1/messages/count_tokens` → **501 permanent** | Simplified subset: string content, no tool_use blocks, no Anthropic-native `/v1/models` (the OpenAI-shaped one serves both auth styles). |
+| **OpenAI-compatible** | `POST /v1/chat/completions` (incremental SSE stream ✓) · `GET /v1/models` · `POST /v1/responses` · `POST /v1/images/generations` · `POST /v1/images/edits` | Function tools (`tools`/`tool_choice`) forwarded on the 14 `supportsTools` connectors (§3c); anything else → 400 `unsupported_operation`. `/v1/responses` accepts no `tools` field (v1 out of scope). No legacy `/v1/completions`, no `/v1/embeddings`. |
+| **Anthropic-compatible** | `POST /v1/messages` (incremental SSE `message_start`…`message_stop` ✓) · `POST /v1/messages/count_tokens` → **501 permanent** | Anthropic `tools`/`tool_choice` + `tool_use`/`tool_result` history blocks forwarded on the same `supportsTools` gate (§3c); no Anthropic-native `/v1/models` (the OpenAI-shaped one serves both auth styles). |
 | **Unified / internal** | `/v1/ai/generate` · `/v1/ai/models` · `/v1/ai/providers` (+`/key-status`) · `/v1/ai/credentials` · `/v1/ai/schema` · OAuth login routes · `/openapi.json` | This is what the playground and the `@miaw-token/ai` library use. |
 
 Model ids are `provider/model` everywhere (e.g. `deepseek/deepseek-flash`), with 8 global aliases (`coding-fast`, `qwen-fast`, `coding-fast-glm`, …). The same id works on every surface.
@@ -107,10 +107,18 @@ Legend — **OC** = reachable via `/v1/chat/completions`: ✅ native streaming �
 | Gap | Where | Impact |
 |---|---|---|
 | **OpenRouter image generation not wired** | `docs/OPENROUTER-GUIDE.md` L155 | nano-banana / gpt-5-image sit in the catalog but do text-only |
-| **Tools forwarding** — nowhere | gateway request schemas are string-content only | Even where upstream Anthropic surfaces support tools (deepseek/kimi/minimax), tool_use is dropped |
+| ✅ **Tools forwarding** — CLOSED 2026-10-08 (was "nowhere") | Both surfaces' request schemas now carry the full tool payloads: OpenAI `tools`/`tool_choice` + assistant `tool_calls` history + `role:'tool'` messages on `/v1/chat/completions`; Anthropic `tools`/`tool_choice` + `tool_use`/`tool_result` blocks on `/v1/messages` | Capability-gated by `supportsTools` — **14 connectors**: openai, anthropic, deepseek, kimi, minimax, minimax-token-plan, qwencloud, zai-subscription, grok, mistral, nim, hunyuan, openrouter, openai-compatible (+ its config-file endpoints). `tools` on anything else (mimo, the ten `*-web` bridges, codex, openai-subscription, zai-web) → HTTP 400 `unsupported_operation` (OpenAI envelope) / `invalid_request_error` (Anthropic envelope) — an honest refusal, never silently dropped tools. **Live 2026-10-08 (Phase 0):** real tool_use/tool_calls round-trips on anthropic direct (claude-sonnet-5-5), deepseek-flash / kimi-k2.7-code / MiniMax-M3 `/anthropic`, glm-5.3 `/api/anthropic`, and mistral-large-4 + grok-4.7 + kimi-k2.7-code chat; qwencloud hermetic-only this round (Token-Plan quota blocked until 2026-10-22 16:00 UTC). `/v1/responses` and `/v1/ai/generate` stay tools-unwired (v1 out of scope) |
 | Grok + MiniMax native `/v1/responses` | guides | Emulated via chat instead |
 | Param forwarding: DeepSeek `effort`, Kimi `reasoning_efforts`, MiniMax `service_tier`, OpenRouter per-request routing prefs | guides/roadmap | Accepted but not forwarded upstream |
 | No `/v1/embeddings`, no legacy `/v1/completions`, `count_tokens` = 501 | server routes | Coverage holes vs full OpenAI/Anthropic client compat |
+
+Tool-forwarding vendor quirks — one line each, all tolerated by the gateway (live 2026-10-08 unless noted):
+
+- **anthropic** puts an extra `caller` field on `tool_use` blocks — simply ignored (`anthropic-chat-bridge.ts` / `anthropic-sse.ts`).
+- **grok** `tool_calls` omit `index` — the shared normalizer (`toProviderToolCalls`) tolerates its absence (and drops mistral's extra one); the OpenAI→Anthropic stream translator keys un-numbered fragments by arrival ordinal.
+- **mistral** adds an `index` field to each tool_calls item, and thinking models answer with `content` as an array of thinking blocks (left raw; only `tool_calls`/`finish_reason` are normalized).
+- **minimax** `/anthropic` omits `stop_sequence` — the gateway's `/v1/messages` mapping never reads it (its own responses hard-code `stop_sequence: null`).
+- **kimi** `/anthropic` opens thinking blocks without `signature` — harmless, the native SSE passthrough forwards events verbatim.
 
 ### 3d. Known model-coverage gaps inside shipped providers
 
@@ -164,7 +172,7 @@ Method: authenticated live `/models` probes with the project's own `.env` keys (
 
 Everything the roadmap promised is implemented and live-verified (27/27). After the 2026-10-07 freshness sweep (§4) and its executed §4c catalog round, plus the Anthropic OpenAI-surface bridge, the remaining gaps in priority order are:
 
-1. tools/image/audio coverage,
+1. image/audio coverage (tools closed 2026-10-08 — §3c),
 2. unbuilt providers that are now buildable (Perplexity Router API) or account-gated (Doubao).
 
 Streaming is off this list as of 2026-10-08: it is incremental everywhere a stream exists — `/v1/chat/completions` flushes per chunk for every provider on the route, and `/v1/messages` streams the full lifecycle through the native `/anthropic` passthrough (the native-upstream trio anthropic/qwencloud-PAYG/zai-subscription included since their 2026-10-08 `streamMessages` round; qwencloud `sk-sp-` Token-Plan keys via the local OpenAI-chunk translator) or the local OpenAI-chunk translator.

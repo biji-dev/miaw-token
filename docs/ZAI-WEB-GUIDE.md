@@ -177,9 +177,11 @@ fallback, like the other subscription providers.
   regenerates captcha parameters.
 - Requests are serialized per web session by Z.AI's rate limits — this is a
   single-user path, not a pool.
-- Tool calls, vision uploads, and other web-only features are exposed only as
-  far as the sidecar translates them; the provider forwards plain chat
-  completions.
+- Tool calls are not supported — the provider forwards plain chat
+  completions. Since the 2026-10-08 tools round, a request carrying
+  `tools` is rejected up front with HTTP 400 `unsupported_operation`
+  (capability gate) instead of silently dropped. Vision uploads remain
+  sidecar-translated.
 - If Z.AI rotates its signing salt or tightens the captcha, only the sidecar
   needs updating — miaw-token's provider is unaffected as long as the sidecar
   keeps an OpenAI-compatible surface.

@@ -127,7 +127,7 @@ claude -p "hello" --model kimi/kimi-k2.7-code
 - **No key-status surface**: Moonshot has no credit/usage endpoint wired here, so the playground's Test action shows the chat result only.
 - kimi models **think by default**: reasoning deltas (`reasoning_content`) stream before the answer and reasoning tokens bill as output even for trivial prompts. Streaming usage is requested via `stream_options: { include_usage: true }` from the first call; Moonshot then reports usage **twice** — inline on the finish_reason chunk and again on a trailing choices-empty chunk just before `data: [DONE]` (OpenAI convention). The closing chunk is deferred to the end of the stream so the usage lands on it.
 - **kimi-k3 is balance-gated**: calling it without the $1 minimum top-up fails even though the key and model id are valid. Use kimi-k2.7-code on fresh accounts.
-- Tool calls and other advanced fields are not forwarded; only messages, system, temperature, and token limits. kimi-k3's `reasoning_efforts` (low/high/max, default max) are likewise not forwarded — a per-call effort parameter like deepseek's would be the natural follow-up.
+- Tool calls are forwarded since the 2026-10-08 tools round (live-verified on kimi-k2.7-code on both surfaces — chat and `/anthropic`). kimi-k3's `reasoning_efforts` (low/high/max, default max) are still not forwarded — a per-call effort parameter like deepseek's would be the natural follow-up.
 - Model ids rotate: the live `/models` listing (2026-10-01) still carries the previous-gen `kimi-k2.6` next to the curated trio, and the `moonshot-v1-*` series retired out of it — the roadmap spec pins the curation to what the live listing confirms.
 
 ## Common Failures

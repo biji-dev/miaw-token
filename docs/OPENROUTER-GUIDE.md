@@ -156,7 +156,7 @@ curl http://127.0.0.1:3000/v1/ai/providers/openrouter/key-status \
 - Mid-stream upstream failures arrive as an SSE chunk with a top-level `error` object and `finish_reason: "error"` — the adapter surfaces it as a stream error instead of hanging. It can be the first and only event.
 - Upstream SSE streams carry keep-alive comment lines (`: OPENROUTER PROCESSING`); usage arrives on a trailing content-free chunk just before `data: [DONE]`.
 - Streaming reasoning deltas (`reasoning_content`) are forwarded when the routed model emits them.
-- Tool calls and other advanced fields are not forwarded; only messages, system, temperature, and token limits.
+- Tool calls are forwarded since the 2026-10-08 tools round (OpenAI passthrough; hermetic-tested — actual tool support varies per routed model across the 500+ catalog). Besides tools, only messages, system, temperature, and token limits are forwarded.
 - Stripe announced an OpenRouter acquisition (~$8B) on 2026-09-19; pricing and free-tier terms may shift — re-check [openrouter.ai/pricing](https://openrouter.ai/pricing) and the limits page if calls start behaving differently.
 
 ## Common Failures

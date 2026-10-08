@@ -504,6 +504,74 @@ Still buffered, deliberately: `codex` and `openai-subscription`
 (CLI/OAuth transports, own round); `/v1/responses` streaming remains
 unwired.
 
+#### Tools forwarding on both compatibility surfaces (2026-10-08) — §3c "tools — nowhere" row closed
+
+Trigger: the §3c tools row — every capability gate and payload path for
+`tools` was missing; even the native `/anthropic` surfaces (deepseek/
+kimi/minimax, all live tool-use-verified upstream since 2026-10-05)
+dropped `tool_use` because the gateway's request schemas carried no
+tools fields. Source rounds landed as `.zcode/tasks/70–76` (shared
+`openai-chat-sse.ts` parser with verbatim `delta.tool_calls`
+passthrough, `anthropic-chat-bridge.ts` tool helpers, the
+`openaiChunksToAnthropicEvents` accumulator, and per-provider
+`supportsTools` wiring); this round is the docs sweep (task 77). What
+the gateway now does:
+
+- **`/v1/chat/completions`** accepts OpenAI `tools`, `tool_choice`
+  (`'auto'|'none'|'required'|{type:'function',function:{name}}`),
+  assistant `tool_calls` history, and `role:'tool'` +
+  `tool_call_id` messages (`content: null` on tool-call-only
+  assistant turns is normalized to `''` before any provider sees it).
+  Native passthrough on OpenAI-protocol providers; translated to
+  Anthropic tools on `anthropic/claude-*` (the chat bridge) and the
+  native-Anthropic providers. Responses carry `message.tool_calls` +
+  `finish_reason:'tool_calls'`; streams carry `delta.tool_calls`
+  fragments verbatim.
+- **`/v1/messages`** accepts Anthropic `tools`, `tool_choice`
+  (`{type:'auto'|'any'|'tool'}` — `disable_parallel_tool_use` is
+  accepted but DROPPED in translation; `type:'any'` maps to
+  `'required'`, `type:'tool'` to the named function), and
+  `tool_use`/`tool_result` content blocks. Native passthrough on
+  `messages()` providers (anthropic, deepseek, kimi, minimax,
+  minimax-token-plan, qwencloud-PAYG, zai-subscription); translated
+  to OpenAI tools on chat-only providers (aggregator's
+  `buildAnthropicViaChatRequest` + `openaiChunksToAnthropicEvents`).
+  Responses carry `tool_use` blocks + `stop_reason:'tool_use'`;
+  streams emit `content_block_start`/`input_json_delta`/
+  `content_block_stop` per accumulated call.
+- **Capability gate**: `tools` on a provider without `supportsTools`
+  → HTTP 400 before any mapping — OpenAI envelope code
+  `unsupported_operation`, Anthropic envelope
+  `invalid_request_error`. The `supportsTools` set (14): openai,
+  anthropic, deepseek, kimi, minimax, minimax-token-plan,
+  qwencloud, zai-subscription, grok, mistral, nim, hunyuan,
+  openrouter, openai-compatible (+ its config-file endpoints).
+  Deliberately OUT: mimo (upstream tool support unverified), all ten
+  `*-web` bridges, codex, openai-subscription, and zai-web (sidecar
+  support unknown — `createDefaultProviders` flips the shared
+  OpenAIProvider instance's flag to false).
+- **Still tools-unwired**: `/v1/responses` and `/v1/ai/generate`
+  (v1 out of scope — their schemas carry no tools field).
+
+Live verification (Phase 0 probes, 2026-10-08): real tool_use/
+tool_calls round-trips through the gateway on anthropic direct
+(claude-sonnet-5-5), deepseek-flash `/anthropic`, kimi-k2.7-code
+`/anthropic`, MiniMax-M3 `/anthropic`, glm-5.3 `/api/anthropic`,
+mistral-large-4 chat, grok-4.7 chat, kimi-k2.7-code chat.
+qwencloud is hermetic-only this round (Token-Plan quota blocked
+until 2026-10-22 16:00 UTC — same window as the streaming note
+above).
+
+Vendor quirks observed live and tolerated (one line each; details in
+coverage §3c): anthropic's extra `caller` field on `tool_use` blocks
+(ignored); grok `tool_calls` without `index` (arrival-ordinal
+keying); mistral's extra `index` + thinking-array `content`;
+minimax `/anthropic` omitting `stop_sequence`; kimi `/anthropic`
+thinking blocks without `signature`.
+
+Commits: `<core hashes — tasks 70–76, filled at commit time>`, plus
+this docs commit (task 77 bookkeeping).
+
 ## Cross-cutting architecture decisions
 
 Apply these to every connector below; they are the reuse map.

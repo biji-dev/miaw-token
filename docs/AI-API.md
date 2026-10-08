@@ -104,6 +104,11 @@ Request body:
 | `reasoningEffort` | string | Optional. One of `minimal`/`low`/`medium`/`high`/`max` — see [Reasoning effort](#reasoning-effort). |
 | `stream` | boolean | SSE when true. |
 
+There is no `tools` field on `/v1/ai/generate` — function calling is v1
+out of scope on the unified surface. Use the OpenAI- or
+Anthropic-compatible routes below, which both carry full tools
+payloads (see [Function calling (tools)](#function-calling-tools)).
+
 Response: the unified `ai.generation` object (see library example above).
 
 Streaming (`stream: true`) emits Server-Sent Events, flushed to the client
@@ -147,6 +152,72 @@ always means "provider default" — nothing is sent upstream.
 | `kimi/kimi-k3*` | `effort` (low/high/max, upstream default max; k3 thinking-only line) | same ladder — but only `kimi-k3*` ids receive the field (`kimi-k2.7*` does not think and never gets it) |
 | `nim/*` | `chat_template_kwargs: {"thinking": false}` (reasoning is ON by default) | `minimal` → thinking off (live-verified ~2.5x faster); every other level and absent → key omitted, default thinking-on |
 | `anthropic/*` | `thinking: { type: 'enabled', budget_tokens }` (extended thinking requires an explicit budget) | `medium` → 2048, `high` → 8192, `max` → 16384 (with `max_tokens` raised to at least budget + 2048); `minimal`/`low`/absent → thinking omitted |
+
+## Function calling (tools)
+
+Both compatibility routes accept function-calling payloads end to end.
+A capability gate runs before any mapping: `tools` aimed at a provider
+without tool support answers **HTTP 400** — `unsupported_operation` in
+the OpenAI error envelope on `/v1/chat/completions`,
+`invalid_request_error` in the Anthropic envelope on `/v1/messages` —
+never a silently dropped `tools` field.
+
+**Supported (`supportsTools`) — 14 connectors:** `openai`,
+`anthropic`, `deepseek`, `kimi`, `minimax`, `minimax-token-plan`,
+`qwencloud`, `zai-subscription`, `grok`, `mistral`, `nim`,
+`hunyuan`, `openrouter`, and `openai-compatible` (+ every
+`openai-compatible:<name>` config-file endpoint). **Not supported:**
+`mimo` (upstream unverified), all `*-web` web-session bridges,
+`codex`, `openai-subscription`, and `zai-web` (sidecar support
+unknown). Live-verified 2026-10-08 with real tool_use/tool_calls
+round-trips: `anthropic/claude-sonnet-5-5` direct,
+`deepseek/deepseek-flash`, `kimi/kimi-k2.7-code`, and
+`minimax/MiniMax-M3` over their native `/anthropic` surfaces,
+`zai/glm-5.3` over `/api/anthropic`, and `mistral-large-4`,
+`grok-4.7`, `kimi-k2.7-code` over chat. `qwencloud` is verified
+hermetically only (quota-blocked at write time).
+
+### OpenAI surface — `POST /v1/chat/completions`
+
+Request fields (OpenAI protocol, verbatim):
+
+| Field | Shape | Notes |
+| --- | --- | --- |
+| `tools` | `[{type:'function', function:{name, description?, parameters?}}]` | Missing `parameters` becomes an empty `input_schema` when translated to Anthropic. |
+| `tool_choice` | `'auto' \| 'none' \| 'required' \| {type:'function', function:{name}}` | Passed through as-is on OpenAI-protocol providers; when translated to Anthropic, `'none'` suppresses both `tools` and `tool_choice` (Anthropic has no "tools present but unusable" representation), `'required'` becomes `{type:'any'}`, and the named-function form becomes `{type:'tool', name}`. |
+| assistant `tool_calls` | `[{id, type:'function', function:{name, arguments}}]` in history | `content: null` on tool-call-only assistant turns is accepted and normalized. Translated to `tool_use` blocks (`arguments` parsed back to the JSON-object `input`). |
+| `role:'tool'` + `tool_call_id` | tool results in history | Translated to `tool_result` blocks — consecutive results coalesce into one user message (Anthropic's turn rule). |
+
+Native passthrough on OpenAI-protocol providers; translated to
+Anthropic `tools`/`tool_use` on `anthropic/claude-*` and the
+native-Anthropic providers. Responses carry `message.tool_calls` +
+`finish_reason: 'tool_calls'`; streams carry incremental
+`delta.tool_calls` fragments (`index`/`id`/`function.name` seed first,
+`function.arguments` slices after).
+
+### Anthropic surface — `POST /v1/messages`
+
+Request fields (Anthropic protocol):
+
+| Field | Shape | Notes |
+| --- | --- | --- |
+| `tools` | `[{name, description?, input_schema}]` | |
+| `tool_choice` | `{type:'auto' \| 'any' \| 'tool', name?, disable_parallel_tool_use?}` | `disable_parallel_tool_use` is accepted but **dropped** in translation (the OpenAI chat protocol has no equivalent); `'any'` maps to `'required'`, `'tool'` to the named function. |
+| `tool_use` blocks | `{type:'tool_use', id, name, input}` in assistant history | `input` is parsed back to JSON-object `arguments` when translated (parse failure degrades to `{}`). |
+| `tool_result` blocks | `{type:'tool_result', tool_use_id, content}` in user messages | Consecutive results coalesce into one user message per Anthropic's turn rule. |
+
+Native passthrough on providers with a native `messages()` method;
+translated to OpenAI tools on chat-only providers. Responses carry
+`tool_use` blocks + `stop_reason: 'tool_use'`; streams emit
+`content_block_start` / `input_json_delta` / `content_block_stop` per
+accumulated call.
+
+### `/v1/responses` and `/v1/ai/generate`
+
+`POST /v1/responses` and `POST /v1/ai/generate` take **no `tools`
+field** — tools on those surfaces are v1 out of scope and their
+schemas don't accept one. Use the chat-completions or messages route
+when a model needs tools.
 
 ### `GET /v1/ai/schema`
 

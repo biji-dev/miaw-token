@@ -101,7 +101,7 @@ The whole conversation is flattened into one prompt (the web endpoint takes a si
 ## Tradeoffs
 
 - The web chat is free but rate-limited and unsuitable for heavy or concurrent use; bursts of back-to-back requests can trip the Baxia gate.
-- No tool calls, vision, or search are forwarded — the bridge sends plain text with `search_enabled: false`.
+- No tool calls, vision, or search — the bridge sends plain text with `search_enabled: false`. Since the 2026-10-08 tools round, a request carrying `tools` is rejected up front with HTTP 400 `unsupported_operation` (capability gate) instead of silently dropped.
 - Web-only latency: each request creates a chat session and solves a proof-of-work (~0.3–0.7s) before the first token.
 - Session tokens are living credentials: keep `.deepseek-web-token.env` private (it is gitignored and written mode 0600).
 

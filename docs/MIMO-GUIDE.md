@@ -103,7 +103,7 @@ Expected: HTTP 200, the reply contains the model answer, and `model` echoes the 
 - Pay-as-you-go with a small new-user credit — `402` is the expected failure once the credit empties.
 - `mimo-v2.6-pro-ultraspeed` bills at a large multiple of the standard pro rate; use it for latency-sensitive paths only.
 - Streaming usage arrives on a trailing `choices: []` chunk *after* the `finish_reason` chunk (unlike DeepSeek, which puts usage on the finish chunk). The adapter defers its closing chunk to stream end so downstream consumers still see usage-on-stop.
-- Tool calls and other advanced fields are not forwarded; only messages, system, temperature, and token limits.
+- Tools are NOT supported on this connector (upstream tool support unverified): since the 2026-10-08 tools round, a request carrying `tools` is rejected up front with HTTP 400 `unsupported_operation` by the gateway's capability gate instead of silently dropping them. Other advanced fields are not forwarded; only messages, system, temperature, and token limits.
 
 ## Common Failures
 

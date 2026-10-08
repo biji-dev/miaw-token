@@ -82,7 +82,7 @@ claude -p "hello" --model deepseek/deepseek-v4-pro
 - **Ignored upstream**: `thinking.budget_tokens` and `top_k` are silently dropped by the upstream (documented by DeepSeek); `max_tokens` still applies and is shared with thinking output.
 - **Prompt caching**: usage reports `cache_creation_input_tokens`/`cache_read_input_tokens`; the gateway sums them into input tokens.
 - **Errors**: a bad key answers `401` with `{"error":{"message":"Authentication Fails, Your api key: ****XXXX is invalid (request_id: …)","type":"authentication_error","code":"invalid_request_error"}}` — surfaced verbatim in the gateway error envelope.
-- **Tools**: the upstream fully supports `tools`/`tool_use` (verified with a live round trip). The gateway's `/v1/messages` surface is text-only today (no `tools` field), so tool traffic needs the vendor endpoint directly until the gateway surface learns to forward tools.
+- **Tools**: fully forwarded (2026-10-08 tools round, live-verified with a `deepseek-flash` tool round trip through the gateway). `/v1/messages` carries Anthropic `tools`/`tool_choice`/`tool_use`/`tool_result` straight to the upstream; `/v1/chat/completions` forwards OpenAI `tools`/`tool_choice` natively.
 - **Base URL override**: `DEEPSEEK_ANTHROPIC_BASE_URL` replaces the derived default (`<DEEPSEEK_BASE_URL>/anthropic`).
 
 ## Local Integration Test
@@ -118,7 +118,7 @@ Expected: HTTP 200, the reply contains the model answer, and `model` echoes the 
 - Pay-as-you-go only — a positive balance is a hard requirement, and `402` is the expected failure once it empties.
 - Off-peak discount: DeepSeek bills 50% less during off-peak windows (UTC nights + weekends); there is no client-side flag, the discount applies automatically server-side.
 - Requests through the direct connector are cheaper than the same models via `qwencloud/deepseek-v4-pro` (QwenCloud's serving surcharge) when you already hold a DeepSeek balance.
-- Tool calls and other advanced fields are not forwarded; only messages, system, temperature, token limits, and the reasoning-effort hint (`reasoning_effort`, mapped to the native `effort`).
+- Tool calls are forwarded since the 2026-10-08 tools round (live-verified on the `/anthropic` surface). The accepted request fields remain messages, system, temperature, token limits, tools, and the reasoning-effort hint (`reasoning_effort`, mapped to the native `effort`).
 
 ## Common Failures
 
