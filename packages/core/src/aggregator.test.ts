@@ -186,6 +186,30 @@ describe('Aggregator', () => {
     );
   });
 
+  it('adds the OpenRouter image flagship to the static registry when enabled', () => {
+    // Curated image static so the id is servable pre-sync (2026-10-09 image
+    // round): the dynamic /models filter already keeps image ids, but the
+    // static makes the id discoverable in /v1/models before the first sync.
+    const aggregator = new Aggregator({
+      registry: createDefaultModelRegistry({ enableOpenrouterProvider: true })
+    });
+
+    expect(aggregator.listModels()).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: 'openrouter/google/gemini-nano-banana-2.1',
+          provider: 'openrouter',
+          providerModel: 'google/gemini-nano-banana-2.1'
+        })
+      ])
+    );
+    expect(aggregator.findModel('openrouter/google/gemini-nano-banana-2.1')).toMatchObject({
+      id: 'openrouter/google/gemini-nano-banana-2.1',
+      provider: 'openrouter',
+      providerModel: 'google/gemini-nano-banana-2.1'
+    });
+  });
+
   it('requires local gateway API keys before routing requests', async () => {
     const aggregator = new Aggregator({
       registry: createDefaultModelRegistry(),
@@ -231,6 +255,45 @@ describe('Aggregator', () => {
 
     expect(response.model).toBe('gpt-6.1-sol');
     expect(response.choices[0]?.message.content).toBe('openai:hello');
+  });
+
+  it('routes image generations for the OpenRouter image flagship to the provider imageGeneration', async () => {
+    // First image coverage in this file (2026-10-09 image round): the curated
+    // static id routes to the openrouter provider's imageGeneration with the
+    // aggregator's default b64_json response format.
+    const imageGeneration = vi.fn(async () => ({ created: 1, data: [{ b64_json: 'x' }] }));
+    const aggregator = new Aggregator({
+      registry: createDefaultModelRegistry({ enableOpenrouterProvider: true }),
+      gatewayApiKeys: ['local-key'],
+      providers: {
+        openrouter: { id: 'openrouter', imageGeneration } as never
+      }
+    });
+
+    const response = await aggregator.createImageGeneration({
+      authToken: 'local-key',
+      body: {
+        model: 'openrouter/google/gemini-nano-banana-2.1',
+        prompt: 'a watercolor cat astronaut',
+        n: 2,
+        size: '1024x1024'
+      }
+    });
+
+    // The spy call also carries `credential` (undefined without a
+    // credentialStore) plus the optional quality/outputFormat keys, hence
+    // objectContaining rather than exact equality.
+    expect(imageGeneration).toHaveBeenCalledWith(
+      expect.objectContaining({
+        model: 'google/gemini-nano-banana-2.1',
+        providerModel: 'google/gemini-nano-banana-2.1',
+        prompt: 'a watercolor cat astronaut',
+        n: 2,
+        size: '1024x1024',
+        responseFormat: 'b64_json'
+      })
+    );
+    expect(response).toEqual({ created: 1, data: [{ b64_json: 'x' }] });
   });
 
   it('routes Z.AI chat completions with the env credential when enabled', async () => {

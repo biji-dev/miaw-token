@@ -7,6 +7,7 @@ import type { AddressInfo } from 'node:net';
 import { buildServer as buildServerBase, readServerOptionsFromEnv } from './index.js';
 import {
   DeepseekProvider,
+  OpenrouterProvider,
   type CredentialStore,
   type ProviderAdapter,
   type ProviderChatCompletionChunk,
@@ -1061,6 +1062,174 @@ data: {"type":"message_stop"}
         code: 'unsupported_operation'
       }
     });
+  });
+
+  // The OpenRouter images route exercised against the REAL OpenrouterProvider
+  // with only the upstream fetch mocked (deepseek-native precedent), so the
+  // provider's own request mapping and error translation are covered
+  // end-to-end through HTTP instead of against a stubbed provider object.
+  function buildOpenrouterImagesServer(fetchMock: ReturnType<typeof vi.fn>) {
+    return buildServer({
+      gatewayApiKeys: ['local-key'],
+      enableOpenrouterProvider: true,
+      // Static catalogs only — the constructor's dynamic-model sync would
+      // otherwise race this fetch mock with a GET /models call.
+      dynamicModelProviders: [],
+      // Lib-tier credential (anthropic bridge precedent): hermetic, never
+      // consults process env or the OS keychain.
+      credentials: {
+        openrouter: { provider: 'openrouter', type: 'api-key', value: 'fixture-key' }
+      },
+      providers: {
+        openrouter: new OpenrouterProvider({ fetch: fetchMock, now: () => 1_700_000_000_000 })
+      }
+    });
+  }
+
+  it('serves openrouter image generation through the real provider with the recorded live fixture', async () => {
+    // Verbatim OpenRouter POST /images response (recorded live 2026-10-09;
+    // b64 shortened). media_type and usage are upstream extras this provider
+    // does not carry through.
+    const fetchMock = vi.fn(async () =>
+      new Response(
+        JSON.stringify({
+          created: 0,
+          data: [{ b64_json: 'aGVsbG8=', media_type: 'image/jpeg' }],
+          usage: { prompt_tokens: 5, completion_tokens: 1406, total_tokens: 1411, cost: 0.0357525 }
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      )
+    );
+    const app = buildOpenrouterImagesServer(fetchMock);
+
+    const response = await app.inject({
+      method: 'POST',
+      url: '/v1/images/generations',
+      headers: { authorization: 'Bearer local-key' },
+      payload: {
+        model: 'openrouter/google/gemini-nano-banana-2.1',
+        prompt: 'a watercolor cat astronaut'
+      }
+    });
+
+    expect(response.statusCode).toBe(200);
+    // Exact OpenAI envelope: the provider maps b64_json only and the route's
+    // OpenAIImagesResponse schema also strips undeclared fields, so
+    // media_type/usage never reach the client.
+    expect(response.json()).toEqual({
+      created: 1_700_000_000,
+      data: [{ b64_json: 'aGVsbG8=' }]
+    });
+    // One POST to the real upstream, gateway credential swapped for the
+    // OpenRouter key.
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledWith(
+      'https://openrouter.ai/api/v1/images',
+      expect.objectContaining({
+        method: 'POST',
+        headers: expect.objectContaining({ authorization: 'Bearer fixture-key' })
+      })
+    );
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    // The gateway `openrouter/` prefix is stripped to the vendor-slug model
+    // id, and the privacy default rides along like chat does.
+    expect(JSON.parse(String(init.body))).toEqual(
+      expect.objectContaining({
+        model: 'google/gemini-nano-banana-2.1',
+        provider: { data_collection: 'deny' }
+      })
+    );
+  });
+
+  it('rejects openrouter image generation with response_format url before any upstream call', async () => {
+    const fetchMock = vi.fn(async () =>
+      new Response(JSON.stringify({ created: 0, data: [] }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' }
+      })
+    );
+    const app = buildOpenrouterImagesServer(fetchMock);
+
+    const response = await app.inject({
+      method: 'POST',
+      url: '/v1/images/generations',
+      headers: { authorization: 'Bearer local-key' },
+      payload: {
+        model: 'openrouter/google/gemini-nano-banana-2.1',
+        prompt: 'a watercolor cat astronaut',
+        response_format: 'url'
+      }
+    });
+
+    // The provider's InvalidRequestError is an AggregatorError with
+    // statusCode 400, mapped by toOpenAIError exactly like the
+    // unsupported-provider case above.
+    expect(response.statusCode).toBe(400);
+    expect(response.json()).toEqual({
+      error: {
+        message: expect.stringContaining('b64_json only'),
+        type: 'invalid_request_error',
+        code: 'invalid_request'
+      }
+    });
+    // The rejection happens in the provider before fetch — upstream is
+    // never asked for a url it cannot return.
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('surfaces an openrouter upstream image failure as a 500 server error with the vendor envelope', async () => {
+    // Verbatim recorded 404 body (2026-10-09).
+    const fetchMock = vi.fn(async () =>
+      new Response('{"error":{"message":"No model found for \\"totally/bogus-model-xyz\\"","code":404}}', {
+        status: 404,
+        headers: { 'content-type': 'application/json' }
+      })
+    );
+    const app = buildServer({
+      gatewayApiKeys: ['local-key'],
+      enableOpenrouterProvider: true,
+      // Unlike the shared builder above, the openrouter prefix fallback must
+      // be armed here: `openrouter/totally/bogus-model-xyz` is deliberately
+      // not in the static catalog, and resolution rides the aggregator's
+      // on-the-spot `<provider>/<upstream-id>` fallback. Hermetic all the
+      // same — the only credential is the lib-tier one below, the background
+      // sync's GET /models 404s against this same mock and is swallowed by
+      // the sync's per-provider catch.
+      dynamicModelProviders: ['openrouter'],
+      credentials: {
+        openrouter: { provider: 'openrouter', type: 'api-key', value: 'fixture-key' }
+      },
+      providers: {
+        openrouter: new OpenrouterProvider({ fetch: fetchMock, now: () => 1_700_000_000_000 })
+      }
+    });
+
+    const response = await app.inject({
+      method: 'POST',
+      url: '/v1/images/generations',
+      headers: { authorization: 'Bearer local-key' },
+      payload: {
+        model: 'openrouter/totally/bogus-model-xyz',
+        prompt: 'a watercolor cat astronaut'
+      }
+    });
+
+    // A plain vendor Error (not an AggregatorError) rides the gateway's
+    // generic 500 branch — the upstream status stays inside the message
+    // while the HTTP envelope is deliberately 500, and the vendor envelope
+    // text is surfaced verbatim.
+    expect(response.statusCode).toBe(500);
+    const envelope = response.json();
+    expect(envelope).toEqual({
+      error: {
+        message: expect.stringContaining('OpenRouter image generation failed (404)'),
+        type: 'server_error',
+        code: 'internal_error'
+      }
+    });
+    // The envelope text rides inside the thrown message verbatim — i.e.
+    // JSON-escaped, exactly as `response.text()` handed it to the Error.
+    expect(envelope.error.message).toContain('No model found for \\"totally/bogus-model-xyz\\"');
   });
 
   it('returns an authentication error when subscription image credentials are missing', async () => {

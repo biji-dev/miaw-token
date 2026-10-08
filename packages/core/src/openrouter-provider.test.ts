@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { InvalidRequestError, ProviderCredentialMissingError } from './errors.js';
 import {
   OPENROUTER_DEFAULT_BASE_URL,
   OpenrouterProvider,
@@ -584,5 +585,260 @@ describe('OpenrouterProvider', () => {
     const body = JSON.parse(String(init.body));
     expect(body.tools).toEqual([fixtureTool]);
     expect(body.tool_choice).toBe('auto');
+  });
+
+  it('generates images via the dedicated /images endpoint, dropping media_type and usage', async () => {
+    // Fixture shape live-captured 2026-10-09 on google/gemini-nano-banana-2.1
+    // (b64 shortened): media_type is image/jpeg by default there, created is
+    // unreliable upstream (0 observed), and usage/cost have no mapped field.
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            created: 0,
+            data: [{ b64_json: 'aGVsbG8=', media_type: 'image/jpeg' }],
+            usage: { prompt_tokens: 5, completion_tokens: 1406, total_tokens: 1411, cost: 0.0357525 }
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } }
+        )
+    );
+    const provider = new OpenrouterProvider({ fetch: fetchMock, now: () => 1_700_000_000_000 });
+
+    const response = await provider.imageGeneration({
+      model: 'openrouter/google/gemini-nano-banana-2.1',
+      providerModel: 'google/gemini-nano-banana-2.1',
+      credential: fixtureCredential,
+      prompt: 'a watercolor cat astronaut'
+    });
+
+    expect(response).toEqual({ created: 1_700_000_000, data: [{ b64_json: 'aGVsbG8=' }] });
+    expect(response.data[0]).not.toHaveProperty('media_type');
+    expect(response.data[0]).not.toHaveProperty('revised_prompt');
+    expect(response).not.toHaveProperty('usage');
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      `${OPENROUTER_DEFAULT_BASE_URL}/images`,
+      expect.objectContaining({
+        method: 'POST',
+        headers: {
+          authorization: 'Bearer openrouter-fixture-key',
+          'content-type': 'application/json',
+          'http-referer': OPENROUTER_HTTP_REFERER,
+          'x-title': OPENROUTER_X_TITLE
+        }
+      })
+    );
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    const requestBody = JSON.parse(String(init.body));
+    expect(requestBody).toEqual({
+      model: 'google/gemini-nano-banana-2.1',
+      prompt: 'a watercolor cat astronaut',
+      provider: { data_collection: 'deny' }
+    });
+    for (const key of ['n', 'size', 'quality', 'output_format', 'response_format']) {
+      expect(requestBody).not.toHaveProperty(key);
+    }
+  });
+
+  it('maps revised_prompt through when upstream sends one', async () => {
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            created: 0,
+            data: [{ b64_json: 'aGVsbG8=', revised_prompt: 'a cat astronaut in watercolors' }]
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } }
+        )
+    );
+    const provider = new OpenrouterProvider({ fetch: fetchMock });
+
+    const response = await provider.imageGeneration({
+      model: 'openrouter/openai/gpt-image-2',
+      providerModel: 'openai/gpt-image-2',
+      credential: fixtureCredential,
+      prompt: 'a watercolor cat astronaut'
+    });
+
+    expect(response.data[0]).toEqual({
+      b64_json: 'aGVsbG8=',
+      revised_prompt: 'a cat astronaut in watercolors'
+    });
+  });
+
+  it('forwards optional image params snake_case to /images', async () => {
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(JSON.stringify({ created: 0, data: [{ b64_json: 'aGVsbG8=' }] }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' }
+        })
+    );
+    const provider = new OpenrouterProvider({ fetch: fetchMock });
+
+    await provider.imageGeneration({
+      model: 'openrouter/google/gemini-nano-banana-2.1',
+      providerModel: 'google/gemini-nano-banana-2.1',
+      credential: fixtureCredential,
+      prompt: 'a watercolor cat astronaut',
+      n: 2,
+      size: '1024x1024',
+      quality: 'high',
+      outputFormat: 'jpeg'
+    });
+
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    const body = JSON.parse(String(init.body));
+    expect(body.n).toBe(2);
+    expect(body.size).toBe('1024x1024');
+    expect(body.quality).toBe('high');
+    expect(body.output_format).toBe('jpeg');
+  });
+
+  it('maps short data verbatim when n exceeds returned images (seedream quirk)', async () => {
+    // Live-verified 2026-10-09: n:2 on seedream-5-0-lite returned 200 with a
+    // single image — data.length may be < n, never padded.
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(JSON.stringify({ created: 0, data: [{ b64_json: 'aGVsbG8=' }] }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' }
+        })
+    );
+    const provider = new OpenrouterProvider({ fetch: fetchMock });
+
+    const response = await provider.imageGeneration({
+      model: 'openrouter/bytedance-seed/seedream-5-0-lite',
+      providerModel: 'bytedance-seed/seedream-5-0-lite',
+      credential: fixtureCredential,
+      prompt: 'a watercolor cat astronaut',
+      n: 2
+    });
+
+    expect(response.data).toHaveLength(1);
+  });
+
+  it('rejects response_format url before any fetch', async () => {
+    const fetchMock = vi.fn();
+    const provider = new OpenrouterProvider({ fetch: fetchMock });
+
+    const error = await provider
+      .imageGeneration({
+        model: 'openrouter/google/gemini-nano-banana-2.1',
+        providerModel: 'google/gemini-nano-banana-2.1',
+        credential: fixtureCredential,
+        prompt: 'a watercolor cat astronaut',
+        responseFormat: 'url'
+      })
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(InvalidRequestError);
+    const requestError = error as InvalidRequestError;
+    expect(requestError.message).toContain('b64_json only');
+    expect(requestError.statusCode).toBe(400);
+    expect(requestError.code).toBe('invalid_request');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('sends no response_format key for the b64_json default', async () => {
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(JSON.stringify({ created: 0, data: [{ b64_json: 'aGVsbG8=' }] }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' }
+        })
+    );
+    const provider = new OpenrouterProvider({ fetch: fetchMock });
+
+    await provider.imageGeneration({
+      model: 'openrouter/google/gemini-nano-banana-2.1',
+      providerModel: 'google/gemini-nano-banana-2.1',
+      credential: fixtureCredential,
+      prompt: 'a watercolor cat astronaut',
+      responseFormat: 'b64_json'
+    });
+
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(String(init.body))).not.toHaveProperty('response_format');
+  });
+
+  it('passes a 404 no-model envelope through with status and body', async () => {
+    // Verbatim envelope live-captured 2026-10-09 — text-only model ids on
+    // /images get the same 404 as bogus ids.
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            error: { message: 'No model found for "totally/bogus-model-xyz"', code: 404 }
+          }),
+          { status: 404, headers: { 'content-type': 'application/json' } }
+        )
+    );
+    const provider = new OpenrouterProvider({ fetch: fetchMock });
+
+    const error = await provider
+      .imageGeneration({
+        model: 'openrouter/totally/bogus-model-xyz',
+        providerModel: 'totally/bogus-model-xyz',
+        credential: fixtureCredential,
+        prompt: 'a watercolor cat astronaut'
+      })
+      .catch((caught: unknown) => caught);
+
+    expect((error as Error).message).toContain('OpenRouter image generation failed (404)');
+    // The body rides the message verbatim, so the quotes arrive JSON-escaped.
+    expect((error as Error).message).toContain('No model found for \\"totally/bogus-model-xyz\\"');
+  });
+
+  it('passes a 400 param-rejection envelope through with status and body', async () => {
+    // Verbatim envelope live-captured 2026-10-09: n beyond the model max.
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            error: {
+              message:
+                'No provider for google/gemini-nano-banana-2.1 supports the requested parameter(s): n "2". Provider rejections: Google AI Studio: n: must be exactly 1',
+              code: 400,
+              metadata: {
+                routing_funnel: [{ step: 'Initial Endpoints', endpoint_count: 1 }],
+                failed_routing_step: 'Filter by Image Capabilities'
+              }
+            }
+          }),
+          { status: 400, headers: { 'content-type': 'application/json' } }
+        )
+    );
+    const provider = new OpenrouterProvider({ fetch: fetchMock });
+
+    const error = await provider
+      .imageGeneration({
+        model: 'openrouter/google/gemini-nano-banana-2.1',
+        providerModel: 'google/gemini-nano-banana-2.1',
+        credential: fixtureCredential,
+        prompt: 'a watercolor cat astronaut',
+        n: 2
+      })
+      .catch((caught: unknown) => caught);
+
+    expect((error as Error).message).toContain('OpenRouter image generation failed (400)');
+    expect((error as Error).message).toContain('must be exactly 1');
+  });
+
+  it('throws the missing-credential error before any fetch for image generation', async () => {
+    const fetchMock = vi.fn();
+    const provider = new OpenrouterProvider({ fetch: fetchMock });
+
+    const error = await provider
+      .imageGeneration({
+        model: 'openrouter/google/gemini-nano-banana-2.1',
+        providerModel: 'google/gemini-nano-banana-2.1',
+        prompt: 'a watercolor cat astronaut'
+      })
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(ProviderCredentialMissingError);
+    expect((error as Error).message).toContain('OPENROUTER_API_KEY');
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });
