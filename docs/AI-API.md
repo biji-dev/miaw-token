@@ -124,6 +124,16 @@ endpoints — a failure that reaches the error handler on an already-committed
 SSE response is framed in-band (`data: {"error":...}` on OpenAI-shaped
 routes, `event: error` on `/v1/messages`) instead of a broken connection.
 
+Both compatibility routes flush incrementally as the provider produces:
+`chat.completion.chunk` frames stream out per chunk on
+`/v1/chat/completions`, and on `/v1/messages` chat-only providers with a
+streaming method get the full `message_start`…`message_stop` lifecycle
+translated from their OpenAI chunks (`reasoning_content` deltas become
+`thinking` blocks). Providers whose connector has no streaming method on
+that surface (`codex`, `openai-subscription`, `openai`, `zai-web`,
+`zai-subscription`, `qwencloud`, `anthropic`) still answer with a single
+buffered delta wrapped in the same framing.
+
 ## Reasoning effort
 
 `reasoningEffort` (`reasoning_effort` on the OpenAI-compatible

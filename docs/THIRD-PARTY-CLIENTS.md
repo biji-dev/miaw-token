@@ -50,7 +50,14 @@ OpenAI-protocol models (including all `zai-web/*`) also serve Anthropic-protocol
 clients through built-in cross-protocol emulation, and the emulation is
 bidirectional: Anthropic-native `anthropic/claude-*` models answer on
 `/v1/chat/completions` and `/v1/responses` too, translated locally (with
-streaming chunks on the OpenAI surface).
+streaming chunks on the OpenAI surface). Streaming is incremental in both
+directions: Anthropic-native models stream real `chat.completion.chunk`
+frames on the OpenAI surface, and OpenAI-protocol models with a streaming
+method stream the full `message_start`…`message_stop` Anthropic lifecycle on
+`/v1/messages` (translated locally, `reasoning_content` surfaced as
+`thinking` blocks). Models whose connector has no streaming method on that
+surface — `zai-web/*`, `openai/*`, `codex/*`, `chatgpt/*`, `zai/*`,
+`qwencloud/*`, `anthropic/*` — still arrive as one buffered delta there.
 
 ## Claude Code
 

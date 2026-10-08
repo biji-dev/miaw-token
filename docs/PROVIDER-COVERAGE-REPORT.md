@@ -11,7 +11,7 @@
 - **27 connectors shipped and registered** — the roadmap queue is fully drained: intended = shipped, zero stubs, zero silently-missing providers.
 - **Type breakdown:** 12 API (PAYG key) · 2 subscription-key · 2 OAuth/CLI-subscription · 10 web-session · 1 generic OpenAI-compatible (expands to 8 host presets + N self-hosted endpoints).
 - **~111 curated model ids** across all connectors (≈87 on named connectors + 24 across the 8 presets), plus live `/models` dynamic sync per provider (OpenRouter alone exposes ~465 live ids, NIM ~78).
-- **Every provider is reachable through the OpenAI-compatible surface** (`/v1/chat/completions`). **Every provider is reachable through the Anthropic surface** (`/v1/messages`), but only 6 go upstream natively; the rest are translated locally, and incremental streaming on `/v1/messages` exists only for 4 of them.
+- **Every provider is reachable through the OpenAI-compatible surface** (`/v1/chat/completions`). **Every provider is reachable through the Anthropic surface** (`/v1/messages`), but only 6 go upstream natively; the rest are translated locally, and since 2026-10-08 translated `/v1/messages` streaming is incremental for every connector with a streaming method — buffered single-delta only for `openai`, `zai-web`, `codex`, `openai-subscription`, which have none.
 - **Missing:** Perplexity (now buildable — Router API), Doubao/StepFun (conditional), audio models anywhere, OpenRouter image generation wiring, tools forwarding, and a handful of param-forwarding gaps — all detailed below.
 - **Freshness (§4, 2026-10-07):** every curated id is still served upstream, but the Claude/OpenAI flagships are 1–2 generations behind, Mistral Large 4 shipped Oct 6, `glm-5.3-flashx` is live on our Z.AI key, and the groq + siliconflow host presets are broken. No model-sync script exists — this sweep is the manual sync.
 
@@ -19,15 +19,15 @@
 
 | Surface | Routes | Notes |
 |---|---|---|
-| **OpenAI-compatible** | `POST /v1/chat/completions` (SSE stream ✓) · `GET /v1/models` · `POST /v1/responses` · `POST /v1/images/generations` · `POST /v1/images/edits` | Simplified subset: string content only, no tools. No legacy `/v1/completions`, no `/v1/embeddings`. |
-| **Anthropic-compatible** | `POST /v1/messages` (SSE `message_start`…`message_stop` ✓) · `POST /v1/messages/count_tokens` → **501 permanent** | Simplified subset: string content, no tool_use blocks, no Anthropic-native `/v1/models` (the OpenAI-shaped one serves both auth styles). |
+| **OpenAI-compatible** | `POST /v1/chat/completions` (incremental SSE stream ✓) · `GET /v1/models` · `POST /v1/responses` · `POST /v1/images/generations` · `POST /v1/images/edits` | Simplified subset: string content only, no tools. No legacy `/v1/completions`, no `/v1/embeddings`. |
+| **Anthropic-compatible** | `POST /v1/messages` (incremental SSE `message_start`…`message_stop` ✓) · `POST /v1/messages/count_tokens` → **501 permanent** | Simplified subset: string content, no tool_use blocks, no Anthropic-native `/v1/models` (the OpenAI-shaped one serves both auth styles). |
 | **Unified / internal** | `/v1/ai/generate` · `/v1/ai/models` · `/v1/ai/providers` (+`/key-status`) · `/v1/ai/credentials` · `/v1/ai/schema` · OAuth login routes · `/openapi.json` | This is what the playground and the `@miaw-token/ai` library use. |
 
 Model ids are `provider/model` everywhere (e.g. `deepseek/deepseek-flash`), with 8 global aliases (`coding-fast`, `qwen-fast`, `coding-fast-glm`, …). The same id works on every surface.
 
 ## 2. Master inventory — all 27 connectors
 
-Legend — **OC** = reachable via `/v1/chat/completions`: ✅ native streaming · ⚠️ works but stream emulated/buffered · ❌ not reachable. **AC** = reachable via `/v1/messages`: ★ native upstream Anthropic · ✓ translated locally (works, buffered). All rows are also on `/v1/ai/generate` + `GET /v1/models`.
+Legend — **OC** = reachable via `/v1/chat/completions`: ✅ native streaming · ⚠️ works but stream emulated/buffered · ❌ not reachable. **AC** = reachable via `/v1/messages`: ★ native upstream Anthropic · ✓ translated locally (streams incrementally since 2026-10-08; single-buffered-delta only for openai/zai-web/codex/openai-subscription, which have no streaming method). All rows are also on `/v1/ai/generate` + `GET /v1/models`.
 
 ### Group A — API connectors (PAYG key) · 12
 
@@ -107,11 +107,9 @@ Legend — **OC** = reachable via `/v1/chat/completions`: ✅ native streaming �
 | Gap | Where | Impact |
 |---|---|---|
 | **OpenRouter image generation not wired** | `docs/OPENROUTER-GUIDE.md` L155 | nano-banana / gpt-5-image sit in the catalog but do text-only |
-| **Incremental `/v1/messages` streaming only for deepseek, kimi, minimax, minimax-token-plan** | `packages/core/src/aggregator.ts:641-670` | All 10 web providers + the rest deliver one buffered delta on the Anthropic surface even though they stream natively on the OpenAI surface |
 | **Tools forwarding** — nowhere | gateway request schemas are string-content only | Even where upstream Anthropic surfaces support tools (deepseek/kimi/minimax), tool_use is dropped |
 | Grok + MiniMax native `/v1/responses` | guides | Emulated via chat instead |
 | Param forwarding: DeepSeek `effort`, Kimi `reasoning_efforts`, MiniMax `service_tier`, OpenRouter per-request routing prefs | guides/roadmap | Accepted but not forwarded upstream |
-| Chat-completions SSE buffers whole response before flush | roadmap L270 | Latency on `/v1/chat/completions` for buffered providers |
 | No `/v1/embeddings`, no legacy `/v1/completions`, `count_tokens` = 501 | server routes | Coverage holes vs full OpenAI/Anthropic client compat |
 
 ### 3d. Known model-coverage gaps inside shipped providers
@@ -166,6 +164,7 @@ Method: authenticated live `/models` probes with the project's own `.env` keys (
 
 Everything the roadmap promised is implemented and live-verified (27/27). After the 2026-10-07 freshness sweep (§4) and its executed §4c catalog round, plus the Anthropic OpenAI-surface bridge, the remaining gaps in priority order are:
 
-1. Anthropic-surface streaming being single-buffered-delta for 23 of 27 connectors,
-2. tools/image/audio coverage,
-3. unbuilt providers that are now buildable (Perplexity Router API) or account-gated (Doubao).
+1. tools/image/audio coverage,
+2. unbuilt providers that are now buildable (Perplexity Router API) or account-gated (Doubao).
+
+Streaming is off this list as of 2026-10-08: it is incremental everywhere a stream exists — `/v1/chat/completions` flushes per chunk for every provider on the route, and `/v1/messages` streams the full lifecycle through the native `/anthropic` passthrough or the local OpenAI-chunk translator; only connectors without a streaming method on that surface (`openai`, `zai-web`, `codex`, `openai-subscription`, plus the native-upstream trio anthropic/qwencloud PAYG/zai-subscription) keep buffered single-delta responses there.

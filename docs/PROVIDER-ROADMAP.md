@@ -373,6 +373,45 @@ from the core package exports.
 Commits: `d8a8edd` (feat(core) bridge + tests), plus this docs commit
 (bookkeeping).
 
+#### Incremental SSE on both compatibility routes (2026-10-08) — §3c streaming rows closed
+
+Trigger: the §3c streaming pair — `/v1/chat/completions` whole-buffered its
+SSE (the gap left at the 2026-10-05 crosscheck, above), and `/v1/messages`
+streamed incrementally only through the native `/anthropic` passthroughs.
+What shipped:
+
+- **`POST /v1/chat/completions` `stream: true` flushes per chunk for every
+  provider on the route**: first-frame pre-pull (pre-flight failures keep
+  the JSON OpenAI error envelope), then incremental flush of
+  `chat.completion.chunk` frames; mid-stream failures arrive in-band as
+  `data: {"error":…}` followed by `data: [DONE]` — the same unified-route
+  pattern `/v1/messages` has had since the 2026-10-05 crosscheck.
+  Connectors without a streaming method still deliver their one emulated
+  chunk — just no longer through a whole-response buffer.
+- **`POST /v1/messages` `stream: true` for chat-only providers** goes
+  through a new pure reverse translator,
+  `packages/core/src/openai-to-anthropic-stream.ts`
+  (`openaiChunksToAnthropicEvents` — the streaming inverse of the
+  anthropic-chat-bridge): the provider's OpenAI chunk stream becomes the
+  full Anthropic lifecycle — `message_start`, thinking/text blocks
+  (`reasoning_content` deltas become `thinking` blocks), then
+  `content_block_stop` / `message_delta` with the mapped stop reason +
+  `output_tokens`, `message_stop` — yielded as produced, with the closing
+  sequence deferred past trailing usage-only `choices: []` chunks
+  (kimi/mimo/grok/minimax pattern). The aggregator branch gates on
+  `streamChatCompletion && !messages`, which covers grok, hunyuan, mimo,
+  mistral, nim, openrouter, `openai-compatible` (+ host presets), and nine
+  of the ten web bridges (qwen-web, qwencloud-web, chatgpt-web, gemini-web,
+  deepseek-web, grok-web, kimi-web, mimo-web, minimax-web).
+- **Deliberately unchanged**: the native `/anthropic` SSE passthrough
+  (deepseek, kimi, minimax, minimax-token-plan); the native-upstream trio
+  without a streaming method (anthropic, qwencloud PAYG, zai-subscription —
+  still the buffered synthetic lifecycle); `openai` and `zai-web`, which
+  ride the plain `OpenAIProvider` and so have no streaming method —
+  `/v1/messages` stays fully-buffered synthetic and
+  `/v1/chat/completions` emulated-single-chunk for them, same as
+  codex/openai-subscription; `/v1/responses` streaming is still unwired.
+
 ## Cross-cutting architecture decisions
 
 Apply these to every connector below; they are the reuse map.
@@ -428,7 +467,9 @@ Apply these to every connector below; they are the reuse map.
    createDefaultProviders pass-through, kimi CN twin derivation).
    Known adjacent gap left as follow-up: `/v1/chat/completions` (encodeSse)
    still whole-buffers its SSE — pre-existing, shared by all 25 connectors,
-   deserves its own round.
+   deserves its own round. Closed 2026-10-08: `/v1/chat/completions` now
+   does first-frame pre-pull + incremental flush + in-band error frames —
+   the same unified-route pattern as `/v1/messages`.
 3. **Baxia harvester is reusable for DeepSeek.**
    `packages/server/src/qwen-baxia-harvester.ts` (throwaway headless
    Chromium evaluating `window.__baxia__`) already handles the WAF
