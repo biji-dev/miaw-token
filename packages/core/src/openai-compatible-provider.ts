@@ -1,4 +1,5 @@
 import { ProviderCredentialMissingError } from './errors.js';
+import { parseOpenAiChatSse } from './openai-chat-sse.js';
 import type {
   ProviderAdapter,
   ProviderChatCompletionRequest,
@@ -353,21 +354,6 @@ export interface OpenAICompatibleProviderOptions {
   streamUsage?: boolean;
 }
 
-type CompatSseUsage = {
-  prompt_tokens?: number;
-  completion_tokens?: number;
-};
-
-interface CompatChunk {
-  id?: string;
-  model?: string;
-  choices?: Array<{
-    delta?: { content?: unknown; reasoning_content?: unknown };
-    finish_reason?: string | null;
-  }>;
-  usage?: CompatSseUsage | null;
-}
-
 export class OpenAICompatibleProvider implements ProviderAdapter {
   readonly id: string;
   private readonly baseUrl: string;
@@ -449,7 +435,7 @@ export class OpenAICompatibleProvider implements ProviderAdapter {
       );
     }
 
-    yield* this.parseCompatSse(response, request.providerModel);
+    yield* parseOpenAiChatSse(response, request.providerModel, { now: this.now });
   }
 
   async listModels(request: ProviderModelListRequest): Promise<string[]> {
@@ -471,113 +457,6 @@ export class OpenAICompatibleProvider implements ProviderAdapter {
     return (data.data ?? [])
       .map((model) => model.id)
       .filter((id): id is string => typeof id === 'string' && id.length > 0);
-  }
-
-  private async *parseCompatSse(
-    response: Response,
-    model: string
-  ): AsyncIterable<ProviderStreamEvent> {
-    const reader = (response.body as ReadableStream<Uint8Array>).getReader();
-    const decoder = new TextDecoder();
-    const created = Math.floor(this.now() / 1000);
-    const responseId = `chatcmpl-${crypto.randomUUID()}`;
-    const baseChunk = { id: responseId, object: 'chat.completion.chunk', created, model };
-
-    let buffer = '';
-    let lastUsage: CompatSseUsage | undefined;
-    let sentRole = false;
-    // Hosts split usage differently (groq/together: trailing choices-empty
-    // chunk after finish; mistral-style: inline on the finish chunk; minimax
-    // precedent: stream ends without [DONE]). The closing chunk is deferred
-    // to [DONE] / end of stream so usage lands either way; the last usage
-    // seen wins.
-    let finishReason: 'stop' | 'length' | null = null;
-
-    const chunk = (delta: Record<string, unknown>, finish: string | null = null, usage?: unknown) => ({
-      type: 'chat.completion.chunk' as const,
-      data: {
-        ...baseChunk,
-        choices: [{ index: 0, delta, finish_reason: finish }],
-        ...(usage !== undefined ? { usage } : {})
-      }
-    });
-
-    const closingChunk = () =>
-      chunk(
-        {},
-        finishReason ?? 'stop',
-        lastUsage
-          ? {
-              prompt_tokens: lastUsage.prompt_tokens,
-              completion_tokens: lastUsage.completion_tokens
-            }
-          : undefined
-      );
-
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) {
-        break;
-      }
-
-      buffer += decoder.decode(value, { stream: true });
-      const lines = buffer.split('\n');
-      buffer = lines.pop() ?? '';
-
-      for (const line of lines) {
-        const trimmed = line.trim();
-        if (!trimmed.startsWith('data:')) {
-          continue;
-        }
-
-        const payload = trimmed.slice(5).trim();
-        if (!payload) {
-          continue;
-        }
-        if (payload === '[DONE]') {
-          yield closingChunk();
-          return;
-        }
-
-        let event: CompatChunk;
-        try {
-          event = JSON.parse(payload) as CompatChunk;
-        } catch {
-          continue;
-        }
-
-        if (event.usage) {
-          lastUsage = event.usage;
-        }
-
-        const choice = event.choices?.[0];
-        const delta = choice?.delta;
-        if (!delta && !choice?.finish_reason) {
-          continue;
-        }
-
-        if (!sentRole) {
-          sentRole = true;
-          yield chunk({ role: 'assistant', content: '' });
-        }
-
-        // Reasoning models on these hosts (DeepSeek-R1 lineage on
-        // DeepInfra/Novita, gpt-oss on Groq/Cerebras) stream reasoning as
-        // reasoning_content deltas alongside content.
-        if (typeof delta?.reasoning_content === 'string' && delta.reasoning_content.length > 0) {
-          yield chunk({ reasoning_content: delta.reasoning_content });
-        }
-        if (typeof delta?.content === 'string' && delta.content.length > 0) {
-          yield chunk({ content: delta.content });
-        }
-
-        if (choice?.finish_reason === 'stop' || choice?.finish_reason === 'length') {
-          finishReason = choice.finish_reason === 'length' ? 'length' : 'stop';
-        }
-      }
-    }
-
-    yield closingChunk();
   }
 }
 
