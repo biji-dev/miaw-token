@@ -92,7 +92,7 @@ export function buildServer(options: ServerOptions = {}): FastifyInstance {
           tags: ['OpenAI-compatible'],
           summary: 'Create a chat completion.',
           description:
-            'OpenAI-compatible chat completion. Set `stream` to true for an SSE response of `chat.completion.chunk` events. Works with any model id or alias from `GET /v1/models`.',
+            'OpenAI-compatible chat completion. Set `stream` to true for an SSE response of `chat.completion.chunk` events, flushed incrementally as the provider produces them. Works with any model id or alias from `GET /v1/models`.',
           body: { $ref: 'OpenAIChatCompletionRequest#' }
         }
       },
@@ -100,10 +100,33 @@ export function buildServer(options: ServerOptions = {}): FastifyInstance {
         const authToken = extractGatewayToken(request.headers);
         if (request.body.stream) {
           const stream = aggregator.streamChatCompletion({ authToken, body: request.body });
-          return reply
+          const sse = openaiSseChunks(stream);
+          // Pull the first chunk before committing to SSE so pre-flight
+          // failures (bad gateway key, unknown model, vendor 4xx) still
+          // reach the JSON error handler instead of a half-open event stream.
+          const first = await sse.next();
+          const sseHeaders = reply
             .header('content-type', 'text/event-stream; charset=utf-8')
-            .header('cache-control', 'no-cache')
-            .send(await encodeSse(stream));
+            .header('cache-control', 'no-cache');
+          if (first.done) {
+            return sseHeaders.send('data: [DONE]\n\n');
+          }
+          const rest = async function* (): AsyncGenerator<string> {
+            yield first.value;
+            try {
+              for await (const chunk of sse) {
+                yield chunk;
+              }
+            } catch (failure) {
+              // Mid-stream the status code is already committed; surface the
+              // failure in-band and still terminate the event stream.
+              const message = failure instanceof Error ? failure.message : String(failure);
+              yield `data: ${JSON.stringify({ error: { message, type: 'server_error', code: 'internal_error' } })}\n\n`;
+            }
+            yield 'data: [DONE]\n\n';
+          };
+          // Fastify sends Node streams; a bare async generator is rejected.
+          return sseHeaders.send(Readable.from(rest()));
         }
 
         const body = await aggregator.createChatCompletion({ authToken, body: request.body });
@@ -1237,25 +1260,6 @@ function splitCsv(value: string | undefined): string[] {
     .filter(Boolean);
 }
 
-async function encodeSse(
-  stream: AsyncIterable<{ type?: string; data: unknown }>,
-  options: { includeEventName?: boolean } = {}
-): Promise<string> {
-  const chunks: string[] = [];
-
-  for await (const event of stream) {
-    if (options.includeEventName && event.type) {
-      chunks.push(`event: ${event.type}\n`);
-    }
-    chunks.push(`data: ${JSON.stringify(event.data)}\n\n`);
-  }
-
-  if (!options.includeEventName) {
-    chunks.push('data: [DONE]\n\n');
-  }
-  return chunks.join('');
-}
-
 /**
  * Frames the Anthropic event stream as named SSE events, yielded as produced
  * so tokens reach the client as they arrive (native /anthropic providers
@@ -1287,6 +1291,23 @@ function unifiedSseChunks(stream: AsyncIterable<unknown>): AsyncGenerator<string
   return (async function* () {
     for await (const event of stream) {
       yield `data: ${JSON.stringify(event)}\n\n`;
+    }
+  })();
+}
+
+/**
+ * Frames an OpenAI chat event stream as SSE, one `data:` line per event,
+ * yielded as produced so tokens reach the client as they arrive. Throws
+ * propagate to the caller: before the first frame the route's JSON error
+ * handler still applies; after it, the route converts failures to in-band
+ * error events.
+ */
+function openaiSseChunks(
+  stream: AsyncIterable<{ type?: string; data: unknown }>
+): AsyncGenerator<string> {
+  return (async function* () {
+    for await (const event of stream) {
+      yield `data: ${JSON.stringify(event.data)}\n\n`;
     }
   })();
 }
