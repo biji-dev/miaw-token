@@ -149,6 +149,7 @@ ENABLE_MINIMAX_PROVIDER=true             # MiniMax official API (MINIMAX_API_KEY
 ENABLE_MINIMAX_TOKEN_PLAN_PROVIDER=true   # MiniMax Token Plan subscription (MINIMAX_TOKEN_PLAN_API_KEY)
 ENABLE_MISTRAL_PROVIDER=true             # Mistral La Plateforme official API (MISTRAL_API_KEY)
 ENABLE_NVIDIA_PROVIDER=true              # NVIDIA NIM official API (NVIDIA_API_KEY)
+ENABLE_PERPLEXITY_PROVIDER=true          # Perplexity Agent API, Responses protocol (PERPLEXITY_API_KEY)
 ENABLE_OPENAI_COMPATIBLE_PROVIDER=true   # generic OpenAI-compatible endpoints (OPENAI_COMPATIBLE_BASE_URL + OPENAI_COMPATIBLE_API_KEY, or .miaw/openai-compatible.json)
 QWENCLOUD_API_KEY=                       # sk-… pay-as-you-go or sk-sp-… Token Plan; routed by prefix
 DEEPSEEK_API_KEY=                        # pay-as-you-go; balance must be topped up (402 otherwise)
@@ -167,6 +168,7 @@ MINIMAX_TOKEN_PLAN_API_KEY=               # Subscription Key (sk-cp-…); platfo
 MINIMAX_WEB_TOKEN=                       # session blob from npm run auth:minimax-web (JWT pair + fingerprint; auto-renews on 401)
 MISTRAL_API_KEY=                         # pay-as-you-go; console.mistral.ai (La Plateforme; Vibe Pro's $30/mo credits spend from the same key)
 NVIDIA_API_KEY=                          # nvapi-… key from build.nvidia.com (trial ~1k credits historically, migrating to PAYG)
+PERPLEXITY_API_KEY=                      # pay-as-you-go; console.perplexity.ai (Agent API at api.perplexity.ai/v1; Router API is separate limited-preview)
 OPENAI_COMPATIBLE_API_KEY=               # key for the single OpenAI-compatible endpoint (when OPENAI_COMPATIBLE_BASE_URL is set)
 OPENAI_COMPATIBLE_BASE_URL=               # bring any OpenAI-compatible host (groq/cerebras/together/… or self-hosted vLLM); see docs/OPENAI-COMPATIBLE-GUIDE.md
 MIAW_CREDENTIALS_DB_PATH=            # default ~/.miaw-token/credentials.db
@@ -198,4 +200,5 @@ The `docs/` directory doubles as the source of the VitePress developer-guides si
 - `docs/MINIMAX-WEB-GUIDE.md` — MiniMax Agent free web chat (signed-fingerprint bridge, JWT pair + renewal, M3.1-Flash-Preview/M3/M2.7 free-tier curation)
 - `docs/MISTRAL-GUIDE.md` — Mistral La Plateforme official API (pay-as-you-go, Vibe credits note, deprecated Magistral/Devstral/Pixtral warning)
 - `docs/NIM-GUIDE.md` — NVIDIA NIM official API (Nemotron family, default-on reasoning, public /models catalog, 403 problem+json bad-key shape)
+- `docs/PERPLEXITY-GUIDE.md` — Perplexity Agent API (Responses protocol, curated open-weight quartet, Router preview note)
 - `docs/requirements.md`, `docs/research.md` — design background

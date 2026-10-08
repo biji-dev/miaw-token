@@ -108,7 +108,7 @@ and its web/subscription connector together, ordered by usage share.
 | **Tier 4 / backlog** | | | |
 | 9 | Generic custom endpoint | `openai-compatible` + host presets | One connector covers Groq/Cerebras/Together/Fireworks/DeepInfra/Novita/SiliconFlow |
 | 10 | NVIDIA | `nim` ✅ shipped + live-verified 2026-10-04 | Free tier NIM API; Nemotron 3 Ultra top-10 on OpenRouter |
-| 11 | Perplexity | `perplexity` | **Buildable now** (2026-10-07 re-verdict): Router API is OpenAI-compat chat + Responses + Anthropic Messages, 4 hosted models (`perplexity/kimi-k3`, `glm-5.3`, `glm-5.3-flash`, `nemotron-3-ultra-550b-a55b`); old hold reason (agentic-only Agent API after Sonar EOL) no longer blocks. Decide scope in the next intake round |
+| 11 | Perplexity | `perplexity` ✅ shipped 2026-10-08 | **SHIPPED 2026-10-08 on the Agent API** (OpenAI Responses protocol at `api.perplexity.ai/v1`): the Router API (OpenAI chat-completions + Responses + Anthropic-Messages protocols, same vendor-slug models) was **403 limited-preview** on our key, so the connector targets the generally-available Agent API; Router surfaces are a future add-on behind preview access (api@perplexity.ai). Curated quartet `perplexity/kimi-k3`, `glm-5.3`, `glm-5.3-flash`, `nemotron-3-ultra-550b-a55b` |
 | 12 | Chinese clouds | triage | Doubao (only with CN Volcengine account; flagship `doubao-seed-2-1-pro-260915` + `doubao-seed-evolving`, Coding Plan Anthropic-compatible since 2025-11), StepFun Step Plan (subscription pattern; `step-5-preview` spotted live on Tencent TokenHub 2026-10-07); skip Baidu/Spark/01.AI |
 | — | Watchlist | — | "Space Bunny Alpha" **confirmed real: #1 OpenRouter weekly usage (33T tokens) but hidden from the public `/models` catalog — a connector must hardcode the id**; Meta muse-spark confirmed (`meta/muse-spark-1.3` live); "Hunter Alpha" **resolved** = historical MiMo-V2-Pro — closed |
 
@@ -264,7 +264,10 @@ README.md + docs/index.md still advertised the original 6-provider set.
   OpenAI-compat chat + Responses + Anthropic Messages, 4 hosted models);
   Doubao flagship ids current as of the sweep; Hunter Alpha watchlist
   item closed (was MiMo-V2-Pro); space-bunny watchlist item upgraded to
-  a hardcode-required intake candidate.
+  a hardcode-required intake candidate. **2026-10-08 update: Perplexity
+  shipped** on the Agent API (Responses protocol); the Router API is
+  preview-gated (403 limited-preview on our key — api@perplexity.ai),
+  so Router surfaces remain unbuilt behind that access grant.
 
 Catalog-update queue (§4c of the coverage report): 1) preset fixes,
 2) new flagships + alias retargets, 3) openrouter refresh, 4) watch
@@ -571,6 +574,72 @@ thinking blocks without `signature`.
 
 Commits: `<core hashes — tasks 70–76, filled at commit time>`, plus
 this docs commit (task 77 bookkeeping).
+
+#### Perplexity Agent API connector (2026-10-08) — queue row 11 shipped, 27 → 28 connectors
+
+Phase-0 probe findings (2026-10-08, our key): the **Router API**
+(`api.perplexity.ai/router/v1` — OpenAI chat-completions + Responses +
+Anthropic-Messages protocols over the same vendor-slug models) answers
+`403 {"error":{"message":"The Router API is currently in limited
+preview. Contact api@perplexity.ai to request access.",…}}` —
+**re-scope approved** to the generally-available **Agent API**
+(`api.perplexity.ai/v1`, OpenAI **Responses** protocol: `POST
+/responses` + `GET /models`; there is NO `/chat/completions` and NO
+`/v1/messages` — both 404). Live facts folded into the specs: 52-id
+`/models` catalog (curated open-weight quartet `perplexity/kimi-k3`,
+`glm-5.3`, `glm-5.3-flash`, `nemotron-3-ultra-550b-a55b` + un-curated
+`sonar`/`deepseek-v4-pro-0813` + 46 cross-vendor slugs); Responses-SSE
+streaming (`response.created` → `output_text.delta` →
+`response.completed` with usage, no `[DONE]`); tool calls arrive WHOLE
+in `output_item.added` (`call_id` correlates `function_call` /
+`function_call_output` history items — verified end-to-end with
+get_weather); strict system-prompt input items;
+`reasoning:{effort}` accepted (all three verified on kimi-k3); the
+glm-5.3-family trap — hidden reasoning can burn the whole
+`max_output_tokens` budget (`status:"incomplete"`, empty output →
+mapped to `length`; raise the cap); verbatim 401 (bad key) and 400
+(bogus slug) failure envelopes.
+
+Shipped pieces: `packages/core/src/perplexity-provider.ts` (native
+`responses()` passthrough + in-provider chat→Responses translation
+with the effort ladder minimal/low→low · medium→medium · high/max→high
+and `store:false`), core wiring (types, providers registration,
+curated statics, aggregator dynamic-sync allowlist, env credential,
+barrel), server env wiring (`ENABLE_PERPLEXITY_PROVIDER`,
+`PERPLEXITY_BASE_URL`), AI catalog descriptor, playground card, CLI
+setup target (`npm run setup perplexity`), `.env.example`, and docs
+(guide + coverage/roadmap/configuration bookkeeping).
+
+Verification summary: offline suite 1246 passed / 105 skipped (73
+files, baseline was 1200/103 — the "+103" was skips, not files) +
+typecheck clean, re-run by the orchestrator. Live through the gateway
+(2026-10-08): `/v1/models` lists the four
+`perplexity/perplexity/*` ids; chat non-stream (GATEWAY-OK) + stream
+(role frame → deltas → closing chunk with finish + usage → `[DONE]`);
+`kimi-k3` + `reasoning_effort:high` (19×21=399 — effort ladder
+end-to-end); translated `/v1/messages` non-stream (MSG-OK) + SSE (full
+message_start → text_delta → message_stop lifecycle); native
+`/v1/responses` (RESP-OK); **tools loops on BOTH surfaces** (chat:
+round-1 `tool_calls` → round-2 final answer; messages: `tool_use` →
+`tool_result` → final answer); second curated id nemotron round-trip
+(NEMO-OK); honest errors — bogus slug 400 envelope + bad-key 401
+envelope verbatim on both surfaces (gateway 500 wrapper is the
+platform-wide provider-Error convention, deepseek-identical); CLI
+`setup perplexity` flow + status entry; playground card renders (teal
+brand icon, API · METERED badge) and a live comparison round-trip
+(Perplexity GLM 5.3 Flash PLAY-OK 7.72s/239 out, adjacent Claude
+Haiku 4.5 control PLAY-OK 1.35s).
+
+**LIVE-FOUND + FIXED during Phase D:** tool-loop round 2s drew upstream
+`400 "input[1]: content cannot be empty"` — every assistant tool-call
+turn (including the `/v1/messages` bridge's own `content:''` +
+`tool_calls` shape) hit it. Fix: `chatMessagesToResponsesInput` drops
+the empty assistant item and sends the bare `function_call` items
+(verified accepted upstream); regression tests added (empty-content
+drop + non-empty keep). Gotchas recorded: the glm-5.3 headroom trap
+reproduced through the gateway at `max_tokens:100`; dev-server
+restarts must kill the tsx runtime child by port-owner PID
+(`pkill -f "tsx src/cli.ts"` misses its argv).
 
 ## Cross-cutting architecture decisions
 
@@ -2128,7 +2197,7 @@ pinned in the allowlist; re-probe `/models` when NVIDIA ships the
 next generation); free-tier credits state is console-only (no API
 surface).
 
-## 11. Perplexity (`perplexity`) — Tier 4
+## 11. Perplexity (`perplexity`) — Tier 4 ✅ shipped 2026-10-08
 
 - **Sonar Chat Completions hit end-of-support 2026-09-27** — replaced
   by the **Agent API** (+ Router/Search/Embeddings APIs) at
@@ -2137,9 +2206,51 @@ surface).
   completions — scope it properly before building (it's agentic,
   tool-loop shaped).
 - Web RE scene dead; Comet browser is now free (not an API surface).
-- Verdict: **hold** until the Agent API protocol is studied; only
-  worth a connector if users want Perplexity search-grounded answers
-  through the gateway. Effort **M–L** if built.
+
+**Shipped form (2026-10-08, queue row 11):** dedicated
+`packages/core/src/perplexity-provider.ts` against the
+generally-available **Agent API** base `https://api.perplexity.ai/v1`
+— an OpenAI **Responses**-protocol endpoint (`POST /responses`,
+`GET /models`; there is NO `/chat/completions` and NO `/v1/messages`
+upstream — both 404). The provider implements `responses()` natively
+and translates chat→Responses **in-provider** (the
+`OpenAIChatGPTSubscriptionProvider` delegation pattern, structured):
+messages map to Responses `input` items verbatim by role (system
+rides `role:"system"`, verified strict), `store:false` is always sent
+(stateless gateway), tool defs flatten to the Responses shape, and
+`/v1/messages` works through the generic messages→chat emulation (no
+native Anthropic surface — by design). Effort ladder
+(`PERPLEXITY_EFFORT_BY_REASONING_EFFORT`): minimal/low→low,
+medium→medium, high/max→high; absent effort sends no `reasoning`
+field. Curated quartet (gateway ids double-prefixed
+`perplexity/perplexity/<slug>` — provider namespace + upstream slug,
+the nim/openrouter convention): `perplexity/kimi-k3` ($3/$15 per 1M
+in/out), `perplexity/glm-5.3` ($1.40/$4.40), `perplexity/glm-5.3-flash`
+($0.15/$0.50), `perplexity/nemotron-3-ultra-550b-a55b` ($0.25/$2.50);
+the dynamic sync is allowlisted to `PERPLEXITY_CURATED_MODELS` (the
+live 52-id catalog also carries `perplexity/sonar`,
+`perplexity/deepseek-v4-pro-0813`, and 46 cross-vendor slugs — all
+un-curated deliberately). **Router preview note:** the Router API
+(`api.perplexity.ai/router/v1`, native chat-completions + Responses +
+Anthropic-Messages protocols over the same vendor-slug models) is
+limited preview — 403 on our key — so Router surfaces are a future
+add-on behind an api@perplexity.ai grant; this connector targets the
+generally-available Agent API. **glm headroom trap:** the glm-5.3
+family can burn the entire `max_output_tokens` budget on hidden
+reasoning (`status:"incomplete"`, empty output, `reasoning_tokens` =
+cap; mapped to `finish_reason:"length"`) — give `max_tokens`
+headroom (the integration case uses 1024).
+
+Live-verified 2026-10-08 (all facts from the Phase-0 probes on our
+key): `/models` shape + pricing, the Responses request/response
+shapes, the Responses-SSE lifecycle (`response.created` →
+`output_text.delta` → `response.completed` carrying usage; no
+`[DONE]`), whole tool calls in `output_item.added` plus the
+`function_call`/`function_call_output` history round-trip (verified
+end-to-end with get_weather), strict system prompts, all three
+effort levels on kimi-k3, `store:false`, the 401 bad-key / 400
+bogus-slug envelopes, and the Router 403. Verification summary:
+live-verified: pending (filled by the orchestrator after Phase D).
 
 ## 12. Chinese clouds — triage (mostly skip)
 
