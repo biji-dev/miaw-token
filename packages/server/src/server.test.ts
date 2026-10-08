@@ -5,7 +5,13 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import type { AddressInfo } from 'node:net';
 import { buildServer as buildServerBase, readServerOptionsFromEnv } from './index.js';
-import { DeepseekProvider, type CredentialStore, type ProviderAdapter } from '@miaw-token/core';
+import {
+  DeepseekProvider,
+  type CredentialStore,
+  type ProviderAdapter,
+  type ProviderChatCompletionChunk,
+  type ProviderStreamEvent
+} from '@miaw-token/core';
 
 // The default fallback credential store reads the host process env and the
 // macOS Keychain — including a live refresh of the developer's Claude Code
@@ -2502,5 +2508,778 @@ describe('server streaming flush contracts', () => {
     expect(body.slice(messageDelta)).toContain('"output_tokens":4');
     // message_stop is the last lifecycle frame.
     expect(body.trim().endsWith('data: {"type":"message_stop"}')).toBe(true);
+  });
+});
+
+describe('server tools end-to-end (mocked providers)', () => {
+  // The get_weather fixture — readable names and arguments make the
+  // round-trip assertions scannable.
+  const WEATHER_TOOL_OPENAI = [
+    {
+      type: 'function',
+      function: {
+        name: 'get_weather',
+        description: 'Get current weather for a city',
+        parameters: { type: 'object', properties: { city: { type: 'string' } }, required: ['city'] }
+      }
+    }
+  ];
+  const WEATHER_TOOL_ANTHROPIC = [
+    {
+      name: 'get_weather',
+      description: 'Get current weather for a city',
+      input_schema: { type: 'object', properties: { city: { type: 'string' } }, required: ['city'] }
+    }
+  ];
+  const TOOL_CALL = {
+    id: 'call_weather_1',
+    type: 'function' as const,
+    function: { name: 'get_weather', arguments: '{"city":"Tokyo"}' }
+  };
+  const TOOL_RESULT = '{"temperature":18,"condition":"rain"}';
+
+  // The provider request/response types are not exported from the core index,
+  // so derive them from the adapter (the buildStreamingServer precedent).
+  type ChatCompletionFn = NonNullable<ProviderAdapter['chatCompletion']>;
+  type ChatRequest = Parameters<ChatCompletionFn>[0];
+  type TextResult = Awaited<ReturnType<ChatCompletionFn>>;
+  type StreamChatFn = NonNullable<ProviderAdapter['streamChatCompletion']>;
+  type NativeMessagesFn = NonNullable<ProviderAdapter['messages']>;
+  type NativeMessagesRequest = Parameters<NativeMessagesFn>[0];
+  type StreamMessagesFn = NonNullable<ProviderAdapter['streamMessages']>;
+
+  const headers = { authorization: 'Bearer local-key' };
+
+  /** One data frame per provider chunk, [DONE] excluded (the file's SSE helper pattern). */
+  function parseOpenAiSseFrames(body: string): unknown[] {
+    return body
+      .split('\n\n')
+      .filter((frame) => frame.startsWith('data: ') && !frame.includes('[DONE]'))
+      .map((frame) => JSON.parse(frame.slice('data: '.length)));
+  }
+
+  /** Named-event frames (`event: X\ndata: {...}`) as { event, data } pairs. */
+  function parseAnthropicSseFrames(body: string): Array<{ event?: string; data: any }> {
+    return body
+      .split('\n\n')
+      .filter((frame) => frame.trim().length > 0)
+      .map((frame) => {
+        const lines = frame.split('\n');
+        const eventLine = lines.find((line) => line.startsWith('event: '));
+        const dataLine = lines.find((line) => line.startsWith('data: '));
+        return {
+          event: eventLine?.slice('event: '.length),
+          data: dataLine ? JSON.parse(dataLine.slice('data: '.length)) : undefined
+        };
+      });
+  }
+
+  /** Hermetic gateway: the injected mock is the only provider; the registry
+   *  entry routes one model id at it. No credentials, no network. */
+  function buildToolsServer(adapter: ProviderAdapter, modelId: string) {
+    return buildServer({
+      gatewayApiKeys: ['local-key'],
+      providers: { [adapter.id]: adapter },
+      registry: [{ id: modelId, provider: adapter.id, providerModel: 'fixture-upstream-model' }]
+    });
+  }
+
+  function buildChatChunk(
+    delta: ProviderChatCompletionChunk['choices'][number]['delta'],
+    finish: ProviderChatCompletionChunk['choices'][number]['finish_reason']
+  ): ProviderStreamEvent {
+    return {
+      type: 'chat.completion.chunk',
+      data: {
+        id: 'chunk_tools',
+        object: 'chat.completion.chunk',
+        created: 1_700_000_000,
+        model: 'fixture-upstream-model',
+        choices: [{ index: 0, delta, finish_reason: finish }]
+      }
+    };
+  }
+
+  it('serves tool calls on /v1/chat/completions and carries the tool-message history back (two-step loop)', async () => {
+    const chatCompletion: ChatCompletionFn = vi.fn(
+      async (request: ChatRequest): Promise<TextResult> =>
+        request.messages.length === 1
+          ? {
+              id: 'chatcmpl_tools_1',
+              model: request.model,
+              content: '',
+              toolCalls: [TOOL_CALL],
+              finishReason: 'tool_calls'
+            }
+          : {
+              id: 'chatcmpl_tools_2',
+              model: request.model,
+              content: 'It is raining and 18°C in Tokyo.',
+              finishReason: 'stop'
+            }
+    );
+    const app = buildToolsServer(
+      { id: 'tools-chat', supportsTools: true, chatCompletion },
+      'tools/chat'
+    );
+
+    const first = await app.inject({
+      method: 'POST',
+      url: '/v1/chat/completions',
+      headers,
+      payload: {
+        model: 'tools/chat',
+        messages: [{ role: 'user', content: 'What is the weather in Tokyo?' }],
+        tools: WEATHER_TOOL_OPENAI
+      }
+    });
+
+    expect(first.statusCode).toBe(200);
+    expect(first.json()).toMatchObject({
+      object: 'chat.completion',
+      choices: [
+        {
+          index: 0,
+          message: { role: 'assistant', content: '', tool_calls: [TOOL_CALL] },
+          finish_reason: 'tool_calls'
+        }
+      ]
+    });
+    // The OpenAI-shaped tool definitions reach the provider verbatim.
+    expect(vi.mocked(chatCompletion).mock.calls[0][0].tools).toEqual(WEATHER_TOOL_OPENAI);
+
+    // Step 2: the client answers the call and replays the history.
+    const second = await app.inject({
+      method: 'POST',
+      url: '/v1/chat/completions',
+      headers,
+      payload: {
+        model: 'tools/chat',
+        messages: [
+          { role: 'user', content: 'What is the weather in Tokyo?' },
+          { role: 'assistant', content: null, tool_calls: [TOOL_CALL] },
+          { role: 'tool', tool_call_id: 'call_weather_1', content: TOOL_RESULT }
+        ],
+        tools: WEATHER_TOOL_OPENAI
+      }
+    });
+
+    expect(second.statusCode).toBe(200);
+    expect(second.json()).toMatchObject({
+      choices: [{ message: { content: 'It is raining and 18°C in Tokyo.' }, finish_reason: 'stop' }]
+    });
+
+    // The mock received the tool history verbatim: content:null normalized to
+    // '', the tool_calls array intact, and the role:'tool' reply with its id.
+    const followUp = vi.mocked(chatCompletion).mock.calls[1][0];
+    expect(followUp.messages[1]).toEqual({
+      role: 'assistant',
+      content: '',
+      tool_calls: [TOOL_CALL]
+    });
+    expect(followUp.messages[2]).toEqual({
+      role: 'tool',
+      tool_call_id: 'call_weather_1',
+      content: TOOL_RESULT
+    });
+  });
+
+  it('streams fragmented delta.tool_calls on /v1/chat/completions and finishes with tool_calls', async () => {
+    const streamChatCompletion: StreamChatFn = vi.fn(async function* (
+      request: ChatRequest
+    ): AsyncGenerator<ProviderStreamEvent> {
+      void request;
+      yield buildChatChunk(
+        {
+          tool_calls: [
+            { index: 0, id: 'call_weather_1', type: 'function', function: { name: 'get_weather', arguments: '' } }
+          ]
+        },
+        null
+      );
+      yield buildChatChunk({ tool_calls: [{ index: 0, function: { arguments: '{"city":' } }] }, null);
+      yield buildChatChunk({ tool_calls: [{ index: 0, function: { arguments: '"Tokyo"}' } }] }, null);
+      yield buildChatChunk({}, 'tool_calls');
+    });
+    const app = buildToolsServer(
+      { id: 'tools-chat', supportsTools: true, streamChatCompletion },
+      'tools/chat'
+    );
+
+    const response = await app.inject({
+      method: 'POST',
+      url: '/v1/chat/completions',
+      headers,
+      payload: {
+        model: 'tools/chat',
+        stream: true,
+        messages: [{ role: 'user', content: 'What is the weather in Tokyo?' }],
+        tools: WEATHER_TOOL_OPENAI
+      }
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.headers['content-type']).toContain('text/event-stream');
+
+    const frames = parseOpenAiSseFrames(response.body);
+    expect(frames).toHaveLength(4);
+    // Seed fragment: id + name arrive first.
+    expect(frames[0]).toMatchObject({
+      choices: [
+        {
+          delta: {
+            tool_calls: [
+              { index: 0, id: 'call_weather_1', function: { name: 'get_weather' } }
+            ]
+          },
+          finish_reason: null
+        }
+      ]
+    });
+    // The argument slices ride their own frames, in order.
+    expect(frames[1]).toMatchObject({
+      choices: [{ delta: { tool_calls: [{ function: { arguments: '{"city":' } }] } }]
+    });
+    expect(frames[2]).toMatchObject({
+      choices: [{ delta: { tool_calls: [{ function: { arguments: '"Tokyo"}' } }] } }]
+    });
+    // The finish closes the stream; [DONE] still terminates the body.
+    expect(frames[3]).toMatchObject({ choices: [{ delta: {}, finish_reason: 'tool_calls' }] });
+    expect(response.body.trim().endsWith('data: [DONE]')).toBe(true);
+
+    // The OpenAI-shaped tools reached the streaming provider too.
+    expect(vi.mocked(streamChatCompletion).mock.calls[0][0].tools).toEqual(WEATHER_TOOL_OPENAI);
+  });
+
+  it('maps a native provider tool result to a tool_use block on /v1/messages (non-stream)', async () => {
+    const messages: NativeMessagesFn = vi.fn(
+      async (request: NativeMessagesRequest): Promise<TextResult> => ({
+        id: 'msg_tools_native',
+        model: request.model,
+        content: '',
+        toolCalls: [
+          { id: 'call_native_1', type: 'function', function: { name: 'get_weather', arguments: '{"city":"Tokyo"}' } }
+        ],
+        finishReason: 'tool_calls',
+        usage: { inputTokens: 9, outputTokens: 3 }
+      })
+    );
+    const app = buildToolsServer(
+      { id: 'tools-native', supportsTools: true, messages },
+      'tools/native'
+    );
+
+    const response = await app.inject({
+      method: 'POST',
+      url: '/v1/messages',
+      headers,
+      payload: {
+        model: 'tools/native',
+        max_tokens: 256,
+        messages: [{ role: 'user', content: 'What is the weather in Tokyo?' }],
+        tools: WEATHER_TOOL_ANTHROPIC
+      }
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toMatchObject({
+      id: 'msg_tools_native',
+      type: 'message',
+      stop_reason: 'tool_use',
+      usage: { input_tokens: 9, output_tokens: 3 },
+      // The arguments string is parsed back into the tool_use input object.
+      content: [
+        { type: 'text', text: '' },
+        { type: 'tool_use', id: 'call_native_1', name: 'get_weather', input: { city: 'Tokyo' } }
+      ]
+    });
+    // The Anthropic-shaped tool definitions reached the native provider verbatim.
+    expect(vi.mocked(messages).mock.calls[0][0].tools).toEqual(WEATHER_TOOL_ANTHROPIC);
+  });
+
+  it('frames a native provider tool lifecycle through as named SSE events on streaming /v1/messages', async () => {
+    const streamMessages: StreamMessagesFn = vi.fn(
+      async function* (): AsyncGenerator<ProviderStreamEvent> {
+        yield {
+          type: 'content_block_start',
+          data: { index: 0, content_block: { type: 'tool_use', id: 'call_native_2', name: 'get_weather', input: {} } }
+        };
+        yield {
+          type: 'content_block_delta',
+          data: { index: 0, delta: { type: 'input_json_delta', partial_json: '{"city":"Tokyo"}' } }
+        };
+        yield { type: 'content_block_stop', data: { index: 0 } };
+        yield {
+          type: 'message_delta',
+          data: { delta: { stop_reason: 'tool_use', stop_sequence: null }, usage: { output_tokens: 5 } }
+        };
+        yield { type: 'message_stop', data: { type: 'message_stop' } };
+      }
+    );
+    const app = buildToolsServer(
+      { id: 'tools-native', supportsTools: true, streamMessages },
+      'tools/native'
+    );
+
+    const response = await app.inject({
+      method: 'POST',
+      url: '/v1/messages',
+      headers,
+      payload: {
+        model: 'tools/native',
+        max_tokens: 256,
+        stream: true,
+        messages: [{ role: 'user', content: 'What is the weather in Tokyo?' }],
+        tools: WEATHER_TOOL_ANTHROPIC
+      }
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.headers['content-type']).toContain('text/event-stream');
+
+    const frames = parseAnthropicSseFrames(response.body);
+    expect(frames.map((frame) => frame.event)).toEqual([
+      'content_block_start',
+      'content_block_delta',
+      'content_block_stop',
+      'message_delta',
+      'message_stop'
+    ]);
+    expect(frames[0].data).toEqual({
+      index: 0,
+      content_block: { type: 'tool_use', id: 'call_native_2', name: 'get_weather', input: {} }
+    });
+    expect(frames[1].data).toEqual({
+      index: 0,
+      delta: { type: 'input_json_delta', partial_json: '{"city":"Tokyo"}' }
+    });
+    expect(frames[2].data).toEqual({ index: 0 });
+    expect(frames[3].data).toEqual({
+      delta: { stop_reason: 'tool_use', stop_sequence: null },
+      usage: { output_tokens: 5 }
+    });
+  });
+
+  it('converts Anthropic tools and tool history for a chat-only provider and maps the reply to tool_use (non-stream)', async () => {
+    const chatCompletion: ChatCompletionFn = vi.fn(
+      async (request: ChatRequest): Promise<TextResult> => ({
+        id: 'chatcmpl_bridge_tool',
+        model: request.model,
+        content: '',
+        toolCalls: [
+          { id: 'call_bridge_next', type: 'function', function: { name: 'get_weather', arguments: '{"city":"Osaka"}' } }
+        ],
+        finishReason: 'tool_calls'
+      })
+    );
+    const app = buildToolsServer(
+      { id: 'tools-bridge', supportsTools: true, chatCompletion },
+      'tools/bridge'
+    );
+
+    const response = await app.inject({
+      method: 'POST',
+      url: '/v1/messages',
+      headers,
+      payload: {
+        model: 'tools/bridge',
+        max_tokens: 256,
+        messages: [
+          { role: 'user', content: 'What is the weather in Tokyo? Call the tool.' },
+          {
+            role: 'assistant',
+            content: [{ type: 'tool_use', id: 'call_weather_1', name: 'get_weather', input: { city: 'Tokyo' } }]
+          },
+          {
+            role: 'user',
+            content: [{ type: 'tool_result', tool_use_id: 'call_weather_1', content: TOOL_RESULT }]
+          }
+        ],
+        tools: WEATHER_TOOL_ANTHROPIC
+      }
+    });
+
+    expect(response.statusCode).toBe(200);
+    // The reply's arguments string arrives as a parsed tool_use input object.
+    expect(response.json()).toMatchObject({
+      type: 'message',
+      stop_reason: 'tool_use',
+      content: [
+        { type: 'text', text: '' },
+        { type: 'tool_use', id: 'call_bridge_next', name: 'get_weather', input: { city: 'Osaka' } }
+      ]
+    });
+
+    // The mock saw OpenAI-shaped tools and the converted history: the
+    // tool_use block became assistant tool_calls, the tool_result block
+    // became a role:'tool' message with its tool_call_id.
+    const received = vi.mocked(chatCompletion).mock.calls[0][0];
+    expect(received.tools).toEqual(WEATHER_TOOL_OPENAI);
+    expect(received.maxTokens).toBe(256);
+    expect(received.messages).toEqual([
+      { role: 'user', content: 'What is the weather in Tokyo? Call the tool.' },
+      {
+        role: 'assistant',
+        content: '',
+        tool_calls: [
+          { id: 'call_weather_1', type: 'function', function: { name: 'get_weather', arguments: '{"city":"Tokyo"}' } }
+        ]
+      },
+      { role: 'tool', tool_call_id: 'call_weather_1', content: TOOL_RESULT }
+    ]);
+  });
+
+  it('accumulates fragmented delta.tool_calls into one tool_use lifecycle for a chat-only provider (stream)', async () => {
+    const streamChatCompletion: StreamChatFn = vi.fn(async function* (
+      request: ChatRequest
+    ): AsyncGenerator<ProviderStreamEvent> {
+      void request;
+      yield buildChatChunk(
+        {
+          tool_calls: [
+            { index: 0, id: 'call_stream_1', type: 'function', function: { name: 'get_weather', arguments: '' } }
+          ]
+        },
+        null
+      );
+      yield buildChatChunk({ tool_calls: [{ index: 0, function: { arguments: '{"city":' } }] }, null);
+      yield buildChatChunk({ tool_calls: [{ index: 0, function: { arguments: '"Tokyo"}' } }] }, null);
+      yield buildChatChunk({}, 'tool_calls');
+    });
+    const app = buildToolsServer(
+      { id: 'tools-bridge', supportsTools: true, streamChatCompletion },
+      'tools/bridge'
+    );
+
+    const response = await app.inject({
+      method: 'POST',
+      url: '/v1/messages',
+      headers,
+      payload: {
+        model: 'tools/bridge',
+        max_tokens: 256,
+        stream: true,
+        messages: [
+          { role: 'user', content: 'What is the weather in Tokyo? Call the tool.' },
+          {
+            role: 'assistant',
+            content: [{ type: 'tool_use', id: 'call_weather_1', name: 'get_weather', input: { city: 'Tokyo' } }]
+          },
+          {
+            role: 'user',
+            content: [{ type: 'tool_result', tool_use_id: 'call_weather_1', content: TOOL_RESULT }]
+          }
+        ],
+        tools: WEATHER_TOOL_ANTHROPIC
+      }
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.headers['content-type']).toContain('text/event-stream');
+
+    // The complete Claude-Code-client lifecycle: the fragments accumulate and
+    // the FULL arguments JSON rides ONE input_json_delta.
+    const frames = parseAnthropicSseFrames(response.body);
+    expect(frames.map((frame) => frame.event)).toEqual([
+      'message_start',
+      'content_block_start',
+      'content_block_delta',
+      'content_block_stop',
+      'message_delta',
+      'message_stop'
+    ]);
+    expect(frames[0].data).toEqual({
+      message: {
+        id: 'chunk_tools',
+        type: 'message',
+        role: 'assistant',
+        model: 'fixture-upstream-model',
+        content: [],
+        stop_reason: null,
+        stop_sequence: null,
+        usage: { input_tokens: 0, output_tokens: 0 }
+      }
+    });
+    expect(frames[1].data).toEqual({
+      index: 0,
+      content_block: { type: 'tool_use', id: 'call_stream_1', name: 'get_weather', input: {} }
+    });
+    const jsonDeltas = frames.filter((frame) => frame.event === 'content_block_delta');
+    expect(jsonDeltas).toHaveLength(1);
+    expect(jsonDeltas[0].data).toEqual({
+      index: 0,
+      delta: { type: 'input_json_delta', partial_json: '{"city":"Tokyo"}' }
+    });
+    expect(frames[3].data).toEqual({ index: 0 });
+    expect(frames[4].data).toEqual({
+      delta: { stop_reason: 'tool_use', stop_sequence: null },
+      usage: { output_tokens: 0 }
+    });
+    expect(frames[5].data).toEqual({ type: 'message_stop' });
+
+    // The converted history and OpenAI-shaped tools reached the stream too.
+    const received = vi.mocked(streamChatCompletion).mock.calls[0][0];
+    expect(received.tools).toEqual(WEATHER_TOOL_OPENAI);
+    expect(received.messages).toEqual([
+      { role: 'user', content: 'What is the weather in Tokyo? Call the tool.' },
+      {
+        role: 'assistant',
+        content: '',
+        tool_calls: [
+          { id: 'call_weather_1', type: 'function', function: { name: 'get_weather', arguments: '{"city":"Tokyo"}' } }
+        ]
+      },
+      { role: 'tool', tool_call_id: 'call_weather_1', content: TOOL_RESULT }
+    ]);
+  });
+
+  describe('honest 400s for tools on providers without supportsTools', () => {
+    // Web-bridge shape: chat-only, no supportsTools flag — the tool gate must
+    // fire before the provider ever sees the request.
+    function buildPlainBridgeServer(
+      chat: ChatCompletionFn,
+      stream: StreamChatFn
+    ) {
+      return buildServer({
+        gatewayApiKeys: ['local-key'],
+        providers: { 'web-bridge': { id: 'web-bridge', chatCompletion: chat, streamChatCompletion: stream } },
+        registry: [{ id: 'web-bridge/plain', provider: 'web-bridge', providerModel: 'plain-upstream' }]
+      });
+    }
+
+    it('rejects tools on /v1/chat/completions with the honest OpenAI 400 envelope', async () => {
+      const chat: ChatCompletionFn = vi.fn(
+        async (request: ChatRequest): Promise<TextResult> => ({
+          id: 'chatcmpl_plain',
+          model: request.model,
+          content: 'plain ok'
+        })
+      );
+      const stream: StreamChatFn = vi.fn(
+        async function* (): AsyncGenerator<ProviderStreamEvent> {}
+      );
+      const app = buildPlainBridgeServer(chat, stream);
+
+      const response = await app.inject({
+        method: 'POST',
+        url: '/v1/chat/completions',
+        headers,
+        payload: {
+          model: 'web-bridge/plain',
+          messages: [{ role: 'user', content: 'What is the weather in Tokyo?' }],
+          tools: WEATHER_TOOL_OPENAI
+        }
+      });
+
+      expect(response.statusCode).toBe(400);
+      expect(response.json()).toEqual({
+        error: {
+          message: 'Unsupported operation: tools',
+          type: 'invalid_request_error',
+          code: 'unsupported_operation'
+        }
+      });
+      // The gate fires BEFORE the provider: tools are never silently dropped.
+      expect(vi.mocked(chat).mock.calls).toHaveLength(0);
+    });
+
+    it('rejects tools on /v1/messages with the honest Anthropic 400 envelope', async () => {
+      const chat: ChatCompletionFn = vi.fn(
+        async (request: ChatRequest): Promise<TextResult> => ({
+          id: 'chatcmpl_plain',
+          model: request.model,
+          content: 'plain ok'
+        })
+      );
+      const stream: StreamChatFn = vi.fn(
+        async function* (): AsyncGenerator<ProviderStreamEvent> {}
+      );
+      const app = buildPlainBridgeServer(chat, stream);
+
+      const response = await app.inject({
+        method: 'POST',
+        url: '/v1/messages',
+        headers,
+        payload: {
+          model: 'web-bridge/plain',
+          max_tokens: 256,
+          messages: [{ role: 'user', content: 'What is the weather in Tokyo?' }],
+          tools: WEATHER_TOOL_ANTHROPIC
+        }
+      });
+
+      expect(response.statusCode).toBe(400);
+      expect(response.json()).toEqual({
+        type: 'error',
+        error: { type: 'invalid_request_error', message: 'Unsupported operation: tools' }
+      });
+      expect(vi.mocked(chat).mock.calls).toHaveLength(0);
+    });
+
+    it('answers streaming tools requests with the JSON 400, not a half-open SSE stream', async () => {
+      const chat: ChatCompletionFn = vi.fn(
+        async (request: ChatRequest): Promise<TextResult> => ({
+          id: 'chatcmpl_plain',
+          model: request.model,
+          content: 'plain ok'
+        })
+      );
+      const stream: StreamChatFn = vi.fn(
+        async function* (): AsyncGenerator<ProviderStreamEvent> {}
+      );
+      const app = buildPlainBridgeServer(chat, stream);
+
+      const chatResponse = await app.inject({
+        method: 'POST',
+        url: '/v1/chat/completions',
+        headers,
+        payload: {
+          model: 'web-bridge/plain',
+          stream: true,
+          messages: [{ role: 'user', content: 'What is the weather in Tokyo?' }],
+          tools: WEATHER_TOOL_OPENAI
+        }
+      });
+      expect(chatResponse.statusCode).toBe(400);
+      expect(chatResponse.headers['content-type']).not.toContain('text/event-stream');
+      expect(chatResponse.json()).toEqual({
+        error: {
+          message: 'Unsupported operation: tools',
+          type: 'invalid_request_error',
+          code: 'unsupported_operation'
+        }
+      });
+
+      const messagesResponse = await app.inject({
+        method: 'POST',
+        url: '/v1/messages',
+        headers,
+        payload: {
+          model: 'web-bridge/plain',
+          max_tokens: 256,
+          stream: true,
+          messages: [{ role: 'user', content: 'What is the weather in Tokyo?' }],
+          tools: WEATHER_TOOL_ANTHROPIC
+        }
+      });
+      expect(messagesResponse.statusCode).toBe(400);
+      expect(messagesResponse.headers['content-type']).not.toContain('text/event-stream');
+      expect(messagesResponse.json()).toEqual({
+        type: 'error',
+        error: { type: 'invalid_request_error', message: 'Unsupported operation: tools' }
+      });
+      // Neither streaming provider entry point was reached.
+      expect(vi.mocked(stream).mock.calls).toHaveLength(0);
+    });
+
+    it('still serves plain-text requests on the same provider (the gate fires only with tools)', async () => {
+      const chat: ChatCompletionFn = vi.fn(
+        async (request: ChatRequest): Promise<TextResult> => ({
+          id: 'chatcmpl_plain',
+          model: request.model,
+          content: 'plain ok'
+        })
+      );
+      const stream: StreamChatFn = vi.fn(async function* (): AsyncGenerator<ProviderStreamEvent> {
+        yield buildChatChunk({ content: 'plain stream ok' }, 'stop');
+      });
+      const app = buildPlainBridgeServer(chat, stream);
+
+      const chatPlain = await app.inject({
+        method: 'POST',
+        url: '/v1/chat/completions',
+        headers,
+        payload: { model: 'web-bridge/plain', messages: [{ role: 'user', content: 'hello' }] }
+      });
+      expect(chatPlain.statusCode).toBe(200);
+      expect(chatPlain.json()).toMatchObject({
+        choices: [{ message: { content: 'plain ok' } }]
+      });
+
+      const messagesPlain = await app.inject({
+        method: 'POST',
+        url: '/v1/messages',
+        headers,
+        payload: {
+          model: 'web-bridge/plain',
+          max_tokens: 256,
+          messages: [{ role: 'user', content: 'hello' }]
+        }
+      });
+      expect(messagesPlain.statusCode).toBe(200);
+      expect(messagesPlain.json()).toMatchObject({
+        type: 'message',
+        content: [{ type: 'text', text: 'plain ok' }]
+      });
+
+      const chatStream = await app.inject({
+        method: 'POST',
+        url: '/v1/chat/completions',
+        headers,
+        payload: {
+          model: 'web-bridge/plain',
+          stream: true,
+          messages: [{ role: 'user', content: 'hello' }]
+        }
+      });
+      expect(chatStream.statusCode).toBe(200);
+      expect(chatStream.headers['content-type']).toContain('text/event-stream');
+      expect(chatStream.body).toContain('"plain stream ok"');
+
+      const messagesStream = await app.inject({
+        method: 'POST',
+        url: '/v1/messages',
+        headers,
+        payload: {
+          model: 'web-bridge/plain',
+          max_tokens: 256,
+          stream: true,
+          messages: [{ role: 'user', content: 'hello' }]
+        }
+      });
+      expect(messagesStream.statusCode).toBe(200);
+      expect(messagesStream.headers['content-type']).toContain('text/event-stream');
+      expect(messagesStream.body).toContain('"plain stream ok"');
+    });
+  });
+
+  it('passes block-array content with tool_use and tool_result history through Fastify validation', async () => {
+    // The exact body a Claude-Code-style client sends on a tool loop: block
+    // arrays instead of plain strings. Validation must let it reach the mock.
+    const history = [
+      { role: 'user', content: [{ type: 'text', text: 'What is the weather in Tokyo?' }] },
+      {
+        role: 'assistant',
+        content: [{ type: 'tool_use', id: 'call_weather_1', name: 'get_weather', input: { city: 'Tokyo' } }]
+      },
+      {
+        role: 'user',
+        content: [
+          { type: 'tool_result', tool_use_id: 'call_weather_1', content: [{ type: 'text', text: TOOL_RESULT }] }
+        ]
+      }
+    ];
+    const messages: NativeMessagesFn = vi.fn(
+      async (request: NativeMessagesRequest): Promise<TextResult> => ({
+        id: 'msg_validation',
+        model: request.model,
+        content: 'ok'
+      })
+    );
+    const app = buildToolsServer(
+      { id: 'tools-native', supportsTools: true, messages },
+      'tools/native'
+    );
+
+    const response = await app.inject({
+      method: 'POST',
+      url: '/v1/messages',
+      headers,
+      payload: { model: 'tools/native', max_tokens: 256, messages: history }
+    });
+
+    // NOT a Fastify 400: the block-array body reached the provider verbatim.
+    expect(response.statusCode).toBe(200);
+    expect(vi.mocked(messages).mock.calls[0][0].messages).toEqual(history);
   });
 });

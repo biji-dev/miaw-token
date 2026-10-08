@@ -17,7 +17,9 @@ import {
   MinimaxWebSessionExpiredError,
   MimoWebProvider,
   MimoWebSessionExpiredError,
-  parseChatgptWebSession
+  parseChatgptWebSession,
+  type AnthropicToolDef,
+  type AnthropicToolUseBlock
 } from '@miaw-token/core';
 import {
   OpenAICompatibleProvider,
@@ -1394,6 +1396,89 @@ describe.skipIf(!RUN)('reasoning-effort knobs (real calls)', () => {
           `[integration] anthropic reasoning_effort=high ok in ${Date.now() - started}ms ` +
             `(thinking deltas: ${thinking.reasoning.length} chars, answer: "${thinking.content.trim().slice(0, 40)}")`
         );
+      } catch (error) {
+        if (isAccountQuotaError(error)) {
+          const message = error instanceof Error ? error.message : String(error);
+          ctx.skip(`account usage limit reached — not a code failure: ${message.slice(0, 140)}`);
+        }
+        throw error;
+      }
+    }
+  );
+});
+
+describe.skipIf(!RUN)('tools round trip through /v1/messages (real call)', () => {
+  // Same fixture the mocked server-level tools tests use, Anthropic-shaped.
+  const WEATHER_TOOL_ANTHROPIC: AnthropicToolDef[] = [
+    {
+      name: 'get_weather',
+      description: 'Get current weather for a city',
+      input_schema: {
+        type: 'object',
+        properties: { city: { type: 'string' } },
+        required: ['city']
+      }
+    }
+  ];
+
+  it.skipIf(!ready.deepseek)(
+    'deepseek runs a two-step get_weather tool loop through /v1/messages (non-stream)',
+    { timeout: 60_000 },
+    async (ctx) => {
+      try {
+        // deepseek-flash thinks first, so the budget stays generous (the
+        // deepseek CASES precedent); 60s covers two flash-class round trips.
+        const ask = 'What is the weather in Tokyo? Call the tool.';
+        const first = await ai!.getAggregator().createAnthropicMessage({
+          body: {
+            model: 'deepseek/deepseek-flash',
+            max_tokens: 4096,
+            messages: [{ role: 'user', content: ask }],
+            tools: WEATHER_TOOL_ANTHROPIC
+          }
+        });
+
+        const toolUse = first.content.find(
+          (block): block is AnthropicToolUseBlock => block.type === 'tool_use'
+        );
+        expect(toolUse, 'tool_use block on the first turn').toBeTruthy();
+        expect(first.stop_reason).toBe('tool_use');
+        console.log(`[integration] deepseek tools step 1: ${JSON.stringify(toolUse)}`);
+
+        // Replay the history with the tool_result. The assistant turn carries
+        // the tool_use blocks (a client echoing the gateway's response minus
+        // the empty leading text block — protocol-legal either way).
+        const second = await ai!.getAggregator().createAnthropicMessage({
+          body: {
+            model: 'deepseek/deepseek-flash',
+            max_tokens: 4096,
+            messages: [
+              { role: 'user', content: ask },
+              {
+                role: 'assistant',
+                content: first.content.filter(
+                  (block): block is AnthropicToolUseBlock => block.type === 'tool_use'
+                )
+              },
+              {
+                role: 'user',
+                content: [
+                  {
+                    type: 'tool_result',
+                    tool_use_id: toolUse!.id,
+                    content: '{"temperature": 18, "condition": "rain"}'
+                  }
+                ]
+              }
+            ],
+            tools: WEATHER_TOOL_ANTHROPIC
+          }
+        });
+
+        const answer = second.content.find((block) => block.type === 'text')?.text ?? '';
+        expect(answer.trim().length).toBeGreaterThan(0);
+        expect(answer).toMatch(/rain|18/i);
+        console.log(`[integration] deepseek tools step 2 ok: "${answer.trim().slice(0, 80)}"`);
       } catch (error) {
         if (isAccountQuotaError(error)) {
           const message = error instanceof Error ? error.message : String(error);
