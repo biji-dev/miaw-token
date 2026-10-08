@@ -9,6 +9,15 @@ const fixtureCredential = {
   value: 'nvidia-env-key-fixture'
 };
 
+const fixtureTool = {
+  type: 'function' as const,
+  function: {
+    name: 'get_weather',
+    description: 'Current weather for a city',
+    parameters: { type: 'object', properties: { city: { type: 'string' } }, required: ['city'] }
+  }
+};
+
 function createChatCompletionResponse(): Response {
   return new Response(
     JSON.stringify({
@@ -484,5 +493,193 @@ describe('NimProvider', () => {
       authorization: 'Bearer nvidia-env-key-fixture',
       'content-type': 'application/json'
     });
+  });
+
+  it('declares chat-surface tool support', () => {
+    expect(new NimProvider({ fetch: vi.fn() }).supportsTools).toBe(true);
+  });
+
+  it('forwards tools and tool_choice in the chat body, omitting both on tool_choice none', async () => {
+    const fetchMock = vi.fn(async () => createChatCompletionResponse());
+    const provider = new NimProvider({ fetch: fetchMock });
+    const toolChoice = { type: 'function' as const, function: { name: 'get_weather' } };
+
+    await provider.chatCompletion({
+      model: 'nim/nvidia/nemotron-3-ultra-550b-a55b',
+      providerModel: 'nvidia/nemotron-3-ultra-550b-a55b',
+      credential: fixtureCredential,
+      messages: [{ role: 'user', content: 'What is the weather in SF?' }],
+      tools: [fixtureTool],
+      toolChoice
+    });
+
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    const body = JSON.parse(String(init.body));
+    expect(body.tools).toEqual([fixtureTool]);
+    expect(body.tool_choice).toEqual(toolChoice);
+
+    // toolChoice 'none' means "do not call tools" — both keys stay off.
+    await provider.chatCompletion({
+      model: 'nim/nvidia/nemotron-3-ultra-550b-a55b',
+      providerModel: 'nvidia/nemotron-3-ultra-550b-a55b',
+      credential: fixtureCredential,
+      messages: [{ role: 'user', content: 'What is the weather in SF?' }],
+      tools: [fixtureTool],
+      toolChoice: 'none'
+    });
+
+    const [, noneInit] = fetchMock.mock.calls[1] as [string, RequestInit];
+    const noneBody = JSON.parse(String(noneInit.body));
+    expect(noneBody).not.toHaveProperty('tools');
+    expect(noneBody).not.toHaveProperty('tool_choice');
+  });
+
+  it('maps a mistral-shape tool_calls response (extra index field) onto toolCalls + finishReason tool_calls', async () => {
+    // Live shape captured 2026-10-08 on mistral-large-4: tool_calls items
+    // carry an extra `index` field. The shared helper drops it.
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            id: 'chatcmpl_nim_tool',
+            model: 'nvidia/nemotron-3-ultra-550b-a55b',
+            choices: [
+              {
+                index: 0,
+                message: {
+                  role: 'assistant',
+                  content: '',
+                  tool_calls: [
+                    {
+                      index: 0,
+                      id: 'call_mistral_1',
+                      type: 'function',
+                      function: { name: 'get_weather', arguments: '{"city":"SF"}' }
+                    }
+                  ]
+                },
+                finish_reason: 'tool_calls'
+              }
+            ],
+            usage: { prompt_tokens: 12, completion_tokens: 5 }
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } }
+        )
+    );
+    const provider = new NimProvider({ fetch: fetchMock });
+
+    const response = await provider.chatCompletion({
+      model: 'nim/nvidia/nemotron-3-ultra-550b-a55b',
+      providerModel: 'nvidia/nemotron-3-ultra-550b-a55b',
+      credential: fixtureCredential,
+      messages: [{ role: 'user', content: 'What is the weather in SF?' }]
+    });
+
+    expect(response.toolCalls).toEqual([
+      {
+        id: 'call_mistral_1',
+        type: 'function',
+        function: { name: 'get_weather', arguments: '{"city":"SF"}' }
+      }
+    ]);
+    expect(response.finishReason).toBe('tool_calls');
+  });
+
+  it('maps a grok-shape tool_calls response (no index) onto toolCalls + finishReason tool_calls', async () => {
+    // Live shape captured 2026-10-08 on grok-4.7: tool_calls items carry
+    // id/function/type with NO index — the shared helper tolerates both.
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            id: 'chatcmpl_nim_tool',
+            model: 'nvidia/nemotron-3-ultra-550b-a55b',
+            choices: [
+              {
+                index: 0,
+                message: {
+                  role: 'assistant',
+                  content: null,
+                  tool_calls: [
+                    {
+                      id: 'call_grok_1',
+                      type: 'function',
+                      function: { name: 'get_weather', arguments: '{"city":"SF"}' }
+                    }
+                  ]
+                },
+                finish_reason: 'tool_calls'
+              }
+            ],
+            usage: { prompt_tokens: 9, completion_tokens: 6 }
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } }
+        )
+    );
+    const provider = new NimProvider({ fetch: fetchMock });
+
+    const response = await provider.chatCompletion({
+      model: 'nim/nvidia/nemotron-3-ultra-550b-a55b',
+      providerModel: 'nvidia/nemotron-3-ultra-550b-a55b',
+      credential: fixtureCredential,
+      messages: [{ role: 'user', content: 'What is the weather in SF?' }]
+    });
+
+    expect(response.toolCalls).toEqual([
+      {
+        id: 'call_grok_1',
+        type: 'function',
+        function: { name: 'get_weather', arguments: '{"city":"SF"}' }
+      }
+    ]);
+    expect(response.finishReason).toBe('tool_calls');
+  });
+
+  it('passes fragmented delta.tool_calls through verbatim and closes with finish_reason tool_calls', async () => {
+    const fragment1 =
+      '[{"index":0,"id":"call_frag","type":"function","function":{"name":"get_weather","arguments":""}}]';
+    const fragment2 = '[{"index":0,"function":{"arguments":"{\\"city\\":"}}]';
+    const fragment3 = '[{"index":0,"function":{"arguments":"\\"SF\\"}"}}]';
+
+    const fetchMock = vi.fn(async () =>
+      sseResponse([
+        'data: {"id":"chatcmpl_nim_s","model":"nvidia/nemotron-3-ultra-550b-a55b","choices":[{"index":0,"delta":{"role":"assistant","content":""},"finish_reason":null}]}\n\n',
+        `data: {"id":"chatcmpl_nim_s","choices":[{"index":0,"delta":{"tool_calls":${fragment1}},"finish_reason":null}]}\n\n`,
+        `data: {"id":"chatcmpl_nim_s","choices":[{"index":0,"delta":{"tool_calls":${fragment2}},"finish_reason":null}]}\n\n`,
+        `data: {"id":"chatcmpl_nim_s","choices":[{"index":0,"delta":{"tool_calls":${fragment3}},"finish_reason":null}]}\n\n`,
+        'data: {"id":"chatcmpl_nim_s","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}\n\n',
+        'data: [DONE]\n\n'
+      ])
+    );
+    const provider = new NimProvider({ fetch: fetchMock });
+
+    const events = await collectStream(provider, {
+      model: 'nim/nvidia/nemotron-3-ultra-550b-a55b',
+      providerModel: 'nvidia/nemotron-3-ultra-550b-a55b',
+      credential: fixtureCredential,
+      messages: [{ role: 'user', content: 'What is the weather in SF?' }],
+      tools: [fixtureTool],
+      toolChoice: 'auto'
+    });
+
+    const chunks = events.map((event) => event.data as Record<string, unknown>);
+    // One chunk per arriving fragment, byte-value-identical to the wire shape.
+    const toolDeltas = chunks
+      .map((chunk) => (chunk.choices as Array<{ delta: Record<string, unknown> }>)[0]?.delta)
+      .filter((delta) => delta?.tool_calls !== undefined)
+      .map((delta) => delta.tool_calls);
+    expect(toolDeltas).toEqual([
+      JSON.parse(fragment1),
+      JSON.parse(fragment2),
+      JSON.parse(fragment3)
+    ]);
+
+    expect(chunks.at(-1)?.choices).toEqual([{ index: 0, delta: {}, finish_reason: 'tool_calls' }]);
+
+    // The tool request rides the outgoing stream body too.
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    const body = JSON.parse(String(init.body));
+    expect(body.tools).toEqual([fixtureTool]);
+    expect(body.tool_choice).toBe('auto');
   });
 });

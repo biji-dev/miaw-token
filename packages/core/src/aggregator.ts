@@ -4,6 +4,12 @@ import { EnvCredentialStore } from './credentials.js';
 import { createDefaultModelRegistry, StaticModelRegistry } from './models.js';
 import { ZAI_WEB_PROVIDER_ID, createDefaultProviders, isChatOrImageModelId } from './providers.js';
 import { openaiChunksToAnthropicEvents } from './openai-to-anthropic-stream.js';
+import {
+  anthropicMessagesToChatMessages,
+  anthropicToolChoiceToOpenAi,
+  anthropicToolsToOpenAiTools,
+  toolCallsToAnthropicToolUseBlocks
+} from './anthropic-chat-bridge.js';
 import { QWEN_WEB_PROVIDER_ID } from './qwen-web-provider.js';
 import { QWENCLOUD_PROVIDER_ID } from './qwencloud-provider.js';
 import { QWENCLOUD_WEB_PROVIDER_ID } from './qwencloud-web-provider.js';
@@ -46,15 +52,40 @@ import type {
   OpenAIResponseObject,
   OpenAIResponseRequest,
   ProviderAdapter,
+  ProviderChatCompletionRequest,
   ProviderCredential,
   ProviderId,
   ProviderKeyStatus,
   ProviderTextResult,
+  ProviderToolCall,
   GatewayAuthenticator,
   ProviderStreamEvent
 } from './types.js';
 
 const DEFAULT_OPENAI_IMAGE_MODEL = 'openai/gpt-image-1-mini';
+
+/**
+ * The chat-completion response message as the gateway emits it: `tool_calls`
+ * ride beside `content` when the provider returned any. The served OpenAPI
+ * schema documents the field; the core TS interface predates tools, so the
+ * extra capability is typed here instead of widening the shared interface.
+ */
+type GatewayChatResponseMessage = OpenAIChatCompletionResponse['choices'][number]['message'] & {
+  tool_calls?: ProviderToolCall[];
+};
+
+/**
+ * `content_filter` is legal OpenAI protocol that the gateway's response union
+ * predates; a provider's content_filter finish passes through verbatim.
+ */
+type GatewayChatFinishReason = OpenAIChatCompletionResponse['choices'][number]['finish_reason'];
+
+/** Real OpenAI clients send `content: null` on tool-call-only assistant
+ *  messages; the hub format wants `''`. Normalized once per request, before
+ *  any provider sees the history. */
+function normalizedChatMessages(messages: ChatMessage[]): ChatMessage[] {
+  return messages.map((message) => ({ ...message, content: message.content ?? '' }));
+}
 
 export const DYNAMIC_MODEL_TTL_MS = 60_000;
 
@@ -426,6 +457,12 @@ export class Aggregator {
     const model = this.resolveModel(request.body.model);
     const provider = this.resolveProvider(model);
 
+    // Capability gate, before any mapping: providers without end-to-end tool
+    // support get an honest 400 instead of silently dropped tools.
+    if ((request.body.tools?.length ?? 0) > 0 && !provider.supportsTools) {
+      throw new UnsupportedOperationError('tools');
+    }
+
     if (!provider.chatCompletion) {
       throw new UnsupportedOperationError('chat.completions');
     }
@@ -434,11 +471,19 @@ export class Aggregator {
       model: model.providerModel,
       providerModel: model.providerModel,
       credential: await this.getProviderCredential(model.provider),
-      messages: request.body.messages,
+      messages: normalizedChatMessages(request.body.messages),
       temperature: request.body.temperature,
       maxTokens: request.body.max_tokens,
-      reasoningEffort: request.body.reasoning_effort
+      reasoningEffort: request.body.reasoning_effort,
+      tools: request.body.tools,
+      toolChoice: request.body.tool_choice
     });
+
+    const message: GatewayChatResponseMessage = {
+      role: 'assistant',
+      content: result.content,
+      ...(result.toolCalls ? { tool_calls: result.toolCalls } : {})
+    };
 
     return {
       id: result.id,
@@ -448,11 +493,8 @@ export class Aggregator {
       choices: [
         {
           index: 0,
-          message: {
-            role: 'assistant',
-            content: result.content
-          },
-          finish_reason: 'stop'
+          message,
+          finish_reason: (result.finishReason ?? 'stop') as GatewayChatFinishReason
         }
       ],
       ...(result.usage
@@ -473,15 +515,22 @@ export class Aggregator {
     const model = this.resolveModel(request.body.model);
     const provider = this.resolveProvider(model);
 
+    // Same capability gate as createChatCompletion, on every branch.
+    if ((request.body.tools?.length ?? 0) > 0 && !provider.supportsTools) {
+      throw new UnsupportedOperationError('tools');
+    }
+
     if (provider.streamChatCompletion) {
       yield* provider.streamChatCompletion({
         model: model.providerModel,
         providerModel: model.providerModel,
         credential: await this.getProviderCredential(model.provider),
-        messages: request.body.messages,
+        messages: normalizedChatMessages(request.body.messages),
         temperature: request.body.temperature,
         maxTokens: request.body.max_tokens,
-        reasoningEffort: request.body.reasoning_effort
+        reasoningEffort: request.body.reasoning_effort,
+        tools: request.body.tools,
+        toolChoice: request.body.tool_choice
       });
       return;
     }
@@ -498,14 +547,18 @@ export class Aggregator {
         object: 'chat.completion.chunk',
         created: response.created,
         model: response.model,
-        choices: response.choices.map((choice) => ({
-          index: choice.index,
-          delta: {
-            role: choice.message.role,
-            content: choice.message.content
-          },
-          finish_reason: choice.finish_reason
-        })),
+        choices: response.choices.map((choice) => {
+          const message = choice.message as GatewayChatResponseMessage;
+          return {
+            index: choice.index,
+            delta: {
+              role: message.role,
+              content: message.content,
+              ...(message.tool_calls ? { tool_calls: message.tool_calls } : {})
+            },
+            finish_reason: choice.finish_reason
+          };
+        }),
         ...(response.usage ? { usage: response.usage } : {})
       }
     };
@@ -592,6 +645,13 @@ export class Aggregator {
     await this.assertAuthenticated(request.authToken);
     const model = this.resolveModel(request.body.model);
     const provider = this.resolveProvider(model);
+
+    // Capability gate, before any mapping, on both branches (native and
+    // via-chat emulation share it).
+    if ((request.body.tools?.length ?? 0) > 0 && !provider.supportsTools) {
+      throw new UnsupportedOperationError('tools');
+    }
+
     const credential = await this.getProviderCredential(model.provider);
 
     const result = provider.messages
@@ -601,17 +661,29 @@ export class Aggregator {
           credential,
           maxTokens: request.body.max_tokens,
           messages: request.body.messages,
-          system: request.body.system
+          system: request.body.system,
+          tools: request.body.tools,
+          toolChoice: request.body.tool_choice
         })
       : await this.createAnthropicMessageViaChat(model, provider, request.body, credential);
+
+    // Shared response mapping for both branches: tool calls become tool_use
+    // blocks after the text block, and a tool-turn finish maps to tool_use.
+    const toolUseBlocks = toolCallsToAnthropicToolUseBlocks(result.toolCalls);
+    const stopReason =
+      result.finishReason === 'tool_calls' || toolUseBlocks.length > 0
+        ? 'tool_use'
+        : result.finishReason === 'length'
+          ? 'max_tokens'
+          : 'end_turn';
 
     return {
       id: result.id,
       type: 'message',
       role: 'assistant',
       model: result.model,
-      content: [{ type: 'text', text: result.content }],
-      stop_reason: 'end_turn',
+      content: [{ type: 'text', text: result.content }, ...toolUseBlocks],
+      stop_reason: stopReason,
       stop_sequence: null,
       usage: {
         input_tokens: result.usage?.inputTokens ?? 0,
@@ -627,6 +699,12 @@ export class Aggregator {
     const model = this.resolveModel(request.body.model);
     const provider = this.resolveProvider(model);
 
+    // Capability gate, before any mapping, on ALL branches (native,
+    // translated-stream, and buffered replay).
+    if ((request.body.tools?.length ?? 0) > 0 && !provider.supportsTools) {
+      throw new UnsupportedOperationError('tools');
+    }
+
     if (provider.streamMessages) {
       yield* provider.streamMessages({
         model: model.providerModel,
@@ -634,24 +712,22 @@ export class Aggregator {
         credential: await this.getProviderCredential(model.provider),
         maxTokens: request.body.max_tokens,
         messages: request.body.messages,
-        system: request.body.system
+        system: request.body.system,
+        tools: request.body.tools,
+        toolChoice: request.body.tool_choice
       });
       return;
     }
 
     if (provider.streamChatCompletion && !provider.messages) {
-      const system = flattenAnthropicSystem(request.body.system);
-      const messages: ChatMessage[] = system
-        ? [{ role: 'system', content: system }, ...request.body.messages]
-        : [...request.body.messages];
       yield* openaiChunksToAnthropicEvents(
-        provider.streamChatCompletion({
-          model: model.providerModel,
-          providerModel: model.providerModel,
-          credential: await this.getProviderCredential(model.provider),
-          maxTokens: request.body.max_tokens,
-          messages
-        })
+        provider.streamChatCompletion(
+          this.buildAnthropicViaChatRequest(
+            model,
+            request.body,
+            await this.getProviderCredential(model.provider)
+          )
+        )
       );
       return;
     }
@@ -663,20 +739,46 @@ export class Aggregator {
     const response = await this.createAnthropicMessage(request);
 
     // Full Anthropic stream lifecycle; clients like Claude Code expect the
-    // complete event sequence, not just the content delta.
+    // complete event sequence, not just the content delta. Tool_use blocks get
+    // their own three-event lifecycle with the input delivered as one
+    // input_json_delta frame (same shape openaiChunksToAnthropicEvents emits).
     yield { type: 'message_start', data: { message: response } };
-    yield {
-      type: 'content_block_start',
-      data: { index: 0, content_block: { type: 'text', text: '' } }
-    };
-    yield {
-      type: 'content_block_delta',
-      data: {
-        index: 0,
-        delta: { type: 'text_delta', text: response.content[0]?.text ?? '' }
+    let blockIndex = 0;
+    for (const block of response.content) {
+      if (block.type === 'text') {
+        yield {
+          type: 'content_block_start',
+          data: { index: blockIndex, content_block: { type: 'text', text: '' } }
+        };
+        yield {
+          type: 'content_block_delta',
+          data: {
+            index: blockIndex,
+            delta: { type: 'text_delta', text: block.text }
+          }
+        };
+      } else {
+        yield {
+          type: 'content_block_start',
+          data: {
+            index: blockIndex,
+            content_block: { type: 'tool_use', id: block.id, name: block.name, input: {} }
+          }
+        };
+        yield {
+          type: 'content_block_delta',
+          data: {
+            index: blockIndex,
+            delta: {
+              type: 'input_json_delta',
+              partial_json: JSON.stringify(block.input)
+            }
+          }
+        };
       }
-    };
-    yield { type: 'content_block_stop', data: { index: 0 } };
+      yield { type: 'content_block_stop', data: { index: blockIndex } };
+      blockIndex += 1;
+    }
     yield {
       type: 'message_delta',
       data: {
@@ -765,18 +867,38 @@ export class Aggregator {
       throw new UnsupportedOperationError('messages');
     }
 
-    const system = flattenAnthropicSystem(request.system);
-    const messages: ChatMessage[] = system
-      ? [{ role: 'system', content: system }, ...request.messages]
-      : [...request.messages];
+    return provider.chatCompletion(this.buildAnthropicViaChatRequest(model, request, credential));
+  }
 
-    return provider.chatCompletion({
+  /**
+   * Builds the chat-completions request for chat-only providers serving
+   * `/v1/messages` — shared by the buffered emulation
+   * (`createAnthropicMessageViaChat`) and the incremental translated stream
+   * branch. Anthropic history/tools/tool_choice convert through the shared
+   * task-71 bridge helpers; the system prompt still flattens into one leading
+   * system message. A `tool_choice: 'none'` conversion suppresses BOTH fields
+   * (mirror of openAiChatRequestToAnthropic — no "tools present but unusable"
+   * representation exists).
+   */
+  private buildAnthropicViaChatRequest(
+    model: ModelDefinition,
+    request: AnthropicMessageRequest,
+    credential: ProviderCredential | undefined
+  ): ProviderChatCompletionRequest {
+    const system = flattenAnthropicSystem(request.system);
+    const history = anthropicMessagesToChatMessages(request.messages);
+    const toolChoice = anthropicToolChoiceToOpenAi(request.tool_choice);
+    const tools = toolChoice === 'none' ? undefined : anthropicToolsToOpenAiTools(request.tools);
+
+    return {
       model: model.providerModel,
       providerModel: model.providerModel,
       credential,
       maxTokens: request.max_tokens,
-      messages
-    });
+      messages: system ? [{ role: 'system', content: system }, ...history] : history,
+      ...(tools !== undefined ? { tools } : {}),
+      ...(toolChoice !== undefined ? { toolChoice } : {})
+    };
   }
 
   private async getProviderCredential(provider: string) {

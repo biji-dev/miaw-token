@@ -597,3 +597,230 @@ describe('KimiProvider native Anthropic surface', () => {
     await expect(collectMessagesStream(provider)).rejects.toThrow('Kimi message stream failed (200)');
   });
 });
+
+describe('KimiProvider tools', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  // Anthropic-shaped fixture (rides the /anthropic body verbatim).
+  const anthropicTool = {
+    name: 'get_weather',
+    description: 'Look up current weather',
+    input_schema: { type: 'object', properties: { city: { type: 'string' } } }
+  };
+  // OpenAI-shaped fixture (rides the chat body verbatim).
+  const chatTool = {
+    type: 'function' as const,
+    function: {
+      name: 'get_weather',
+      description: 'Look up current weather',
+      parameters: { type: 'object', properties: { city: { type: 'string' } } }
+    }
+  };
+
+  const messageRequest = {
+    model: 'kimi/kimi-k2.7-code',
+    providerModel: 'kimi-k2.7-code',
+    credential: fixtureCredential,
+    maxTokens: 512,
+    messages: [{ role: 'user' as const, content: 'Weather in Tokyo?' }],
+    tools: [anthropicTool],
+    toolChoice: { type: 'tool' as const, name: 'get_weather' }
+  };
+
+  const chatRequest = {
+    model: 'kimi/kimi-k2.7-code',
+    providerModel: 'kimi-k2.7-code',
+    credential: fixtureCredential,
+    messages: [{ role: 'user' as const, content: 'Weather in Tokyo?' }]
+  };
+
+  function createToolUseMessageResponse(): Response {
+    // Live-probed 2026-10-08 (kimi-k2.7-code): thinking WITHOUT signature +
+    // tool_use, standard shape.
+    return new Response(
+      JSON.stringify({
+        id: 'chatcmpl_moonshot_tool',
+        type: 'message',
+        model: 'kimi-k2.7-code',
+        content: [
+          { type: 'thinking', thinking: 'Need the weather tool.' },
+          { type: 'text', text: 'Checking the weather.' },
+          { type: 'tool_use', id: 'call_fixture', name: 'get_weather', input: { city: 'Tokyo' } }
+        ],
+        stop_reason: 'tool_use',
+        usage: { input_tokens: 17, output_tokens: 24 }
+      }),
+      { status: 200, headers: { 'content-type': 'application/json' } }
+    );
+  }
+
+  function createToolCallsChatResponse(): Response {
+    // Live-probed 2026-10-08 (kimi chat): message.tool_calls[].index present,
+    // reasoning_content alongside, finish_reason 'tool_calls'.
+    return new Response(
+      JSON.stringify({
+        id: 'chatcmpl_moonshot_toolchat',
+        model: 'kimi-k2.7-code',
+        choices: [
+          {
+            index: 0,
+            message: {
+              role: 'assistant',
+              content: '',
+              reasoning_content: 'Need the weather tool.',
+              tool_calls: [
+                {
+                  index: 0,
+                  id: 'call_fixture',
+                  type: 'function',
+                  function: { name: 'get_weather', arguments: '{"city":"Tokyo"}' }
+                }
+              ]
+            },
+            finish_reason: 'tool_calls'
+          }
+        ],
+        usage: { prompt_tokens: 15, completion_tokens: 9 }
+      }),
+      { status: 200, headers: { 'content-type': 'application/json' } }
+    );
+  }
+
+  it('declares tool support', () => {
+    expect(new KimiProvider({ fetch: vi.fn() }).supportsTools).toBe(true);
+  });
+
+  it('carries tools and tool_choice on both /anthropic request bodies', async () => {
+    const messagesMock = vi.fn(async () => createToolUseMessageResponse());
+    await new KimiProvider({ fetch: messagesMock }).messages(messageRequest);
+    const [, messagesInit] = messagesMock.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(String(messagesInit.body)).tools).toEqual([anthropicTool]);
+    expect(JSON.parse(String(messagesInit.body)).tool_choice).toEqual({
+      type: 'tool',
+      name: 'get_weather'
+    });
+
+    const streamMock = vi.fn(async () =>
+      sseResponse([
+        'data: {"type":"message_start","message":{"id":"msg_kimi_s"}}\n\n',
+        'data: {"type":"message_stop"}\n\n'
+      ])
+    );
+    const provider = new KimiProvider({ fetch: streamMock });
+    for await (const _ of provider.streamMessages(messageRequest)) {
+      // Drain the stream; the assertion is on the outgoing body.
+      void _;
+    }
+    const [, streamInit] = streamMock.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(String(streamInit.body)).tools).toEqual([anthropicTool]);
+    expect(JSON.parse(String(streamInit.body)).tool_choice).toEqual({
+      type: 'tool',
+      name: 'get_weather'
+    });
+  });
+
+  it('maps a non-stream /anthropic tool_use response onto toolCalls and finishReason', async () => {
+    const provider = new KimiProvider({ fetch: vi.fn(async () => createToolUseMessageResponse()) });
+
+    const response = await provider.messages(messageRequest);
+
+    expect(response.content).toBe('Checking the weather.');
+    expect(response.toolCalls).toEqual([
+      {
+        id: 'call_fixture',
+        type: 'function',
+        function: { name: 'get_weather', arguments: '{"city":"Tokyo"}' }
+      }
+    ]);
+    expect(response.finishReason).toBe('tool_calls');
+  });
+
+  it('carries tools and tool_choice on the chat body and omits both on toolChoice none', async () => {
+    const fetchMock = vi.fn(async () => createChatCompletionResponse());
+    await new KimiProvider({ fetch: fetchMock }).chatCompletion({
+      ...chatRequest,
+      tools: [chatTool],
+      toolChoice: 'auto'
+    });
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    const body = JSON.parse(String(init.body));
+    expect(body.tools).toEqual([chatTool]);
+    expect(body.tool_choice).toBe('auto');
+
+    const noneMock = vi.fn(async () => createChatCompletionResponse());
+    await new KimiProvider({ fetch: noneMock }).chatCompletion({
+      ...chatRequest,
+      tools: [chatTool],
+      toolChoice: 'none'
+    });
+    const [, noneInit] = noneMock.mock.calls[0] as [string, RequestInit];
+    const noneBody = JSON.parse(String(noneInit.body));
+    expect('tools' in noneBody).toBe(false);
+    expect('tool_choice' in noneBody).toBe(false);
+  });
+
+  it('maps chat message.tool_calls onto toolCalls and finishReason (vendor index field dropped)', async () => {
+    const provider = new KimiProvider({ fetch: vi.fn(async () => createToolCallsChatResponse()) });
+
+    const response = await provider.chatCompletion({ ...chatRequest, tools: [chatTool] });
+
+    expect(response.content).toBe('');
+    expect(response.toolCalls).toEqual([
+      {
+        id: 'call_fixture',
+        type: 'function',
+        function: { name: 'get_weather', arguments: '{"city":"Tokyo"}' }
+      }
+    ]);
+    expect(response.finishReason).toBe('tool_calls');
+  });
+
+  it('passes delta.tool_calls fragments through verbatim and closes with finish_reason tool_calls', async () => {
+    const fetchMock = vi.fn(async () =>
+      sseResponse([
+        'data: {"id":"chatcmpl_moonshot_s","choices":[{"index":0,"delta":{"role":"assistant","content":""},"finish_reason":null}]}\n\n',
+        'data: {"id":"chatcmpl_moonshot_s","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_fixture","type":"function","function":{"name":"get_weather","arguments":""}}]},"finish_reason":null}]}\n\n',
+        'data: {"id":"chatcmpl_moonshot_s","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"{\\"city\\":\\"Tokyo\\"}"}}]},"finish_reason":null}]}\n\n',
+        'data: {"id":"chatcmpl_moonshot_s","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}\n\n',
+        'data: {"id":"chatcmpl_moonshot_s","choices":[],"usage":{"prompt_tokens":15,"completion_tokens":9}}\n\n',
+        'data: [DONE]\n\n'
+      ])
+    );
+    const provider = new KimiProvider({ fetch: fetchMock });
+
+    const events = await collectStream(provider, { ...chatRequest, tools: [chatTool] });
+
+    const chunks = events.map((event) => event.data as Record<string, unknown>);
+    expect(chunks[1].choices).toEqual([
+      {
+        index: 0,
+        delta: {
+          tool_calls: [
+            {
+              index: 0,
+              id: 'call_fixture',
+              type: 'function',
+              function: { name: 'get_weather', arguments: '' }
+            }
+          ]
+        },
+        finish_reason: null
+      }
+    ]);
+    expect(chunks[2].choices).toEqual([
+      {
+        index: 0,
+        delta: {
+          tool_calls: [{ index: 0, function: { arguments: '{"city":"Tokyo"}' } }]
+        },
+        finish_reason: null
+      }
+    ]);
+    // The deferred closing chunk carries the recorded tool_calls finish and
+    // the trailing pre-DONE usage.
+    expect(chunks[3].choices).toEqual([{ index: 0, delta: {}, finish_reason: 'tool_calls' }]);
+    expect(chunks[3].usage).toEqual({ prompt_tokens: 15, completion_tokens: 9 });
+  });
+});

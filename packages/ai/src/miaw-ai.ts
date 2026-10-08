@@ -212,7 +212,8 @@ export class MiawAI {
         created: Math.floor(Date.now() / 1000),
         model: model.id,
         provider: model.provider,
-        content: response.content[0]?.text ?? '',
+        // content blocks may be text or tool_use (tools support); extract text.
+        content: response.content.find((block) => block.type === 'text')?.text ?? '',
         usage: response.usage
           ? {
               inputTokens: response.usage.input_tokens,

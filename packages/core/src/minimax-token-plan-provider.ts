@@ -53,6 +53,8 @@ type FetchLike = typeof fetch;
  * the curated catalog (adds the Token-Plan-only MiniMax-M3.1-Flash-Preview),
  * and the quota keyStatus surface differ. Errors — including window
  * exhaustion (documented code 2056) — surface verbatim like the PAYG twin.
+ * Tool wiring (bodies, parser passthrough, `supportsTools`) is inherited
+ * unchanged from {@link MinimaxProvider}.
  */
 export class MinimaxTokenPlanProvider extends MinimaxProvider {
   readonly id = MINIMAX_TOKEN_PLAN_PROVIDER_ID;

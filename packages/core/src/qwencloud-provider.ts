@@ -1,5 +1,15 @@
 import { ProviderCredentialMissingError } from './errors.js';
-import { parseAnthropicSseStream } from './anthropic-sse.js';
+import {
+  anthropicMessagesToChatMessages,
+  anthropicToolChoiceToOpenAi,
+  anthropicToolsToOpenAiTools
+} from './anthropic-chat-bridge.js';
+import {
+  parseAnthropicSseStream,
+  toProviderTextResult,
+  VendorAnthropicMessageResponse
+} from './anthropic-sse.js';
+import { normalizeChatFinishReason, toProviderToolCalls } from './openai-chat-sse.js';
 import { openaiChunksToAnthropicEvents } from './openai-to-anthropic-stream.js';
 import type {
   ChatMessage,
@@ -43,7 +53,7 @@ interface QwencloudChunk {
   id?: string;
   model?: string;
   choices?: Array<{
-    delta?: { content?: unknown; reasoning_content?: unknown };
+    delta?: { content?: unknown; reasoning_content?: unknown; tool_calls?: unknown };
     finish_reason?: string | null;
   }>;
   usage?: QwencloudSseUsage;
@@ -51,6 +61,10 @@ interface QwencloudChunk {
 
 export class QwencloudProvider implements ProviderAdapter {
   readonly id = QWENCLOUD_PROVIDER_ID;
+  // Tools ride both surfaces: /anthropic passes Anthropic tools/tool_choice
+  // through verbatim; the chat body forwards OpenAI-shaped tools (the Token
+  // Plan branches translate the full Anthropic tools request locally).
+  readonly supportsTools = true;
   private readonly openaiBaseUrl: string | undefined;
   private readonly anthropicBaseUrl: string;
   private readonly anthropicBaseUrlExplicit: boolean;
@@ -80,7 +94,10 @@ export class QwencloudProvider implements ProviderAdapter {
     const data = (await response.json()) as {
       id?: string;
       model?: string;
-      choices?: Array<{ message?: { content?: string } }>;
+      choices?: Array<{
+        message?: { content?: string; tool_calls?: unknown };
+        finish_reason?: string | null;
+      }>;
       usage?: { prompt_tokens?: number; completion_tokens?: number };
     };
 
@@ -91,7 +108,9 @@ export class QwencloudProvider implements ProviderAdapter {
       usage: {
         inputTokens: data.usage?.prompt_tokens,
         outputTokens: data.usage?.completion_tokens
-      }
+      },
+      toolCalls: toProviderToolCalls(data.choices?.[0]?.message?.tool_calls),
+      finishReason: normalizeChatFinishReason(data.choices?.[0]?.finish_reason)
     };
   }
 
@@ -124,9 +143,11 @@ export class QwencloudProvider implements ProviderAdapter {
 
     // The Anthropic-compatible endpoint lives on the PAYG host and rejects
     // Token Plan keys (verified live: 401 InvalidApiKey for sk-sp-…). Route
-    // those through the OpenAI-compatible endpoint instead, folding the
-    // system prompt in — same upstream model, protocol translated locally.
-    // An explicit QWENCLOUD_ANTHROPIC_BASE_URL opts back into the native path.
+    // those through the OpenAI-compatible endpoint instead, translating the
+    // FULL tools request via the shared helpers (history blocks →
+    // role:'tool'/tool_calls, tools/tool_choice → OpenAI shape) — same
+    // upstream model, protocol translated locally. An explicit
+    // QWENCLOUD_ANTHROPIC_BASE_URL opts back into the native path.
     if (credential.value.startsWith(TOKEN_PLAN_KEY_PREFIX) && !this.anthropicBaseUrlExplicit) {
       const systemMessages: ChatMessage[] = request.system
         ? [{ role: 'system', content: systemPromptText(request.system) }]
@@ -135,8 +156,10 @@ export class QwencloudProvider implements ProviderAdapter {
         model: request.model,
         providerModel: request.providerModel,
         credential,
-        messages: [...systemMessages, ...request.messages],
-        maxTokens: request.maxTokens
+        messages: [...systemMessages, ...anthropicMessagesToChatMessages(request.messages)],
+        maxTokens: request.maxTokens,
+        tools: anthropicToolsToOpenAiTools(request.tools),
+        toolChoice: anthropicToolChoiceToOpenAi(request.toolChoice)
       });
     }
 
@@ -151,7 +174,9 @@ export class QwencloudProvider implements ProviderAdapter {
         model: request.providerModel,
         max_tokens: request.maxTokens,
         system: request.system,
-        messages: request.messages
+        messages: request.messages,
+        ...(request.tools ? { tools: request.tools } : {}),
+        ...(request.toolChoice ? { tool_choice: request.toolChoice } : {})
       })
     });
 
@@ -159,22 +184,10 @@ export class QwencloudProvider implements ProviderAdapter {
       throw new Error(`QwenCloud messages request failed (${response.status}): ${await response.text()}`);
     }
 
-    const data = (await response.json()) as {
-      id?: string;
-      model?: string;
-      content?: Array<{ type: string; text?: string }>;
-      usage?: { input_tokens?: number; output_tokens?: number };
-    };
-
-    return {
-      id: data.id ?? `msg_${crypto.randomUUID()}`,
-      model: data.model ?? request.providerModel,
-      content: data.content?.find((item) => item.type === 'text')?.text ?? '',
-      usage: {
-        inputTokens: data.usage?.input_tokens,
-        outputTokens: data.usage?.output_tokens
-      }
-    };
+    return toProviderTextResult(
+      (await response.json()) as VendorAnthropicMessageResponse,
+      request.providerModel
+    );
   }
 
   async *streamMessages(
@@ -184,7 +197,9 @@ export class QwencloudProvider implements ProviderAdapter {
 
     // Mirror of the messages() Token-Plan branch: the Anthropic-compatible
     // endpoint lives on the PAYG host and rejects sk-sp-… keys, so stream via
-    // the OpenAI-compatible endpoint and translate chunk events locally.
+    // the OpenAI-compatible endpoint with the full tools request translated
+    // by the shared helpers; openaiChunksToAnthropicEvents accumulates the
+    // tool_call fragments into the Anthropic tool_use lifecycle locally.
     if (credential.value.startsWith(TOKEN_PLAN_KEY_PREFIX) && !this.anthropicBaseUrlExplicit) {
       const systemMessages: ChatMessage[] = request.system
         ? [{ role: 'system', content: systemPromptText(request.system) }]
@@ -194,9 +209,11 @@ export class QwencloudProvider implements ProviderAdapter {
           model: request.model,
           providerModel: request.providerModel,
           credential,
-          messages: [...systemMessages, ...request.messages],
+          messages: [...systemMessages, ...anthropicMessagesToChatMessages(request.messages)],
           maxTokens: request.maxTokens,
-          ...(request.temperature !== undefined ? { temperature: request.temperature } : {})
+          ...(request.temperature !== undefined ? { temperature: request.temperature } : {}),
+          tools: anthropicToolsToOpenAiTools(request.tools),
+          toolChoice: anthropicToolChoiceToOpenAi(request.toolChoice)
         })
       );
       return;
@@ -214,6 +231,8 @@ export class QwencloudProvider implements ProviderAdapter {
         max_tokens: request.maxTokens,
         system: request.system,
         messages: request.messages,
+        ...(request.tools ? { tools: request.tools } : {}),
+        ...(request.toolChoice ? { tool_choice: request.toolChoice } : {}),
         stream: true
       })
     });
@@ -330,11 +349,18 @@ export class QwencloudProvider implements ProviderAdapter {
           yield chunk({ content: delta.content });
         }
 
-        if (choice?.finish_reason === 'stop' || choice?.finish_reason === 'length') {
+        // Tool-call fragments pass through VERBATIM — no accumulating, no
+        // reshaping; the /v1/messages translator upstream accumulates.
+        if (delta?.tool_calls !== undefined) {
+          yield chunk({ tool_calls: delta.tool_calls });
+        }
+
+        const normalizedFinish = normalizeChatFinishReason(choice?.finish_reason);
+        if (normalizedFinish !== undefined) {
           finished = true;
           yield chunk(
             {},
-            choice.finish_reason === 'length' ? 'length' : 'stop',
+            normalizedFinish,
             lastUsage
               ? {
                   prompt_tokens: lastUsage.prompt_tokens,
@@ -380,6 +406,16 @@ function createQwencloudChatBody(
     max_tokens: request.maxTokens,
     stream
   };
+
+  // OpenAI-shaped tools ride verbatim; tool_choice 'none' suppresses BOTH
+  // fields (the one-true-table: tools omitted entirely; no tool_choice sent).
+  const suppressTools = request.toolChoice === 'none';
+  if (!suppressTools && request.tools) {
+    body.tools = request.tools;
+  }
+  if (request.toolChoice && !suppressTools) {
+    body.tool_choice = request.toolChoice;
+  }
 
   // Non-OpenAI parameters ride at the top level of the body. Thinking is a
   // Qwen3-family switch; other vendors on the platform reject the flag, so it

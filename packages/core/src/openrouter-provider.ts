@@ -1,3 +1,4 @@
+import { normalizeChatFinishReason, toProviderToolCalls } from './openai-chat-sse.js';
 import { ProviderCredentialMissingError } from './errors.js';
 import type {
   ProviderAdapter,
@@ -40,7 +41,7 @@ interface OpenrouterChunk {
   model?: string;
   error?: OpenrouterSseError;
   choices?: Array<{
-    delta?: { content?: unknown; reasoning_content?: unknown };
+    delta?: { content?: unknown; reasoning_content?: unknown; tool_calls?: unknown };
     finish_reason?: string | null;
   }>;
   usage?: OpenrouterSseUsage | null;
@@ -48,6 +49,7 @@ interface OpenrouterChunk {
 
 export class OpenrouterProvider implements ProviderAdapter {
   readonly id = OPENROUTER_PROVIDER_ID;
+  readonly supportsTools = true;
   private readonly baseUrl: string;
   private readonly fetchFn: FetchLike;
   private readonly now: () => number;
@@ -73,7 +75,10 @@ export class OpenrouterProvider implements ProviderAdapter {
     const data = (await response.json()) as {
       id?: string;
       model?: string;
-      choices?: Array<{ message?: { content?: string } }>;
+      choices?: Array<{
+        message?: { content?: string; tool_calls?: unknown };
+        finish_reason?: string | null;
+      }>;
       usage?: { prompt_tokens?: number; completion_tokens?: number };
     };
 
@@ -84,7 +89,13 @@ export class OpenrouterProvider implements ProviderAdapter {
       usage: {
         inputTokens: data.usage?.prompt_tokens,
         outputTokens: data.usage?.completion_tokens
-      }
+      },
+      // Not probed this round — treated as documented OpenAI-style
+      // (tools / tool_choice / delta.tool_calls / finish_reason:'tool_calls').
+      // The shared helper tolerates the known vendor quirks and returns
+      // undefined when the array is absent/incomplete.
+      toolCalls: toProviderToolCalls(data.choices?.[0]?.message?.tool_calls),
+      finishReason: normalizeChatFinishReason(data.choices?.[0]?.finish_reason)
     };
   }
 
@@ -174,7 +185,7 @@ export class OpenrouterProvider implements ProviderAdapter {
     // OpenRouter sends usage on a trailing content-free chunk AFTER the
     // finish_reason chunk (just before [DONE]), so the closing chunk is
     // deferred until [DONE] / end of stream.
-    let finishReason: 'stop' | 'length' | null = null;
+    let finishReason: 'stop' | 'length' | 'tool_calls' | 'content_filter' | null = null;
 
     const chunk = (delta: Record<string, unknown>, finish: string | null = null, usage?: unknown) => ({
       type: 'chat.completion.chunk' as const,
@@ -273,8 +284,15 @@ export class OpenrouterProvider implements ProviderAdapter {
           yield chunk({ content: delta.content });
         }
 
-        if (choice?.finish_reason === 'stop' || choice?.finish_reason === 'length') {
-          finishReason = choice.finish_reason === 'length' ? 'length' : 'stop';
+        // Tool-call fragments pass through VERBATIM — no accumulating, no
+        // reshaping; translation happens upstream (the shared bridge/aggregator).
+        if (delta?.tool_calls !== undefined) {
+          yield chunk({ tool_calls: delta.tool_calls });
+        }
+
+        const normalizedFinish = normalizeChatFinishReason(choice?.finish_reason);
+        if (normalizedFinish !== undefined) {
+          finishReason = normalizedFinish;
         }
       }
     }
@@ -302,6 +320,13 @@ function createOpenrouterChatBody(
     temperature: request.temperature,
     max_tokens: request.maxTokens,
     stream,
+    // Assistant tool_calls / role:'tool' messages ride `messages` verbatim —
+    // no message transformation. toolChoice 'none' means "do not call tools",
+    // so both keys stay off (a tools array without a usable choice is noise).
+    ...(request.tools && request.toolChoice !== 'none' ? { tools: request.tools } : {}),
+    ...(request.toolChoice !== undefined && request.toolChoice !== 'none'
+      ? { tool_choice: request.toolChoice }
+      : {}),
     // Privacy default: never route to providers that train on prompts.
     // order/only/ignore/sort/max_price routing prefs are a future params work.
     provider: { data_collection: 'deny' }

@@ -32,13 +32,134 @@ interface SharedSchema {
   [key: string]: unknown;
 }
 
+// Tool-payload fragments shared by the component schemas below. They are plain
+// locals spread into place (not registered under $ids) so the served component
+// namespace stays exactly the schema list in `sharedSchemas`. Like the request
+// schemas they feed, they stay permissive: no `required`, so tool fields pass
+// validation and reach the aggregator instead of a Fastify 400.
+const openAiToolCallItemSchema = {
+  type: 'object',
+  description: 'Assistant tool call: a function name plus its JSON-encoded arguments string.',
+  properties: {
+    type: { type: 'string', enum: ['function'] },
+    id: { type: 'string' },
+    function: {
+      type: 'object',
+      properties: {
+        name: { type: 'string' },
+        arguments: { type: 'string', description: 'Function arguments as a JSON-encoded string.' }
+      }
+    }
+  }
+};
+
+const openAiFunctionToolItemSchema = {
+  type: 'object',
+  description: 'Function tool definition.',
+  properties: {
+    type: { type: 'string', enum: ['function'] },
+    function: {
+      type: 'object',
+      properties: {
+        name: { type: 'string' },
+        description: { type: 'string' },
+        parameters: { type: 'object', description: 'JSON Schema describing the function arguments.' }
+      }
+    }
+  }
+};
+
+const openAiToolChoiceSchema = {
+  anyOf: [
+    { type: 'string', enum: ['auto', 'none', 'required'] },
+    {
+      type: 'object',
+      description: 'Force a specific function call.',
+      properties: {
+        type: { type: 'string', enum: ['function'] },
+        function: {
+          type: 'object',
+          properties: { name: { type: 'string' } }
+        }
+      }
+    }
+  ],
+  description: '`auto`, `none`, `required`, or a specific function to force.'
+};
+
+// Anthropic content blocks. `required` mirrors the system text-block pattern
+// above — it is what makes the anyOf variants discriminate; anything beyond
+// the listed properties still passes (no additionalProperties constraint).
+const anthropicTextBlockItemSchema = {
+  type: 'object',
+  required: ['type', 'text'],
+  properties: {
+    type: { type: 'string', enum: ['text'] },
+    text: { type: 'string' }
+  }
+};
+
+const anthropicContentBlockItemSchema = {
+  anyOf: [
+    anthropicTextBlockItemSchema,
+    {
+      type: 'object',
+      required: ['type', 'id', 'name', 'input'],
+      properties: {
+        type: { type: 'string', enum: ['tool_use'] },
+        id: { type: 'string' },
+        name: { type: 'string' },
+        input: { type: 'object' }
+      }
+    },
+    {
+      type: 'object',
+      required: ['type', 'tool_use_id', 'content'],
+      properties: {
+        type: { type: 'string', enum: ['tool_result'] },
+        tool_use_id: { type: 'string' },
+        content: {
+          // Array branch first: with Fastify's default ajv `coerceTypes: 'array'`,
+          // an anyOf that lists the string branch before an array branch rejects
+          // array values outright (see the message-content note below).
+          anyOf: [{ type: 'array', items: anthropicTextBlockItemSchema }, { type: 'string' }],
+          description: 'Tool output as plain text or an array of text blocks.'
+        },
+        is_error: { type: 'boolean' }
+      }
+    }
+  ]
+};
+
+const anthropicToolDefItemSchema = {
+  type: 'object',
+  description: 'Tool definition with the JSON Schema of its input.',
+  properties: {
+    name: { type: 'string' },
+    description: { type: 'string' },
+    input_schema: { type: 'object', description: 'JSON Schema describing the tool input.' }
+  }
+};
+
 const chatMessageSchema: SharedSchema = {
   $id: 'ChatMessage',
   type: 'object',
   required: ['role', 'content'],
   properties: {
     role: { type: 'string' },
-    content: { type: 'string' }
+    content: {
+      anyOf: [{ type: 'string' }, { type: 'null' }],
+      description: 'Message text; real OpenAI clients send null on tool-call-only assistant messages.'
+    },
+    tool_calls: {
+      type: 'array',
+      items: openAiToolCallItemSchema,
+      description: 'Tool calls requested by the assistant.'
+    },
+    tool_call_id: {
+      type: 'string',
+      description: 'Tool-call id this message answers (role "tool").'
+    }
   }
 };
 
@@ -56,6 +177,12 @@ const openAiChatCompletionRequestSchema: SharedSchema = {
       enum: ['minimal', 'low', 'medium', 'high', 'max'],
       description: 'Reasoning-effort hint; providers map it to their native knob (e.g. deepseek effort, kimi efforts, nim thinking).'
     },
+    tools: {
+      type: 'array',
+      items: openAiFunctionToolItemSchema,
+      description: 'Function tools the model may call.'
+    },
+    tool_choice: openAiToolChoiceSchema,
     stream: { type: 'boolean', description: 'When true, respond with an SSE stream of chat.completion.chunk events.' }
   }
 };
@@ -81,7 +208,12 @@ const openAiChatCompletionResponseSchema: SharedSchema = {
             required: ['role', 'content'],
             properties: {
               role: { type: 'string', enum: ['assistant'] },
-              content: { type: 'string' }
+              content: { type: 'string' },
+              tool_calls: {
+                type: 'array',
+                items: openAiToolCallItemSchema,
+                description: 'Tool calls requested by the assistant (present when finish_reason is "tool_calls").'
+              }
             }
           },
           finish_reason: { type: ['string', 'null'], enum: ['stop', 'length', 'tool_calls', null] }
@@ -217,8 +349,38 @@ const anthropicMessageRequestSchema: SharedSchema = {
         required: ['role', 'content'],
         properties: {
           role: { type: 'string' },
-          content: { type: 'string' }
+          content: {
+            // The array branch must stay FIRST: Fastify's default ajv config
+            // sets `coerceTypes: 'array'`, and with the string branch listed
+            // first, anyOf rejects array values outright ("must be string /
+            // must be array" 400s). Array-first keeps block-array bodies
+            // passing validation, which is load-bearing for tool_use /
+            // tool_result message content.
+            anyOf: [
+              {
+                type: 'array',
+                items: anthropicContentBlockItemSchema,
+                description: 'text / tool_use / tool_result blocks.'
+              },
+              { type: 'string' }
+            ],
+            description: 'Plain text or an array of text, tool_use, and tool_result blocks.'
+          }
         }
+      }
+    },
+    tools: {
+      type: 'array',
+      items: anthropicToolDefItemSchema,
+      description: 'Tool definitions the model may call.'
+    },
+    tool_choice: {
+      type: 'object',
+      description: 'How the model should use the provided tools.',
+      properties: {
+        type: { type: 'string', enum: ['auto', 'any', 'tool'] },
+        name: { type: 'string', description: 'Tool to force; required when type is "tool".' },
+        disable_parallel_tool_use: { type: 'boolean' }
       }
     },
     system: {
@@ -261,15 +423,23 @@ const anthropicMessageResponseSchema: SharedSchema = {
     content: {
       type: 'array',
       items: {
-        type: 'object',
-        required: ['type', 'text'],
-        properties: {
-          type: { type: 'string', enum: ['text'] },
-          text: { type: 'string' }
-        }
+        anyOf: [
+          anthropicTextBlockItemSchema,
+          {
+            type: 'object',
+            required: ['type', 'id', 'name', 'input'],
+            description: 'A tool the assistant wants to call.',
+            properties: {
+              type: { type: 'string', enum: ['tool_use'] },
+              id: { type: 'string' },
+              name: { type: 'string' },
+              input: { type: 'object' }
+            }
+          }
+        ]
       }
     },
-    stop_reason: { type: ['string', 'null'], enum: ['end_turn', 'max_tokens', 'stop_sequence', null] },
+    stop_reason: { type: ['string', 'null'], enum: ['end_turn', 'max_tokens', 'stop_sequence', 'tool_use', null] },
     stop_sequence: { type: ['string', 'null'] },
     usage: {
       type: 'object',

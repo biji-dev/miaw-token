@@ -605,3 +605,226 @@ describe('MinimaxProvider native Anthropic surface', () => {
     );
   });
 });
+
+describe('MinimaxProvider tools', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  // Anthropic-shaped fixture (rides the /anthropic body verbatim).
+  const anthropicTool = {
+    name: 'get_weather',
+    description: 'Look up current weather',
+    input_schema: { type: 'object', properties: { city: { type: 'string' } } }
+  };
+  // OpenAI-shaped fixture (rides the chat body verbatim).
+  const chatTool = {
+    type: 'function' as const,
+    function: {
+      name: 'get_weather',
+      description: 'Look up current weather',
+      parameters: { type: 'object', properties: { city: { type: 'string' } } }
+    }
+  };
+
+  const messageRequest = {
+    model: 'minimax/MiniMax-M3',
+    providerModel: 'MiniMax-M3',
+    credential: fixtureCredential,
+    maxTokens: 2048,
+    messages: [{ role: 'user' as const, content: 'Weather in Tokyo?' }],
+    tools: [anthropicTool],
+    toolChoice: { type: 'tool' as const, name: 'get_weather' }
+  };
+
+  const chatRequest = {
+    model: 'minimax/MiniMax-M3',
+    providerModel: 'MiniMax-M3',
+    credential: fixtureCredential,
+    messages: [{ role: 'user' as const, content: 'Weather in Tokyo?' }]
+  };
+
+  function createToolUseMessageResponse(): Response {
+    // Live-probed 2026-10-08 (MiniMax-M3): text + tool_use blocks, NO
+    // stop_sequence field, base_resp-style wrapper tolerated upstream.
+    return new Response(
+      JSON.stringify({
+        id: 'minimax_tool_123',
+        type: 'message',
+        model: 'MiniMax-M3',
+        content: [
+          { type: 'text', text: 'Checking the weather.' },
+          { type: 'tool_use', id: 'call_fixture', name: 'get_weather', input: { city: 'Tokyo' } }
+        ],
+        stop_reason: 'tool_use',
+        usage: { input_tokens: 25, output_tokens: 18 }
+      }),
+      { status: 200, headers: { 'content-type': 'application/json' } }
+    );
+  }
+
+  function createToolCallsChatResponse(): Response {
+    return new Response(
+      JSON.stringify({
+        id: 'chatcmpl_minimax_tool',
+        model: 'MiniMax-M3',
+        choices: [
+          {
+            index: 0,
+            message: {
+              role: 'assistant',
+              content: 'Checking the weather.',
+              tool_calls: [
+                {
+                  index: 0,
+                  id: 'call_fixture',
+                  type: 'function',
+                  function: { name: 'get_weather', arguments: '{"city":"Tokyo"}' }
+                }
+              ]
+            },
+            finish_reason: 'tool_calls'
+          }
+        ],
+        usage: { prompt_tokens: 19, completion_tokens: 12 }
+      }),
+      { status: 200, headers: { 'content-type': 'application/json' } }
+    );
+  }
+
+  it('declares tool support', () => {
+    expect(new MinimaxProvider({ fetch: vi.fn() }).supportsTools).toBe(true);
+  });
+
+  it('carries tools and tool_choice on both /anthropic request bodies', async () => {
+    const messagesMock = vi.fn(async () => createToolUseMessageResponse());
+    await new MinimaxProvider({ fetch: messagesMock }).messages(messageRequest);
+    const [, messagesInit] = messagesMock.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(String(messagesInit.body)).tools).toEqual([anthropicTool]);
+    expect(JSON.parse(String(messagesInit.body)).tool_choice).toEqual({
+      type: 'tool',
+      name: 'get_weather'
+    });
+
+    const streamMock = vi.fn(async () =>
+      sseResponse([
+        'data: {"type":"message_start","message":{"id":"minimax_s"}}\n\n',
+        'data: {"type":"message_stop"}\n\n'
+      ])
+    );
+    const provider = new MinimaxProvider({ fetch: streamMock });
+    for await (const _ of provider.streamMessages(messageRequest)) {
+      // Drain the stream; the assertion is on the outgoing body.
+      void _;
+    }
+    const [, streamInit] = streamMock.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(String(streamInit.body)).tools).toEqual([anthropicTool]);
+    expect(JSON.parse(String(streamInit.body)).tool_choice).toEqual({
+      type: 'tool',
+      name: 'get_weather'
+    });
+  });
+
+  it('maps a non-stream /anthropic tool_use response onto toolCalls and finishReason', async () => {
+    const provider = new MinimaxProvider({ fetch: vi.fn(async () => createToolUseMessageResponse()) });
+
+    const response = await provider.messages(messageRequest);
+
+    expect(response.content).toBe('Checking the weather.');
+    expect(response.toolCalls).toEqual([
+      {
+        id: 'call_fixture',
+        type: 'function',
+        function: { name: 'get_weather', arguments: '{"city":"Tokyo"}' }
+      }
+    ]);
+    expect(response.finishReason).toBe('tool_calls');
+  });
+
+  it('carries tools and tool_choice on the chat body and omits both on toolChoice none', async () => {
+    const fetchMock = vi.fn(async () => createChatCompletionResponse());
+    await new MinimaxProvider({ fetch: fetchMock }).chatCompletion({
+      ...chatRequest,
+      tools: [chatTool],
+      toolChoice: 'auto'
+    });
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    const body = JSON.parse(String(init.body));
+    expect(body.tools).toEqual([chatTool]);
+    expect(body.tool_choice).toBe('auto');
+
+    const noneMock = vi.fn(async () => createChatCompletionResponse());
+    await new MinimaxProvider({ fetch: noneMock }).chatCompletion({
+      ...chatRequest,
+      tools: [chatTool],
+      toolChoice: 'none'
+    });
+    const [, noneInit] = noneMock.mock.calls[0] as [string, RequestInit];
+    const noneBody = JSON.parse(String(noneInit.body));
+    expect('tools' in noneBody).toBe(false);
+    expect('tool_choice' in noneBody).toBe(false);
+  });
+
+  it('maps chat message.tool_calls onto toolCalls and finishReason (vendor index field dropped)', async () => {
+    const provider = new MinimaxProvider({ fetch: vi.fn(async () => createToolCallsChatResponse()) });
+
+    const response = await provider.chatCompletion({ ...chatRequest, tools: [chatTool] });
+
+    expect(response.toolCalls).toEqual([
+      {
+        id: 'call_fixture',
+        type: 'function',
+        function: { name: 'get_weather', arguments: '{"city":"Tokyo"}' }
+      }
+    ]);
+    expect(response.finishReason).toBe('tool_calls');
+  });
+
+  it('passes delta.tool_calls fragments through verbatim (untouched by the think splitter), closing with finish_reason tool_calls', async () => {
+    // No `data: [DONE]` — MiniMax ends the stream after the trailing
+    // choices-empty usage chunk, so the post-loop closing chunk carries the
+    // finish + usage.
+    const fetchMock = vi.fn(async () =>
+      sseResponse([
+        'data: {"id":"chatcmpl_minimax_s","choices":[{"index":0,"delta":{"role":"assistant","content":""},"finish_reason":null}]}\n\n',
+        'data: {"id":"chatcmpl_minimax_s","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_fixture","type":"function","function":{"name":"get_weather","arguments":""}}]},"finish_reason":null}]}\n\n',
+        'data: {"id":"chatcmpl_minimax_s","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"{\\"city\\":\\"Tokyo\\"}"}}]},"finish_reason":null}]}\n\n',
+        'data: {"id":"chatcmpl_minimax_s","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}\n\n',
+        'data: {"id":"chatcmpl_minimax_s","choices":[],"usage":{"prompt_tokens":19,"completion_tokens":12}}\n\n'
+      ])
+    );
+    const provider = new MinimaxProvider({ fetch: fetchMock });
+
+    const events = await collectStream(provider, { ...chatRequest, tools: [chatTool] });
+
+    const chunks = events.map((event) => event.data as Record<string, unknown>);
+    expect(chunks[1].choices).toEqual([
+      {
+        index: 0,
+        delta: {
+          tool_calls: [
+            {
+              index: 0,
+              id: 'call_fixture',
+              type: 'function',
+              function: { name: 'get_weather', arguments: '' }
+            }
+          ]
+        },
+        finish_reason: null
+      }
+    ]);
+    expect(chunks[2].choices).toEqual([
+      {
+        index: 0,
+        delta: {
+          tool_calls: [{ index: 0, function: { arguments: '{"city":"Tokyo"}' } }]
+        },
+        finish_reason: null
+      }
+    ]);
+    expect(chunks[3].choices).toEqual([{ index: 0, delta: {}, finish_reason: 'tool_calls' }]);
+    expect(chunks.at(-1)?.choices).toEqual([{ index: 0, delta: {}, finish_reason: 'tool_calls' }]);
+    expect(chunks.at(-1)?.usage).toEqual({ prompt_tokens: 19, completion_tokens: 12 });
+  });
+});

@@ -45,6 +45,72 @@ describe('OpenAIProvider', () => {
     );
   });
 
+  it('forwards tools and tool_choice on chatCompletion and maps tool_calls back to toolCalls', async () => {
+    const fetchMock = vi.fn(async () => {
+      return new Response(
+        JSON.stringify({
+          id: 'chatcmpl_tools',
+          model: 'gpt-5.5',
+          choices: [
+            {
+              message: {
+                content: '',
+                tool_calls: [
+                  {
+                    id: 'call_1',
+                    type: 'function',
+                    function: { name: 'get_time', arguments: '{"tz":"UTC"}' }
+                  }
+                ]
+              },
+              finish_reason: 'tool_calls'
+            }
+          ]
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const provider = new OpenAIProvider();
+    const response = await provider.chatCompletion({
+      model: 'gpt-5.5',
+      providerModel: 'gpt-5.5',
+      credential: { provider: 'openai', type: 'api-key', value: 'sk-openai-test' },
+      messages: [{ role: 'user', content: 'what time is it' }],
+      tools: [
+        {
+          type: 'function',
+          function: {
+            name: 'get_time',
+            description: 'Reads the clock',
+            parameters: { type: 'object', properties: {} }
+          }
+        }
+      ],
+      toolChoice: { type: 'function', function: { name: 'get_time' } }
+    });
+
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    const body = JSON.parse(String(init.body));
+    expect(body.tools).toEqual([
+      {
+        type: 'function',
+        function: {
+          name: 'get_time',
+          description: 'Reads the clock',
+          parameters: { type: 'object', properties: {} }
+        }
+      }
+    ]);
+    expect(body.tool_choice).toEqual({ type: 'function', function: { name: 'get_time' } });
+
+    expect(response.toolCalls).toEqual([
+      { id: 'call_1', type: 'function', function: { name: 'get_time', arguments: '{"tz":"UTC"}' } }
+    ]);
+    expect(response.finishReason).toBe('tool_calls');
+  });
+
   it('extracts Responses API text from nested output content', async () => {
     vi.stubGlobal(
       'fetch',
@@ -329,6 +395,48 @@ describe('OpenAIProvider', () => {
     expect(fetchMock.mock.calls[0][0]).toBe('http://127.0.0.1:3001/v1/chat/completions');
   });
 
+  it('passes fragmented delta.tool_calls and finish_reason tool_calls through the stream', async () => {
+    // Recorded OpenAI tool-call stream shape: the call arrives in fragments —
+    // first delta carries id+name, the next carries only the arguments chunk —
+    // and the finish chunk names finish_reason 'tool_calls'.
+    const fetchMock = vi.fn(async () =>
+      sseResponse([
+        'data: {"id":"chatcmpl-t1","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_9","type":"function","function":{"name":"get_time","arguments":""}}]},"finish_reason":null}]}\n\n',
+        'data: {"id":"chatcmpl-t1","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"{}"}}]},"finish_reason":null}]}\n\n',
+        'data: {"id":"chatcmpl-t1","object":"chat.completion.chunk","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}\n\n',
+        'data: [DONE]\n\n'
+      ])
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const provider = new OpenAIProvider();
+    const events = await collectStream(provider, {
+      ...streamRequest,
+      tools: [{ type: 'function', function: { name: 'get_time' } }],
+      toolChoice: 'auto'
+    });
+
+    expect(deltas(events)).toEqual([
+      { role: 'assistant', content: '' },
+      {
+        tool_calls: [
+          { index: 0, id: 'call_9', type: 'function', function: { name: 'get_time', arguments: '' } }
+        ]
+      },
+      { tool_calls: [{ index: 0, function: { arguments: '{}' } }] },
+      {}
+    ]);
+    const closing = (events.at(-1) as { data: { choices: Array<{ finish_reason: string | null }> } })
+      .data;
+    expect(closing.choices[0].finish_reason).toBe('tool_calls');
+
+    expect(fetchMock.mock.calls[0][0]).toBe('https://api.openai.com/v1/chat/completions');
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    const body = JSON.parse(String(init.body));
+    expect(body.tools).toEqual([{ type: 'function', function: { name: 'get_time' } }]);
+    expect(body.tool_choice).toBe('auto');
+  });
+
   it('rejects a non-OK stream response with the provider error shape', async () => {
     const fetchMock = vi.fn(
       async () =>
@@ -373,6 +481,14 @@ describe('OpenAIProvider', () => {
     // The sidecar has no /v1/responses; the capability stays hidden so the
     // aggregator emulates Responses requests through chat completions.
     expect(provider!.responses).toBeUndefined();
+  });
+
+  it('reports supportsTools true for the platform provider but false for the zai-web sidecar', () => {
+    expect(new OpenAIProvider().supportsTools).toBe(true);
+
+    const providers = createDefaultProviders({ enableZaiWebProvider: true });
+    // Sidecar tool support is unknown — the class default must not leak onto it.
+    expect(providers['zai-web']!.supportsTools).toBe(false);
   });
 });
 
@@ -1343,6 +1459,10 @@ describe('AnthropicProvider', () => {
     vi.restoreAllMocks();
   });
 
+  it('reports supportsTools at the class level', () => {
+    expect(new AnthropicProvider().supportsTools).toBe(true);
+  });
+
   it('uses OAuth bearer headers and prefixes string system prompts for OAuth credentials', async () => {
     const fetchMock = vi.fn(async () => {
       return new Response(
@@ -1650,6 +1770,56 @@ describe('AnthropicProvider', () => {
       messages: [{ role: 'user', content: 'hello' }]
     });
   });
+
+  it('sends tools and tool_choice on messages and maps tool_use blocks back to toolCalls', async () => {
+    const fetchMock = vi.fn(async () => {
+      return new Response(
+        JSON.stringify({
+          id: 'msg_tools',
+          model: 'claude-sonnet-5-5',
+          content: [
+            { type: 'text', text: 'Checking the clock.' },
+            { type: 'tool_use', id: 'toolu_1', name: 'get_time', input: { tz: 'UTC' } }
+          ],
+          stop_reason: 'tool_use',
+          usage: { input_tokens: 10, output_tokens: 5 }
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const provider = new AnthropicProvider();
+    const response = await provider.messages({
+      ...apiKeyStreamRequest,
+      tools: [
+        {
+          name: 'get_time',
+          description: 'Reads the clock',
+          input_schema: { type: 'object', properties: {} }
+        }
+      ],
+      toolChoice: { type: 'any' }
+    });
+
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    const body = JSON.parse(String(init.body));
+    expect(body.tools).toEqual([
+      {
+        name: 'get_time',
+        description: 'Reads the clock',
+        input_schema: { type: 'object', properties: {} }
+      }
+    ]);
+    expect(body.tool_choice).toEqual({ type: 'any' });
+
+    expect(response.content).toBe('Checking the clock.');
+    expect(response.toolCalls).toEqual([
+      { id: 'toolu_1', type: 'function', function: { name: 'get_time', arguments: '{"tz":"UTC"}' } }
+    ]);
+    expect(response.finishReason).toBe('tool_calls');
+    expect(response.usage).toEqual({ inputTokens: 10, outputTokens: 5 });
+  });
 });
 
 describe('AnthropicProvider chat bridge', () => {
@@ -1766,6 +1936,99 @@ describe('AnthropicProvider chat bridge', () => {
     });
     expect(response.content).toBe('hello from messages');
     expect(response.usage).toEqual({ inputTokens: 12, outputTokens: 4 });
+  });
+
+  it('translates OpenAI tools onto the Messages body and returns hub toolCalls', async () => {
+    const fetchMock = vi.fn(async () => {
+      return new Response(
+        JSON.stringify({
+          id: 'msg_bridge_tools',
+          model: 'claude-sonnet-5-5',
+          content: [
+            { type: 'tool_use', id: 'toolu_9', name: 'get_weather', input: { city: 'Denpasar' } }
+          ],
+          stop_reason: 'tool_use',
+          usage: { input_tokens: 8, output_tokens: 3 }
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const provider = new AnthropicProvider();
+    const response = await provider.chatCompletion({
+      ...bridgeChatRequest,
+      tools: [
+        {
+          type: 'function',
+          function: {
+            name: 'get_weather',
+            description: 'Current weather',
+            parameters: { type: 'object', properties: { city: { type: 'string' } } }
+          }
+        }
+      ],
+      toolChoice: 'required'
+    });
+
+    // OpenAI tool defs ride upstream Anthropic-shaped: name + input_schema,
+    // and 'required' maps onto { type: 'any' }.
+    const body = sentBody(fetchMock);
+    expect(body.tools).toEqual([
+      {
+        name: 'get_weather',
+        description: 'Current weather',
+        input_schema: { type: 'object', properties: { city: { type: 'string' } } }
+      }
+    ]);
+    expect(body.tool_choice).toEqual({ type: 'any' });
+
+    expect(response.toolCalls).toEqual([
+      {
+        id: 'toolu_9',
+        type: 'function',
+        function: { name: 'get_weather', arguments: '{"city":"Denpasar"}' }
+      }
+    ]);
+    expect(response.finishReason).toBe('tool_calls');
+    expect(response.content).toBe('');
+  });
+
+  it('drops both tools fields when toolChoice is none on the bridge path', async () => {
+    const fetchMock = vi.fn(async () => messageResponse());
+    vi.stubGlobal('fetch', fetchMock);
+
+    const provider = new AnthropicProvider();
+    await provider.chatCompletion({
+      ...bridgeChatRequest,
+      tools: [{ type: 'function', function: { name: 'get_weather' } }],
+      toolChoice: 'none'
+    });
+
+    const body = sentBody(fetchMock);
+    expect(body).not.toHaveProperty('tools');
+    expect(body).not.toHaveProperty('tool_choice');
+  });
+
+  it('forwards translated tools and tool_choice on the streaming bridge body', async () => {
+    const fetchMock = vi.fn(async () => sseResponse(bridgeSseFixture()));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const events = await collectStream({
+      ...bridgeChatRequest,
+      tools: [{ type: 'function', function: { name: 'get_weather' } }],
+      toolChoice: 'auto'
+    });
+
+    // The stream itself is unchanged; the translated tool fields ride the body.
+    const final = (events.at(-1) as { data: BridgeChunk }).data;
+    expect(final.choices[0].finish_reason).toBe('stop');
+
+    const body = sentBody(fetchMock);
+    // Missing `parameters` becomes an empty input_schema (Anthropic requires it).
+    expect(body.tools).toEqual([{ name: 'get_weather', input_schema: {} }]);
+    expect(body.tool_choice).toEqual({ type: 'auto' });
+    expect(body.stream).toBe(true);
   });
 
   it('joins system messages with blank lines and omits the system key when none exist', async () => {

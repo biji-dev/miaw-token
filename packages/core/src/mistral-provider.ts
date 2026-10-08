@@ -1,3 +1,4 @@
+import { normalizeChatFinishReason, toProviderToolCalls } from './openai-chat-sse.js';
 import { ProviderCredentialMissingError } from './errors.js';
 import type {
   ProviderAdapter,
@@ -39,7 +40,7 @@ interface MistralChunk {
   id?: string;
   model?: string;
   choices?: Array<{
-    delta?: { content?: unknown; reasoning_content?: unknown };
+    delta?: { content?: unknown; reasoning_content?: unknown; tool_calls?: unknown };
     finish_reason?: string | null;
   }>;
   usage?: MistralSseUsage | null;
@@ -47,6 +48,7 @@ interface MistralChunk {
 
 export class MistralProvider implements ProviderAdapter {
   readonly id = MISTRAL_PROVIDER_ID;
+  readonly supportsTools = true;
   private readonly baseUrl: string;
   private readonly fetchFn: FetchLike;
   private readonly now: () => number;
@@ -74,18 +76,32 @@ export class MistralProvider implements ProviderAdapter {
     const data = (await response.json()) as {
       id?: string;
       model?: string;
-      choices?: Array<{ message?: { content?: string } }>;
+      choices?: Array<{
+        message?: { content?: unknown; tool_calls?: unknown };
+        finish_reason?: string | null;
+      }>;
       usage?: { prompt_tokens?: number; completion_tokens?: number };
     };
 
     return {
       id: data.id ?? `chatcmpl_${crypto.randomUUID()}`,
       model: data.model ?? request.providerModel,
-      content: data.choices?.[0]?.message?.content ?? '',
+      // Thinking models answer with content as an ARRAY of blocks (live
+      // 2026-10-08: thinking blocks, sometimes followed by a text block) —
+      // normalized to the joined text parts, because a raw array would break
+      // every string-typed consumer downstream (clients round-tripping the
+      // gateway's own response hit Fastify's content:string validation, and
+      // the /v1/messages translation stringifies it to "[object Object]").
+      content: mistralContentToString(data.choices?.[0]?.message?.content),
       usage: {
         inputTokens: data.usage?.prompt_tokens,
         outputTokens: data.usage?.completion_tokens
-      }
+      },
+      // Live shape (2026-10-08): mistral tool_calls items carry an extra
+      // `index` field; the shared helper tolerates that (and grok's missing
+      // one) and returns undefined when the array is absent/incomplete.
+      toolCalls: toProviderToolCalls(data.choices?.[0]?.message?.tool_calls),
+      finishReason: normalizeChatFinishReason(data.choices?.[0]?.finish_reason)
     };
   }
 
@@ -151,7 +167,7 @@ export class MistralProvider implements ProviderAdapter {
     // shapes) are handled defensively; chunks also carry an undocumented
     // rolling `"p"` field that is ignored. The closing chunk is deferred to
     // [DONE] / end of stream so usage lands either way.
-    let finishReason: 'stop' | 'length' | null = null;
+    let finishReason: 'stop' | 'length' | 'tool_calls' | 'content_filter' | null = null;
 
     const chunk = (delta: Record<string, unknown>, finish: string | null = null, usage?: unknown) => ({
       type: 'chat.completion.chunk' as const,
@@ -230,8 +246,15 @@ export class MistralProvider implements ProviderAdapter {
           yield chunk({ content: delta.content });
         }
 
-        if (choice?.finish_reason === 'stop' || choice?.finish_reason === 'length') {
-          finishReason = choice.finish_reason === 'length' ? 'length' : 'stop';
+        // Tool-call fragments pass through VERBATIM — no accumulating, no
+        // reshaping; translation happens upstream (the shared bridge/aggregator).
+        if (delta?.tool_calls !== undefined) {
+          yield chunk({ tool_calls: delta.tool_calls });
+        }
+
+        const normalizedFinish = normalizeChatFinishReason(choice?.finish_reason);
+        if (normalizedFinish !== undefined) {
+          finishReason = normalizedFinish;
         }
       }
     }
@@ -247,6 +270,33 @@ export function createMistralHeaders(credential: ProviderCredential): Record<str
   };
 }
 
+/**
+ * Non-stream thinking models answer with `message.content` as an array of
+ * blocks (`thinking`, sometimes a trailing `text`) instead of a plain string
+ * (live-verified 2026-10-08 on mistral-large-4/-medium-3.5). Joins the text
+ * parts — thinking is dropped (no reasoning field on this surface) — and
+ * passes plain strings through untouched.
+ */
+function mistralContentToString(content: unknown): string {
+  if (typeof content === 'string') {
+    return content;
+  }
+  if (!Array.isArray(content)) {
+    return '';
+  }
+  return content
+    .map((item) => {
+      if (typeof item === 'string') {
+        return item;
+      }
+      if (item !== null && typeof item === 'object' && (item as { type?: unknown }).type === 'text') {
+        return typeof (item as { text?: unknown }).text === 'string' ? (item as { text: string }).text : '';
+      }
+      return '';
+    })
+    .join('');
+}
+
 function createMistralChatBody(
   request: ProviderChatCompletionRequest,
   stream: boolean
@@ -257,6 +307,13 @@ function createMistralChatBody(
     temperature: request.temperature,
     max_tokens: request.maxTokens,
     stream,
+    // Assistant tool_calls / role:'tool' messages ride `messages` verbatim —
+    // no message transformation. toolChoice 'none' means "do not call tools",
+    // so both keys stay off (a tools array without a usable choice is noise).
+    ...(request.tools && request.toolChoice !== 'none' ? { tools: request.tools } : {}),
+    ...(request.toolChoice !== undefined && request.toolChoice !== 'none'
+      ? { tool_choice: request.toolChoice }
+      : {}),
     // La Plateforme follows OpenAI's convention: streams omit usage unless
     // asked explicitly; when requested it rides a trailing choices-empty chunk.
     ...(stream ? { stream_options: { include_usage: true } } : {})

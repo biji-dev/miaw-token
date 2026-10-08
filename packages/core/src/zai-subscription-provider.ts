@@ -1,5 +1,11 @@
 import { ProviderCredentialMissingError } from './errors.js';
-import { createVendorAnthropicHeaders, parseAnthropicSseStream } from './anthropic-sse.js';
+import {
+  createVendorAnthropicHeaders,
+  parseAnthropicSseStream,
+  toProviderTextResult,
+  VendorAnthropicMessageResponse
+} from './anthropic-sse.js';
+import { normalizeChatFinishReason, toProviderToolCalls } from './openai-chat-sse.js';
 import type {
   ProviderAdapter,
   ProviderAnthropicMessageRequest,
@@ -24,6 +30,10 @@ export interface ZaiSubscriptionProviderOptions {
 
 export class ZaiSubscriptionProvider implements ProviderAdapter {
   readonly id = ZAI_SUBSCRIPTION_PROVIDER_ID;
+  // Tools ride both surfaces: /anthropic passes Anthropic tools/tool_choice
+  // through verbatim; the chat body forwards OpenAI-shaped tools. (There is
+  // no chat stream surface on this connector.)
+  readonly supportsTools = true;
   private readonly codingBaseUrl: string;
   private readonly anthropicBaseUrl: string;
   private readonly fetchFn: FetchLike;
@@ -36,6 +46,9 @@ export class ZaiSubscriptionProvider implements ProviderAdapter {
 
   async chatCompletion(request: ProviderChatCompletionRequest): Promise<ProviderTextResult> {
     const credential = assertZaiSubscriptionCredential(request.credential);
+    // tool_choice 'none' suppresses BOTH fields (the one-true-table: tools
+    // omitted entirely; no tool_choice sent).
+    const suppressTools = request.toolChoice === 'none';
     const response = await this.fetchFn(`${this.codingBaseUrl}/chat/completions`, {
       method: 'POST',
       headers: createZaiSubscriptionHeaders(credential),
@@ -43,7 +56,9 @@ export class ZaiSubscriptionProvider implements ProviderAdapter {
         model: request.providerModel,
         messages: request.messages,
         temperature: request.temperature,
-        max_tokens: request.maxTokens
+        max_tokens: request.maxTokens,
+        ...(!suppressTools && request.tools ? { tools: request.tools } : {}),
+        ...(request.toolChoice && !suppressTools ? { tool_choice: request.toolChoice } : {})
       })
     });
 
@@ -54,7 +69,10 @@ export class ZaiSubscriptionProvider implements ProviderAdapter {
     const data = (await response.json()) as {
       id?: string;
       model?: string;
-      choices?: Array<{ message?: { content?: string } }>;
+      choices?: Array<{
+        message?: { content?: string; tool_calls?: unknown };
+        finish_reason?: string | null;
+      }>;
       usage?: { prompt_tokens?: number; completion_tokens?: number };
     };
 
@@ -65,7 +83,9 @@ export class ZaiSubscriptionProvider implements ProviderAdapter {
       usage: {
         inputTokens: data.usage?.prompt_tokens,
         outputTokens: data.usage?.completion_tokens
-      }
+      },
+      toolCalls: toProviderToolCalls(data.choices?.[0]?.message?.tool_calls),
+      finishReason: normalizeChatFinishReason(data.choices?.[0]?.finish_reason)
     };
   }
 
@@ -78,7 +98,9 @@ export class ZaiSubscriptionProvider implements ProviderAdapter {
         model: request.providerModel,
         max_tokens: request.maxTokens,
         system: request.system,
-        messages: request.messages
+        messages: request.messages,
+        ...(request.tools ? { tools: request.tools } : {}),
+        ...(request.toolChoice ? { tool_choice: request.toolChoice } : {})
       })
     });
 
@@ -86,22 +108,10 @@ export class ZaiSubscriptionProvider implements ProviderAdapter {
       throw new Error(`Z.AI subscription messages request failed (${response.status}): ${await response.text()}`);
     }
 
-    const data = (await response.json()) as {
-      id?: string;
-      model?: string;
-      content?: Array<{ type: string; text?: string }>;
-      usage?: { input_tokens?: number; output_tokens?: number };
-    };
-
-    return {
-      id: data.id ?? `msg_${crypto.randomUUID()}`,
-      model: data.model ?? request.providerModel,
-      content: data.content?.find((item) => item.type === 'text')?.text ?? '',
-      usage: {
-        inputTokens: data.usage?.input_tokens,
-        outputTokens: data.usage?.output_tokens
-      }
-    };
+    return toProviderTextResult(
+      (await response.json()) as VendorAnthropicMessageResponse,
+      request.providerModel
+    );
   }
 
   /**
@@ -122,6 +132,8 @@ export class ZaiSubscriptionProvider implements ProviderAdapter {
         max_tokens: request.maxTokens,
         system: request.system,
         messages: request.messages,
+        ...(request.tools ? { tools: request.tools } : {}),
+        ...(request.toolChoice ? { tool_choice: request.toolChoice } : {}),
         stream: true
       })
     });

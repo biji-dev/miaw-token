@@ -200,6 +200,185 @@ describe('ZaiSubscriptionProvider', () => {
   });
 });
 
+describe('ZaiSubscriptionProvider tools', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  // Anthropic-shaped fixture (rides the /anthropic body verbatim).
+  const anthropicTool = {
+    name: 'get_weather',
+    description: 'Look up current weather',
+    input_schema: { type: 'object', properties: { city: { type: 'string' } } }
+  };
+  // OpenAI-shaped fixture (rides the chat body verbatim).
+  const chatTool = {
+    type: 'function' as const,
+    function: {
+      name: 'get_weather',
+      description: 'Look up current weather',
+      parameters: { type: 'object', properties: { city: { type: 'string' } } }
+    }
+  };
+
+  const messageRequest = {
+    model: 'glm-5.3',
+    providerModel: 'glm-5.3',
+    credential: zaiCredential,
+    maxTokens: 512,
+    messages: [{ role: 'user' as const, content: 'Weather in Tokyo?' }],
+    tools: [anthropicTool],
+    toolChoice: { type: 'tool' as const, name: 'get_weather' }
+  };
+
+  const chatRequest = {
+    model: 'glm-5.3',
+    providerModel: 'glm-5.3',
+    credential: zaiCredential,
+    messages: [{ role: 'user' as const, content: 'Weather in Tokyo?' }]
+  };
+
+  function createToolUseMessageResponse(): Response {
+    // Live-probed 2026-10-08 (glm-5.3): thinking + tool_use, standard shape.
+    return new Response(
+      JSON.stringify({
+        id: 'msg_zai_tool',
+        type: 'message',
+        model: 'glm-5.3',
+        content: [
+          { type: 'thinking', thinking: 'Need the weather tool.', signature: 'sig-fixture' },
+          { type: 'text', text: 'Checking the weather.' },
+          { type: 'tool_use', id: 'call_fixture', name: 'get_weather', input: { city: 'Tokyo' } }
+        ],
+        stop_reason: 'tool_use',
+        usage: { input_tokens: 21, output_tokens: 30 }
+      }),
+      { status: 200, headers: { 'content-type': 'application/json' } }
+    );
+  }
+
+  function createToolCallsChatResponse(): Response {
+    return new Response(
+      JSON.stringify({
+        id: 'chatcmpl_zai_tool',
+        model: 'glm-5.3',
+        choices: [
+          {
+            index: 0,
+            message: {
+              role: 'assistant',
+              content: '',
+              tool_calls: [
+                {
+                  index: 0,
+                  id: 'call_fixture',
+                  type: 'function',
+                  function: { name: 'get_weather', arguments: '{"city":"Tokyo"}' }
+                }
+              ]
+            },
+            finish_reason: 'tool_calls'
+          }
+        ],
+        usage: { prompt_tokens: 17, completion_tokens: 11 }
+      }),
+      { status: 200, headers: { 'content-type': 'application/json' } }
+    );
+  }
+
+  it('declares tool support', () => {
+    expect(new ZaiSubscriptionProvider({ fetch: vi.fn() }).supportsTools).toBe(true);
+  });
+
+  it('carries tools and tool_choice on both /anthropic request bodies', async () => {
+    const messagesMock = vi.fn(async () => createToolUseMessageResponse());
+    await new ZaiSubscriptionProvider({ fetch: messagesMock }).messages(messageRequest);
+    const [, messagesInit] = messagesMock.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(String(messagesInit.body)).tools).toEqual([anthropicTool]);
+    expect(JSON.parse(String(messagesInit.body)).tool_choice).toEqual({
+      type: 'tool',
+      name: 'get_weather'
+    });
+
+    const streamMock = vi.fn(async () =>
+      sseResponse([
+        'data: {"type":"message_start","message":{"id":"msg_zai_s"}}\n\n',
+        'data: {"type":"message_stop"}\n\n'
+      ])
+    );
+    const provider = new ZaiSubscriptionProvider({ fetch: streamMock });
+    for await (const _ of provider.streamMessages(messageRequest)) {
+      // Drain the stream; the assertion is on the outgoing body.
+      void _;
+    }
+    const [, streamInit] = streamMock.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(String(streamInit.body)).tools).toEqual([anthropicTool]);
+    expect(JSON.parse(String(streamInit.body)).tool_choice).toEqual({
+      type: 'tool',
+      name: 'get_weather'
+    });
+  });
+
+  it('maps a non-stream /anthropic tool_use response onto toolCalls and finishReason', async () => {
+    const provider = new ZaiSubscriptionProvider({
+      fetch: vi.fn(async () => createToolUseMessageResponse())
+    });
+
+    const response = await provider.messages(messageRequest);
+
+    expect(response.content).toBe('Checking the weather.');
+    expect(response.toolCalls).toEqual([
+      {
+        id: 'call_fixture',
+        type: 'function',
+        function: { name: 'get_weather', arguments: '{"city":"Tokyo"}' }
+      }
+    ]);
+    expect(response.finishReason).toBe('tool_calls');
+  });
+
+  it('carries tools and tool_choice on the chat body and omits both on toolChoice none', async () => {
+    const fetchMock = vi.fn(async () => createChatCompletionResponse());
+    await new ZaiSubscriptionProvider({ fetch: fetchMock }).chatCompletion({
+      ...chatRequest,
+      tools: [chatTool],
+      toolChoice: 'auto'
+    });
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    const body = JSON.parse(String(init.body));
+    expect(body.tools).toEqual([chatTool]);
+    expect(body.tool_choice).toBe('auto');
+
+    const noneMock = vi.fn(async () => createChatCompletionResponse());
+    await new ZaiSubscriptionProvider({ fetch: noneMock }).chatCompletion({
+      ...chatRequest,
+      tools: [chatTool],
+      toolChoice: 'none'
+    });
+    const [, noneInit] = noneMock.mock.calls[0] as [string, RequestInit];
+    const noneBody = JSON.parse(String(noneInit.body));
+    expect('tools' in noneBody).toBe(false);
+    expect('tool_choice' in noneBody).toBe(false);
+  });
+
+  it('maps chat message.tool_calls onto toolCalls and finishReason (vendor index field dropped)', async () => {
+    const provider = new ZaiSubscriptionProvider({
+      fetch: vi.fn(async () => createToolCallsChatResponse())
+    });
+
+    const response = await provider.chatCompletion({ ...chatRequest, tools: [chatTool] });
+
+    expect(response.toolCalls).toEqual([
+      {
+        id: 'call_fixture',
+        type: 'function',
+        function: { name: 'get_weather', arguments: '{"city":"Tokyo"}' }
+      }
+    ]);
+    expect(response.finishReason).toBe('tool_calls');
+  });
+});
+
 describe('ZaiSubscriptionProvider native Anthropic streaming', () => {
   afterEach(() => {
     vi.restoreAllMocks();

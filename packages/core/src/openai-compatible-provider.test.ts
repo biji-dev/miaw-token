@@ -25,6 +25,15 @@ const fixtureCredential = {
 
 const GROQ_BASE_URL = 'https://api.groq.com/openai/v1';
 
+const fixtureTool = {
+  type: 'function' as const,
+  function: {
+    name: 'get_weather',
+    description: 'Current weather for a city',
+    parameters: { type: 'object', properties: { city: { type: 'string' } }, required: ['city'] }
+  }
+};
+
 function createChatCompletionResponse(): Response {
   return new Response(
     JSON.stringify({
@@ -377,6 +386,217 @@ describe('OpenAICompatibleProvider', () => {
       authorization: 'Bearer compat-env-key-fixture',
       'content-type': 'application/json'
     });
+  });
+
+  it('declares chat-surface tool support', () => {
+    expect(new OpenAICompatibleProvider({ baseUrl: GROQ_BASE_URL }).supportsTools).toBe(true);
+  });
+
+  it('forwards tools and tool_choice in BOTH streamUsage branches of the stream body', async () => {
+    const toolChoice = { type: 'function' as const, function: { name: 'get_weather' } };
+
+    // Branch 1: streamUsage on (default) — stream_options rides alongside tools.
+    const streamFetch = vi.fn(async () => sseResponse(['data: [DONE]\n\n']));
+    const streamProvider = new OpenAICompatibleProvider({
+      baseUrl: GROQ_BASE_URL,
+      fetch: streamFetch
+    });
+    await collectStream(streamProvider, {
+      ...chatRequest,
+      tools: [fixtureTool],
+      toolChoice
+    });
+    const [, streamInit] = streamFetch.mock.calls[0] as [string, RequestInit];
+    const streamBody = JSON.parse(String(streamInit.body));
+    expect(streamBody.tools).toEqual([fixtureTool]);
+    expect(streamBody.tool_choice).toEqual(toolChoice);
+    expect(streamBody.stream_options).toEqual({ include_usage: true });
+
+    // Branch 2: streamUsage off (hosts that reject the field) — tools still land.
+    const noUsageFetch = vi.fn(async () => sseResponse(['data: [DONE]\n\n']));
+    const noUsageProvider = new OpenAICompatibleProvider({
+      baseUrl: GROQ_BASE_URL,
+      streamUsage: false,
+      fetch: noUsageFetch
+    });
+    await collectStream(noUsageProvider, {
+      ...chatRequest,
+      tools: [fixtureTool],
+      toolChoice
+    });
+    const [, noUsageInit] = noUsageFetch.mock.calls[0] as [string, RequestInit];
+    const noUsageBody = JSON.parse(String(noUsageInit.body));
+    expect(noUsageBody.tools).toEqual([fixtureTool]);
+    expect(noUsageBody.tool_choice).toEqual(toolChoice);
+    expect(noUsageBody.stream_options).toBeUndefined();
+  });
+
+  it('omits tools and tool_choice from the non-stream body on tool_choice none', async () => {
+    const fetchMock = vi.fn(async () => createChatCompletionResponse());
+    const provider = new OpenAICompatibleProvider({ baseUrl: GROQ_BASE_URL, fetch: fetchMock });
+
+    await provider.chatCompletion({ ...chatRequest, tools: [fixtureTool], toolChoice: 'none' });
+
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    const body = JSON.parse(String(init.body));
+    expect(body).not.toHaveProperty('tools');
+    expect(body).not.toHaveProperty('tool_choice');
+  });
+
+  it('forwards tools and tool_choice in the non-stream body', async () => {
+    const fetchMock = vi.fn(async () => createChatCompletionResponse());
+    const provider = new OpenAICompatibleProvider({ baseUrl: GROQ_BASE_URL, fetch: fetchMock });
+    const toolChoice = { type: 'function' as const, function: { name: 'get_weather' } };
+
+    await provider.chatCompletion({
+      ...chatRequest,
+      tools: [fixtureTool],
+      toolChoice
+    });
+
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    const body = JSON.parse(String(init.body));
+    expect(body.tools).toEqual([fixtureTool]);
+    expect(body.tool_choice).toEqual(toolChoice);
+  });
+
+  it('maps a mistral-shape tool_calls response (extra index field) onto toolCalls + finishReason tool_calls', async () => {
+    // Live shape captured 2026-10-08 on mistral-large-4: tool_calls items
+    // carry an extra `index` field. The shared helper drops it.
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            id: 'chatcmpl_compat_tool',
+            model: 'openai/gpt-oss-120b',
+            choices: [
+              {
+                index: 0,
+                message: {
+                  role: 'assistant',
+                  content: '',
+                  tool_calls: [
+                    {
+                      index: 0,
+                      id: 'call_mistral_1',
+                      type: 'function',
+                      function: { name: 'get_weather', arguments: '{"city":"SF"}' }
+                    }
+                  ]
+                },
+                finish_reason: 'tool_calls'
+              }
+            ],
+            usage: { prompt_tokens: 12, completion_tokens: 5 }
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } }
+        )
+    );
+    const provider = new OpenAICompatibleProvider({ baseUrl: GROQ_BASE_URL, fetch: fetchMock });
+
+    const response = await provider.chatCompletion({
+      ...chatRequest,
+      messages: [{ role: 'user', content: 'What is the weather in SF?' }]
+    });
+
+    expect(response.toolCalls).toEqual([
+      {
+        id: 'call_mistral_1',
+        type: 'function',
+        function: { name: 'get_weather', arguments: '{"city":"SF"}' }
+      }
+    ]);
+    expect(response.finishReason).toBe('tool_calls');
+  });
+
+  it('maps a grok-shape tool_calls response (no index) onto toolCalls + finishReason tool_calls', async () => {
+    // Live shape captured 2026-10-08 on grok-4.7: tool_calls items carry
+    // id/function/type with NO index — the shared helper tolerates both.
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            id: 'chatcmpl_compat_tool',
+            model: 'openai/gpt-oss-120b',
+            choices: [
+              {
+                index: 0,
+                message: {
+                  role: 'assistant',
+                  content: null,
+                  tool_calls: [
+                    {
+                      id: 'call_grok_1',
+                      type: 'function',
+                      function: { name: 'get_weather', arguments: '{"city":"SF"}' }
+                    }
+                  ]
+                },
+                finish_reason: 'tool_calls'
+              }
+            ],
+            usage: { prompt_tokens: 9, completion_tokens: 6 }
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } }
+        )
+    );
+    const provider = new OpenAICompatibleProvider({ baseUrl: GROQ_BASE_URL, fetch: fetchMock });
+
+    const response = await provider.chatCompletion({
+      ...chatRequest,
+      messages: [{ role: 'user', content: 'What is the weather in SF?' }]
+    });
+
+    expect(response.toolCalls).toEqual([
+      {
+        id: 'call_grok_1',
+        type: 'function',
+        function: { name: 'get_weather', arguments: '{"city":"SF"}' }
+      }
+    ]);
+    expect(response.finishReason).toBe('tool_calls');
+  });
+
+  it('passes fragmented delta.tool_calls through verbatim via the shared parser and closes with finish_reason tool_calls', async () => {
+    // This provider consumes the SHARED parseOpenAiChatSse (task 71) — the
+    // fragment passthrough is verified end-to-end through the provider here.
+    const fragment1 =
+      '[{"index":0,"id":"call_frag","type":"function","function":{"name":"get_weather","arguments":""}}]';
+    const fragment2 = '[{"index":0,"function":{"arguments":"{\\"city\\":"}}]';
+    const fragment3 = '[{"index":0,"function":{"arguments":"\\"SF\\"}"}}]';
+
+    const fetchMock = vi.fn(async () =>
+      sseResponse([
+        'data: {"id":"chatcmpl_s","model":"openai/gpt-oss-120b","choices":[{"index":0,"delta":{"role":"assistant","content":""},"finish_reason":null}]}\n\n',
+        `data: {"id":"chatcmpl_s","choices":[{"index":0,"delta":{"tool_calls":${fragment1}},"finish_reason":null}]}\n\n`,
+        `data: {"id":"chatcmpl_s","choices":[{"index":0,"delta":{"tool_calls":${fragment2}},"finish_reason":null}]}\n\n`,
+        `data: {"id":"chatcmpl_s","choices":[{"index":0,"delta":{"tool_calls":${fragment3}},"finish_reason":null}]}\n\n`,
+        'data: {"id":"chatcmpl_s","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}\n\n',
+        'data: [DONE]\n\n'
+      ])
+    );
+    const provider = new OpenAICompatibleProvider({ baseUrl: GROQ_BASE_URL, fetch: fetchMock });
+
+    const events = await collectStream(provider, {
+      ...chatRequest,
+      messages: [{ role: 'user', content: 'What is the weather in SF?' }],
+      tools: [fixtureTool],
+      toolChoice: 'auto'
+    });
+
+    const chunks = events.map((event) => event.data as Record<string, unknown>);
+    // One chunk per arriving fragment, byte-value-identical to the wire shape.
+    const toolDeltas = chunks
+      .map((chunk) => (chunk.choices as Array<{ delta: Record<string, unknown> }>)[0]?.delta)
+      .filter((delta) => delta?.tool_calls !== undefined)
+      .map((delta) => delta.tool_calls);
+    expect(toolDeltas).toEqual([
+      JSON.parse(fragment1),
+      JSON.parse(fragment2),
+      JSON.parse(fragment3)
+    ]);
+
+    expect(chunks.at(-1)?.choices).toEqual([{ index: 0, delta: {}, finish_reason: 'tool_calls' }]);
   });
 });
 

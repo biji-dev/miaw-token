@@ -69,6 +69,11 @@ describe('MinimaxTokenPlanProvider', () => {
     expect(MINIMAX_TOKEN_PLAN_PROVIDER_ID).toBe('minimax-token-plan');
   });
 
+  it('inherits tool support from the shared MiniMax protocol', () => {
+    const provider = new MinimaxTokenPlanProvider({ fetch: vi.fn() });
+    expect(provider.supportsTools).toBe(true);
+  });
+
   it('posts chat completions against the same MiniMax base with bearer auth', async () => {
     const fetchMock = vi.fn(async () =>
       jsonResponse({

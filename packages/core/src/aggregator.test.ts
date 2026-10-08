@@ -13,6 +13,7 @@ import {
 // Via the package surface on purpose: the export line itself is part of the
 // contract (an earlier bridge round shipped without it).
 import { openaiChunksToAnthropicEvents } from './index.js';
+import type { OpenAIChatCompletionRequest } from './index.js';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -1900,6 +1901,704 @@ describe('openaiChunksToAnthropicEvents + translated /v1/messages streaming', ()
       {
         type: 'message_delta',
         data: { delta: { stop_reason: 'end_turn', stop_sequence: null }, usage: { output_tokens: 42 } }
+      },
+      { type: 'message_stop', data: { type: 'message_stop' } }
+    ]);
+  });
+});
+
+// ── Tools forwarding, capability gate, response mapping ──────────────────────
+// Tools ride every aggregator path on both surfaces: forwarded verbatim to
+// supportsTools providers, translated through the shared task-71 bridge
+// helpers for chat-only providers on /v1/messages, mapped back on both
+// response shapes, and an honest 400 unsupported_operation for providers
+// without tools support. Providers are mocks via options.providers — vendor
+// provider files are owned by later tasks.
+
+describe('Aggregator tools forwarding + capability gate', () => {
+  async function collect<T>(iterable: AsyncIterable<T>): Promise<T[]> {
+    const events: T[] = [];
+    for await (const event of iterable) {
+      events.push(event);
+    }
+    return events;
+  }
+
+  const weatherTool = {
+    type: 'function' as const,
+    function: {
+      name: 'get_weather',
+      description: 'Weather lookup',
+      parameters: { type: 'object' as const, properties: { city: { type: 'string' as const } } }
+    }
+  };
+
+  const weatherCalls = [
+    {
+      id: 'call_1',
+      type: 'function' as const,
+      function: { name: 'get_weather', arguments: '{"city":"SF"}' }
+    }
+  ];
+
+  const anthropicWeatherTool = {
+    name: 'get_weather',
+    input_schema: { type: 'object', properties: {} }
+  };
+
+  // The gate fires BEFORE any provider code runs on all four paths — chat and
+  // messages surfaces, stream and non-stream.
+
+  it('rejects tools on a provider without supportsTools: 400 unsupported_operation (chat, non-stream)', async () => {
+    let providerCalls = 0;
+    const aggregator = new Aggregator({
+      registry: [{ id: 'stub/only', provider: 'stub', providerModel: 'only' }],
+      gatewayApiKeys: ['local-key'],
+      providers: {
+        stub: {
+          id: 'stub',
+          async chatCompletion() {
+            providerCalls += 1;
+            throw new Error('gate must fire before the provider runs');
+          }
+        }
+      }
+    });
+
+    await expect(
+      aggregator.createChatCompletion({
+        authToken: 'local-key',
+        body: {
+          model: 'stub/only',
+          messages: [{ role: 'user', content: 'hi' }],
+          tools: [weatherTool]
+        }
+      })
+    ).rejects.toMatchObject({ code: 'unsupported_operation', statusCode: 400 });
+    expect(providerCalls).toBe(0);
+  });
+
+  it('rejects tools on a provider without supportsTools: 400 unsupported_operation (chat, stream)', async () => {
+    const aggregator = new Aggregator({
+      registry: [{ id: 'stub/only', provider: 'stub', providerModel: 'only' }],
+      gatewayApiKeys: ['local-key'],
+      providers: {
+        stub: {
+          id: 'stub',
+          async *streamChatCompletion() {
+            throw new Error('gate must fire before the provider runs');
+          }
+        }
+      }
+    });
+
+    await expect(
+      collect(
+        aggregator.streamChatCompletion({
+          authToken: 'local-key',
+          body: {
+            model: 'stub/only',
+            messages: [{ role: 'user', content: 'hi' }],
+            tools: [weatherTool]
+          }
+        })
+      )
+    ).rejects.toMatchObject({ code: 'unsupported_operation', statusCode: 400 });
+  });
+
+  it('rejects tools on a provider without supportsTools: 400 unsupported_operation (messages, non-stream)', async () => {
+    let providerCalls = 0;
+    const aggregator = new Aggregator({
+      registry: [{ id: 'stub/only', provider: 'stub', providerModel: 'only' }],
+      gatewayApiKeys: ['local-key'],
+      providers: {
+        stub: {
+          id: 'stub',
+          async messages() {
+            providerCalls += 1;
+            throw new Error('gate must fire before the provider runs');
+          }
+        }
+      }
+    });
+
+    await expect(
+      aggregator.createAnthropicMessage({
+        authToken: 'local-key',
+        body: {
+          model: 'stub/only',
+          max_tokens: 16,
+          messages: [{ role: 'user', content: 'hi' }],
+          tools: [anthropicWeatherTool]
+        }
+      })
+    ).rejects.toMatchObject({ code: 'unsupported_operation', statusCode: 400 });
+    expect(providerCalls).toBe(0);
+  });
+
+  it('rejects tools on a provider without supportsTools: 400 unsupported_operation (messages, native stream)', async () => {
+    const aggregator = new Aggregator({
+      registry: [{ id: 'stub/only', provider: 'stub', providerModel: 'only' }],
+      gatewayApiKeys: ['local-key'],
+      providers: {
+        stub: {
+          id: 'stub',
+          async *streamMessages() {
+            throw new Error('gate must fire before the provider runs');
+          }
+        }
+      }
+    });
+
+    await expect(
+      collect(
+        aggregator.streamAnthropicMessage({
+          authToken: 'local-key',
+          body: {
+            model: 'stub/only',
+            max_tokens: 16,
+            messages: [{ role: 'user', content: 'hi' }],
+            tools: [anthropicWeatherTool]
+          }
+        })
+      )
+    ).rejects.toMatchObject({ code: 'unsupported_operation', statusCode: 400 });
+  });
+
+  it('rejects tools on a provider without supportsTools: 400 unsupported_operation (messages, translated stream)', async () => {
+    const aggregator = new Aggregator({
+      registry: [{ id: 'stub/only', provider: 'stub', providerModel: 'only' }],
+      gatewayApiKeys: ['local-key'],
+      providers: {
+        stub: {
+          id: 'stub',
+          async *streamChatCompletion() {
+            throw new Error('gate must fire before the provider runs');
+          }
+        }
+      }
+    });
+
+    await expect(
+      collect(
+        aggregator.streamAnthropicMessage({
+          authToken: 'local-key',
+          body: {
+            model: 'stub/only',
+            max_tokens: 16,
+            messages: [{ role: 'user', content: 'hi' }],
+            tools: [anthropicWeatherTool]
+          }
+        })
+      )
+    ).rejects.toMatchObject({ code: 'unsupported_operation', statusCode: 400 });
+  });
+
+  it('still routes plain-text requests through providers without supportsTools', async () => {
+    const aggregator = new Aggregator({
+      registry: [{ id: 'plain/p1', provider: 'plain', providerModel: 'p1' }],
+      gatewayApiKeys: ['local-key'],
+      providers: {
+        plain: {
+          id: 'plain',
+          async chatCompletion(request) {
+            return { id: 'chatcmpl_p1', model: request.model, content: 'ok' };
+          }
+        }
+      }
+    });
+
+    // The gate fires only when tools are requested — plain traffic is untouched.
+    const chat = await aggregator.createChatCompletion({
+      authToken: 'local-key',
+      body: { model: 'plain/p1', messages: [{ role: 'user', content: 'hi' }] }
+    });
+    expect(chat.choices[0]?.message.content).toBe('ok');
+
+    const message = await aggregator.createAnthropicMessage({
+      authToken: 'local-key',
+      body: { model: 'plain/p1', max_tokens: 32, messages: [{ role: 'user', content: 'hi' }] }
+    });
+    expect(message.content).toEqual([{ type: 'text', text: 'ok' }]);
+    expect(message.stop_reason).toBe('end_turn');
+  });
+
+  it('forwards tools verbatim to a supportsTools chat provider (OpenAI surface)', async () => {
+    const requests: unknown[] = [];
+    const aggregator = new Aggregator({
+      registry: [{ id: 'toolfx/t1', provider: 'toolfx', providerModel: 't1' }],
+      gatewayApiKeys: ['local-key'],
+      providers: {
+        toolfx: {
+          id: 'toolfx',
+          supportsTools: true,
+          async chatCompletion(request) {
+            requests.push(request);
+            return { id: 'chatcmpl_t1', model: request.model, content: '' };
+          }
+        }
+      }
+    });
+
+    await aggregator.createChatCompletion({
+      authToken: 'local-key',
+      body: {
+        model: 'toolfx/t1',
+        messages: [{ role: 'user', content: 'weather?' }],
+        tools: [weatherTool],
+        tool_choice: 'auto'
+      }
+    });
+
+    const sent = requests[0] as { tools?: unknown; toolChoice?: unknown };
+    expect(sent.tools).toEqual([weatherTool]);
+    expect(sent.toolChoice).toBe('auto');
+  });
+
+  it('maps provider toolCalls onto message.tool_calls + finish_reason tool_calls (OpenAI surface)', async () => {
+    const aggregator = new Aggregator({
+      registry: [{ id: 'toolfx/t1', provider: 'toolfx', providerModel: 't1' }],
+      gatewayApiKeys: ['local-key'],
+      providers: {
+        toolfx: {
+          id: 'toolfx',
+          supportsTools: true,
+          async chatCompletion(request) {
+            return {
+              id: 'chatcmpl_t1',
+              model: request.model,
+              content: '',
+              toolCalls: weatherCalls,
+              finishReason: 'tool_calls' as const
+            };
+          }
+        }
+      }
+    });
+
+    const response = await aggregator.createChatCompletion({
+      authToken: 'local-key',
+      body: {
+        model: 'toolfx/t1',
+        messages: [{ role: 'user', content: 'weather?' }],
+        tools: [weatherTool]
+      }
+    });
+
+    expect(response.choices[0]?.finish_reason).toBe('tool_calls');
+    expect(response.choices[0]?.message).toEqual({
+      role: 'assistant',
+      content: '',
+      tool_calls: weatherCalls
+    });
+  });
+
+  it('normalizes null assistant content to empty string before forwarding (OpenAI surface)', async () => {
+    const requests: unknown[] = [];
+    const aggregator = new Aggregator({
+      registry: [{ id: 'norm/n1', provider: 'norm', providerModel: 'n1' }],
+      gatewayApiKeys: ['local-key'],
+      providers: {
+        norm: {
+          id: 'norm',
+          async chatCompletion(request) {
+            requests.push(request);
+            return { id: 'chatcmpl_n1', model: request.model, content: 'ok' };
+          }
+        }
+      }
+    });
+
+    const response = await aggregator.createChatCompletion({
+      authToken: 'local-key',
+      body: {
+        model: 'norm/n1',
+        // Real OpenAI clients send content: null on tool-call-only assistant
+        // history turns; the hub format wants ''.
+        messages: [
+          { role: 'user', content: 'hi' },
+          { role: 'assistant', content: null }
+        ] as OpenAIChatCompletionRequest['messages']
+      }
+    });
+
+    const sent = requests[0] as { messages: Array<{ role: string; content: string }> };
+    expect(sent.messages).toEqual([
+      { role: 'user', content: 'hi' },
+      { role: 'assistant', content: '' }
+    ]);
+    // No provider finishReason still maps to the polite default.
+    expect(response.choices[0]?.finish_reason).toBe('stop');
+  });
+
+  it('translates Anthropic tools + history into OpenAI shape for chat-only providers (/v1/messages)', async () => {
+    const requests: unknown[] = [];
+    const aggregator = new Aggregator({
+      registry: [{ id: 'chatonly/c1', provider: 'chatonly', providerModel: 'c1' }],
+      gatewayApiKeys: ['local-key'],
+      providers: {
+        chatonly: {
+          id: 'chatonly',
+          supportsTools: true,
+          async chatCompletion(request) {
+            requests.push(request);
+            return {
+              id: 'chatcmpl_c1',
+              model: request.model,
+              content: 'Checking.',
+              toolCalls: weatherCalls,
+              finishReason: 'tool_calls' as const
+            };
+          }
+        }
+      }
+    });
+
+    const response = await aggregator.createAnthropicMessage({
+      authToken: 'local-key',
+      body: {
+        model: 'chatonly/c1',
+        max_tokens: 256,
+        system: 'Be terse.',
+        tools: [
+          {
+            name: 'get_weather',
+            description: 'Weather lookup',
+            input_schema: { type: 'object', properties: { city: { type: 'string' } } }
+          }
+        ],
+        tool_choice: { type: 'tool', name: 'get_weather' },
+        messages: [
+          { role: 'user', content: 'weather in SF?' },
+          {
+            role: 'assistant',
+            content: [
+              { type: 'tool_use', id: 'call_0', name: 'get_weather', input: { city: 'SF' } }
+            ]
+          },
+          {
+            role: 'user',
+            content: [{ type: 'tool_result', tool_use_id: 'call_0', content: '21C' }]
+          }
+        ]
+      }
+    });
+
+    const sent = requests[0] as {
+      messages: Array<Record<string, unknown>>;
+      tools?: Array<Record<string, unknown>>;
+      toolChoice?: unknown;
+    };
+    // History conversion: system prepended, tool_use history becomes one
+    // assistant tool_calls message, tool_result fans out to role:'tool' with
+    // its tool_call_id.
+    expect(sent.messages).toEqual([
+      { role: 'system', content: 'Be terse.' },
+      { role: 'user', content: 'weather in SF?' },
+      {
+        role: 'assistant',
+        content: '',
+        tool_calls: [
+          {
+            id: 'call_0',
+            type: 'function',
+            function: { name: 'get_weather', arguments: '{"city":"SF"}' }
+          }
+        ]
+      },
+      { role: 'tool', tool_call_id: 'call_0', content: '21C' }
+    ]);
+    // Tools arrive OpenAI-shaped; tool_choice converts to forced-function.
+    expect(sent.tools).toEqual([
+      {
+        type: 'function',
+        function: {
+          name: 'get_weather',
+          description: 'Weather lookup',
+          parameters: { type: 'object', properties: { city: { type: 'string' } } }
+        }
+      }
+    ]);
+    expect(sent.toolChoice).toEqual({ type: 'function', function: { name: 'get_weather' } });
+
+    // Shared response mapping: provider tool calls come back as tool_use
+    // blocks and the stop_reason flips to tool_use.
+    expect(response.stop_reason).toBe('tool_use');
+    expect(response.content).toEqual([
+      { type: 'text', text: 'Checking.' },
+      { type: 'tool_use', id: 'call_1', name: 'get_weather', input: { city: 'SF' } }
+    ]);
+  });
+
+  it('forwards Anthropic tools verbatim on the native messages branch', async () => {
+    const requests: unknown[] = [];
+    const aggregator = new Aggregator({
+      registry: [{ id: 'native/n1', provider: 'native', providerModel: 'n1' }],
+      gatewayApiKeys: ['local-key'],
+      providers: {
+        native: {
+          id: 'native',
+          supportsTools: true,
+          async messages(request) {
+            requests.push(request);
+            return { id: 'msg_n1', model: request.model, content: 'native ok' };
+          }
+        }
+      }
+    });
+
+    const anthropicTools = [
+      {
+        name: 'get_weather',
+        description: 'Weather lookup',
+        input_schema: { type: 'object', properties: {} }
+      }
+    ];
+
+    const response = await aggregator.createAnthropicMessage({
+      authToken: 'local-key',
+      body: {
+        model: 'native/n1',
+        max_tokens: 64,
+        messages: [{ role: 'user', content: 'hi' }],
+        tools: anthropicTools,
+        tool_choice: { type: 'any' }
+      }
+    });
+
+    const sent = requests[0] as { tools?: unknown; toolChoice?: unknown };
+    expect(sent.tools).toEqual(anthropicTools);
+    expect(sent.toolChoice).toEqual({ type: 'any' });
+    expect(response.content).toEqual([{ type: 'text', text: 'native ok' }]);
+    expect(response.stop_reason).toBe('end_turn');
+  });
+
+  it('forwards Anthropic tools verbatim on the native streamMessages branch', async () => {
+    const requests: unknown[] = [];
+    const aggregator = new Aggregator({
+      registry: [{ id: 'native/n1', provider: 'native', providerModel: 'n1' }],
+      gatewayApiKeys: ['local-key'],
+      providers: {
+        native: {
+          id: 'native',
+          supportsTools: true,
+          async *streamMessages(request) {
+            requests.push(request);
+            yield {
+              type: 'content_block_delta',
+              data: { index: 0, delta: { type: 'text_delta', text: 'hi' } }
+            };
+          }
+        }
+      }
+    });
+
+    const anthropicTools = [
+      {
+        name: 'get_weather',
+        description: 'Weather lookup',
+        input_schema: { type: 'object', properties: {} }
+      }
+    ];
+
+    const events = await collect(
+      aggregator.streamAnthropicMessage({
+        authToken: 'local-key',
+        body: {
+          model: 'native/n1',
+          max_tokens: 64,
+          messages: [{ role: 'user', content: 'hi' }],
+          tools: anthropicTools,
+          tool_choice: { type: 'tool', name: 'get_weather' }
+        }
+      })
+    );
+
+    const sent = requests[0] as { tools?: unknown; toolChoice?: unknown };
+    expect(sent.tools).toEqual(anthropicTools);
+    expect(sent.toolChoice).toEqual({ type: 'tool', name: 'get_weather' });
+    // Native events pass through untouched.
+    expect(events).toEqual([
+      { type: 'content_block_delta', data: { index: 0, delta: { type: 'text_delta', text: 'hi' } } }
+    ]);
+  });
+
+  it('forwards converted tools on the translated /v1/messages stream branch', async () => {
+    const requests: unknown[] = [];
+    const aggregator = new Aggregator({
+      registry: [{ id: 'fx/fx-1', provider: 'fx', providerModel: 'fx-1' }],
+      gatewayApiKeys: ['local-key'],
+      providers: {
+        fx: {
+          id: 'fx',
+          supportsTools: true,
+          async *streamChatCompletion(request) {
+            requests.push(request);
+            yield {
+              type: 'chat.completion.chunk',
+              data: {
+                id: 'chatcmpl_fx',
+                object: 'chat.completion.chunk',
+                created: 0,
+                model: request.model,
+                choices: [{ index: 0, delta: { content: 'ok' }, finish_reason: 'stop' }]
+              }
+            };
+          }
+        }
+      }
+    });
+
+    const events = await collect(
+      aggregator.streamAnthropicMessage({
+        authToken: 'local-key',
+        body: {
+          model: 'fx/fx-1',
+          max_tokens: 64,
+          messages: [{ role: 'user', content: 'hi' }],
+          tools: [anthropicWeatherTool],
+          tool_choice: { type: 'any' }
+        }
+      })
+    );
+
+    const sent = requests[0] as { tools?: Array<Record<string, unknown>>; toolChoice?: unknown };
+    expect(sent.tools).toEqual([
+      {
+        type: 'function',
+        function: { name: 'get_weather', parameters: { type: 'object', properties: {} } }
+      }
+    ]);
+    expect(sent.toolChoice).toBe('required');
+    // The stream still arrives as the translated Anthropic lifecycle.
+    expect(events[0]?.type).toBe('message_start');
+    expect(events.at(-1)).toEqual({ type: 'message_stop', data: { type: 'message_stop' } });
+  });
+
+  it('synthesizes the buffered chat-stream chunk with tool_calls and the mapped finish_reason', async () => {
+    const aggregator = new Aggregator({
+      registry: [{ id: 'toolfx/t1', provider: 'toolfx', providerModel: 't1' }],
+      gatewayApiKeys: ['local-key'],
+      providers: {
+        toolfx: {
+          id: 'toolfx',
+          supportsTools: true,
+          async chatCompletion(request) {
+            return {
+              id: 'chatcmpl_t1',
+              model: request.model,
+              content: '',
+              toolCalls: weatherCalls,
+              finishReason: 'tool_calls' as const
+            };
+          }
+        }
+      }
+    });
+
+    const events = await collect(
+      aggregator.streamChatCompletion({
+        authToken: 'local-key',
+        body: {
+          model: 'toolfx/t1',
+          messages: [{ role: 'user', content: 'weather?' }],
+          tools: [weatherTool]
+        }
+      })
+    );
+
+    expect(events).toHaveLength(1);
+    const data = (
+      events[0] as {
+        data: { choices: Array<{ delta: Record<string, unknown>; finish_reason: string }> };
+      }
+    ).data;
+    expect(data.choices[0]?.delta.tool_calls).toEqual(weatherCalls);
+    expect(data.choices[0]?.finish_reason).toBe('tool_calls');
+  });
+
+  it('replays buffered tool_use blocks as full block lifecycles on the /v1/messages stream', async () => {
+    const aggregator = new Aggregator({
+      registry: [{ id: 'msgtool/m1', provider: 'msgtool', providerModel: 'm1' }],
+      gatewayApiKeys: ['local-key'],
+      providers: {
+        msgtool: {
+          id: 'msgtool',
+          supportsTools: true,
+          async messages(request) {
+            return {
+              id: 'msg_tool',
+              model: request.model,
+              content: 'Checking the weather.',
+              toolCalls: weatherCalls,
+              finishReason: 'tool_calls' as const
+            };
+          }
+        }
+      }
+    });
+
+    const events = await collect(
+      aggregator.streamAnthropicMessage({
+        authToken: 'local-key',
+        body: {
+          model: 'msgtool/m1',
+          max_tokens: 128,
+          messages: [{ role: 'user', content: 'weather?' }],
+          tools: [anthropicWeatherTool]
+        }
+      })
+    );
+
+    expect(events).toEqual([
+      {
+        type: 'message_start',
+        data: {
+          message: {
+            id: 'msg_tool',
+            type: 'message',
+            role: 'assistant',
+            model: 'm1',
+            content: [
+              { type: 'text', text: 'Checking the weather.' },
+              { type: 'tool_use', id: 'call_1', name: 'get_weather', input: { city: 'SF' } }
+            ],
+            stop_reason: 'tool_use',
+            stop_sequence: null,
+            usage: { input_tokens: 0, output_tokens: 0 }
+          }
+        }
+      },
+      {
+        type: 'content_block_start',
+        data: { index: 0, content_block: { type: 'text', text: '' } }
+      },
+      {
+        type: 'content_block_delta',
+        data: { index: 0, delta: { type: 'text_delta', text: 'Checking the weather.' } }
+      },
+      { type: 'content_block_stop', data: { index: 0 } },
+      {
+        type: 'content_block_start',
+        data: {
+          index: 1,
+          content_block: { type: 'tool_use', id: 'call_1', name: 'get_weather', input: {} }
+        }
+      },
+      {
+        type: 'content_block_delta',
+        data: {
+          index: 1,
+          delta: { type: 'input_json_delta', partial_json: '{"city":"SF"}' }
+        }
+      },
+      { type: 'content_block_stop', data: { index: 1 } },
+      {
+        type: 'message_delta',
+        data: {
+          delta: { stop_reason: 'tool_use', stop_sequence: null },
+          usage: { output_tokens: 0 }
+        }
       },
       { type: 'message_stop', data: { type: 'message_stop' } }
     ]);

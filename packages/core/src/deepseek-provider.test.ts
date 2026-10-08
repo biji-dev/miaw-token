@@ -522,3 +522,223 @@ describe('DeepseekProvider reasoningEffort → native effort body field', () => 
     expect(body.stream).toBe(true);
   });
 });
+
+describe('DeepseekProvider tools', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  // Anthropic-shaped fixture (rides the /anthropic body verbatim).
+  const anthropicTool = {
+    name: 'get_weather',
+    description: 'Look up current weather',
+    input_schema: { type: 'object', properties: { city: { type: 'string' } } }
+  };
+  // OpenAI-shaped fixture (rides the chat body verbatim).
+  const chatTool = {
+    type: 'function' as const,
+    function: {
+      name: 'get_weather',
+      description: 'Look up current weather',
+      parameters: { type: 'object', properties: { city: { type: 'string' } } }
+    }
+  };
+
+  const messageRequest = {
+    model: 'deepseek/deepseek-flash',
+    providerModel: 'deepseek-flash',
+    credential: fixtureCredential,
+    maxTokens: 512,
+    messages: [{ role: 'user' as const, content: 'Weather in Tokyo?' }],
+    tools: [anthropicTool],
+    toolChoice: { type: 'tool' as const, name: 'get_weather' }
+  };
+
+  const chatRequest = {
+    model: 'deepseek/deepseek-flash',
+    providerModel: 'deepseek-flash',
+    credential: fixtureCredential,
+    messages: [{ role: 'user' as const, content: 'Weather in Tokyo?' }]
+  };
+
+  function createToolUseMessageResponse(): Response {
+    // Live-probed 2026-10-08 (deepseek-flash): thinking block + tool_use with
+    // id `call_00_…`, input OBJECT, stop_reason 'tool_use'.
+    return new Response(
+      JSON.stringify({
+        id: 'msg_ds_tool',
+        type: 'message',
+        model: 'deepseek-flash',
+        content: [
+          { type: 'thinking', thinking: 'Need the weather tool.', signature: 'sig-fixture' },
+          { type: 'text', text: 'Checking the weather.' },
+          { type: 'tool_use', id: 'call_00_fixture', name: 'get_weather', input: { city: 'Tokyo' } }
+        ],
+        stop_reason: 'tool_use',
+        usage: { input_tokens: 37, output_tokens: 21 }
+      }),
+      { status: 200, headers: { 'content-type': 'application/json' } }
+    );
+  }
+
+  function createToolCallsChatResponse(): Response {
+    return new Response(
+      JSON.stringify({
+        id: 'chatcmpl_ds_tool',
+        model: 'deepseek-flash',
+        choices: [
+          {
+            index: 0,
+            message: {
+              role: 'assistant',
+              content: '',
+              tool_calls: [
+                {
+                  index: 0,
+                  id: 'call_00_fixture',
+                  type: 'function',
+                  function: { name: 'get_weather', arguments: '{"city":"Tokyo"}' }
+                }
+              ]
+            },
+            finish_reason: 'tool_calls'
+          }
+        ],
+        usage: { prompt_tokens: 21, completion_tokens: 13 }
+      }),
+      { status: 200, headers: { 'content-type': 'application/json' } }
+    );
+  }
+
+  it('declares tool support', () => {
+    expect(new DeepseekProvider({ fetch: vi.fn() }).supportsTools).toBe(true);
+  });
+
+  it('carries tools and tool_choice on both /anthropic request bodies', async () => {
+    const messagesMock = vi.fn(async () => createToolUseMessageResponse());
+    await new DeepseekProvider({ fetch: messagesMock }).messages(messageRequest);
+    const [, messagesInit] = messagesMock.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(String(messagesInit.body)).tools).toEqual([anthropicTool]);
+    expect(JSON.parse(String(messagesInit.body)).tool_choice).toEqual({
+      type: 'tool',
+      name: 'get_weather'
+    });
+
+    const streamMock = vi.fn(async () =>
+      sseResponse([
+        'data: {"type":"message_start","message":{"id":"msg_ds_s"}}\n\n',
+        'data: {"type":"message_stop"}\n\n'
+      ])
+    );
+    const provider = new DeepseekProvider({ fetch: streamMock });
+    for await (const _ of provider.streamMessages(messageRequest)) {
+      // Drain the stream; the assertion is on the outgoing body.
+      void _;
+    }
+    const [, streamInit] = streamMock.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(String(streamInit.body)).tools).toEqual([anthropicTool]);
+    expect(JSON.parse(String(streamInit.body)).tool_choice).toEqual({
+      type: 'tool',
+      name: 'get_weather'
+    });
+  });
+
+  it('maps a non-stream /anthropic tool_use response onto toolCalls and finishReason', async () => {
+    const provider = new DeepseekProvider({ fetch: vi.fn(async () => createToolUseMessageResponse()) });
+
+    const response = await provider.messages(messageRequest);
+
+    expect(response.content).toBe('Checking the weather.');
+    expect(response.toolCalls).toEqual([
+      {
+        id: 'call_00_fixture',
+        type: 'function',
+        function: { name: 'get_weather', arguments: '{"city":"Tokyo"}' }
+      }
+    ]);
+    expect(response.finishReason).toBe('tool_calls');
+  });
+
+  it('carries tools and tool_choice on the chat body and omits both on toolChoice none', async () => {
+    const fetchMock = vi.fn(async () => createChatCompletionResponse());
+    await new DeepseekProvider({ fetch: fetchMock }).chatCompletion({
+      ...chatRequest,
+      tools: [chatTool],
+      toolChoice: 'auto'
+    });
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    const body = JSON.parse(String(init.body));
+    expect(body.tools).toEqual([chatTool]);
+    expect(body.tool_choice).toBe('auto');
+
+    const noneMock = vi.fn(async () => createChatCompletionResponse());
+    await new DeepseekProvider({ fetch: noneMock }).chatCompletion({
+      ...chatRequest,
+      tools: [chatTool],
+      toolChoice: 'none'
+    });
+    const [, noneInit] = noneMock.mock.calls[0] as [string, RequestInit];
+    const noneBody = JSON.parse(String(noneInit.body));
+    expect('tools' in noneBody).toBe(false);
+    expect('tool_choice' in noneBody).toBe(false);
+  });
+
+  it('maps chat message.tool_calls onto toolCalls and finishReason (vendor index field dropped)', async () => {
+    const provider = new DeepseekProvider({ fetch: vi.fn(async () => createToolCallsChatResponse()) });
+
+    const response = await provider.chatCompletion({ ...chatRequest, tools: [chatTool] });
+
+    expect(response.toolCalls).toEqual([
+      {
+        id: 'call_00_fixture',
+        type: 'function',
+        function: { name: 'get_weather', arguments: '{"city":"Tokyo"}' }
+      }
+    ]);
+    expect(response.finishReason).toBe('tool_calls');
+  });
+
+  it('passes delta.tool_calls fragments through verbatim and closes with finish_reason tool_calls', async () => {
+    const fetchMock = vi.fn(async () =>
+      sseResponse([
+        'data: {"id":"chatcmpl_ds_s","choices":[{"index":0,"delta":{"role":"assistant"},"finish_reason":null}]}\n\n',
+        'data: {"id":"chatcmpl_ds_s","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_00_fixture","type":"function","function":{"name":"get_weather","arguments":""}}]},"finish_reason":null}]}\n\n',
+        'data: {"id":"chatcmpl_ds_s","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"{\\"city\\":\\"Tokyo\\"}"}}]},"finish_reason":null}]}\n\n',
+        'data: {"id":"chatcmpl_ds_s","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":21,"completion_tokens":13}}\n\n',
+        'data: [DONE]\n\n'
+      ])
+    );
+    const provider = new DeepseekProvider({ fetch: fetchMock });
+
+    const events = await collectStream(provider, { ...chatRequest, tools: [chatTool] });
+
+    const chunks = events.map((event) => event.data as Record<string, unknown>);
+    expect(chunks[1].choices).toEqual([
+      {
+        index: 0,
+        delta: {
+          tool_calls: [
+            {
+              index: 0,
+              id: 'call_00_fixture',
+              type: 'function',
+              function: { name: 'get_weather', arguments: '' }
+            }
+          ]
+        },
+        finish_reason: null
+      }
+    ]);
+    expect(chunks[2].choices).toEqual([
+      {
+        index: 0,
+        delta: {
+          tool_calls: [{ index: 0, function: { arguments: '{"city":"Tokyo"}' } }]
+        },
+        finish_reason: null
+      }
+    ]);
+    expect(chunks[3].choices).toEqual([{ index: 0, delta: {}, finish_reason: 'tool_calls' }]);
+    expect(chunks[3].usage).toEqual({ prompt_tokens: 21, completion_tokens: 13 });
+  });
+});

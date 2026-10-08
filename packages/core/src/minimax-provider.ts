@@ -6,6 +6,7 @@ import {
   toProviderTextResult,
   VendorAnthropicMessageResponse
 } from './anthropic-sse.js';
+import { normalizeChatFinishReason, toProviderToolCalls } from './openai-chat-sse.js';
 import type {
   ProviderAdapter,
   ProviderAnthropicMessageRequest,
@@ -65,7 +66,7 @@ interface MinimaxChunk {
   id?: string;
   model?: string;
   choices?: Array<{
-    delta?: { content?: unknown; reasoning_content?: unknown };
+    delta?: { content?: unknown; reasoning_content?: unknown; tool_calls?: unknown };
     finish_reason?: string | null;
   }>;
   usage?: MinimaxSseUsage | null;
@@ -75,6 +76,9 @@ export class MinimaxProvider implements ProviderAdapter {
   // Widened to ProviderId so the minimax-token-plan subclass can re-declare
   // its own id (both connectors share this protocol implementation).
   readonly id: ProviderId = MINIMAX_PROVIDER_ID;
+  // Tools ride both surfaces: /anthropic passes Anthropic tools/tool_choice
+  // through verbatim; the chat body forwards OpenAI-shaped tools.
+  readonly supportsTools = true;
   private readonly baseUrl: string;
   private readonly anthropicBaseUrl: string;
   private readonly fetchFn: FetchLike;
@@ -107,7 +111,10 @@ export class MinimaxProvider implements ProviderAdapter {
     const data = (await response.json()) as {
       id?: string;
       model?: string;
-      choices?: Array<{ message?: { content?: string } }>;
+      choices?: Array<{
+        message?: { content?: string; tool_calls?: unknown };
+        finish_reason?: string | null;
+      }>;
       usage?: { prompt_tokens?: number; completion_tokens?: number };
     };
 
@@ -118,7 +125,9 @@ export class MinimaxProvider implements ProviderAdapter {
       usage: {
         inputTokens: data.usage?.prompt_tokens,
         outputTokens: data.usage?.completion_tokens
-      }
+      },
+      toolCalls: toProviderToolCalls(data.choices?.[0]?.message?.tool_calls),
+      finishReason: normalizeChatFinishReason(data.choices?.[0]?.finish_reason)
     };
   }
 
@@ -139,7 +148,9 @@ export class MinimaxProvider implements ProviderAdapter {
         model: request.providerModel,
         max_tokens: request.maxTokens,
         system: request.system,
-        messages: request.messages
+        messages: request.messages,
+        ...(request.tools ? { tools: request.tools } : {}),
+        ...(request.toolChoice ? { tool_choice: request.toolChoice } : {})
       })
     });
 
@@ -170,6 +181,8 @@ export class MinimaxProvider implements ProviderAdapter {
         max_tokens: request.maxTokens,
         system: request.system,
         messages: request.messages,
+        ...(request.tools ? { tools: request.tools } : {}),
+        ...(request.toolChoice ? { tool_choice: request.toolChoice } : {}),
         stream: true
       })
     });
@@ -249,7 +262,7 @@ export class MinimaxProvider implements ProviderAdapter {
     // (content chunks carry usage: null), and the stream ENDS without
     // `data: [DONE]` — the post-loop closing chunk below carries the usage.
     // Some content chunks also merge the finish_reason into their last delta.
-    let finishReason: 'stop' | 'length' | null = null;
+    let finishReason: 'stop' | 'length' | 'tool_calls' | 'content_filter' | null = null;
     // M3 has no upstream reasoning_content field: reasoning arrives INLINE in
     // the content deltas wrapped in a leading <think>…</think> block. Split it
     // out into reasoning_content deltas the way the kimi/hunyuan surfaces
@@ -388,8 +401,16 @@ export class MinimaxProvider implements ProviderAdapter {
           }
         }
 
-        if (choice?.finish_reason === 'stop' || choice?.finish_reason === 'length') {
-          finishReason = choice.finish_reason === 'length' ? 'length' : 'stop';
+        // Tool-call fragments pass through VERBATIM — no accumulating, no
+        // reshaping. The <think> splitter above never sees them (they carry
+        // no `content`); the /v1/messages translator upstream accumulates.
+        if (delta?.tool_calls !== undefined) {
+          yield chunk({ tool_calls: delta.tool_calls });
+        }
+
+        const normalizedFinish = normalizeChatFinishReason(choice?.finish_reason);
+        if (normalizedFinish !== undefined) {
+          finishReason = normalizedFinish;
         }
       }
     }
@@ -426,6 +447,9 @@ function createMinimaxChatBody(
   request: ProviderChatCompletionRequest,
   stream: boolean
 ): Record<string, unknown> {
+  // tool_choice 'none' suppresses BOTH fields (the one-true-table: tools
+  // omitted entirely; no tool_choice sent).
+  const suppressTools = request.toolChoice === 'none';
   return {
     model: request.providerModel,
     messages: request.messages,
@@ -436,7 +460,9 @@ function createMinimaxChatBody(
     // streams omit usage unless asked explicitly; when requested it rides a
     // trailing choices-empty chunk (kimi precedent: some surfaces copy it
     // inline too — last value wins).
-    ...(stream ? { stream_options: { include_usage: true } } : {})
+    ...(stream ? { stream_options: { include_usage: true } } : {}),
+    ...(!suppressTools && request.tools ? { tools: request.tools } : {}),
+    ...(request.toolChoice && !suppressTools ? { tool_choice: request.toolChoice } : {})
   };
 }
 

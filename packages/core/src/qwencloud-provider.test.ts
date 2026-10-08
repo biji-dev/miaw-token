@@ -623,3 +623,299 @@ describe('QwencloudProvider', () => {
     expect(fetchMock.mock.calls[0][0]).toBe('https://maas.qwencloudapi.com/compatible-mode/v1/models');
   });
 });
+
+describe('QwencloudProvider tools', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  // Anthropic-shaped fixture (rides the /anthropic body verbatim).
+  const anthropicTool = {
+    name: 'get_weather',
+    description: 'Look up current weather',
+    input_schema: { type: 'object', properties: { city: { type: 'string' } } }
+  };
+  // OpenAI-shaped fixture (what the shared helpers map the above onto).
+  const mappedChatTool = {
+    type: 'function' as const,
+    function: {
+      name: 'get_weather',
+      description: 'Look up current weather',
+      parameters: { type: 'object', properties: { city: { type: 'string' } } }
+    }
+  };
+  // OpenAI-shaped fixture (rides the chat body verbatim).
+  const chatTool = mappedChatTool;
+
+  const paygMessageRequest = {
+    model: 'qwencloud/qwen3.8-max',
+    providerModel: 'qwen3.8-max',
+    credential: paygCredential,
+    maxTokens: 512,
+    messages: [{ role: 'user' as const, content: 'Weather in Tokyo?' }],
+    tools: [anthropicTool],
+    toolChoice: { type: 'tool' as const, name: 'get_weather' }
+  };
+
+  const chatRequest = {
+    model: 'qwencloud/qwen3.8-max',
+    providerModel: 'qwen3.8-max',
+    credential: paygCredential,
+    messages: [{ role: 'user' as const, content: 'Weather in Tokyo?' }]
+  };
+
+  function createToolUseMessageResponse(): Response {
+    return new Response(
+      JSON.stringify({
+        id: 'msg_qc_tool',
+        type: 'message',
+        model: 'qwen3.8-max',
+        content: [
+          { type: 'text', text: 'Checking the weather.' },
+          { type: 'tool_use', id: 'call_fixture', name: 'get_weather', input: { city: 'Tokyo' } }
+        ],
+        stop_reason: 'tool_use',
+        usage: { input_tokens: 25, output_tokens: 18 }
+      }),
+      { status: 200, headers: { 'content-type': 'application/json' } }
+    );
+  }
+
+  function createToolCallsChatResponse(): Response {
+    return new Response(
+      JSON.stringify({
+        id: 'chatcmpl_qc_tool',
+        model: 'qwen3.8-max',
+        choices: [
+          {
+            index: 0,
+            message: {
+              role: 'assistant',
+              content: '',
+              tool_calls: [
+                {
+                  index: 0,
+                  id: 'call_fixture',
+                  type: 'function',
+                  function: { name: 'get_weather', arguments: '{"city":"Tokyo"}' }
+                }
+              ]
+            },
+            finish_reason: 'tool_calls'
+          }
+        ],
+        usage: { prompt_tokens: 19, completion_tokens: 12 }
+      }),
+      { status: 200, headers: { 'content-type': 'application/json' } }
+    );
+  }
+
+  it('declares tool support', () => {
+    expect(new QwencloudProvider({ fetch: vi.fn() }).supportsTools).toBe(true);
+  });
+
+  it('carries tools and tool_choice on both native PAYG /anthropic request bodies', async () => {
+    const messagesMock = vi.fn(async () => createToolUseMessageResponse());
+    await new QwencloudProvider({ fetch: messagesMock }).messages(paygMessageRequest);
+    const [, messagesInit] = messagesMock.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(String(messagesInit.body)).tools).toEqual([anthropicTool]);
+    expect(JSON.parse(String(messagesInit.body)).tool_choice).toEqual({
+      type: 'tool',
+      name: 'get_weather'
+    });
+
+    const streamMock = vi.fn(async () =>
+      sseResponse([
+        'data: {"type":"message_start","message":{"id":"msg_qc_s"}}\n\n',
+        'data: {"type":"message_stop"}\n\n'
+      ])
+    );
+    const provider = new QwencloudProvider({ fetch: streamMock });
+    for await (const _ of provider.streamMessages(paygMessageRequest)) {
+      // Drain the stream; the assertion is on the outgoing body.
+      void _;
+    }
+    const [, streamInit] = streamMock.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(String(streamInit.body)).tools).toEqual([anthropicTool]);
+    expect(JSON.parse(String(streamInit.body)).tool_choice).toEqual({
+      type: 'tool',
+      name: 'get_weather'
+    });
+  });
+
+  it('maps a non-stream /anthropic tool_use response onto toolCalls and finishReason', async () => {
+    const provider = new QwencloudProvider({ fetch: vi.fn(async () => createToolUseMessageResponse()) });
+
+    const response = await provider.messages(paygMessageRequest);
+
+    expect(response.content).toBe('Checking the weather.');
+    expect(response.toolCalls).toEqual([
+      {
+        id: 'call_fixture',
+        type: 'function',
+        function: { name: 'get_weather', arguments: '{"city":"Tokyo"}' }
+      }
+    ]);
+    expect(response.finishReason).toBe('tool_calls');
+  });
+
+  it('carries tools and tool_choice on the chat body and omits both on toolChoice none', async () => {
+    const fetchMock = vi.fn(async () => createChatCompletionResponse());
+    await new QwencloudProvider({ fetch: fetchMock }).chatCompletion({
+      ...chatRequest,
+      tools: [chatTool],
+      toolChoice: 'auto'
+    });
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    const body = JSON.parse(String(init.body));
+    expect(body.tools).toEqual([chatTool]);
+    expect(body.tool_choice).toBe('auto');
+
+    const noneMock = vi.fn(async () => createChatCompletionResponse());
+    await new QwencloudProvider({ fetch: noneMock }).chatCompletion({
+      ...chatRequest,
+      tools: [chatTool],
+      toolChoice: 'none'
+    });
+    const [, noneInit] = noneMock.mock.calls[0] as [string, RequestInit];
+    const noneBody = JSON.parse(String(noneInit.body));
+    expect('tools' in noneBody).toBe(false);
+    expect('tool_choice' in noneBody).toBe(false);
+  });
+
+  it('maps chat message.tool_calls onto toolCalls and finishReason (vendor index field dropped)', async () => {
+    const provider = new QwencloudProvider({ fetch: vi.fn(async () => createToolCallsChatResponse()) });
+
+    const response = await provider.chatCompletion({ ...chatRequest, tools: [chatTool] });
+
+    expect(response.toolCalls).toEqual([
+      {
+        id: 'call_fixture',
+        type: 'function',
+        function: { name: 'get_weather', arguments: '{"city":"Tokyo"}' }
+      }
+    ]);
+    expect(response.finishReason).toBe('tool_calls');
+  });
+
+  it('passes delta.tool_calls fragments through verbatim and closes with finish_reason tool_calls', async () => {
+    const fetchMock = vi.fn(async () =>
+      sseResponse([
+        'data: {"id":"chatcmpl_qc_s","choices":[{"index":0,"delta":{"role":"assistant"},"finish_reason":null}]}\n\n',
+        'data: {"id":"chatcmpl_qc_s","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_fixture","type":"function","function":{"name":"get_weather","arguments":""}}]},"finish_reason":null}]}\n\n',
+        'data: {"id":"chatcmpl_qc_s","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"{\\"city\\":\\"Tokyo\\"}"}}]},"finish_reason":null}]}\n\n',
+        'data: {"id":"chatcmpl_qc_s","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":19,"completion_tokens":12}}\n\n',
+        'data: [DONE]\n\n'
+      ])
+    );
+    const provider = new QwencloudProvider({ fetch: fetchMock });
+
+    const events = await collectStream(provider, { ...chatRequest, tools: [chatTool] });
+
+    const chunks = events.map((event) => event.data as Record<string, unknown>);
+    expect(chunks[1].choices).toEqual([
+      {
+        index: 0,
+        delta: {
+          tool_calls: [
+            {
+              index: 0,
+              id: 'call_fixture',
+              type: 'function',
+              function: { name: 'get_weather', arguments: '' }
+            }
+          ]
+        },
+        finish_reason: null
+      }
+    ]);
+    expect(chunks[2].choices).toEqual([
+      {
+        index: 0,
+        delta: {
+          tool_calls: [{ index: 0, function: { arguments: '{"city":"Tokyo"}' } }]
+        },
+        finish_reason: null
+      }
+    ]);
+    expect(chunks[3].choices).toEqual([{ index: 0, delta: {}, finish_reason: 'tool_calls' }]);
+    expect(chunks[3].usage).toEqual({ prompt_tokens: 19, completion_tokens: 12 });
+  });
+
+  it('converts Anthropic history and forwards OpenAI-shaped tools on the Token Plan messages branch', async () => {
+    // Quota-blocked upstream until 2026-10-22 — hermetic fixture only;
+    // the Token Plan surface is treated as OpenAI-shaped.
+    const fetchMock = vi.fn(async () => createChatCompletionResponse());
+    const provider = new QwencloudProvider({ fetch: fetchMock });
+
+    await provider.messages({
+      model: 'qwencloud/qwen3.8-max',
+      providerModel: 'qwen3.8-max',
+      credential: tokenPlanCredential,
+      maxTokens: 512,
+      system: 'You are helpful.',
+      tools: [anthropicTool],
+      toolChoice: { type: 'tool', name: 'get_weather' },
+      messages: [
+        { role: 'user', content: 'Weather in Tokyo?' },
+        {
+          role: 'assistant',
+          content: [
+            { type: 'tool_use', id: 'call_fixture', name: 'get_weather', input: { city: 'Tokyo' } }
+          ]
+        },
+        {
+          role: 'user',
+          content: [{ type: 'tool_result', tool_use_id: 'call_fixture', content: 'sunny, 22°C' }]
+        }
+      ]
+    });
+
+    expect(fetchMock.mock.calls[0][0]).toBe(
+      'https://token-plan.maas.qwencloudapi.com/compatible-mode/v1/chat/completions'
+    );
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    const body = JSON.parse(String(init.body));
+    expect(body.messages).toEqual([
+      { role: 'system', content: 'You are helpful.' },
+      { role: 'user', content: 'Weather in Tokyo?' },
+      {
+        role: 'assistant',
+        content: '',
+        tool_calls: [
+          {
+            id: 'call_fixture',
+            type: 'function',
+            function: { name: 'get_weather', arguments: '{"city":"Tokyo"}' }
+          }
+        ]
+      },
+      { role: 'tool', tool_call_id: 'call_fixture', content: 'sunny, 22°C' }
+    ]);
+    expect(body.tools).toEqual([mappedChatTool]);
+    expect(body.tool_choice).toEqual({ type: 'function', function: { name: 'get_weather' } });
+  });
+
+  it('forwards OpenAI-shaped tools from the Token Plan stream branch to streamChatCompletion', async () => {
+    const provider = new QwencloudProvider({ fetch: vi.fn() });
+    const streamChatCompletion = vi.fn(async function* (): AsyncGenerator<ProviderStreamEvent> {
+      // Empty stream: the translator yields no events for no input.
+    });
+    provider.streamChatCompletion = streamChatCompletion;
+
+    const events = await collectMessageStream(provider, {
+      model: 'qwencloud/qwen3.8-max',
+      providerModel: 'qwen3.8-max',
+      credential: tokenPlanCredential,
+      maxTokens: 512,
+      messages: [{ role: 'user', content: 'Weather in Tokyo?' }],
+      tools: [anthropicTool],
+      toolChoice: { type: 'any' }
+    });
+
+    expect(events).toEqual([]);
+    const forwarded = streamChatCompletion.mock.calls[0][0] as ProviderChatCompletionRequest;
+    expect(forwarded.tools).toEqual([mappedChatTool]);
+    expect(forwarded.toolChoice).toBe('required');
+  });
+});

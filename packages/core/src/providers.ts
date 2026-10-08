@@ -11,9 +11,17 @@ import {
   ProviderTextResult,
   QwenBaxiaTokenSource
 } from './types.js';
-import { parseAnthropicSseStream } from './anthropic-sse.js';
+import {
+  parseAnthropicSseStream,
+  toProviderTextResult,
+  type VendorAnthropicMessageResponse
+} from './anthropic-sse.js';
 import { anthropicSseToChatChunks, openAiChatRequestToAnthropic } from './anthropic-chat-bridge.js';
-import { parseOpenAiChatSse } from './openai-chat-sse.js';
+import {
+  normalizeChatFinishReason,
+  parseOpenAiChatSse,
+  toProviderToolCalls
+} from './openai-chat-sse.js';
 import { CodexCliProvider } from './codex-provider.js';
 import { ChatgptWebProvider, CHATGPT_WEB_PROVIDER_ID } from './chatgpt-web-provider.js';
 import { DeepseekProvider, DEEPSEEK_PROVIDER_ID } from './deepseek-provider.js';
@@ -63,6 +71,9 @@ async function readProviderError(response: Response): Promise<Error> {
 
 export class OpenAIProvider implements ProviderAdapter {
   readonly id = 'openai';
+  // Not `readonly`: createDefaultProviders flips sidecar instances (zai-web)
+  // to false, mirroring the `responses` hiding below.
+  supportsTools = true;
   private readonly baseUrl: string;
   readonly streamIncludeUsage: boolean;
 
@@ -82,6 +93,8 @@ export class OpenAIProvider implements ProviderAdapter {
         // Current OpenAI chat models (gpt-5 family and newer) reject
         // max_tokens; the limit parameter is max_completion_tokens.
         max_completion_tokens: request.maxTokens,
+        ...(request.tools ? { tools: request.tools } : {}),
+        ...(request.toolChoice !== undefined ? { tool_choice: request.toolChoice } : {}),
         stream: false
       })
     });
@@ -93,13 +106,18 @@ export class OpenAIProvider implements ProviderAdapter {
     const data = (await response.json()) as {
       id?: string;
       model?: string;
-      choices?: Array<{ message?: { content?: string } }>;
+      choices?: Array<{
+        message?: { content?: string; tool_calls?: unknown };
+        finish_reason?: string | null;
+      }>;
     };
 
     return {
       id: data.id ?? `chatcmpl_${crypto.randomUUID()}`,
       model: data.model ?? request.providerModel,
-      content: data.choices?.[0]?.message?.content ?? ''
+      content: data.choices?.[0]?.message?.content ?? '',
+      toolCalls: toProviderToolCalls(data.choices?.[0]?.message?.tool_calls),
+      finishReason: normalizeChatFinishReason(data.choices?.[0]?.finish_reason)
     };
   }
 
@@ -116,6 +134,8 @@ export class OpenAIProvider implements ProviderAdapter {
         // Current OpenAI chat models (gpt-5 family and newer) reject
         // max_tokens; the limit parameter is max_completion_tokens.
         max_completion_tokens: request.maxTokens,
+        ...(request.tools ? { tools: request.tools } : {}),
+        ...(request.toolChoice !== undefined ? { tool_choice: request.toolChoice } : {}),
         stream: true,
         ...(this.streamIncludeUsage ? { stream_options: { include_usage: true } } : {})
       })
@@ -272,6 +292,7 @@ export function isChatOrImageModelId(id: string): boolean {
 
 export class AnthropicProvider implements ProviderAdapter {
   readonly id = 'anthropic';
+  readonly supportsTools = true;
   private readonly baseUrl: string;
 
   constructor(options: { baseUrl?: string } = {}) {
@@ -299,22 +320,11 @@ export class AnthropicProvider implements ProviderAdapter {
       throw await readProviderError(response);
     }
 
-    const data = (await response.json()) as {
-      id?: string;
-      model?: string;
-      content?: Array<{ type: string; text?: string }>;
-      usage?: { input_tokens?: number; output_tokens?: number };
-    };
-
-    return {
-      id: data.id ?? `msg_${crypto.randomUUID()}`,
-      model: data.model ?? request.providerModel,
-      content: data.content?.find((item) => item.type === 'text')?.text ?? '',
-      usage: {
-        inputTokens: data.usage?.input_tokens,
-        outputTokens: data.usage?.output_tokens
-      }
-    };
+    const data = (await response.json()) as VendorAnthropicMessageResponse;
+    // Shared vendor mapping (anthropic-sse.ts): first text block wins, tool_use
+    // blocks collect into toolCalls with finishReason 'tool_calls', and cache
+    // tokens fold into inputTokens.
+    return toProviderTextResult(data, request.providerModel);
   }
 
   /**
@@ -365,6 +375,8 @@ export class AnthropicProvider implements ProviderAdapter {
         max_tokens: translated.maxTokens,
         ...(translated.temperature !== undefined ? { temperature: translated.temperature } : {}),
         ...(translated.thinking !== undefined ? { thinking: translated.thinking } : {}),
+        ...(translated.tools !== undefined ? { tools: translated.tools } : {}),
+        ...(translated.toolChoice !== undefined ? { tool_choice: translated.toolChoice } : {}),
         system: isOAuth ? wrapOAuthSystemPrompt(translated.system) : translated.system,
         messages: translated.messages,
         stream: true
@@ -514,6 +526,8 @@ export function createDefaultProviders(
     // The GLM-Free-API sidecar serves chat completions only; hiding
     // `responses` makes the aggregator emulate /v1/responses through chat.
     (zaiWeb as Partial<Pick<OpenAIProvider, 'responses'>>).responses = undefined;
+    // Sidecar tool support is unknown; keep the aggregator's tools gate closed.
+    (zaiWeb as Partial<Pick<OpenAIProvider, 'supportsTools'>>).supportsTools = false;
     providers[ZAI_WEB_PROVIDER_ID] = zaiWeb;
   }
 
@@ -743,6 +757,8 @@ function createAnthropicMessageBody(
     max_tokens: request.maxTokens,
     ...(request.temperature !== undefined ? { temperature: request.temperature } : {}),
     ...(request.thinking !== undefined ? { thinking: request.thinking } : {}),
+    ...(request.tools ? { tools: request.tools } : {}),
+    ...(request.toolChoice ? { tool_choice: request.toolChoice } : {}),
     system: isOAuth ? wrapOAuthSystemPrompt(request.system) : request.system,
     messages: request.messages,
     ...(options.stream ? { stream: true } : {})

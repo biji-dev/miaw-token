@@ -6,6 +6,7 @@ import {
   toProviderTextResult,
   VendorAnthropicMessageResponse
 } from './anthropic-sse.js';
+import { normalizeChatFinishReason, toProviderToolCalls } from './openai-chat-sse.js';
 import type {
   ProviderAdapter,
   ProviderAnthropicMessageRequest,
@@ -59,7 +60,7 @@ interface DeepseekChunk {
   id?: string;
   model?: string;
   choices?: Array<{
-    delta?: { content?: unknown; reasoning_content?: unknown };
+    delta?: { content?: unknown; reasoning_content?: unknown; tool_calls?: unknown };
     finish_reason?: string | null;
   }>;
   usage?: DeepseekSseUsage;
@@ -67,6 +68,9 @@ interface DeepseekChunk {
 
 export class DeepseekProvider implements ProviderAdapter {
   readonly id = DEEPSEEK_PROVIDER_ID;
+  // Tools ride both surfaces: /anthropic passes Anthropic tools/tool_choice
+  // through verbatim; the chat body forwards OpenAI-shaped tools.
+  readonly supportsTools = true;
   private readonly baseUrl: string;
   private readonly anthropicBaseUrl: string;
   private readonly fetchFn: FetchLike;
@@ -97,7 +101,10 @@ export class DeepseekProvider implements ProviderAdapter {
     const data = (await response.json()) as {
       id?: string;
       model?: string;
-      choices?: Array<{ message?: { content?: string } }>;
+      choices?: Array<{
+        message?: { content?: string; tool_calls?: unknown };
+        finish_reason?: string | null;
+      }>;
       usage?: { prompt_tokens?: number; completion_tokens?: number };
     };
 
@@ -108,7 +115,9 @@ export class DeepseekProvider implements ProviderAdapter {
       usage: {
         inputTokens: data.usage?.prompt_tokens,
         outputTokens: data.usage?.completion_tokens
-      }
+      },
+      toolCalls: toProviderToolCalls(data.choices?.[0]?.message?.tool_calls),
+      finishReason: normalizeChatFinishReason(data.choices?.[0]?.finish_reason)
     };
   }
 
@@ -127,7 +136,9 @@ export class DeepseekProvider implements ProviderAdapter {
         model: request.providerModel,
         max_tokens: request.maxTokens,
         system: request.system,
-        messages: request.messages
+        messages: request.messages,
+        ...(request.tools ? { tools: request.tools } : {}),
+        ...(request.toolChoice ? { tool_choice: request.toolChoice } : {})
       })
     });
 
@@ -158,6 +169,8 @@ export class DeepseekProvider implements ProviderAdapter {
         max_tokens: request.maxTokens,
         system: request.system,
         messages: request.messages,
+        ...(request.tools ? { tools: request.tools } : {}),
+        ...(request.toolChoice ? { tool_choice: request.toolChoice } : {}),
         stream: true
       })
     });
@@ -292,11 +305,18 @@ export class DeepseekProvider implements ProviderAdapter {
           yield chunk({ content: delta.content });
         }
 
-        if (choice?.finish_reason === 'stop' || choice?.finish_reason === 'length') {
+        // Tool-call fragments pass through VERBATIM — no accumulating, no
+        // reshaping; the /v1/messages translator upstream accumulates.
+        if (delta?.tool_calls !== undefined) {
+          yield chunk({ tool_calls: delta.tool_calls });
+        }
+
+        const normalizedFinish = normalizeChatFinishReason(choice?.finish_reason);
+        if (normalizedFinish !== undefined) {
           finished = true;
           yield chunk(
             {},
-            choice.finish_reason === 'length' ? 'length' : 'stop',
+            normalizedFinish,
             lastUsage
               ? {
                   prompt_tokens: lastUsage.prompt_tokens,
@@ -335,6 +355,9 @@ function createDeepseekChatBody(
   request: ProviderChatCompletionRequest,
   stream: boolean
 ): Record<string, unknown> {
+  // tool_choice 'none' suppresses BOTH fields (the one-true-table: tools
+  // omitted entirely; no tool_choice sent).
+  const suppressTools = request.toolChoice === 'none';
   return {
     model: request.providerModel,
     messages: request.messages,
@@ -344,6 +367,8 @@ function createDeepseekChatBody(
     ...(request.reasoningEffort
       ? { effort: DEEPSEEK_EFFORT_BY_REASONING_EFFORT[request.reasoningEffort] }
       : {}),
+    ...(!suppressTools && request.tools ? { tools: request.tools } : {}),
+    ...(request.toolChoice && !suppressTools ? { tool_choice: request.toolChoice } : {}),
     stream
   };
 }
