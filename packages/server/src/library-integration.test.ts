@@ -1336,4 +1336,71 @@ describe.skipIf(!RUN)('reasoning-effort knobs (real calls)', () => {
       }
     }
   );
+
+  it.skipIf(!ready.anthropic || !process.env.ANTHROPIC_API_KEY)(
+    'anthropic maps reasoning_effort onto thinking budgets in the raw stream',
+    { timeout: 180_000 },
+    async (ctx) => {
+      // The thinking knob is only observable on the API-key tier: the Claude
+      // Code OAuth surface accepts the thinking field but never emits thinking
+      // blocks (live-verified 2026-10-08 — direct API-key control produced a
+      // thinking block on the same shape). Force the env API key so the
+      // assertion is tier-deterministic regardless of the keychain OAuth.
+      await ai!.setCredential('anthropic', {
+        type: 'api-key',
+        value: process.env.ANTHROPIC_API_KEY as string
+      });
+
+      const collect = async (reasoningEffort: 'high' | undefined, maxTokens: number) => {
+        let reasoning = '';
+        let content = '';
+        for await (const event of ai!.getAggregator().streamChatCompletion({
+          body: {
+            model: 'anthropic/claude-haiku-4-5',
+            max_tokens: maxTokens,
+            stream: true,
+            ...(reasoningEffort ? { reasoning_effort: reasoningEffort } : {}),
+            messages: [{ role: 'user', content: 'What is 17*23? Answer with just the number.' }]
+          }
+        })) {
+          const delta = (event.data as {
+            choices?: Array<{ delta?: { reasoning_content?: string; content?: string } }>;
+          }).choices?.[0]?.delta;
+          if (typeof delta?.reasoning_content === 'string') {
+            reasoning += delta.reasoning_content;
+          }
+          if (typeof delta?.content === 'string') {
+            content += delta.content;
+          }
+        }
+        return { reasoning, content };
+      };
+
+      try {
+        const started = Date.now();
+        // Two-sided like the nim toggle: absent effort sends no thinking
+        // field (no reasoning deltas); 'high' enables a budget and the
+        // thinking deltas ride reasoning_content before the answer.
+        const plain = await collect(undefined, 64);
+        expect(plain.reasoning).toBe('');
+        expect(plain.content.trim().length).toBeGreaterThan(0);
+
+        const thinking = await collect('high', 64);
+        expect(thinking.reasoning.length).toBeGreaterThan(0);
+        expect(thinking.content.trim().length).toBeGreaterThan(0);
+        expect(thinking.content).toContain('391');
+
+        console.log(
+          `[integration] anthropic reasoning_effort=high ok in ${Date.now() - started}ms ` +
+            `(thinking deltas: ${thinking.reasoning.length} chars, answer: "${thinking.content.trim().slice(0, 40)}")`
+        );
+      } catch (error) {
+        if (isAccountQuotaError(error)) {
+          const message = error instanceof Error ? error.message : String(error);
+          ctx.skip(`account usage limit reached — not a code failure: ${message.slice(0, 140)}`);
+        }
+        throw error;
+      }
+    }
+  );
 });
