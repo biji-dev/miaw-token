@@ -187,6 +187,193 @@ describe('OpenAIProvider', () => {
       n: 1
     });
   });
+
+  function sseResponse(events: string[]): Response {
+    const encoder = new TextEncoder();
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        for (const event of events) {
+          controller.enqueue(encoder.encode(event));
+        }
+        controller.close();
+      }
+    });
+    return new Response(stream, { status: 200, headers: { 'content-type': 'text/event-stream' } });
+  }
+
+  async function collectStream(
+    provider: OpenAIProvider,
+    request: Parameters<OpenAIProvider['streamChatCompletion']>[0]
+  ) {
+    const events = [];
+    for await (const event of provider.streamChatCompletion(request)) {
+      events.push(event);
+    }
+    return events;
+  }
+
+  function deltas(events: unknown[]) {
+    return events.map((event) => {
+      const data = (event as { data: { choices: Array<{ delta: Record<string, unknown> }> } }).data;
+      return data.choices[0]?.delta;
+    });
+  }
+
+  const streamRequest = {
+    model: 'openai/gpt-5.5',
+    providerModel: 'gpt-5.5',
+    credential: { provider: 'openai', type: 'api-key' as const, value: 'sk-openai-test' },
+    temperature: 0.7,
+    maxTokens: 512,
+    messages: [{ role: 'user' as const, content: 'count to three' }]
+  };
+
+  it('streams the api.openai.com lifecycle incrementally with stream_options include_usage', async () => {
+    // Recorded api.openai.com gpt-5.5 SSE shape: role chunk → content deltas →
+    // finish chunk (usage null) → trailing choices:[] usage chunk → [DONE].
+    const fetchMock = vi.fn(async () =>
+      sseResponse([
+        'data: {"id":"chatcmpl-EWc","object":"chat.completion.chunk","created":1791442587,"model":"gpt-5.5-2026-04-23","service_tier":"default","system_fingerprint":null,"choices":[{"index":0,"delta":{"role":"assistant","content":"","refusal":null},"finish_reason":null}],"usage":null,"obfuscation":"PZhrRQjI"}\n\n',
+        'data: {"id":"chatcmpl-EWc","object":"chat.completion.chunk","created":1791442587,"model":"gpt-5.5-2026-04-23","choices":[{"index":0,"delta":{"content":"1"},"finish_reason":null}],"usage":null}\n\n',
+        'data: {"id":"chatcmpl-EWc","object":"chat.completion.chunk","created":1791442587,"model":"gpt-5.5-2026-04-23","choices":[{"index":0,"delta":{"content":","},"finish_reason":null}],"usage":null}\n\n',
+        'data: {"id":"chatcmpl-EWc","object":"chat.completion.chunk","created":1791442587,"model":"gpt-5.5-2026-04-23","choices":[{"index":0,"delta":{"content":"2"},"finish_reason":null}],"usage":null}\n\n',
+        'data: {"id":"chatcmpl-EWc","object":"chat.completion.chunk","created":1791442587,"model":"gpt-5.5-2026-04-23","choices":[{"index":0,"delta":{},"finish_reason":"stop"}],"usage":null}\n\n',
+        'data: {"id":"chatcmpl-EWc","object":"chat.completion.chunk","created":1791442587,"model":"gpt-5.5-2026-04-23","choices":[],"usage":{"prompt_tokens":18,"completion_tokens":39,"total_tokens":57}}\n\n',
+        'data: [DONE]\n\n'
+      ])
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const provider = new OpenAIProvider();
+    const events = await collectStream(provider, streamRequest);
+
+    for (const event of events) {
+      expect((event as { type: string }).type).toBe('chat.completion.chunk');
+    }
+    expect(deltas(events)).toEqual([
+      { role: 'assistant', content: '' },
+      { content: '1' },
+      { content: ',' },
+      { content: '2' },
+      {}
+    ]);
+    expect(events).toHaveLength(5);
+    const closing = (events.at(-1) as { data: { choices: Array<{ finish_reason: string | null }>; usage?: unknown } })
+      .data;
+    expect(closing.choices[0].finish_reason).toBe('stop');
+    expect(closing.usage).toEqual({ prompt_tokens: 18, completion_tokens: 39 });
+
+    expect(fetchMock.mock.calls[0][0]).toBe('https://api.openai.com/v1/chat/completions');
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    const body = JSON.parse(String(init.body));
+    expect(body).toEqual({
+      model: 'gpt-5.5',
+      messages: [{ role: 'user', content: 'count to three' }],
+      temperature: 0.7,
+      max_completion_tokens: 512,
+      stream: true,
+      stream_options: { include_usage: true }
+    });
+    expect(body.stream).toBe(true);
+    expect(body.stream_options).toEqual({ include_usage: true });
+    expect(body).toHaveProperty('max_completion_tokens');
+    expect(body).not.toHaveProperty('max_tokens');
+  });
+
+  it('omits stream_options when streamIncludeUsage is false', async () => {
+    const fetchMock = vi.fn(async () =>
+      sseResponse([
+        'data: {"id":"chatcmpl-x","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"content":"ok"},"finish_reason":null}]}\n\n',
+        'data: [DONE]\n\n'
+      ])
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const provider = new OpenAIProvider({ streamIncludeUsage: false });
+    const events = await collectStream(provider, streamRequest);
+
+    expect(deltas(events)).toEqual([{ role: 'assistant', content: '' }, { content: 'ok' }, {}]);
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    const body = JSON.parse(String(init.body));
+    expect(body).not.toHaveProperty('stream_options');
+    expect(body.stream).toBe(true);
+  });
+
+  it('streams the zai-web sidecar lifecycle (no role field, reasoning burst, no usage ever)', async () => {
+    // Recorded zai-web GLM sidecar shape: first delta has NO role field, a
+    // reasoning_content burst, a content burst, a finish chunk, [DONE] — and
+    // usage never arrives.
+    const fetchMock = vi.fn(async () =>
+      sseResponse([
+        'data: {"choices":[{"delta":{"content":""},"finish_reason":null,"index":0}],"created":1791442906,"id":"chatcmpl-2500","model":"glm-5.3","object":"chat.completion.chunk"}\n\n',
+        'data: {"choices":[{"delta":{"reasoning_content":"Counting: one"},"finish_reason":null,"index":0}],"created":1791442906,"id":"chatcmpl-2500","model":"glm-5.3","object":"chat.completion.chunk"}\n\n',
+        'data: {"choices":[{"delta":{"content":"1, 2, 3"},"finish_reason":null,"index":0}],"created":1791442909,"id":"chatcmpl-2500","model":"glm-5.3","object":"chat.completion.chunk"}\n\n',
+        'data: {"choices":[{"delta":{"content":""},"finish_reason":"stop","index":0}],"created":1791442909,"id":"chatcmpl-2500","model":"glm-5.3","object":"chat.completion.chunk"}\n\n',
+        'data: [DONE]\n\n'
+      ])
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const provider = new OpenAIProvider({ baseUrl: 'http://127.0.0.1:3001/v1' });
+    const events = await collectStream(provider, streamRequest);
+
+    expect(deltas(events)).toEqual([
+      { role: 'assistant', content: '' },
+      { reasoning_content: 'Counting: one' },
+      { content: '1, 2, 3' },
+      {}
+    ]);
+    const closing = (events.at(-1) as { data: { choices: Array<{ finish_reason: string | null }> } }).data;
+    expect(closing.choices[0].finish_reason).toBe('stop');
+    expect(closing).not.toHaveProperty('usage');
+    expect(fetchMock.mock.calls[0][0]).toBe('http://127.0.0.1:3001/v1/chat/completions');
+  });
+
+  it('rejects a non-OK stream response with the provider error shape', async () => {
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(JSON.stringify({ error: { message: 'Invalid model name' } }), {
+          status: 400,
+          headers: { 'content-type': 'application/json' }
+        })
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const events: unknown[] = [];
+    await expect(async () => {
+      for await (const event of new OpenAIProvider().streamChatCompletion(streamRequest)) {
+        events.push(event);
+      }
+    }).rejects.toThrow(
+      'Provider request failed (400): {"error":{"message":"Invalid model name"}}'
+    );
+    expect(events).toEqual([]);
+  });
+
+  it('rejects a stream response that is a 200 JSON body instead of SSE', async () => {
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(JSON.stringify({ error: { message: 'model not found' } }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' }
+        })
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(collectStream(new OpenAIProvider(), streamRequest)).rejects.toThrow(
+      'OpenAI stream failed (200)'
+    );
+  });
+
+  it('exposes streamChatCompletion on the wired zai-web provider with responses still hidden', () => {
+    const providers = createDefaultProviders({ enableZaiWebProvider: true });
+    const provider = providers['zai-web'];
+    expect(provider).toBeDefined();
+    expect(typeof provider!.streamChatCompletion).toBe('function');
+    // The sidecar has no /v1/responses; the capability stays hidden so the
+    // aggregator emulates Responses requests through chat completions.
+    expect(provider!.responses).toBeUndefined();
+  });
 });
 
 describe('createDefaultProviders zai-web registration', () => {

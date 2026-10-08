@@ -13,6 +13,7 @@ import {
 } from './types.js';
 import { parseAnthropicSseStream } from './anthropic-sse.js';
 import { anthropicSseToChatChunks, openAiChatRequestToAnthropic } from './anthropic-chat-bridge.js';
+import { parseOpenAiChatSse } from './openai-chat-sse.js';
 import { CodexCliProvider } from './codex-provider.js';
 import { ChatgptWebProvider, CHATGPT_WEB_PROVIDER_ID } from './chatgpt-web-provider.js';
 import { DeepseekProvider, DEEPSEEK_PROVIDER_ID } from './deepseek-provider.js';
@@ -63,9 +64,11 @@ async function readProviderError(response: Response): Promise<Error> {
 export class OpenAIProvider implements ProviderAdapter {
   readonly id = 'openai';
   private readonly baseUrl: string;
+  readonly streamIncludeUsage: boolean;
 
-  constructor(options: { baseUrl?: string } = {}) {
+  constructor(options: { baseUrl?: string; streamIncludeUsage?: boolean } = {}) {
     this.baseUrl = options.baseUrl ?? 'https://api.openai.com/v1';
+    this.streamIncludeUsage = options.streamIncludeUsage ?? true;
   }
 
   async chatCompletion(request: ProviderChatCompletionRequest): Promise<ProviderTextResult> {
@@ -98,6 +101,37 @@ export class OpenAIProvider implements ProviderAdapter {
       model: data.model ?? request.providerModel,
       content: data.choices?.[0]?.message?.content ?? ''
     };
+  }
+
+  async *streamChatCompletion(
+    request: ProviderChatCompletionRequest
+  ): AsyncIterable<ProviderStreamEvent> {
+    const response = await fetch(`${this.baseUrl}/chat/completions`, {
+      method: 'POST',
+      headers: createOpenAIHeaders(request.credential),
+      body: JSON.stringify({
+        model: request.providerModel,
+        messages: request.messages,
+        temperature: request.temperature,
+        // Current OpenAI chat models (gpt-5 family and newer) reject
+        // max_tokens; the limit parameter is max_completion_tokens.
+        max_completion_tokens: request.maxTokens,
+        stream: true,
+        ...(this.streamIncludeUsage ? { stream_options: { include_usage: true } } : {})
+      })
+    });
+
+    if (!response.ok) {
+      throw await readProviderError(response);
+    }
+
+    const contentType = response.headers.get('content-type') ?? '';
+    if (!contentType.includes('text/event-stream')) {
+      // Some surfaces answer errors as a 200 JSON body instead of an SSE stream.
+      throw new Error(`OpenAI stream failed (${response.status}): ${await response.text()}`);
+    }
+
+    yield* parseOpenAiChatSse(response, request.providerModel);
   }
 
   async responses(request: ProviderResponseRequest): Promise<ProviderTextResult> {

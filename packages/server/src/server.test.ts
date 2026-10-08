@@ -1538,8 +1538,32 @@ describe('server zai-web sidecar provider', () => {
     );
   });
 
-  it('streams zai-web chat completions as SSE through the buffered fallback', async () => {
-    vi.stubGlobal('fetch', stubSidecarFetch());
+  it('streams zai-web chat completions as SSE through the native sidecar stream', async () => {
+    // Live-probed sidecar stream shape: first delta carries content:'' with
+    // NO role field, reasoning arrives as reasoning_content bursts, usage
+    // never arrives, and [DONE] terminates the stream.
+    const chunk = (delta: Record<string, unknown>, finish: string | null = null) =>
+      `data: ${JSON.stringify({
+        id: 'chatcmpl_sidecar',
+        object: 'chat.completion.chunk',
+        created: 1_700_000_000,
+        model: 'glm-5.2',
+        choices: [{ index: 0, delta, finish_reason: finish }]
+      })}\n\n`;
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(
+          [
+            chunk({ content: '' }),
+            chunk({ reasoning_content: 'pondering' }),
+            chunk({ content: 'pong from sidecar' }),
+            chunk({}, 'stop'),
+            'data: [DONE]\n\n'
+          ].join(''),
+          { status: 200, headers: { 'content-type': 'text/event-stream' } }
+        )
+    );
+    vi.stubGlobal('fetch', fetchMock);
     const app = buildZaiWebServer();
 
     const response = await app.inject({
@@ -1557,6 +1581,12 @@ describe('server zai-web sidecar provider', () => {
     expect(response.headers['content-type']).toContain('text/event-stream');
     expect(response.body).toContain('pong from sidecar');
     expect(response.body).toContain('data: [DONE]');
+    // Native streaming forwards stream:true to the sidecar instead of
+    // falling back to a buffered chat completion.
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(String(init.body))).toEqual(
+      expect.objectContaining({ model: 'glm-5.2', stream: true })
+    );
   });
 
   it('serves Anthropic-compatible messages for zai-web models through the sidecar', async () => {
