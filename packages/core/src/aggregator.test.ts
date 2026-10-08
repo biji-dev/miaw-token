@@ -10,6 +10,9 @@ import {
   UnsupportedOperationError,
   createDefaultModelRegistry
 } from './index.js';
+// Via the package surface on purpose: the export line itself is part of the
+// contract (an earlier bridge round shipped without it).
+import { openaiChunksToAnthropicEvents } from './index.js';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -1493,5 +1496,412 @@ describe('openai-compatible registry + dynamic models', () => {
     expect((aggregator as unknown as { dynamicModelProviders: string[] }).dynamicModelProviders).toEqual(
       expect.arrayContaining(['openai-compatible', 'openai-compatible:siliconflow'])
     );
+  });
+});
+
+// ── openaiChunksToAnthropicEvents + translated /v1/messages streaming ────────
+// Pure OpenAI-chunk → Anthropic-event translator (spec 40) plus the aggregator
+// branch that routes chat-only providers through it (spec 42), with the
+// buffered and native-passthrough regressions pinned.
+
+interface FixtureChunkData {
+  id?: string;
+  model?: string;
+  choices: Array<{
+    index?: number;
+    delta?: Record<string, unknown>;
+    finish_reason?: string | null;
+  }>;
+  usage?: { prompt_tokens?: number; completion_tokens?: number };
+}
+
+describe('openaiChunksToAnthropicEvents + translated /v1/messages streaming', () => {
+  async function collect<T>(iterable: AsyncIterable<T>): Promise<T[]> {
+    const events: T[] = [];
+    for await (const event of iterable) {
+      events.push(event);
+    }
+    return events;
+  }
+
+  // Plain-object fixture builder for `{ type: 'chat.completion.chunk', data }`
+  // stream events; id/model default to the fixture pair the assertions pin.
+  function chunk(data: FixtureChunkData): { type: string; data: Record<string, unknown> } {
+    return {
+      type: 'chat.completion.chunk',
+      data: {
+        id: 'chatcmpl_fx',
+        object: 'chat.completion.chunk',
+        created: 0,
+        model: 'fx-model',
+        ...data
+      }
+    };
+  }
+
+  // Arrays are not AsyncIterables; both the translator and the aggregator
+  // branch consume async iterables.
+  async function* streamOf(
+    events: Array<{ type: string; data: Record<string, unknown> }>
+  ): AsyncIterable<{ type: string; data: Record<string, unknown> }> {
+    yield* events;
+  }
+
+  it('translates a text-only chunk lifecycle into the exact Anthropic event sequence', async () => {
+    const events = await collect(
+      openaiChunksToAnthropicEvents(
+        streamOf([
+          chunk({ choices: [{ index: 0, delta: { role: 'assistant', content: '' }, finish_reason: null }] }),
+          chunk({ choices: [{ index: 0, delta: { content: 'Hel' }, finish_reason: null }] }),
+          chunk({ choices: [{ index: 0, delta: { content: 'lo' }, finish_reason: null }] }),
+          chunk({
+            choices: [{ index: 0, delta: {}, finish_reason: 'stop' }],
+            usage: { prompt_tokens: 5, completion_tokens: 2 }
+          })
+        ])
+      )
+    );
+
+    expect(events).toEqual([
+      {
+        type: 'message_start',
+        data: {
+          message: {
+            id: 'chatcmpl_fx',
+            type: 'message',
+            role: 'assistant',
+            model: 'fx-model',
+            content: [],
+            stop_reason: null,
+            stop_sequence: null,
+            usage: { input_tokens: 0, output_tokens: 0 }
+          }
+        }
+      },
+      { type: 'content_block_start', data: { index: 0, content_block: { type: 'text', text: '' } } },
+      { type: 'content_block_delta', data: { index: 0, delta: { type: 'text_delta', text: 'Hel' } } },
+      { type: 'content_block_delta', data: { index: 0, delta: { type: 'text_delta', text: 'lo' } } },
+      { type: 'content_block_stop', data: { index: 0 } },
+      {
+        type: 'message_delta',
+        data: { delta: { stop_reason: 'end_turn', stop_sequence: null }, usage: { output_tokens: 2 } }
+      },
+      { type: 'message_stop', data: { type: 'message_stop' } }
+    ]);
+  });
+
+  it('splits reasoning_content and content into thinking + text blocks (deepseek/nim convention)', async () => {
+    const events = await collect(
+      openaiChunksToAnthropicEvents(
+        streamOf([
+          chunk({ choices: [{ index: 0, delta: { role: 'assistant', content: '' }, finish_reason: null }] }),
+          chunk({ choices: [{ index: 0, delta: { reasoning_content: 'think ' }, finish_reason: null }] }),
+          chunk({ choices: [{ index: 0, delta: { reasoning_content: 'hard' }, finish_reason: null }] }),
+          chunk({ choices: [{ index: 0, delta: { content: 'Hi' }, finish_reason: null }] }),
+          chunk({ choices: [{ index: 0, delta: {}, finish_reason: 'stop' }], usage: { completion_tokens: 9 } })
+        ])
+      )
+    );
+
+    expect(events).toEqual([
+      {
+        type: 'message_start',
+        data: {
+          message: {
+            id: 'chatcmpl_fx',
+            type: 'message',
+            role: 'assistant',
+            model: 'fx-model',
+            content: [],
+            stop_reason: null,
+            stop_sequence: null,
+            usage: { input_tokens: 0, output_tokens: 0 }
+          }
+        }
+      },
+      { type: 'content_block_start', data: { index: 0, content_block: { type: 'thinking', thinking: '' } } },
+      { type: 'content_block_delta', data: { index: 0, delta: { type: 'thinking_delta', thinking: 'think ' } } },
+      { type: 'content_block_delta', data: { index: 0, delta: { type: 'thinking_delta', thinking: 'hard' } } },
+      { type: 'content_block_stop', data: { index: 0 } },
+      { type: 'content_block_start', data: { index: 1, content_block: { type: 'text', text: '' } } },
+      { type: 'content_block_delta', data: { index: 1, delta: { type: 'text_delta', text: 'Hi' } } },
+      { type: 'content_block_stop', data: { index: 1 } },
+      {
+        type: 'message_delta',
+        data: { delta: { stop_reason: 'end_turn', stop_sequence: null }, usage: { output_tokens: 9 } }
+      },
+      { type: 'message_stop', data: { type: 'message_stop' } }
+    ]);
+  });
+
+  it('maps finish reasons length→max_tokens and content_filter→refusal', async () => {
+    const maxTokens = await collect(
+      openaiChunksToAnthropicEvents(
+        streamOf([
+          chunk({ choices: [{ index: 0, delta: { content: 'too long' }, finish_reason: null }] }),
+          chunk({ choices: [{ index: 0, delta: {}, finish_reason: 'length' }] })
+        ])
+      )
+    );
+    expect(maxTokens.find((event) => event.type === 'message_delta')?.data).toEqual({
+      delta: { stop_reason: 'max_tokens', stop_sequence: null },
+      usage: { output_tokens: 0 }
+    });
+
+    const refusal = await collect(
+      openaiChunksToAnthropicEvents(
+        streamOf([
+          chunk({ choices: [{ index: 0, delta: { content: 'no' }, finish_reason: null }] }),
+          chunk({ choices: [{ index: 0, delta: {}, finish_reason: 'content_filter' }] })
+        ])
+      )
+    );
+    expect(refusal.find((event) => event.type === 'message_delta')?.data).toEqual({
+      delta: { stop_reason: 'refusal', stop_sequence: null },
+      usage: { output_tokens: 0 }
+    });
+  });
+
+  it('consumes the trailing usage-only choices:[] chunk before closing (kimi/mimo/grok shape)', async () => {
+    const events = await collect(
+      openaiChunksToAnthropicEvents(
+        streamOf([
+          chunk({ choices: [{ index: 0, delta: { role: 'assistant', content: '' }, finish_reason: null }] }),
+          chunk({ choices: [{ index: 0, delta: { content: 'Hey' }, finish_reason: null }] }),
+          chunk({ choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] }),
+          chunk({ choices: [], usage: { prompt_tokens: 11, completion_tokens: 7 } })
+        ])
+      )
+    );
+
+    // Full equality: the closing message_delta carries the tail chunk's
+    // completion_tokens and the empty-choices chunk fires no block events.
+    expect(events).toEqual([
+      {
+        type: 'message_start',
+        data: {
+          message: {
+            id: 'chatcmpl_fx',
+            type: 'message',
+            role: 'assistant',
+            model: 'fx-model',
+            content: [],
+            stop_reason: null,
+            stop_sequence: null,
+            usage: { input_tokens: 0, output_tokens: 0 }
+          }
+        }
+      },
+      { type: 'content_block_start', data: { index: 0, content_block: { type: 'text', text: '' } } },
+      { type: 'content_block_delta', data: { index: 0, delta: { type: 'text_delta', text: 'Hey' } } },
+      { type: 'content_block_stop', data: { index: 0 } },
+      {
+        type: 'message_delta',
+        data: { delta: { stop_reason: 'end_turn', stop_sequence: null }, usage: { output_tokens: 7 } }
+      },
+      { type: 'message_stop', data: { type: 'message_stop' } }
+    ]);
+  });
+
+  it('closes politely with output_tokens 0 without usage and end_turn without any finish chunk', async () => {
+    const noUsage = await collect(
+      openaiChunksToAnthropicEvents(
+        streamOf([
+          chunk({ choices: [{ index: 0, delta: { content: 'hey' }, finish_reason: null }] }),
+          chunk({ choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] })
+        ])
+      )
+    );
+    expect(noUsage.find((event) => event.type === 'message_delta')?.data).toEqual({
+      delta: { stop_reason: 'end_turn', stop_sequence: null },
+      usage: { output_tokens: 0 }
+    });
+
+    const noFinishChunk = await collect(
+      openaiChunksToAnthropicEvents(
+        streamOf([chunk({ choices: [{ index: 0, delta: { content: 'cut' }, finish_reason: null }] })])
+      )
+    );
+    expect(noFinishChunk.find((event) => event.type === 'message_delta')?.data).toEqual({
+      delta: { stop_reason: 'end_turn', stop_sequence: null },
+      usage: { output_tokens: 0 }
+    });
+    expect(noFinishChunk.at(-1)).toEqual({ type: 'message_stop', data: { type: 'message_stop' } });
+  });
+
+  it('keeps the lifecycle well-formed for degenerate empty answers (content: "" only)', async () => {
+    const events = await collect(
+      openaiChunksToAnthropicEvents(
+        streamOf([
+          chunk({ choices: [{ index: 0, delta: { role: 'assistant', content: '' }, finish_reason: null }] }),
+          chunk({ choices: [{ index: 0, delta: { content: '' }, finish_reason: null }] }),
+          chunk({ choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] })
+        ])
+      )
+    );
+
+    expect(events).toEqual([
+      {
+        type: 'message_start',
+        data: {
+          message: {
+            id: 'chatcmpl_fx',
+            type: 'message',
+            role: 'assistant',
+            model: 'fx-model',
+            content: [],
+            stop_reason: null,
+            stop_sequence: null,
+            usage: { input_tokens: 0, output_tokens: 0 }
+          }
+        }
+      },
+      { type: 'content_block_start', data: { index: 0, content_block: { type: 'text', text: '' } } },
+      { type: 'content_block_stop', data: { index: 0 } },
+      {
+        type: 'message_delta',
+        data: { delta: { stop_reason: 'end_turn', stop_sequence: null }, usage: { output_tokens: 0 } }
+      },
+      { type: 'message_stop', data: { type: 'message_stop' } }
+    ]);
+  });
+
+  it('propagates input errors unchanged after yielding the pre-error events', async () => {
+    const dyingChunks = async function* () {
+      yield chunk({ choices: [{ index: 0, delta: { role: 'assistant', content: '' }, finish_reason: null }] });
+      throw new Error('vendor died');
+    };
+
+    const iterator = openaiChunksToAnthropicEvents(dyingChunks())[Symbol.asyncIterator]();
+    const first = await iterator.next();
+    expect(first).toEqual({
+      done: false,
+      value: {
+        type: 'message_start',
+        data: { message: expect.objectContaining({ id: 'chatcmpl_fx', model: 'fx-model' }) }
+      }
+    });
+    await expect(iterator.next()).rejects.toThrow('vendor died');
+
+    await expect(
+      collect(openaiChunksToAnthropicEvents(dyingChunks()))
+    ).rejects.toThrow('vendor died');
+  });
+
+  it('streams translated /v1/messages through the streamChatCompletion-only branch', async () => {
+    const requests: unknown[] = [];
+    const aggregator = new Aggregator({
+      registry: [{ id: 'fx/fx-1', provider: 'fx', providerModel: 'fx-1' }],
+      gatewayApiKeys: ['local-key'],
+      providers: {
+        fx: {
+          id: 'fx',
+          async *streamChatCompletion(request) {
+            requests.push(request);
+            yield chunk({ choices: [{ index: 0, delta: { content: 'Hel' }, finish_reason: null }] });
+            yield chunk({ choices: [{ index: 0, delta: { content: 'lo' }, finish_reason: null }] });
+            yield chunk({ choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] });
+          }
+        }
+      }
+    });
+
+    const events = await collect(
+      aggregator.streamAnthropicMessage({
+        authToken: 'local-key',
+        body: {
+          model: 'fx/fx-1',
+          max_tokens: 77,
+          system: 'Be terse.',
+          messages: [{ role: 'user', content: 'hi' }]
+        }
+      })
+    );
+
+    // The point of the round: incrementally translated deltas — NOT one
+    // merged buffered delta.
+    const textDeltas = events.filter((event) => {
+      if (event.type !== 'content_block_delta') {
+        return false;
+      }
+      const data = event.data as { delta?: { type?: string } };
+      return data.delta?.type === 'text_delta';
+    });
+    expect(textDeltas.length).toBeGreaterThanOrEqual(2);
+    expect(
+      textDeltas.map((event) => (event.data as { delta: { text: string } }).delta.text)
+    ).toEqual(['Hel', 'lo']);
+    expect(events[0]?.type).toBe('message_start');
+    expect(events.at(-1)).toEqual({ type: 'message_stop', data: { type: 'message_stop' } });
+
+    // The branch flattens the Anthropic system prompt into a leading system
+    // message and forwards the body's max_tokens.
+    expect(requests[0]).toMatchObject({
+      messages: [
+        { role: 'system', content: 'Be terse.' },
+        { role: 'user', content: 'hi' }
+      ],
+      maxTokens: 77
+    });
+  });
+
+  it('keeps the buffered synthetic lifecycle for messages()-only providers', async () => {
+    const aggregator = new Aggregator({
+      registry: [{ id: 'msg-only/m1', provider: 'msg-only', providerModel: 'm1' }],
+      gatewayApiKeys: ['local-key'],
+      providers: {
+        // Mirrors zai-subscription: a native messages() surface with neither
+        // streamMessages nor streamChatCompletion.
+        'msg-only': {
+          id: 'msg-only',
+          async messages(request) {
+            return {
+              id: 'msg_buffered',
+              model: request.model,
+              content: 'full buffered reply',
+              usage: { inputTokens: 1, outputTokens: 42 }
+            };
+          }
+        }
+      }
+    });
+
+    const events = await collect(
+      aggregator.streamAnthropicMessage({
+        authToken: 'local-key',
+        body: { model: 'msg-only/m1', max_tokens: 64, messages: [{ role: 'user', content: 'hi' }] }
+      })
+    );
+
+    // Buffered synthetic lifecycle: exactly one content_block_delta carrying
+    // the full reply, end_turn, and the reply's output_tokens.
+    expect(events).toEqual([
+      {
+        type: 'message_start',
+        data: {
+          message: {
+            id: 'msg_buffered',
+            type: 'message',
+            role: 'assistant',
+            model: 'm1',
+            content: [{ type: 'text', text: 'full buffered reply' }],
+            stop_reason: 'end_turn',
+            stop_sequence: null,
+            usage: { input_tokens: 1, output_tokens: 42 }
+          }
+        }
+      },
+      { type: 'content_block_start', data: { index: 0, content_block: { type: 'text', text: '' } } },
+      {
+        type: 'content_block_delta',
+        data: { index: 0, delta: { type: 'text_delta', text: 'full buffered reply' } }
+      },
+      { type: 'content_block_stop', data: { index: 0 } },
+      {
+        type: 'message_delta',
+        data: { delta: { stop_reason: 'end_turn', stop_sequence: null }, usage: { output_tokens: 42 } }
+      },
+      { type: 'message_stop', data: { type: 'message_stop' } }
+    ]);
   });
 });
