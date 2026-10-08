@@ -3,8 +3,9 @@ import type { FastifyInstance } from 'fastify';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
+import type { AddressInfo } from 'node:net';
 import { buildServer as buildServerBase, readServerOptionsFromEnv } from './index.js';
-import { DeepseekProvider, type CredentialStore } from '@miaw-token/core';
+import { DeepseekProvider, type CredentialStore, type ProviderAdapter } from '@miaw-token/core';
 
 // The default fallback credential store reads the host process env and the
 // macOS Keychain — including a live refresh of the developer's Claude Code
@@ -2139,5 +2140,337 @@ describe('openai-compatible env wiring', () => {
       { name: 'groq', keyEnv: 'GROQ_API_KEY' },
       { name: 'work-vllm', baseUrl: 'http://10.0.0.5:8000/v1' }
     ]);
+  });
+});
+
+describe('server streaming flush contracts', () => {
+  function buildStreamingServer(
+    streamChatCompletion: NonNullable<ProviderAdapter['streamChatCompletion']>
+  ) {
+    return buildServer({
+      gatewayApiKeys: ['local-key'],
+      providers: {
+        openai: {
+          id: 'openai',
+          streamChatCompletion
+        }
+      }
+    });
+  }
+
+  function injectStreamingChat(app: FastifyInstance) {
+    return app.inject({
+      method: 'POST',
+      url: '/v1/chat/completions',
+      headers: { authorization: 'Bearer local-key' },
+      payload: {
+        model: 'coding-fast',
+        stream: true,
+        messages: [{ role: 'user', content: 'hello' }]
+      }
+    });
+  }
+
+  it('flushes chat completion SSE frames as produced, not as one buffered blast', async () => {
+    // The generator parks on this gate after chunk A. If the route buffered
+    // the whole body (the old `await encodeSse(...)` behavior), the client's
+    // first read could only resolve after the generator finished — i.e. after
+    // the gate released. Reading "first" while the gate is still shut is the
+    // whole point of this test.
+    let releaseGate: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      releaseGate = resolve;
+    });
+    const app = buildStreamingServer(async function* () {
+      yield {
+        type: 'chat.completion.chunk',
+        data: {
+          id: 'chunk_gate',
+          object: 'chat.completion.chunk',
+          choices: [{ index: 0, delta: { content: 'first' }, finish_reason: null }]
+        }
+      };
+      await gate;
+      yield {
+        type: 'chat.completion.chunk',
+        data: {
+          id: 'chunk_gate',
+          object: 'chat.completion.chunk',
+          choices: [{ index: 0, delta: { content: 'second' }, finish_reason: null }]
+        }
+      };
+    });
+
+    // Real socket, not inject — inject consumes the full body before the
+    // assertion runs, which would hide the flush timing entirely.
+    try {
+      await app.listen({ host: '127.0.0.1', port: 0 });
+      const port = (app.server.address() as AddressInfo).port;
+      const response = await fetch(`http://127.0.0.1:${port}/v1/chat/completions`, {
+        method: 'POST',
+        headers: { authorization: 'Bearer local-key', 'content-type': 'application/json' },
+        body: JSON.stringify({
+          model: 'coding-fast',
+          stream: true,
+          messages: [{ role: 'user', content: 'hello' }]
+        })
+      });
+      expect(response.status).toBe(200);
+
+      const reader = response.body!.getReader();
+      const decoder = new TextDecoder();
+      const first = await reader.read();
+      expect(first.done).toBe(false);
+      expect(decoder.decode(first.value)).toContain('"first"');
+
+      // Only now let the generator produce chunk B and drain the rest.
+      releaseGate();
+      let rest = '';
+      for (;;) {
+        const chunk = await reader.read();
+        if (chunk.done) {
+          break;
+        }
+        rest += decoder.decode(chunk.value, { stream: true });
+      }
+      rest += decoder.decode();
+      expect(rest).toContain('"second"');
+      expect(rest.trim().endsWith('data: [DONE]')).toBe(true);
+    } finally {
+      releaseGate();
+      await app.close();
+    }
+  }, 10_000);
+
+  it('sends SSE headers, one data frame per chunk in order, and the [DONE] terminator', async () => {
+    const app = buildStreamingServer(async function* () {
+      for (const [id, text] of [
+        ['chunk_1', 'alpha'],
+        ['chunk_2', 'beta'],
+        ['chunk_3', 'gamma']
+      ] as const) {
+        yield {
+          type: 'chat.completion.chunk',
+          data: {
+            id,
+            object: 'chat.completion.chunk',
+            choices: [{ index: 0, delta: { content: text }, finish_reason: null }]
+          }
+        };
+      }
+      yield {
+        type: 'chat.completion.chunk',
+        data: {
+          id: 'chunk_finish',
+          object: 'chat.completion.chunk',
+          choices: [{ index: 0, delta: {}, finish_reason: 'stop' }],
+          usage: { prompt_tokens: 2, completion_tokens: 6 }
+        }
+      };
+    });
+
+    const response = await injectStreamingChat(app);
+
+    expect(response.statusCode).toBe(200);
+    expect(response.headers['content-type']).toContain('text/event-stream');
+    expect(response.headers['cache-control']).toBe('no-cache');
+
+    const body = response.body;
+    const firstFrame = body.indexOf('data: {"id":"chunk_1"');
+    const secondFrame = body.indexOf('data: {"id":"chunk_2"');
+    const thirdFrame = body.indexOf('data: {"id":"chunk_3"');
+    const finishFrame = body.indexOf('data: {"id":"chunk_finish"');
+    const done = body.indexOf('data: [DONE]');
+    expect(firstFrame).toBeGreaterThanOrEqual(0);
+    expect(secondFrame).toBeGreaterThan(firstFrame);
+    expect(thirdFrame).toBeGreaterThan(secondFrame);
+    expect(finishFrame).toBeGreaterThan(thirdFrame);
+    expect(done).toBeGreaterThan(finishFrame);
+    expect(body.trim().endsWith('data: [DONE]')).toBe(true);
+    expect(body).toContain('"content":"alpha"');
+    expect(body).toContain('"content":"beta"');
+    expect(body).toContain('"content":"gamma"');
+    expect(body).toContain('"completion_tokens":6');
+  });
+
+  it('answers a zero-event chat stream with exactly the [DONE] terminator', async () => {
+    const app = buildStreamingServer(async function* () {
+      // Yields nothing — the route must still answer a well-formed SSE body.
+    });
+
+    const response = await injectStreamingChat(app);
+
+    expect(response.statusCode).toBe(200);
+    expect(response.headers['content-type']).toContain('text/event-stream');
+    expect(response.body).toBe('data: [DONE]\n\n');
+  });
+
+  it('keeps the JSON error envelope for pre-flight failures on streaming /v1/chat/completions', async () => {
+    const app = buildServer({ gatewayApiKeys: ['local-key'] });
+
+    const response = await app.inject({
+      method: 'POST',
+      url: '/v1/chat/completions',
+      headers: { authorization: 'Bearer local-key' },
+      payload: {
+        model: 'no-such-provider/no-such-model',
+        stream: true,
+        messages: [{ role: 'user', content: 'hello' }]
+      }
+    });
+
+    // The unknown model fails on the route's first-frame pre-pull, BEFORE any
+    // SSE header is committed — the JSON error handler must still own it.
+    expect(response.statusCode).toBe(404);
+    expect(response.headers['content-type']).not.toContain('text/event-stream');
+    const envelope = response.json();
+    expect(envelope.error.message).toContain('no-such-provider/no-such-model');
+    expect(envelope.error.type).toBe('invalid_request_error');
+  });
+
+  it('delivers mid-stream chat failures as in-band OpenAI error frames', async () => {
+    const app = buildStreamingServer(async function* () {
+      yield {
+        type: 'chat.completion.chunk',
+        data: {
+          id: 'chunk_then_boom',
+          object: 'chat.completion.chunk',
+          choices: [{ index: 0, delta: { content: 'so far' }, finish_reason: null }]
+        }
+      };
+      throw new Error('upstream exploded mid-chat');
+    });
+
+    const response = await injectStreamingChat(app);
+
+    // After the first frame the 200 + SSE headers are committed, so the
+    // failure rides in-band and the event stream still terminates.
+    expect(response.statusCode).toBe(200);
+    expect(response.headers['content-type']).toContain('text/event-stream');
+
+    const body = response.body;
+    const firstFrame = body.indexOf('data: {"id":"chunk_then_boom"');
+    const errorFrame = body.indexOf('data: {"error":');
+    const done = body.indexOf('data: [DONE]');
+    expect(firstFrame).toBeGreaterThanOrEqual(0);
+    expect(errorFrame).toBeGreaterThan(firstFrame);
+    expect(done).toBeGreaterThan(errorFrame);
+    expect(body.trim().endsWith('data: [DONE]')).toBe(true);
+
+    const errorLine = body
+      .slice(errorFrame)
+      .split('\n')
+      .find((line) => line.startsWith('data: '));
+    expect(JSON.parse(errorLine!.slice('data: '.length))).toEqual({
+      error: {
+        message: 'upstream exploded mid-chat',
+        type: 'server_error',
+        code: 'internal_error'
+      }
+    });
+  });
+
+  it('streams /v1/messages through the translator for a chat-only provider', async () => {
+    // ONLY streamChatCompletion — no messages(), no streamMessages() — so
+    // streamAnthropicMessage must take the openaiChunksToAnthropicEvents
+    // branch instead of the native passthrough or the buffered fallback.
+    const app = buildStreamingServer(async function* () {
+      yield {
+        type: 'chat.completion.chunk',
+        data: {
+          id: 'chunk_tr',
+          object: 'chat.completion.chunk',
+          choices: [{ index: 0, delta: { role: 'assistant' }, finish_reason: null }]
+        }
+      };
+      yield {
+        type: 'chat.completion.chunk',
+        data: {
+          id: 'chunk_tr',
+          object: 'chat.completion.chunk',
+          choices: [
+            { index: 0, delta: { reasoning_content: 'ponder' }, finish_reason: null }
+          ]
+        }
+      };
+      yield {
+        type: 'chat.completion.chunk',
+        data: {
+          id: 'chunk_tr',
+          object: 'chat.completion.chunk',
+          choices: [{ index: 0, delta: { content: 'Hel' }, finish_reason: null }]
+        }
+      };
+      yield {
+        type: 'chat.completion.chunk',
+        data: {
+          id: 'chunk_tr',
+          object: 'chat.completion.chunk',
+          choices: [{ index: 0, delta: { content: 'lo' }, finish_reason: null }]
+        }
+      };
+      yield {
+        type: 'chat.completion.chunk',
+        data: {
+          id: 'chunk_tr',
+          object: 'chat.completion.chunk',
+          choices: [{ index: 0, delta: {}, finish_reason: 'stop' }],
+          usage: { completion_tokens: 4 }
+        }
+      };
+    });
+
+    const response = await app.inject({
+      method: 'POST',
+      url: '/v1/messages',
+      headers: { authorization: 'Bearer local-key' },
+      payload: {
+        model: 'coding-fast',
+        max_tokens: 64,
+        stream: true,
+        messages: [{ role: 'user', content: 'hello' }]
+      }
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.headers['content-type']).toContain('text/event-stream');
+
+    const body = response.body;
+    const messageStart = body.indexOf('event: message_start');
+    const thinkingStart = body.indexOf(
+      'data: {"index":0,"content_block":{"type":"thinking","thinking":""}}'
+    );
+    const thinkingDelta = body.indexOf('"type":"thinking_delta","thinking":"ponder"');
+    const textStart = body.indexOf(
+      'data: {"index":1,"content_block":{"type":"text","text":""}}'
+    );
+    const helDelta = body.indexOf('"type":"text_delta","text":"Hel"');
+    const loDelta = body.indexOf('"type":"text_delta","text":"lo"');
+    const thinkingStop = body.indexOf('data: {"index":0}');
+    const textStop = body.indexOf('data: {"index":1}');
+    const messageDelta = body.indexOf('event: message_delta');
+    const messageStop = body.indexOf('event: message_stop');
+
+    // message_start opens the lifecycle before any content delta.
+    expect(messageStart).toBeGreaterThanOrEqual(0);
+    expect(thinkingStart).toBeGreaterThan(messageStart);
+    expect(thinkingDelta).toBeGreaterThan(thinkingStart);
+    // Reasoning → text kind switch: the thinking block closes at index 0 and
+    // the text block reopens at index 1 before the first text delta.
+    expect(thinkingStop).toBeGreaterThan(thinkingDelta);
+    expect(textStart).toBeGreaterThan(thinkingStop);
+    expect(helDelta).toBeGreaterThan(textStart);
+    // TWO distinct text_delta frames — the buffered fallback would merge
+    // 'Hel'+'lo' into a single delta.
+    expect(loDelta).toBeGreaterThan(helDelta);
+    // Closing sequence: the open text block stops, then message_delta, then
+    // message_stop last.
+    expect(textStop).toBeGreaterThan(loDelta);
+    expect(messageDelta).toBeGreaterThan(textStop);
+    expect(messageStop).toBeGreaterThan(messageDelta);
+    expect(body.slice(messageDelta)).toContain('"stop_reason":"end_turn"');
+    expect(body.slice(messageDelta)).toContain('"output_tokens":4');
+    // message_stop is the last lifecycle frame.
+    expect(body.trim().endsWith('data: {"type":"message_stop"}')).toBe(true);
   });
 });
