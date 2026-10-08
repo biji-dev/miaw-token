@@ -112,11 +112,18 @@ export {
 export type { VendorAnthropicMessageResponse } from './anthropic-sse.js';
 export {
   ANTHROPIC_THINKING_BUDGET_BY_REASONING_EFFORT,
+  anthropicMessagesToChatMessages,
   anthropicSseToChatChunks,
   anthropicStopReasonToFinishReason,
-  openAiChatRequestToAnthropic
+  anthropicToolChoiceToOpenAi,
+  anthropicToolsToOpenAiTools,
+  openAiChatRequestToAnthropic,
+  openAiToolChoiceToAnthropic,
+  openAiToolsToAnthropicTools,
+  toolCallsToAnthropicToolUseBlocks
 } from './anthropic-chat-bridge.js';
 export { openaiChunksToAnthropicEvents } from './openai-to-anthropic-stream.js';
+export { normalizeChatFinishReason, toProviderToolCalls } from './openai-chat-sse.js';
 export {
   DeepseekWebProvider,
   DEEPSEEK_WEB_DEFAULT_BASE_URL,
@@ -391,6 +398,11 @@ export type {
   AggregatorOptions,
   AnthropicMessageRequest,
   AnthropicMessageResponse,
+  AnthropicMessageContent,
+  AnthropicToolChoice,
+  AnthropicToolDef,
+  AnthropicToolResultBlock,
+  AnthropicToolUseBlock,
   ChatMessage,
   CredentialStore,
   GatewayAuthenticator,
@@ -413,6 +425,10 @@ export type {
   ProviderImageGenerationRequest,
   ProviderStreamEvent,
   ProviderTextResult,
+  ProviderTool,
+  ProviderToolCall,
+  ProviderToolCallDelta,
+  ProviderToolChoice,
   QwenBaxiaTokenSource,
   QwenBaxiaTokens,
   ReasoningEffort

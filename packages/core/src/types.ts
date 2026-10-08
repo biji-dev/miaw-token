@@ -2,9 +2,43 @@ export type ProviderId = 'openai' | 'anthropic' | string;
 
 export type ChatRole = 'system' | 'user' | 'assistant' | 'tool';
 
+// OpenAI-shaped (the internal hub format)
+export interface ProviderToolCall {
+  id: string;
+  type: 'function';
+  function: { name: string; arguments: string };
+}
+
+export interface ProviderTool {
+  type: 'function';
+  function: {
+    name: string;
+    description?: string;
+    parameters?: Record<string, unknown>;
+  };
+}
+
+export type ProviderToolChoice =
+  | 'auto'
+  | 'none'
+  | 'required'
+  | { type: 'function'; function: { name: string } };
+
+/** OpenAI stream fragment shape — fields arrive incrementally, all optional. */
+export interface ProviderToolCallDelta {
+  index?: number;
+  id?: string;
+  type?: 'function';
+  function?: { name?: string; arguments?: string };
+}
+
 export interface ChatMessage {
   role: ChatRole;
   content: string;
+  /** Assistant tool-call requests (role `'assistant'`). */
+  tool_calls?: ProviderToolCall[];
+  /** Tool-result correlation id (role `'tool'`). */
+  tool_call_id?: string;
 }
 
 /** Reasoning-effort levels accepted across the gateway's request surfaces. */
@@ -17,6 +51,8 @@ export interface OpenAIChatCompletionRequest {
   max_tokens?: number;
   /** Reasoning-effort hint; providers that support it map it to their native knob. */
   reasoning_effort?: ReasoningEffort;
+  tools?: ProviderTool[];
+  tool_choice?: ProviderToolChoice;
   stream?: boolean;
 }
 
@@ -95,14 +131,47 @@ export interface OpenAIImagesResponse {
   data: OpenAIImageData[];
 }
 
+// Anthropic-shaped (the /v1/messages surface format)
+export interface AnthropicToolDef {
+  name: string;
+  description?: string;
+  input_schema: Record<string, unknown>;
+}
+
+export interface AnthropicToolUseBlock {
+  type: 'tool_use';
+  id: string;
+  name: string;
+  input: Record<string, unknown>;
+}
+
+export interface AnthropicToolResultBlock {
+  type: 'tool_result';
+  tool_use_id: string;
+  content: string | Array<{ type: 'text'; text: string }>;
+  is_error?: boolean;
+}
+
+export type AnthropicMessageContent =
+  | string
+  | Array<{ type: 'text'; text: string } | AnthropicToolUseBlock | AnthropicToolResultBlock>;
+
+export interface AnthropicToolChoice {
+  type: 'auto' | 'any' | 'tool';
+  name?: string;
+  disable_parallel_tool_use?: boolean;
+}
+
 export interface AnthropicMessageRequest {
   model: string;
   max_tokens: number;
   messages: Array<{
     role: 'user' | 'assistant';
-    content: string;
+    content: AnthropicMessageContent;
   }>;
   system?: AnthropicSystemPrompt;
+  tools?: AnthropicToolDef[];
+  tool_choice?: AnthropicToolChoice;
   stream?: boolean;
 }
 
@@ -122,11 +191,8 @@ export interface AnthropicMessageResponse {
   type: 'message';
   role: 'assistant';
   model: string;
-  content: Array<{
-    type: 'text';
-    text: string;
-  }>;
-  stop_reason: 'end_turn' | 'max_tokens' | 'stop_sequence' | null;
+  content: Array<{ type: 'text'; text: string } | AnthropicToolUseBlock>;
+  stop_reason: 'end_turn' | 'max_tokens' | 'stop_sequence' | 'tool_use' | null;
   stop_sequence: string | null;
   usage: {
     input_tokens: number;
@@ -142,6 +208,8 @@ export interface ProviderTextResult {
     inputTokens?: number;
     outputTokens?: number;
   };
+  toolCalls?: ProviderToolCall[];
+  finishReason?: 'stop' | 'length' | 'tool_calls' | 'content_filter';
 }
 
 export interface ProviderStreamEvent {
@@ -161,8 +229,10 @@ export interface ProviderChatCompletionChunk {
       content?: string;
       /** Extended-thinking text, deepseek/nim convention. */
       reasoning_content?: string;
+      /** Incremental tool-call fragments (see ProviderToolCallDelta). */
+      tool_calls?: ProviderToolCallDelta[];
     };
-    finish_reason: 'stop' | 'length' | 'content_filter' | null;
+    finish_reason: 'stop' | 'length' | 'tool_calls' | 'content_filter' | null;
   }>;
   usage?: {
     prompt_tokens?: number;
@@ -185,6 +255,8 @@ export interface ProviderChatCompletionRequest extends ProviderRequestBase {
   temperature?: number;
   maxTokens?: number;
   reasoningEffort?: ReasoningEffort;
+  tools?: ProviderTool[];
+  toolChoice?: ProviderToolChoice;
 }
 
 export interface ProviderAnthropicMessageRequest extends ProviderRequestBase {
@@ -193,6 +265,8 @@ export interface ProviderAnthropicMessageRequest extends ProviderRequestBase {
   maxTokens: number;
   temperature?: number;
   thinking?: { type: 'enabled'; budget_tokens: number };
+  tools?: AnthropicToolDef[];
+  toolChoice?: AnthropicToolChoice;
 }
 
 export interface ProviderResponseRequest extends ProviderRequestBase {
@@ -216,6 +290,8 @@ export interface ProviderImageEditRequest extends ProviderImageGenerationRequest
 
 export interface ProviderAdapter {
   id: ProviderId;
+  /** Whether the provider can carry OpenAI-shaped tools end to end. */
+  readonly supportsTools?: boolean;
   chatCompletion?(request: ProviderChatCompletionRequest): Promise<ProviderTextResult>;
   streamChatCompletion?(
     request: ProviderChatCompletionRequest

@@ -1,4 +1,4 @@
-import type { ProviderStreamEvent } from './types.js';
+import type { ProviderStreamEvent, ProviderToolCall } from './types.js';
 
 type ChatSseUsage = {
   prompt_tokens?: number;
@@ -9,11 +9,72 @@ interface ChatSseChunk {
   id?: string;
   model?: string;
   choices?: Array<{
-    delta?: { content?: unknown; reasoning_content?: unknown };
+    delta?: { content?: unknown; reasoning_content?: unknown; tool_calls?: unknown };
     finish_reason?: string | null;
   }>;
   usage?: ChatSseUsage | null;
   error?: unknown;
+}
+
+/**
+ * Normalizes an OpenAI chat `finish_reason` onto the gateway's four-value
+ * union. The legacy `function_call` folds into `tool_calls`; `'stop'`, null,
+ * undefined and unknown values all mean "close politely" → `undefined`
+ * (callers treat undefined as their default stop).
+ */
+export function normalizeChatFinishReason(
+  raw: string | null | undefined
+): 'stop' | 'length' | 'tool_calls' | 'content_filter' | undefined {
+  switch (raw) {
+    case 'tool_calls':
+    case 'function_call':
+      return 'tool_calls';
+    case 'length':
+      return 'length';
+    case 'content_filter':
+      return 'content_filter';
+    default:
+      // stop / null / undefined / unknown → no override.
+      return undefined;
+  }
+}
+
+/**
+ * Normalizes a non-streaming OpenAI `message.tool_calls` array onto the
+ * gateway's `ProviderToolCall` shape — or `undefined` when the input is not a
+ * non-empty array of complete calls (every item needs a string `id` and a
+ * string `function.name`). Tolerates the live vendor quirks: mistral's extra
+ * `index` field and grok's missing one are dropped, items missing `type` come
+ * out as `type: 'function'`, and non-string `arguments` are JSON.stringify'd
+ * (missing arguments degrade to `'{}'`).
+ */
+export function toProviderToolCalls(raw: unknown): ProviderToolCall[] | undefined {
+  if (!Array.isArray(raw) || raw.length === 0) {
+    return undefined;
+  }
+  const calls: ProviderToolCall[] = [];
+  for (const item of raw) {
+    if (!isRecord(item)) {
+      return undefined;
+    }
+    const fn = isRecord(item.function) ? item.function : undefined;
+    if (typeof item.id !== 'string' || typeof fn?.name !== 'string') {
+      return undefined;
+    }
+    calls.push({
+      id: item.id,
+      type: 'function',
+      function: {
+        name: fn.name,
+        arguments: typeof fn.arguments === 'string' ? fn.arguments : JSON.stringify(fn.arguments ?? {})
+      }
+    });
+  }
+  return calls;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null;
 }
 
 export interface ParseOpenAiChatSseOptions {
@@ -24,7 +85,9 @@ export interface ParseOpenAiChatSseOptions {
  * Parses an OpenAI-protocol chat-completions SSE body into gateway stream
  * events. Union of the per-provider parsers this codebase grew (deepseek,
  * qwencloud, openai-compatible): role chunk emitted once, then
- * `reasoning_content`/`content` deltas as they arrive. Hosts split usage
+ * `reasoning_content`/`content` deltas as they arrive. `delta.tool_calls`
+ * fragments pass through VERBATIM (this layer stays protocol-native — no
+ * accumulating, no reshaping). Hosts split usage
  * differently (OpenAI with include_usage: trailing `choices: []` chunk after
  * finish; deepseek/mistral-style: inline on the finish chunk; the zai-web
  * sidecar: never), so the closing chunk is deferred to `[DONE]` / end of
@@ -47,7 +110,7 @@ export async function* parseOpenAiChatSse(
   let buffer = '';
   let lastUsage: ChatSseUsage | undefined;
   let sentRole = false;
-  let finishReason: 'stop' | 'length' | null = null;
+  let finishReason: 'stop' | 'length' | 'tool_calls' | 'content_filter' | null = null;
 
   const chunk = (delta: Record<string, unknown>, finish: string | null = null, usage?: unknown) => ({
     type: 'chat.completion.chunk' as const,
@@ -142,8 +205,16 @@ export async function* parseOpenAiChatSse(
         yield chunk({ content: delta.content });
       }
 
-      if (choice?.finish_reason === 'stop' || choice?.finish_reason === 'length') {
-        finishReason = choice.finish_reason === 'length' ? 'length' : 'stop';
+      // Tool-call fragments pass through VERBATIM — no accumulating, no
+      // reshaping. This layer stays protocol-native; translation happens
+      // upstream (openaiChunksToAnthropicEvents / the aggregator).
+      if (delta?.tool_calls !== undefined) {
+        yield chunk({ tool_calls: delta.tool_calls });
+      }
+
+      const normalizedFinish = normalizeChatFinishReason(choice?.finish_reason);
+      if (normalizedFinish !== undefined) {
+        finishReason = normalizedFinish;
       }
     }
   }

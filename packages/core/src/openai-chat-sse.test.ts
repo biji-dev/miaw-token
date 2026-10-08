@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { parseOpenAiChatSse } from './openai-chat-sse.js';
+import {
+  normalizeChatFinishReason,
+  parseOpenAiChatSse,
+  toProviderToolCalls
+} from './openai-chat-sse.js';
 
 function sseResponse(events: string[]): Response {
   const encoder = new TextEncoder();
@@ -264,5 +268,141 @@ describe('parseOpenAiChatSse', () => {
 
     const data = events[0]?.data as { created: number };
     expect(data.created).toBe(1_700_000_000);
+  });
+
+  it('passes delta.tool_calls fragments through VERBATIM and records finish_reason tool_calls on the closing chunk', async () => {
+    const fragment1 =
+      '[{"index":0,"id":"call_abc","type":"function","function":{"name":"get_weather","arguments":""}}]';
+    const fragment2 = '[{"index":0,"function":{"arguments":"{\\"city\\":"}}]';
+    const fragment3 = '[{"index":0,"function":{"arguments":"\\"SF\\"}"}}]';
+
+    const events = await collect(
+      sseResponse([
+        'data: {"choices":[{"delta":{"role":"assistant","content":""},"finish_reason":null,"index":0}]}\n\n',
+        `data: {"choices":[{"delta":{"tool_calls":${fragment1}},"finish_reason":null,"index":0}]}\n\n`,
+        `data: {"choices":[{"delta":{"tool_calls":${fragment2}},"finish_reason":null,"index":0}]}\n\n`,
+        `data: {"choices":[{"delta":{"tool_calls":${fragment3}},"finish_reason":null,"index":0}]}\n\n`,
+        'data: {"choices":[{"delta":{},"finish_reason":"tool_calls","index":0}]}\n\n',
+        'data: [DONE]\n\n'
+      ])
+    );
+
+    // One chunk per arriving fragment, byte-identical to the wire shape.
+    const toolChunks = events.filter((event) => {
+      if (event.type !== 'chat.completion.chunk') {
+        return false;
+      }
+      const delta = (event.data as { choices: Array<{ delta: Record<string, unknown> }> }).choices[0]
+        ?.delta;
+      return delta?.tool_calls !== undefined;
+    });
+    expect(toolChunks.map((event) => (event.data as { choices: Array<{ delta: { tool_calls: unknown } }> }).choices[0]?.delta.tool_calls)).toEqual([
+      JSON.parse(fragment1),
+      JSON.parse(fragment2),
+      JSON.parse(fragment3)
+    ]);
+
+    const closing = events.at(-1)?.data as {
+      choices: Array<{ finish_reason: string | null }>;
+    };
+    expect(closing.choices[0]?.finish_reason).toBe('tool_calls');
+  });
+
+  it('records finish_reason content_filter on the closing chunk', async () => {
+    const events = await collect(
+      sseResponse([
+        'data: {"choices":[{"delta":{"content":"no"},"finish_reason":"content_filter","index":0}]}\n\n',
+        'data: [DONE]\n\n'
+      ])
+    );
+
+    const closing = events.at(-1)?.data as {
+      choices: Array<{ finish_reason: string | null }>;
+    };
+    expect(closing.choices[0]?.finish_reason).toBe('content_filter');
+  });
+});
+
+describe('normalizeChatFinishReason', () => {
+  it('maps the full table (function_call folds into tool_calls; stop/null/unknown → undefined)', () => {
+    expect(normalizeChatFinishReason('tool_calls')).toBe('tool_calls');
+    expect(normalizeChatFinishReason('function_call')).toBe('tool_calls');
+    expect(normalizeChatFinishReason('length')).toBe('length');
+    expect(normalizeChatFinishReason('content_filter')).toBe('content_filter');
+    expect(normalizeChatFinishReason('stop')).toBeUndefined();
+    expect(normalizeChatFinishReason(null)).toBeUndefined();
+    expect(normalizeChatFinishReason(undefined)).toBeUndefined();
+    expect(normalizeChatFinishReason('weird_vendor_value')).toBeUndefined();
+  });
+});
+
+describe('toProviderToolCalls', () => {
+  it('maps a complete array onto ProviderToolCall shape', () => {
+    expect(
+      toProviderToolCalls([
+        {
+          id: 'call_1',
+          type: 'function',
+          function: { name: 'get_weather', arguments: '{"city":"SF"}' }
+        }
+      ])
+    ).toEqual([
+      { id: 'call_1', type: 'function', function: { name: 'get_weather', arguments: '{"city":"SF"}' } }
+    ]);
+  });
+
+  it('tolerates mistral’s extra index field and grok’s missing index; missing type → function', () => {
+    expect(
+      toProviderToolCalls([
+        {
+          index: 0,
+          id: 'call_m',
+          function: { name: 'mistral_style', arguments: '{"a":1}' }
+        },
+        {
+          index: 1,
+          id: 'call_m2',
+          type: 'function',
+          function: { name: 'also_mistral', arguments: '{}' }
+        }
+      ])
+    ).toEqual([
+      { id: 'call_m', type: 'function', function: { name: 'mistral_style', arguments: '{"a":1}' } },
+      { id: 'call_m2', type: 'function', function: { name: 'also_mistral', arguments: '{}' } }
+    ]);
+
+    expect(
+      toProviderToolCalls([
+        { id: 'call_g', type: 'function', function: { name: 'grok_style', arguments: '{}' } }
+      ])
+    ).toEqual([
+      { id: 'call_g', type: 'function', function: { name: 'grok_style', arguments: '{}' } }
+    ]);
+  });
+
+  it('JSON.stringify’s non-string arguments and degrades missing arguments to {}', () => {
+    expect(
+      toProviderToolCalls([
+        { id: 'call_o', type: 'function', function: { name: 'obj', arguments: { city: 'SF' } } },
+        { id: 'call_n', type: 'function', function: { name: 'none' } }
+      ])
+    ).toEqual([
+      { id: 'call_o', type: 'function', function: { name: 'obj', arguments: '{"city":"SF"}' } },
+      { id: 'call_n', type: 'function', function: { name: 'none', arguments: '{}' } }
+    ]);
+  });
+
+  it('returns undefined for non-arrays, empty arrays, and arrays with an incomplete item', () => {
+    expect(toProviderToolCalls(undefined)).toBeUndefined();
+    expect(toProviderToolCalls('nope')).toBeUndefined();
+    expect(toProviderToolCalls([])).toBeUndefined();
+    expect(toProviderToolCalls([{ function: { name: 'no_id' } }])).toBeUndefined();
+    expect(toProviderToolCalls([{ id: 'call_x', function: {} }])).toBeUndefined();
+    expect(
+      toProviderToolCalls([
+        { id: 'call_ok', type: 'function', function: { name: 'f', arguments: '{}' } },
+        { id: 42, type: 'function', function: { name: 'bad', arguments: '{}' } }
+      ])
+    ).toBeUndefined();
   });
 });

@@ -33,13 +33,25 @@ export function deriveAnthropicBaseUrl(openaiStyleBaseUrl: string): string {
 export interface VendorAnthropicMessageResponse {
   id?: string;
   model?: string;
-  content?: Array<{ type: string; text?: string }>;
+  /** Block shapes vary per vendor; the extra `caller` field live Anthropic
+   *  puts on tool_use blocks is simply not declared (tolerated). */
+  content?: Array<{
+    type: string;
+    text?: string;
+    id?: string;
+    name?: string;
+    input?: Record<string, unknown>;
+  }>;
+  stop_reason?: string | null;
   usage?: { input_tokens?: number; output_tokens?: number } & Record<string, unknown>;
 }
 
 /** Maps a vendor's non-streaming Anthropic message response onto the gateway
- *  text result — the first text block wins (thinking/tool_use blocks stay
- *  upstream-only on this text-only surface). Cache-hit prompts report
+ *  text result — the first text block wins for `content`, `tool_use` blocks
+ *  collect into `toolCalls` (`arguments` is the JSON-stringified `input`,
+ *  missing input → `'{}'`), and `finishReason` reports `tool_calls` when any
+ *  tool_use block is present, else maps `stop_reason` (`max_tokens` →
+ *  `length`, `refusal` → `content_filter`). Cache-hit prompts report
  *  input_tokens 0 with the real count in the cache_* fields (live: moonshot
  *  2026-10-05), so all three are summed like the OpenAI aliases
  *  (prompt_tokens includes cached). */
@@ -50,6 +62,8 @@ export function toProviderTextResult(
   const usage = data.usage as
     | { input_tokens?: number; cache_read_input_tokens?: number; cache_creation_input_tokens?: number; output_tokens?: number }
     | undefined;
+  const toolUseBlocks = (data.content ?? []).filter((item) => item.type === 'tool_use');
+  const hasToolUse = toolUseBlocks.length > 0;
   return {
     id: data.id ?? `msg_${crypto.randomUUID()}`,
     model: data.model ?? providerModel,
@@ -60,7 +74,26 @@ export function toProviderTextResult(
         (usage?.cache_read_input_tokens ?? 0) +
         (usage?.cache_creation_input_tokens ?? 0),
       outputTokens: usage?.output_tokens
-    }
+    },
+    ...(hasToolUse
+      ? {
+          toolCalls: toolUseBlocks.map((block) => ({
+            id: block.id ?? '',
+            type: 'function' as const,
+            function: {
+              name: block.name ?? '',
+              arguments: JSON.stringify(block.input ?? {})
+            }
+          }))
+        }
+      : {}),
+    finishReason: hasToolUse
+      ? 'tool_calls'
+      : data.stop_reason === 'max_tokens'
+        ? ('length' as const)
+        : data.stop_reason === 'refusal'
+          ? ('content_filter' as const)
+          : undefined
   };
 }
 

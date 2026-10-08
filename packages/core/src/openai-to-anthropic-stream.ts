@@ -14,8 +14,11 @@ import type { ProviderStreamEvent } from './types.js';
  * `content_block_stop` / `message_delta` / `message_stop` sequence emitted
  * only after the input ends — never on the first `finish_reason` chunk, so
  * trailing usage-only `choices: []` chunks (kimi/mimo/grok/minimax) are
- * consumed first. No fetch, no I/O; errors from the input iterable propagate
- * unchanged and an empty input yields an empty output.
+ * consumed first. `delta.tool_calls` fragments accumulate by `index` (missing
+ * index → arrival ordinal, grok precedent) and each COMPLETE call emits a full
+ * `tool_use` block lifecycle after any text/thinking block closes. No fetch,
+ * no I/O; errors from the input iterable propagate unchanged and an empty
+ * input yields an empty output.
  */
 export async function* openaiChunksToAnthropicEvents(
   chunks: AsyncIterable<ProviderStreamEvent>
@@ -27,6 +30,61 @@ export async function* openaiChunksToAnthropicEvents(
   let everOpened = false;
   let finishReason: string | null | undefined;
   let completionTokens: number | undefined;
+
+  // delta.tool_calls fragments accumulate by their `index` (missing index →
+  // arrival ordinal, grok precedent); `sortIndex` drives the ascending
+  // emission order at end of input.
+  type ToolCallAccumulator = { sortIndex: number; id: string; name: string; arguments: string };
+  const toolCallsByFragmentKey = new Map<string, ToolCallAccumulator>();
+  const toolCallOrder: ToolCallAccumulator[] = [];
+  let arrivalOrdinal = 0;
+  let lastFragmentKey: string | undefined;
+
+  const accumulateToolCallFragment = (fragment: unknown): void => {
+    if (!isRecord(fragment)) {
+      return;
+    }
+    const fn = isRecord(fragment.function) ? fragment.function : undefined;
+    const seedsCall =
+      (typeof fragment.id === 'string' && fragment.id.length > 0) ||
+      (typeof fn?.name === 'string' && fn.name.length > 0);
+
+    let key: string;
+    if (typeof fragment.index === 'number') {
+      key = `idx:${fragment.index}`;
+    } else if (seedsCall || lastFragmentKey === undefined) {
+      // Missing index (grok): a seeding fragment opens the next
+      // arrival-ordinal call; a leading argument-only fragment too (it can
+      // only belong to a call whose seed never arrived — dropped as incomplete
+      // at emission).
+      key = `arr:${arrivalOrdinal++}`;
+    } else {
+      // Argument-only continuation of the most recently seeded call.
+      key = lastFragmentKey;
+    }
+    lastFragmentKey = key;
+
+    let call = toolCallsByFragmentKey.get(key);
+    if (call === undefined) {
+      call = {
+        sortIndex: typeof fragment.index === 'number' ? fragment.index : arrivalOrdinal - 1,
+        id: '',
+        name: '',
+        arguments: ''
+      };
+      toolCallsByFragmentKey.set(key, call);
+      toolCallOrder.push(call);
+    }
+    if (typeof fragment.id === 'string' && fragment.id.length > 0) {
+      call.id = fragment.id;
+    }
+    if (typeof fn?.name === 'string' && fn.name.length > 0) {
+      call.name = fn.name;
+    }
+    if (typeof fn?.arguments === 'string') {
+      call.arguments += fn.arguments;
+    }
+  };
 
   // Lazily opens (or switches to) a block of the given kind, returning the
   // events to emit. Empty-string deltas never reach here — they must not open
@@ -123,6 +181,14 @@ export async function* openaiChunksToAnthropicEvents(
         data: { index: openIndex, delta: { type: 'text_delta', text } }
       };
     }
+
+    // Tool-call fragments arrive split across many chunks (id/name seed first,
+    // then argument slices); accumulate only — emission waits for end of input.
+    if (Array.isArray(delta.tool_calls)) {
+      for (const fragment of delta.tool_calls) {
+        accumulateToolCallFragment(fragment);
+      }
+    }
   }
 
   if (!started) {
@@ -132,7 +198,33 @@ export async function* openaiChunksToAnthropicEvents(
 
   if (openKind !== undefined) {
     yield { type: 'content_block_stop', data: { index: openIndex } };
-  } else if (!everOpened) {
+    openKind = undefined;
+  }
+
+  // Full tool_use block lifecycle per COMPLETE call (id + name seen), in
+  // ascending index order, after any open text/thinking block closed. A call
+  // that never got its seed (arguments-only orphan) is dropped — it has no
+  // valid Anthropic representation.
+  const completeCalls = toolCallOrder
+    .filter((call) => call.id.length > 0 && call.name.length > 0)
+    .sort((a, b) => a.sortIndex - b.sortIndex);
+  for (const call of completeCalls) {
+    const index = nextIndex++;
+    yield {
+      type: 'content_block_start',
+      data: { index, content_block: { type: 'tool_use', id: call.id, name: call.name, input: {} } }
+    };
+    yield {
+      type: 'content_block_delta',
+      data: {
+        index,
+        delta: { type: 'input_json_delta', partial_json: call.arguments || '{}' }
+      }
+    };
+    yield { type: 'content_block_stop', data: { index } };
+  }
+
+  if (!everOpened && completeCalls.length === 0) {
     // No block was ever opened (empty response): emit a well-formed empty
     // text block so the lifecycle stays complete.
     yield {
@@ -145,7 +237,15 @@ export async function* openaiChunksToAnthropicEvents(
   yield {
     type: 'message_delta',
     data: {
-      delta: { stop_reason: mapFinishReasonToStopReason(finishReason), stop_sequence: null },
+      delta: {
+        // Any accumulated call — or an explicit tool_calls finish — closes as
+        // Anthropic's tool_use, whatever the provider's fragment shapes were.
+        stop_reason:
+          completeCalls.length > 0 || finishReason === 'tool_calls'
+            ? 'tool_use'
+            : mapFinishReasonToStopReason(finishReason),
+        stop_sequence: null
+      },
       usage: { output_tokens: completionTokens ?? 0 }
     }
   };
@@ -154,12 +254,14 @@ export async function* openaiChunksToAnthropicEvents(
 
 function mapFinishReasonToStopReason(
   finishReason: string | null | undefined
-): 'end_turn' | 'max_tokens' | 'refusal' {
+): 'end_turn' | 'max_tokens' | 'refusal' | 'tool_use' {
   switch (finishReason) {
     case 'length':
       return 'max_tokens';
     case 'content_filter':
       return 'refusal';
+    case 'tool_calls':
+      return 'tool_use';
     default:
       // stop / null / never-set / unknown all close politely (mirrors
       // anthropicStopReasonToFinishReason's default).
