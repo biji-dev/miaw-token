@@ -438,6 +438,70 @@ describe('OpenrouterProvider', () => {
     expect(noneBody).not.toHaveProperty('tool_choice');
   });
 
+  it('merges providerOptions into the routing object with data_collection deny last', async () => {
+    const fetchMock = vi.fn(async () => createChatCompletionResponse());
+    const provider = new OpenrouterProvider({ fetch: fetchMock });
+
+    await provider.chatCompletion({
+      model: 'openrouter/deepseek/deepseek-v4.1-flash',
+      providerModel: 'deepseek/deepseek-v4.1-flash',
+      credential: fixtureCredential,
+      messages: [{ role: 'user', content: 'hello' }],
+      providerOptions: { order: ['DeepInfra'], allow_fallbacks: false }
+    });
+
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(String(init.body)).provider).toEqual({
+      order: ['DeepInfra'],
+      allow_fallbacks: false,
+      data_collection: 'deny'
+    });
+  });
+
+  it('keeps data_collection deny immutable when providerOptions tries to allow', async () => {
+    const fetchMock = vi.fn(async () => createChatCompletionResponse());
+    const provider = new OpenrouterProvider({ fetch: fetchMock });
+
+    await provider.chatCompletion({
+      model: 'openrouter/deepseek/deepseek-v4.1-flash',
+      providerModel: 'deepseek/deepseek-v4.1-flash',
+      credential: fixtureCredential,
+      messages: [{ role: 'user', content: 'hello' }],
+      providerOptions: { data_collection: 'allow' }
+    });
+
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    // Exactly the deny literal — the client-supplied allow must be gone.
+    expect(JSON.parse(String(init.body)).provider).toEqual({ data_collection: 'deny' });
+  });
+
+  it('merges providerOptions into the routing object on the stream path too', async () => {
+    const fetchMock = vi.fn(async () =>
+      sseResponse([
+        'data: {"id":"chatcmpl_or_s","choices":[{"index":0,"delta":{"content":"hi"},"finish_reason":null}]}\n\n',
+        'data: [DONE]\n\n'
+      ])
+    );
+    const provider = new OpenrouterProvider({ fetch: fetchMock });
+
+    await collectStream(provider, {
+      model: 'openrouter/deepseek/deepseek-v4.1-flash',
+      providerModel: 'deepseek/deepseek-v4.1-flash',
+      credential: fixtureCredential,
+      messages: [{ role: 'user', content: 'hello' }],
+      providerOptions: { order: ['DeepInfra'], allow_fallbacks: false }
+    });
+
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    const body = JSON.parse(String(init.body));
+    expect(body.stream).toBe(true);
+    expect(body.provider).toEqual({
+      order: ['DeepInfra'],
+      allow_fallbacks: false,
+      data_collection: 'deny'
+    });
+  });
+
   it('maps a mistral-shape tool_calls response (extra index field) onto toolCalls + finishReason tool_calls', async () => {
     // Live shape captured 2026-10-08 on mistral-large-4: tool_calls items
     // carry an extra `index` field. The shared helper drops it.

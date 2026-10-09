@@ -115,6 +115,36 @@ describe('MinimaxTokenPlanProvider', () => {
     expect(JSON.parse(String(init.body)).model).toBe('MiniMax-M3.1-Flash-Preview');
   });
 
+  it('forwards service_tier through the inherited chat body builder', async () => {
+    // Phase 0 (2026-10-09): the Token-Plan upstream accepts service_tier the
+    // same as PAYG, and the subclass inherits createMinimaxChatBody unchanged.
+    const fetchMock = vi.fn(async () =>
+      jsonResponse({
+        id: 'chatcmpl_tokenplan_tier',
+        model: 'MiniMax-M3',
+        choices: [
+          {
+            index: 0,
+            message: { role: 'assistant', content: 'pong' },
+            finish_reason: 'stop'
+          }
+        ]
+      })
+    );
+    const provider = new MinimaxTokenPlanProvider({ fetch: fetchMock });
+
+    await provider.chatCompletion({
+      model: 'minimax-token-plan/MiniMax-M3',
+      providerModel: 'MiniMax-M3',
+      credential: fixtureCredential,
+      messages: [{ role: 'user', content: 'hello' }],
+      serviceTier: 'priority'
+    });
+
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(String(init.body)).service_tier).toBe('priority');
+  });
+
   it('streams through the inherited MiniMax SSE parser unchanged', async () => {
     // Live 2026-10-06: byte-identical SSE shape to the PAYG surface (inline
     // think-tag reasoning on M3, usage on the trailing choices-empty chunk,

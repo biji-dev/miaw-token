@@ -370,9 +370,9 @@ function createOpenrouterChatBody(
     ...(request.toolChoice !== undefined && request.toolChoice !== 'none'
       ? { tool_choice: request.toolChoice }
       : {}),
-    // Privacy default: never route to providers that train on prompts.
-    // order/only/ignore/sort/max_price routing prefs are a future params work.
-    provider: { data_collection: 'deny' }
+    // Privacy default is IMMUTABLE: client routing prefs merge in, but the
+    // deny literal stays last so a request-level data_collection can never win.
+    provider: { ...(request.providerOptions ?? {}), data_collection: 'deny' }
   };
 }
 

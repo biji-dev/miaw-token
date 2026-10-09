@@ -51,6 +51,10 @@ export interface OpenAIChatCompletionRequest {
   max_tokens?: number;
   /** Reasoning-effort hint; providers that support it map it to their native knob. */
   reasoning_effort?: ReasoningEffort;
+  /** OpenAI-legit per-request processing tier (e.g. minimax/openai `priority`/`flex`); forwarded verbatim by providers that support it. */
+  service_tier?: string;
+  /** Per-request provider extension object (e.g. OpenRouter routing prefs). The gateway's own defaults always win: `data_collection: 'deny'` is immutable on openrouter, and core body fields (model, messages, tools, tool_choice, stream, max_tokens, stream_options) can never be overridden through it. */
+  provider_options?: Record<string, unknown>;
   tools?: ProviderTool[];
   tool_choice?: ProviderToolChoice;
   stream?: boolean;
@@ -317,6 +321,8 @@ export interface ProviderChatCompletionRequest extends ProviderRequestBase {
   temperature?: number;
   maxTokens?: number;
   reasoningEffort?: ReasoningEffort;
+  serviceTier?: string;
+  providerOptions?: Record<string, unknown>;
   tools?: ProviderTool[];
   toolChoice?: ProviderToolChoice;
 }

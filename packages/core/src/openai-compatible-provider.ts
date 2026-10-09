@@ -483,12 +483,40 @@ export function createOpenAICompatibleHeaders(
   };
 }
 
+/** Gateway-managed body keys provider_options can never override. */
+export const PROVIDER_OPTION_BLOCKLIST = [
+  'model',
+  'messages',
+  'tools',
+  'tool_choice',
+  'stream',
+  'max_tokens',
+  'stream_options'
+];
+
+export function sanitizeProviderOptions(
+  options: Record<string, unknown> | undefined
+): Record<string, unknown> {
+  if (!options) {
+    return {};
+  }
+  const copy = { ...options };
+  for (const key of PROVIDER_OPTION_BLOCKLIST) {
+    delete copy[key];
+  }
+  return copy;
+}
+
 function createOpenAICompatibleChatBody(
   request: ProviderChatCompletionRequest,
   stream: boolean,
   streamUsage: boolean
 ): Record<string, unknown> {
   return {
+    // Per-request extension keys merge in first; the gateway-managed fields
+    // below overwrite them, and the blocklist strips the protected core keys
+    // outright — un-overridable by construction, twice over.
+    ...sanitizeProviderOptions(request.providerOptions),
     model: request.providerModel,
     messages: request.messages,
     temperature: request.temperature,

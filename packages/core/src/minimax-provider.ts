@@ -461,6 +461,10 @@ function createMinimaxChatBody(
     // trailing choices-empty chunk (kimi precedent: some surfaces copy it
     // inline too — last value wins).
     ...(stream ? { stream_options: { include_usage: true } } : {}),
+    // Phase-0 (2026-10-09): BOTH upstreams (PAYG + Token Plan) accept
+    // service_tier — unknown values silently fall back to standard — so the
+    // shared body forwards it verbatim whenever the request carries it.
+    ...(request.serviceTier ? { service_tier: request.serviceTier } : {}),
     ...(!suppressTools && request.tools ? { tools: request.tools } : {}),
     ...(request.toolChoice && !suppressTools ? { tool_choice: request.toolChoice } : {})
   };

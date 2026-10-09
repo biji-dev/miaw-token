@@ -497,6 +497,8 @@ export class Aggregator {
       temperature: request.body.temperature,
       maxTokens: request.body.max_tokens,
       reasoningEffort: request.body.reasoning_effort,
+      serviceTier: request.body.service_tier,
+      providerOptions: request.body.provider_options,
       tools: request.body.tools,
       toolChoice: request.body.tool_choice
     });
@@ -551,6 +553,8 @@ export class Aggregator {
         temperature: request.body.temperature,
         maxTokens: request.body.max_tokens,
         reasoningEffort: request.body.reasoning_effort,
+        serviceTier: request.body.service_tier,
+        providerOptions: request.body.provider_options,
         tools: request.body.tools,
         toolChoice: request.body.tool_choice
       });

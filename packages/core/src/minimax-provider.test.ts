@@ -105,6 +105,55 @@ describe('MinimaxProvider', () => {
     });
   });
 
+  it('forwards service_tier to the upstream body when the request carries serviceTier', async () => {
+    const fetchMock = vi.fn(async () => createChatCompletionResponse());
+    const provider = new MinimaxProvider({ fetch: fetchMock });
+
+    await provider.chatCompletion({
+      model: 'minimax/MiniMax-M3',
+      providerModel: 'MiniMax-M3',
+      credential: fixtureCredential,
+      messages: [{ role: 'user', content: 'hello' }],
+      serviceTier: 'priority'
+    });
+
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(String(init.body)).service_tier).toBe('priority');
+  });
+
+  it('forwards service_tier on the stream path too (shared body builder)', async () => {
+    const fetchMock = vi.fn(async () => sseResponse(['data: [DONE]\n\n']));
+    const provider = new MinimaxProvider({ fetch: fetchMock });
+
+    await collectStream(provider, {
+      model: 'minimax/MiniMax-M3',
+      providerModel: 'MiniMax-M3',
+      credential: fixtureCredential,
+      messages: [{ role: 'user', content: 'hello' }],
+      serviceTier: 'priority'
+    });
+
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    const body = JSON.parse(String(init.body));
+    expect(body.stream).toBe(true);
+    expect(body.service_tier).toBe('priority');
+  });
+
+  it('omits service_tier from the body when the request carries no serviceTier', async () => {
+    const fetchMock = vi.fn(async () => createChatCompletionResponse());
+    const provider = new MinimaxProvider({ fetch: fetchMock });
+
+    await provider.chatCompletion({
+      model: 'minimax/MiniMax-M3',
+      providerModel: 'MiniMax-M3',
+      credential: fixtureCredential,
+      messages: [{ role: 'user', content: 'hello' }]
+    });
+
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect('service_tier' in JSON.parse(String(init.body))).toBe(false);
+  });
+
   it('lets an explicit base URL override the default', async () => {
     const fetchMock = vi.fn(async () => createChatCompletionResponse());
     const provider = new MinimaxProvider({

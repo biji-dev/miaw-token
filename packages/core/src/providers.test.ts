@@ -459,6 +459,58 @@ describe('OpenAIProvider', () => {
     expect(body.stream).toBe(true);
   });
 
+  it('forwards service_tier on chatCompletion when set and omits the key otherwise', async () => {
+    // Phase-0 live-probed 2026-10-09: api.openai.com accepts service_tier
+    // 'flex' on gpt-6.1-sol and echoes it — forwarded verbatim, no
+    // client-side validation.
+    const fetchMock = vi.fn(async () =>
+      new Response(
+        JSON.stringify({
+          id: 'chatcmpl_tier',
+          model: 'gpt-6.1-sol',
+          choices: [{ message: { content: 'ok' } }]
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      )
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const provider = new OpenAIProvider();
+    const baseRequest = {
+      model: 'gpt-6.1-sol',
+      providerModel: 'gpt-6.1-sol',
+      credential: { provider: 'openai' as const, type: 'api-key' as const, value: 'sk-openai-test' },
+      messages: [{ role: 'user' as const, content: 'hi' }]
+    };
+
+    await provider.chatCompletion({ ...baseRequest, serviceTier: 'flex' });
+    const [, withTierInit] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(String(withTierInit.body)).service_tier).toBe('flex');
+
+    await provider.chatCompletion(baseRequest);
+    const [, withoutTierInit] = fetchMock.mock.calls[1] as [string, RequestInit];
+    expect(JSON.parse(String(withoutTierInit.body))).not.toHaveProperty('service_tier');
+  });
+
+  it('forwards service_tier on streamChatCompletion when set and omits the key otherwise', async () => {
+    const fetchMock = vi.fn(async () =>
+      sseResponse([
+        'data: {"id":"chatcmpl-tier","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"content":"ok"},"finish_reason":"stop"}]}\n\n',
+        'data: [DONE]\n\n'
+      ])
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const provider = new OpenAIProvider();
+    await collectStream(provider, { ...streamRequest, serviceTier: 'flex' });
+    const [, withTierInit] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(String(withTierInit.body)).service_tier).toBe('flex');
+
+    await collectStream(provider, streamRequest);
+    const [, withoutTierInit] = fetchMock.mock.calls[1] as [string, RequestInit];
+    expect(JSON.parse(String(withoutTierInit.body))).not.toHaveProperty('service_tier');
+  });
+
   it('streams the zai-web sidecar lifecycle (no role field, reasoning burst, no usage ever)', async () => {
     // Recorded zai-web GLM sidecar shape: first delta has NO role field, a
     // reasoning_content burst, a content burst, a finish chunk, [DONE] — and

@@ -3151,3 +3151,127 @@ describe('Aggregator /v1/responses tools + streamResponse', () => {
     });
   });
 });
+
+// ── service_tier + provider_options plumbing ────────────────────────────────
+// The chat-completions surface forwards the two per-request fields verbatim to
+// the provider request (serviceTier/providerOptions); providers that consume
+// them are tasks 111–113. Providers are mocks via options.providers — vendor
+// provider files are owned by later tasks.
+
+describe('Aggregator service_tier + provider_options plumbing', () => {
+  async function collect<T>(iterable: AsyncIterable<T>): Promise<T[]> {
+    const events: T[] = [];
+    for await (const event of iterable) {
+      events.push(event);
+    }
+    return events;
+  }
+
+  it('forwards service_tier/provider_options to the provider chatCompletion request (non-stream)', async () => {
+    const requests: unknown[] = [];
+    const aggregator = new Aggregator({
+      registry: [{ id: 'stub/only', provider: 'stub', providerModel: 'only' }],
+      gatewayApiKeys: ['local-key'],
+      providers: {
+        stub: {
+          id: 'stub',
+          async chatCompletion(request) {
+            requests.push(request);
+            return { id: 'chatcmpl_tier', model: request.model, content: 'ok' };
+          }
+        }
+      }
+    });
+
+    const response = await aggregator.createChatCompletion({
+      authToken: 'local-key',
+      body: {
+        model: 'stub/only',
+        messages: [{ role: 'user', content: 'hi' }],
+        service_tier: 'priority',
+        provider_options: { order: ['DeepInfra'] }
+      }
+    });
+
+    expect(requests[0]).toMatchObject({
+      serviceTier: 'priority',
+      providerOptions: { order: ['DeepInfra'] }
+    });
+    expect(response.choices[0]?.message.content).toBe('ok');
+  });
+
+  it('forwards service_tier/provider_options to the provider streamChatCompletion request (stream)', async () => {
+    const requests: unknown[] = [];
+    const aggregator = new Aggregator({
+      registry: [{ id: 'stub/only', provider: 'stub', providerModel: 'only' }],
+      gatewayApiKeys: ['local-key'],
+      providers: {
+        stub: {
+          id: 'stub',
+          async *streamChatCompletion(request) {
+            requests.push(request);
+            yield {
+              type: 'chat.completion.chunk',
+              data: {
+                id: 'chatcmpl_tier_s',
+                object: 'chat.completion.chunk',
+                created: 0,
+                model: request.model,
+                choices: [{ index: 0, delta: { content: 'ok' }, finish_reason: 'stop' }]
+              }
+            };
+          }
+        }
+      }
+    });
+
+    const events = await collect(
+      aggregator.streamChatCompletion({
+        authToken: 'local-key',
+        body: {
+          model: 'stub/only',
+          stream: true,
+          messages: [{ role: 'user', content: 'hi' }],
+          service_tier: 'priority',
+          provider_options: { order: ['DeepInfra'] }
+        }
+      })
+    );
+
+    expect(requests[0]).toMatchObject({
+      serviceTier: 'priority',
+      providerOptions: { order: ['DeepInfra'] }
+    });
+    expect(events).toHaveLength(1);
+  });
+
+  it('leaves serviceTier/providerOptions undefined when the request body omits both', async () => {
+    const requests: unknown[] = [];
+    const aggregator = new Aggregator({
+      registry: [{ id: 'stub/only', provider: 'stub', providerModel: 'only' }],
+      gatewayApiKeys: ['local-key'],
+      providers: {
+        stub: {
+          id: 'stub',
+          async chatCompletion(request) {
+            requests.push(request);
+            return { id: 'chatcmpl_absent', model: request.model, content: 'ok' };
+          }
+        }
+      }
+    });
+
+    const response = await aggregator.createChatCompletion({
+      authToken: 'local-key',
+      body: {
+        model: 'stub/only',
+        messages: [{ role: 'user', content: 'hi' }]
+      }
+    });
+
+    const sent = requests[0] as { serviceTier?: unknown; providerOptions?: unknown };
+    expect(sent.serviceTier).toBeUndefined();
+    expect(sent.providerOptions).toBeUndefined();
+    expect(response.choices[0]?.message.content).toBe('ok');
+  });
+});

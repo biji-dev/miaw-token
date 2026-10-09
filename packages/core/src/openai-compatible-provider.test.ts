@@ -4,6 +4,7 @@ import {
   OPENAI_COMPATIBLE_PRESETS,
   OPENAI_COMPATIBLE_PROVIDER_ID,
   OpenAICompatibleProvider,
+  PROVIDER_OPTION_BLOCKLIST,
   createOpenAICompatibleHeaders,
   filterOpenAICompatibleModelIds,
   findOpenAICompatiblePresetByBaseUrl,
@@ -12,7 +13,8 @@ import {
   openAICompatibleKeyBindings,
   isOpenAICompatibleProviderId,
   parseOpenAICompatibleEndpointsFile,
-  resolveOpenAICompatibleEndpoints
+  resolveOpenAICompatibleEndpoints,
+  sanitizeProviderOptions
 } from './openai-compatible-provider.js';
 
 // Fixture values stay innocuous — inline real-looking key prefixes trip the
@@ -460,6 +462,142 @@ describe('OpenAICompatibleProvider', () => {
     expect(body.tool_choice).toEqual(toolChoice);
   });
 
+  it('merges provider_options extension keys into the non-stream body beside the standard fields', async () => {
+    const fetchMock = vi.fn(async () => createChatCompletionResponse());
+    const provider = new OpenAICompatibleProvider({ baseUrl: GROQ_BASE_URL, fetch: fetchMock });
+
+    await provider.chatCompletion({
+      ...chatRequest,
+      providerOptions: { top_k: 7, custom_flag: true }
+    });
+
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    const body = JSON.parse(String(init.body));
+    expect(body.top_k).toBe(7);
+    expect(body.custom_flag).toBe(true);
+    // Standard fields ride beside the extension keys untouched.
+    expect(body.model).toBe('openai/gpt-oss-120b');
+    expect(body.messages).toEqual(chatRequest.messages);
+    expect(body.temperature).toBe(0.2);
+    expect(body.max_tokens).toBe(256);
+    expect(body.stream).toBe(false);
+  });
+
+  it('merges provider_options extension keys into the stream body beside the standard fields', async () => {
+    const fetchMock = vi.fn(async () => sseResponse(['data: [DONE]\n\n']));
+    const provider = new OpenAICompatibleProvider({ baseUrl: GROQ_BASE_URL, fetch: fetchMock });
+
+    await collectStream(provider, {
+      ...chatRequest,
+      providerOptions: { top_k: 7, custom_flag: true }
+    });
+
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    const body = JSON.parse(String(init.body));
+    expect(body.top_k).toBe(7);
+    expect(body.custom_flag).toBe(true);
+    expect(body.model).toBe('openai/gpt-oss-120b');
+    expect(body.stream).toBe(true);
+    expect(body.stream_options).toEqual({ include_usage: true });
+  });
+
+  it('strips gateway-managed keys injected through provider_options (non-stream)', async () => {
+    const fetchMock = vi.fn(async () => createChatCompletionResponse());
+    const provider = new OpenAICompatibleProvider({ baseUrl: GROQ_BASE_URL, fetch: fetchMock });
+
+    await provider.chatCompletion({
+      ...chatRequest,
+      providerOptions: {
+        model: 'evil',
+        messages: [],
+        tools: [],
+        stream: true,
+        max_tokens: 1,
+        tool_choice: 'auto',
+        stream_options: {}
+      }
+    });
+
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    const body = JSON.parse(String(init.body));
+    // OUR values survive the merge…
+    expect(body.model).toBe('openai/gpt-oss-120b');
+    expect(body.messages).toEqual(chatRequest.messages);
+    expect(body.max_tokens).toBe(256);
+    expect(body.stream).toBe(false);
+    // …and none of the injected core values land (chatRequest carries no
+    // tools, so the stripped injections leave those keys absent entirely).
+    expect(body).not.toHaveProperty('tools');
+    expect(body).not.toHaveProperty('tool_choice');
+    expect(body).not.toHaveProperty('stream_options');
+  });
+
+  it('strips gateway-managed keys injected through provider_options (stream)', async () => {
+    const fetchMock = vi.fn(async () => sseResponse(['data: [DONE]\n\n']));
+    const provider = new OpenAICompatibleProvider({ baseUrl: GROQ_BASE_URL, fetch: fetchMock });
+
+    await collectStream(provider, {
+      ...chatRequest,
+      providerOptions: {
+        model: 'evil',
+        messages: [],
+        tools: [],
+        stream: true,
+        max_tokens: 1,
+        tool_choice: 'auto',
+        stream_options: {}
+      }
+    });
+
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    const body = JSON.parse(String(init.body));
+    expect(body.model).toBe('openai/gpt-oss-120b');
+    expect(body.messages).toEqual(chatRequest.messages);
+    expect(body.max_tokens).toBe(256);
+    expect(body.stream).toBe(true);
+    // Our stream_options overwrite the stripped injection.
+    expect(body.stream_options).toEqual({ include_usage: true });
+    expect(body).not.toHaveProperty('tools');
+    expect(body).not.toHaveProperty('tool_choice');
+  });
+
+  it('keeps the body shape identical when no provider_options are set (both paths)', async () => {
+    const fetchMock = vi.fn(async () => createChatCompletionResponse());
+    const provider = new OpenAICompatibleProvider({ baseUrl: GROQ_BASE_URL, fetch: fetchMock });
+
+    await provider.chatCompletion(chatRequest);
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(String(init.body))).toEqual({
+      model: 'openai/gpt-oss-120b',
+      messages: [
+        { role: 'system', content: 'You are helpful.' },
+        { role: 'user', content: 'Say hello.' }
+      ],
+      temperature: 0.2,
+      max_tokens: 256,
+      stream: false
+    });
+
+    const streamFetch = vi.fn(async () => sseResponse(['data: [DONE]\n\n']));
+    const streamProvider = new OpenAICompatibleProvider({
+      baseUrl: GROQ_BASE_URL,
+      fetch: streamFetch
+    });
+    await collectStream(streamProvider, chatRequest);
+    const [, streamInit] = streamFetch.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(String(streamInit.body))).toEqual({
+      model: 'openai/gpt-oss-120b',
+      messages: [
+        { role: 'system', content: 'You are helpful.' },
+        { role: 'user', content: 'Say hello.' }
+      ],
+      temperature: 0.2,
+      max_tokens: 256,
+      stream: true,
+      stream_options: { include_usage: true }
+    });
+  });
+
   it('maps a mistral-shape tool_calls response (extra index field) onto toolCalls + finishReason tool_calls', async () => {
     // Live shape captured 2026-10-08 on mistral-large-4: tool_calls items
     // carry an extra `index` field. The shared helper drops it.
@@ -597,6 +735,29 @@ describe('OpenAICompatibleProvider', () => {
     ]);
 
     expect(chunks.at(-1)?.choices).toEqual([{ index: 0, delta: {}, finish_reason: 'tool_calls' }]);
+  });
+});
+
+describe('sanitizeProviderOptions', () => {
+  it('copies options and strips the gateway-managed blocklist keys without mutating the input', () => {
+    expect(PROVIDER_OPTION_BLOCKLIST).toEqual([
+      'model',
+      'messages',
+      'tools',
+      'tool_choice',
+      'stream',
+      'max_tokens',
+      'stream_options'
+    ]);
+
+    const options = { top_k: 7, custom_flag: true, model: 'evil', stream: true };
+    expect(sanitizeProviderOptions(options)).toEqual({ top_k: 7, custom_flag: true });
+    // The caller's object is untouched.
+    expect(options).toEqual({ top_k: 7, custom_flag: true, model: 'evil', stream: true });
+  });
+
+  it('returns an empty object for undefined options', () => {
+    expect(sanitizeProviderOptions(undefined)).toEqual({});
   });
 });
 

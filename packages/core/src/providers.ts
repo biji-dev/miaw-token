@@ -96,6 +96,10 @@ export class OpenAIProvider implements ProviderAdapter {
         // Current OpenAI chat models (gpt-5 family and newer) reject
         // max_tokens; the limit parameter is max_completion_tokens.
         max_completion_tokens: request.maxTokens,
+        // OpenAI-legit processing tier (Phase-0 live-probed 2026-10-09: flex
+        // on gpt-6.1-sol echoes back with HTTP 200) — forwarded verbatim, no
+        // client-side validation.
+        ...(request.serviceTier ? { service_tier: request.serviceTier } : {}),
         ...(request.tools ? { tools: request.tools } : {}),
         ...(request.toolChoice !== undefined ? { tool_choice: request.toolChoice } : {}),
         stream: false
@@ -137,6 +141,8 @@ export class OpenAIProvider implements ProviderAdapter {
         // Current OpenAI chat models (gpt-5 family and newer) reject
         // max_tokens; the limit parameter is max_completion_tokens.
         max_completion_tokens: request.maxTokens,
+        // Same service_tier rule as chatCompletion — verbatim passthrough.
+        ...(request.serviceTier ? { service_tier: request.serviceTier } : {}),
         ...(request.tools ? { tools: request.tools } : {}),
         ...(request.toolChoice !== undefined ? { tool_choice: request.toolChoice } : {}),
         stream: true,
