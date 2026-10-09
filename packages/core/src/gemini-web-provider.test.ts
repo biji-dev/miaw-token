@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { ProviderCredentialMissingError } from './errors.js';
 import {
   GEMINI_WEB_DEFAULT_BASE_URL,
@@ -440,6 +440,44 @@ describe('GeminiWebProvider', () => {
 
     const provider = new GeminiWebProvider({ fetch: fn });
     expect(await provider.listModels({ credential: CREDENTIAL })).toEqual(['gemini-3-pro']);
+  });
+
+  it('suppresses model listings while the resident browser is cold', async () => {
+    const fn = vi.fn();
+    const provider = new GeminiWebProvider({
+      fetch: fn as unknown as typeof fetch,
+      browserTransport: true,
+      browserReady: () => false
+    });
+    expect(await provider.listModels({ credential: CREDENTIAL })).toEqual([]);
+    expect(fn).not.toHaveBeenCalled();
+  });
+
+  it('still warms the resident browser for named-model generations while listings are suppressed', async () => {
+    const modelPayload: unknown[] = new Array(18).fill(null);
+    modelPayload[14] = 1000;
+    modelPayload[15] = [['opaque-1', 'gemini-3-pro', null, null, null, null, null, null, null, 3, 'gemini-3-pro', 'Gemini 3 Pro']];
+    modelPayload[16] = [];
+
+    const { fn } = createMockFetch((url) => {
+      if (url.includes('batchexecute')) {
+        return new Response(`)]}'\n${JSON.stringify([['wrb.fr', 'otAQ7b', JSON.stringify(modelPayload), null, null, null, 'generic']])}\n`, {
+          status: 200
+        });
+      }
+      if (url.includes('/app?hl=en')) {
+        return jsonPage(INIT_HTML);
+      }
+      return streamResponse([`)]}'\n${genFrame(genPayload('named ok', null, true))}\n`]);
+    });
+
+    const provider = new GeminiWebProvider({
+      fetch: fn,
+      browserTransport: true,
+      browserReady: () => false
+    });
+    const events = await collect(provider.streamChatCompletion(baseRequest('gemini-3-pro')));
+    expect(events.length).toBeGreaterThan(0);
   });
 
   it('fails honestly for unknown model names', async () => {

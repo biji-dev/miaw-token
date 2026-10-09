@@ -343,6 +343,17 @@ describe('ChatgptWebProvider', () => {
     expect(await provider.listModels({})).toEqual([]);
   });
 
+  it('suppresses model listings while the resident browser is cold', async () => {
+    const fetchMock = vi.fn();
+    const provider = new ChatgptWebProvider({
+      fetch: fetchMock as unknown as typeof fetch,
+      browserTransport: true,
+      browserReady: () => false
+    });
+    expect(await provider.listModels({ credential: chatgptCredential })).toEqual([]);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it('collects a buffered completion with sentinel headers and hides the conversation', async () => {
     const { fetchMock, calls } = createFetchRouter({
       session: [createSessionResponse()],

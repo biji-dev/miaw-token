@@ -243,7 +243,13 @@ export class GeminiWebProvider implements ProviderAdapter {
       return [];
     }
 
-    const session = this.resolveSession(request.credential);
+    return this.discoverModels(request.credential);
+  }
+
+  private async discoverModels(
+    credential: ProviderCredential | undefined
+  ): Promise<string[]> {
+    const session = this.resolveSession(credential);
     const bootstrap = await this.getBootstrap(session, false);
     const response = await this.fetchFn(`${this.geminiUrl(`${BATCH_EXECUTE_PATH}?${new URLSearchParams({
       rpcids: USER_STATUS_RPCID,
@@ -548,7 +554,9 @@ export class GeminiWebProvider implements ProviderAdapter {
       return undefined;
     }
     if (!this.modelEntries.has(providerModel)) {
-      await this.listModels({ credential });
+      // A real generation resolving a named model MAY warm the resident
+      // browser — only catalog listings are barred from spawning it.
+      await this.discoverModels(credential);
     }
     const entry = this.modelEntries.get(providerModel);
     if (!entry) {

@@ -454,6 +454,8 @@ export interface AggregatorOptions {
   /** fetch replacement that runs inside the resident browser page (browser transport). */
   chatgptWebFetch?: typeof fetch;
   chatgptWebBrowserTransport?: boolean;
+  /** True once the resident browser is up; listModels skips while cold so it never spawns just to count models. */
+  chatgptWebBrowserReady?: () => boolean;
   chatgptWebUserAgent?: string;
   chatgptWebDeviceId?: string;
   enableGeminiWebProvider?: boolean;
@@ -461,6 +463,8 @@ export interface AggregatorOptions {
   /** fetch replacement that runs inside the resident browser page (browser transport). */
   geminiWebFetch?: typeof fetch;
   geminiWebBrowserTransport?: boolean;
+  /** True once the resident browser is up; listModels skips while cold so it never spawns just to count models. */
+  geminiWebBrowserReady?: () => boolean;
   geminiWebUserAgent?: string;
   enableQwencloudProvider?: boolean;
   qwencloudOpenaiBaseUrl?: string;

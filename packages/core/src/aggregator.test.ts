@@ -854,6 +854,27 @@ describe('Aggregator', () => {
     expect(dynamicIds).toEqual(['openai/gpt-5.6', 'openai/gpt-image-2']);
   });
 
+  it('keeps the chatgpt/gemini resident browsers cold during dynamic model sync', async () => {
+    const chatgptFetch = vi.fn();
+    const geminiFetch = vi.fn();
+    const aggregator = new Aggregator({
+      dynamicModelProviders: ['chatgpt-web', 'gemini-web'],
+      enableChatgptWebProvider: true,
+      chatgptWebFetch: chatgptFetch as unknown as typeof fetch,
+      chatgptWebBrowserTransport: true,
+      chatgptWebBrowserReady: () => false,
+      enableGeminiWebProvider: true,
+      geminiWebFetch: geminiFetch as unknown as typeof fetch,
+      geminiWebBrowserTransport: true,
+      geminiWebBrowserReady: () => false
+    });
+
+    await aggregator.refreshDynamicModels();
+
+    expect(chatgptFetch).not.toHaveBeenCalled();
+    expect(geminiFetch).not.toHaveBeenCalled();
+  });
+
   it('syncs the OpenRouter catalog keeping image-output models, dropping audio families', async () => {
     const aggregator = new Aggregator({
       registry: [],
