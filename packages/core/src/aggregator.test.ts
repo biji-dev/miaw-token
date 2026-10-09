@@ -2712,3 +2712,442 @@ describe('Aggregator tools forwarding + capability gate', () => {
     ]);
   });
 });
+
+// ── /v1/responses tools + streamResponse ─────────────────────────────────────
+// Tools ride the Responses surface too: forwarded verbatim to native
+// responses() providers, translated through the spec-101 helpers for
+// chat-only providers, gated with an honest 400 for providers without
+// end-to-end tool support. streamResponse covers all three branches — native
+// passthrough, translated chat stream, buffered lifecycle replay — so no
+// provider is left without a valid Responses stream. Providers are mocks via
+// options.providers — vendor provider files are owned by later tasks.
+
+describe('Aggregator /v1/responses tools + streamResponse', () => {
+  async function collect<T>(iterable: AsyncIterable<T>): Promise<T[]> {
+    const events: T[] = [];
+    for await (const event of iterable) {
+      events.push(event);
+    }
+    return events;
+  }
+
+  const flatWeatherTool = {
+    type: 'function' as const,
+    name: 'get_weather',
+    description: 'Weather lookup',
+    parameters: { type: 'object' as const, properties: { city: { type: 'string' as const } } }
+  };
+
+  const weatherCalls = [
+    {
+      id: 'call_1',
+      type: 'function' as const,
+      function: { name: 'get_weather', arguments: '{"city":"SF"}' }
+    }
+  ];
+
+  it('forwards tools/tool_choice/reasoning to a native responses provider', async () => {
+    const requests: unknown[] = [];
+    const aggregator = new Aggregator({
+      registry: [{ id: 'native/r1', provider: 'native', providerModel: 'r1' }],
+      gatewayApiKeys: ['local-key'],
+      providers: {
+        native: {
+          id: 'native',
+          supportsTools: true,
+          async responses(request) {
+            requests.push(request);
+            return { id: 'resp_native', model: request.model, content: 'ok' };
+          }
+        }
+      }
+    });
+
+    const response = await aggregator.createResponse({
+      authToken: 'local-key',
+      body: {
+        model: 'native/r1',
+        input: 'weather?',
+        tools: [flatWeatherTool],
+        tool_choice: 'auto',
+        reasoning: { effort: 'high' }
+      }
+    });
+
+    const sent = requests[0] as { tools?: unknown; toolChoice?: unknown; reasoningEffort?: unknown };
+    expect(sent.tools).toEqual([flatWeatherTool]);
+    expect(sent.toolChoice).toBe('auto');
+    expect(sent.reasoningEffort).toBe('high');
+    expect(response.output_text).toBe('ok');
+  });
+
+  it('rejects tools on a provider without supportsTools: 400 unsupported_operation (/v1/responses)', async () => {
+    let providerCalls = 0;
+    const aggregator = new Aggregator({
+      registry: [{ id: 'stub/only', provider: 'stub', providerModel: 'only' }],
+      gatewayApiKeys: ['local-key'],
+      providers: {
+        stub: {
+          id: 'stub',
+          async responses() {
+            providerCalls += 1;
+            throw new Error('gate must fire before the provider runs');
+          },
+          async chatCompletion() {
+            providerCalls += 1;
+            throw new Error('gate must fire before the provider runs');
+          }
+        }
+      }
+    });
+
+    await expect(
+      aggregator.createResponse({
+        authToken: 'local-key',
+        body: {
+          model: 'stub/only',
+          input: 'hi',
+          tools: [flatWeatherTool]
+        }
+      })
+    ).rejects.toMatchObject({ code: 'unsupported_operation', statusCode: 400 });
+    // The gate fires before either branch (native or emulated) runs.
+    expect(providerCalls).toBe(0);
+  });
+
+  it('translates Responses input/tools into chat shape and maps toolCalls + usage back (emulated)', async () => {
+    const requests: unknown[] = [];
+    const aggregator = new Aggregator({
+      registry: [{ id: 'chatonly/r1', provider: 'chatonly', providerModel: 'r1' }],
+      gatewayApiKeys: ['local-key'],
+      providers: {
+        chatonly: {
+          id: 'chatonly',
+          supportsTools: true,
+          async chatCompletion(request) {
+            requests.push(request);
+            return {
+              id: 'chatcmpl_r1',
+              model: request.model,
+              content: 'Checking.',
+              toolCalls: weatherCalls,
+              usage: { inputTokens: 7, outputTokens: 3 }
+            };
+          }
+        }
+      }
+    });
+
+    const response = await aggregator.createResponse({
+      authToken: 'local-key',
+      body: {
+        model: 'chatonly/r1',
+        input: [
+          { type: 'message', role: 'user', content: 'weather in SF?' },
+          { type: 'function_call', call_id: 'call_0', name: 'get_weather', arguments: '{"city":"SF"}' },
+          { type: 'function_call_output', call_id: 'call_0', output: '21C' }
+        ],
+        tools: [flatWeatherTool],
+        tool_choice: 'auto'
+      }
+    });
+
+    // Spec-101 input translation: message items ride verbatim, function_call
+    // folds into one assistant tool_calls message, function_call_output into
+    // the correlated role:'tool' message.
+    const sent = requests[0] as {
+      messages?: unknown;
+      tools?: unknown;
+      toolChoice?: unknown;
+    };
+    expect(sent.messages).toEqual([
+      { role: 'user', content: 'weather in SF?' },
+      {
+        role: 'assistant',
+        content: '',
+        tool_calls: [
+          {
+            id: 'call_0',
+            type: 'function',
+            function: { name: 'get_weather', arguments: '{"city":"SF"}' }
+          }
+        ]
+      },
+      { role: 'tool', tool_call_id: 'call_0', content: '21C' }
+    ]);
+    // Flat Responses tools arrive in the nested chat shape.
+    expect(sent.tools).toEqual([
+      {
+        type: 'function',
+        function: {
+          name: 'get_weather',
+          description: 'Weather lookup',
+          parameters: { type: 'object', properties: { city: { type: 'string' } } }
+        }
+      }
+    ]);
+    expect(sent.toolChoice).toBe('auto');
+
+    // Result mapping: message item first, then flat function_call items;
+    // usage maps prompt/completion → input/output tokens.
+    expect(response.output).toEqual([
+      { type: 'message', role: 'assistant', content: 'Checking.' },
+      { type: 'function_call', call_id: 'call_1', name: 'get_weather', arguments: '{"city":"SF"}' }
+    ]);
+    expect(response.usage).toEqual({ input_tokens: 7, output_tokens: 3 });
+    // Backward compat: the legacy fields stay.
+    expect(response.output_text).toBe('Checking.');
+    expect(response.status).toBe('completed');
+  });
+
+  it('omits output and usage when the emulated result has neither content nor toolCalls nor usage', async () => {
+    const aggregator = new Aggregator({
+      registry: [{ id: 'chatonly/r2', provider: 'chatonly', providerModel: 'r2' }],
+      gatewayApiKeys: ['local-key'],
+      providers: {
+        chatonly: {
+          id: 'chatonly',
+          async chatCompletion(request) {
+            return { id: 'chatcmpl_r2', model: request.model, content: '' };
+          }
+        }
+      }
+    });
+
+    const response = await aggregator.createResponse({
+      authToken: 'local-key',
+      body: { model: 'chatonly/r2', input: 'hi' }
+    });
+
+    expect(response).toEqual({
+      id: 'chatcmpl_r2',
+      object: 'response',
+      created_at: expect.any(Number),
+      model: 'r2',
+      output_text: '',
+      status: 'completed'
+    });
+    expect('output' in response).toBe(false);
+    expect('usage' in response).toBe(false);
+  });
+
+  it('passes native streamResponses events through verbatim, in order', async () => {
+    const requests: unknown[] = [];
+    const nativeEvents = [
+      {
+        type: 'response.created',
+        data: { type: 'response.created', response: { id: 'resp_native_s' } }
+      },
+      {
+        type: 'response.output_text.delta',
+        data: { type: 'response.output_text.delta', delta: 'he' }
+      },
+      {
+        type: 'response.completed',
+        data: { type: 'response.completed', response: { id: 'resp_native_s' } }
+      }
+    ];
+    const aggregator = new Aggregator({
+      registry: [{ id: 'native/r1', provider: 'native', providerModel: 'r1' }],
+      gatewayApiKeys: ['local-key'],
+      providers: {
+        native: {
+          id: 'native',
+          supportsTools: true,
+          async *streamResponses(request) {
+            requests.push(request);
+            yield* nativeEvents;
+          }
+        }
+      }
+    });
+
+    const events = await collect(
+      aggregator.streamResponse({
+        authToken: 'local-key',
+        body: {
+          model: 'native/r1',
+          input: 'hi',
+          max_output_tokens: 64,
+          tools: [flatWeatherTool],
+          tool_choice: 'auto',
+          reasoning: { effort: 'low' }
+        }
+      })
+    );
+
+    expect(events).toEqual(nativeEvents);
+    // Same field forwarding as createResponse's native branch.
+    expect(requests[0]).toMatchObject({
+      providerModel: 'r1',
+      input: 'hi',
+      maxOutputTokens: 64,
+      tools: [flatWeatherTool],
+      toolChoice: 'auto',
+      reasoningEffort: 'low'
+    });
+  });
+
+  it('streams the translated Responses lifecycle for chat-only providers (exact order + mapped usage)', async () => {
+    const requests: unknown[] = [];
+    const aggregator = new Aggregator({
+      registry: [{ id: 'chatonly/r1', provider: 'chatonly', providerModel: 'r1' }],
+      gatewayApiKeys: ['local-key'],
+      providers: {
+        chatonly: {
+          id: 'chatonly',
+          supportsTools: true,
+          async *streamChatCompletion(request) {
+            requests.push(request);
+            const chunk = (delta: Record<string, unknown>, usage?: unknown) => ({
+              type: 'chat.completion.chunk',
+              data: {
+                id: 'chatcmpl_s',
+                object: 'chat.completion.chunk',
+                created: 0,
+                model: request.model,
+                choices: [{ index: 0, delta, finish_reason: null }],
+                ...(usage !== undefined ? { usage } : {})
+              }
+            });
+            yield chunk({ role: 'assistant', content: '' });
+            yield chunk({ content: 'Hel' });
+            yield chunk({ content: 'lo' });
+            yield {
+              type: 'chat.completion.chunk',
+              data: {
+                id: 'chatcmpl_s',
+                object: 'chat.completion.chunk',
+                created: 0,
+                model: request.model,
+                choices: [{ index: 0, delta: {}, finish_reason: 'stop' }],
+                usage: { prompt_tokens: 5, completion_tokens: 2 }
+              }
+            };
+          }
+        }
+      }
+    });
+
+    const events = await collect(
+      aggregator.streamResponse({
+        authToken: 'local-key',
+        body: { model: 'chatonly/r1', input: 'hi' }
+      })
+    );
+
+    expect(events.map((event) => event.type)).toEqual([
+      'response.created',
+      'response.output_item.added',
+      'response.content_part.added',
+      'response.output_text.delta',
+      'response.output_text.delta',
+      'response.output_text.done',
+      'response.content_part.done',
+      'response.output_item.done',
+      'response.completed'
+    ]);
+    const deltas = events.filter((event) => event.type === 'response.output_text.delta');
+    expect(deltas.map((event) => (event.data as { delta: string }).delta)).toEqual(['Hel', 'lo']);
+    // options.model pins the provider model onto the created/completed frames.
+    expect((events[0] as { data: { response: { model: string } } }).data.response.model).toBe('r1');
+    const completed = events.at(-1) as { data: { response: { usage: unknown } } };
+    expect(completed.data.response.usage).toEqual({ input_tokens: 5, output_tokens: 2 });
+    // The chat request is the spec-101-normalized one (string input → user msg).
+    expect(requests[0]).toMatchObject({ messages: [{ role: 'user', content: 'hi' }] });
+  });
+
+  it('replays the buffered minimal lifecycle for responses()-only providers (codex-like)', async () => {
+    const aggregator = new Aggregator({
+      registry: [{ id: 'codexlike/c1', provider: 'codexlike', providerModel: 'c1' }],
+      gatewayApiKeys: ['local-key'],
+      providers: {
+        codexlike: {
+          id: 'codexlike',
+          async responses(request) {
+            return {
+              id: 'resp_buffered',
+              model: request.model,
+              content: 'full buffered reply',
+              usage: { inputTokens: 4, outputTokens: 9 }
+            };
+          }
+        }
+      }
+    });
+
+    const events = await collect(
+      aggregator.streamResponse({
+        authToken: 'local-key',
+        body: { model: 'codexlike/c1', input: 'hi' }
+      })
+    );
+
+    // Exactly three events: created → one full-text delta → completed.
+    expect(events).toHaveLength(3);
+    expect(events[0]).toMatchObject({
+      type: 'response.created',
+      data: {
+        type: 'response.created',
+        response: {
+          id: 'resp_buffered',
+          object: 'response',
+          status: 'in_progress',
+          model: 'c1',
+          output: [],
+          usage: null
+        }
+      }
+    });
+    const delta = events[1] as {
+      type: string;
+      data: {
+        type: string;
+        item_id: string;
+        output_index: number;
+        content_index: number;
+        delta: string;
+      };
+    };
+    expect(delta.type).toBe('response.output_text.delta');
+    expect(delta.data.item_id).toMatch(/^msg_/);
+    expect(delta.data.output_index).toBe(0);
+    expect(delta.data.content_index).toBe(0);
+    expect(delta.data.delta).toBe('full buffered reply');
+    expect(events[2]).toMatchObject({
+      type: 'response.completed',
+      data: {
+        type: 'response.completed',
+        response: {
+          id: 'resp_buffered',
+          object: 'response',
+          status: 'completed',
+          model: 'c1',
+          output: [{ type: 'message', role: 'assistant', content: 'full buffered reply' }],
+          usage: { input_tokens: 4, output_tokens: 9 }
+        }
+      }
+    });
+  });
+
+  it('rejects streamResponse with responses.stream for providers with none of the three surfaces', async () => {
+    const aggregator = new Aggregator({
+      registry: [{ id: 'stub/only', provider: 'stub', providerModel: 'only' }],
+      gatewayApiKeys: ['local-key'],
+      providers: { stub: { id: 'stub' } }
+    });
+
+    await expect(
+      collect(
+        aggregator.streamResponse({
+          authToken: 'local-key',
+          body: { model: 'stub/only', input: 'hi' }
+        })
+      )
+    ).rejects.toMatchObject({
+      code: 'unsupported_operation',
+      statusCode: 400,
+      message: 'Unsupported operation: responses.stream'
+    });
+  });
+});

@@ -122,6 +122,15 @@ export {
   openAiToolsToAnthropicTools,
   toolCallsToAnthropicToolUseBlocks
 } from './anthropic-chat-bridge.js';
+export {
+  chatChunksToResponsesEvents,
+  chatToolCallsToResponsesOutputItems,
+  chatToolsToResponsesTools,
+  parseResponsesSseFrames,
+  responsesInputToChatMessages,
+  responsesToolChoiceToChatToolChoice,
+  responsesToolsToChatTools
+} from './responses-events.js';
 export { openaiChunksToAnthropicEvents } from './openai-to-anthropic-stream.js';
 export { normalizeChatFinishReason, toProviderToolCalls } from './openai-chat-sse.js';
 export {

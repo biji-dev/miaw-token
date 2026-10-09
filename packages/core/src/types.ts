@@ -87,12 +87,72 @@ export interface OpenAIModelList {
   data: OpenAIModelObject[];
 }
 
+export interface ResponsesMessageItem {
+  /** Optional on the wire — plain `{role, content}` items are messages too. */
+  type?: 'message';
+  role: 'system' | 'user' | 'assistant' | 'tool';
+  content: string;
+}
+
+export interface ResponsesFunctionCallItem {
+  type: 'function_call';
+  call_id: string;
+  name: string;
+  arguments: string;
+}
+
+export interface ResponsesFunctionCallOutputItem {
+  type: 'function_call_output';
+  call_id: string;
+  output: string;
+}
+
+export type ResponsesInputItem =
+  | ResponsesMessageItem
+  | ResponsesFunctionCallItem
+  | ResponsesFunctionCallOutputItem;
+
+/** Flat Responses tool definition (NOT the nested chat shape). */
+export interface ResponsesToolDef {
+  type: 'function';
+  name: string;
+  description?: string;
+  parameters?: Record<string, unknown>;
+  strict?: boolean;
+}
+
+export type ResponsesToolChoice =
+  | 'auto'
+  | 'none'
+  | 'required'
+  | { type: 'function'; name: string };
+
 export interface OpenAIResponseRequest {
   model: string;
-  input: string | ChatMessage[];
+  input: string | ChatMessage[] | ResponsesInputItem[];
   stream?: boolean;
   max_output_tokens?: number;
+  tools?: ResponsesToolDef[];
+  tool_choice?: ResponsesToolChoice;
+  reasoning?: { effort: ReasoningEffort };
 }
+
+export interface ResponsesOutputMessageItem {
+  type: 'message';
+  role: 'assistant';
+  content: string;
+}
+
+export interface ResponsesOutputFunctionCallItem {
+  type: 'function_call';
+  call_id: string;
+  name: string;
+  arguments: string;
+}
+
+export type ResponsesOutputItem =
+  | ResponsesOutputMessageItem
+  | ResponsesOutputFunctionCallItem;
 
 export interface OpenAIResponseObject {
   id: string;
@@ -101,6 +161,8 @@ export interface OpenAIResponseObject {
   model: string;
   output_text: string;
   status: 'completed';
+  output?: ResponsesOutputItem[];
+  usage?: { input_tokens?: number; output_tokens?: number };
 }
 
 export type OpenAIImageResponseFormat = 'url' | 'b64_json';
@@ -272,6 +334,9 @@ export interface ProviderAnthropicMessageRequest extends ProviderRequestBase {
 export interface ProviderResponseRequest extends ProviderRequestBase {
   input: OpenAIResponseRequest['input'];
   maxOutputTokens?: number;
+  tools?: ResponsesToolDef[];
+  toolChoice?: ResponsesToolChoice;
+  reasoningEffort?: ReasoningEffort;
 }
 
 export interface ProviderImageGenerationRequest extends ProviderRequestBase {
@@ -299,6 +364,7 @@ export interface ProviderAdapter {
   messages?(request: ProviderAnthropicMessageRequest): Promise<ProviderTextResult>;
   streamMessages?(request: ProviderAnthropicMessageRequest): AsyncIterable<ProviderStreamEvent>;
   responses?(request: ProviderResponseRequest): Promise<ProviderTextResult>;
+  streamResponses?(request: ProviderResponseRequest): AsyncIterable<ProviderStreamEvent>;
   imageGeneration?(request: ProviderImageGenerationRequest): Promise<OpenAIImagesResponse>;
   imageEdit?(request: ProviderImageEditRequest): Promise<OpenAIImagesResponse>;
   listModels?(request: ProviderModelListRequest): Promise<string[]>;

@@ -10,6 +10,13 @@ import {
   anthropicToolsToOpenAiTools,
   toolCallsToAnthropicToolUseBlocks
 } from './anthropic-chat-bridge.js';
+import {
+  chatChunksToResponsesEvents,
+  chatToolCallsToResponsesOutputItems,
+  responsesInputToChatMessages,
+  responsesToolChoiceToChatToolChoice,
+  responsesToolsToChatTools
+} from './responses-events.js';
 import { QWEN_WEB_PROVIDER_ID } from './qwen-web-provider.js';
 import { QWENCLOUD_PROVIDER_ID } from './qwencloud-provider.js';
 import { QWENCLOUD_WEB_PROVIDER_ID } from './qwencloud-web-provider.js';
@@ -60,7 +67,8 @@ import type {
   ProviderTextResult,
   ProviderToolCall,
   GatewayAuthenticator,
-  ProviderStreamEvent
+  ProviderStreamEvent,
+  ResponsesOutputItem
 } from './types.js';
 
 const DEFAULT_OPENAI_IMAGE_MODEL = 'openai/gpt-image-1-mini';
@@ -585,15 +593,34 @@ export class Aggregator {
     const model = this.resolveModel(request.body.model);
     const provider = this.resolveProvider(model);
 
+    // Capability gate, before any mapping: providers without end-to-end tool
+    // support get an honest 400 instead of silently dropped tools.
+    if ((request.body.tools?.length ?? 0) > 0 && !provider.supportsTools) {
+      throw new UnsupportedOperationError('responses.tools');
+    }
+
     const result = provider.responses
       ? await provider.responses({
           model: model.providerModel,
           providerModel: model.providerModel,
           credential: await this.getProviderCredential(model.provider),
           input: request.body.input,
-          maxOutputTokens: request.body.max_output_tokens
+          maxOutputTokens: request.body.max_output_tokens,
+          tools: request.body.tools,
+          toolChoice: request.body.tool_choice,
+          reasoningEffort: request.body.reasoning?.effort
         })
       : await this.createResponseViaChat(model, provider, request.body);
+
+    // Shared result mapping for both branches: content leads as one assistant
+    // message item, provider tool calls follow as flat function_call items
+    // (correlated by call_id — the id clients echo back). The legacy
+    // output_text/status fields stay for pre-tools clients.
+    const output: ResponsesOutputItem[] = [];
+    if (result.content.length > 0) {
+      output.push({ type: 'message', role: 'assistant', content: result.content });
+    }
+    output.push(...chatToolCallsToResponsesOutputItems(result.toolCalls ?? []));
 
     return {
       id: result.id,
@@ -601,7 +628,113 @@ export class Aggregator {
       created_at: Math.floor(Date.now() / 1000),
       model: result.model,
       output_text: result.content,
-      status: 'completed'
+      status: 'completed',
+      ...(output.length > 0 ? { output } : {}),
+      ...(result.usage
+        ? {
+            usage: {
+              input_tokens: result.usage.inputTokens,
+              output_tokens: result.usage.outputTokens
+            }
+          }
+        : {})
+    };
+  }
+
+  /**
+   * Streams `/v1/responses` in three honest branches: native streamResponses
+   * passthrough, the spec-101 translated chat-chunk stream for chat-only
+   * providers, and — for responses()/chatCompletion()-only providers (codex,
+   * openai-subscription) — the buffered result replayed as one minimal
+   * created → full-text delta → completed lifecycle. No provider is left
+   * without a valid Responses stream.
+   */
+  async *streamResponse(
+    request: AuthenticatedRequest<OpenAIResponseRequest>
+  ): AsyncIterable<ProviderStreamEvent> {
+    await this.assertAuthenticated(request.authToken);
+    const model = this.resolveModel(request.body.model);
+    const provider = this.resolveProvider(model);
+
+    // Same capability gate as createResponse, on every branch.
+    if ((request.body.tools?.length ?? 0) > 0 && !provider.supportsTools) {
+      throw new UnsupportedOperationError('responses.tools');
+    }
+
+    if (provider.streamResponses) {
+      yield* provider.streamResponses({
+        model: model.providerModel,
+        providerModel: model.providerModel,
+        credential: await this.getProviderCredential(model.provider),
+        input: request.body.input,
+        maxOutputTokens: request.body.max_output_tokens,
+        tools: request.body.tools,
+        toolChoice: request.body.tool_choice,
+        reasoningEffort: request.body.reasoning?.effort
+      });
+      return;
+    }
+
+    if (provider.streamChatCompletion) {
+      yield* chatChunksToResponsesEvents(
+        provider.streamChatCompletion(
+          this.buildResponseViaChatRequest(
+            model,
+            request.body,
+            await this.getProviderCredential(model.provider)
+          )
+        ),
+        { model: model.providerModel }
+      );
+      return;
+    }
+
+    if (!provider.responses && !provider.chatCompletion) {
+      throw new UnsupportedOperationError('responses.stream');
+    }
+
+    const result = await this.createResponse(request);
+    yield {
+      type: 'response.created',
+      data: {
+        type: 'response.created',
+        response: {
+          id: result.id,
+          object: 'response',
+          created_at: result.created_at,
+          status: 'in_progress',
+          model: result.model,
+          output: [],
+          usage: null
+        }
+      }
+    };
+    if (result.output_text.length > 0) {
+      yield {
+        type: 'response.output_text.delta',
+        data: {
+          type: 'response.output_text.delta',
+          item_id: `msg_${crypto.randomUUID()}`,
+          output_index: 0,
+          content_index: 0,
+          delta: result.output_text
+        }
+      };
+    }
+    yield {
+      type: 'response.completed',
+      data: {
+        type: 'response.completed',
+        response: {
+          id: result.id,
+          object: 'response',
+          created_at: result.created_at,
+          status: 'completed',
+          model: result.model,
+          output: result.output ?? [],
+          usage: result.usage ?? null
+        }
+      }
     };
   }
 
@@ -860,15 +993,41 @@ export class Aggregator {
       throw new UnsupportedOperationError('responses');
     }
 
-    return provider.chatCompletion({
+    return provider.chatCompletion(
+      this.buildResponseViaChatRequest(
+        model,
+        request,
+        await this.getProviderCredential(model.provider)
+      )
+    );
+  }
+
+  /**
+   * Builds the chat-completions request for chat-only providers serving
+   * `/v1/responses` — shared by the buffered emulation
+   * (`createResponseViaChat`) and the incremental translated stream branch
+   * (`streamResponse`). Responses input/tools/tool_choice convert through the
+   * shared spec-101 helpers (responses-events.ts); reasoning effort forwards
+   * only when the request carries it.
+   */
+  private buildResponseViaChatRequest(
+    model: ModelDefinition,
+    request: OpenAIResponseRequest,
+    credential: ProviderCredential | undefined
+  ): ProviderChatCompletionRequest {
+    const tools = responsesToolsToChatTools(request.tools);
+    const toolChoice = responsesToolChoiceToChatToolChoice(request.tool_choice);
+
+    return {
       model: model.providerModel,
       providerModel: model.providerModel,
-      credential: await this.getProviderCredential(model.provider),
-      messages: Array.isArray(request.input)
-        ? request.input
-        : [{ role: 'user', content: request.input }],
-      maxTokens: request.max_output_tokens
-    });
+      credential,
+      messages: responsesInputToChatMessages(request.input),
+      maxTokens: request.max_output_tokens,
+      ...(tools !== undefined ? { tools } : {}),
+      ...(toolChoice !== undefined ? { toolChoice } : {}),
+      ...(request.reasoning !== undefined ? { reasoningEffort: request.reasoning.effort } : {})
+    };
   }
 
   private async createAnthropicMessageViaChat(
