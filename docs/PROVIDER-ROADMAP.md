@@ -780,6 +780,58 @@ Commits: `5d4b472` (core types + translator + aggregator), `a4fbd88`
 (server route + schemas + tests), plus this docs commit (task 106
 bookkeeping).
 
+#### Per-request params closer: `service_tier` + `provider_options` (2026-10-09) — §3c param-forwarding row closed
+
+Trigger: the §3c param row — `service_tier` and OpenRouter routing prefs
+were accepted-but-dropped, leaving no per-request way to pick MiniMax's
+priority lane or pin an OpenRouter upstream. What shipped on
+`/v1/chat/completions` (chat surface only in v1 — `/v1/messages`,
+`/v1/responses`, `/v1/ai/generate` don't carry the fields; no
+library/playground exposure either):
+
+- **`service_tier`** (string, verbatim passthrough): forwarded by
+  `minimax` + `minimax-token-plan` (shared body builder) and `openai`
+  (both chat paths). No client-side validation — upstream errors surface
+  verbatim if a model rejects a tier.
+- **`provider_options`** (object, per-provider merge semantics):
+  `openrouter` shallow-merges it into the upstream `provider` routing
+  object with the `data_collection: 'deny'` literal merged LAST (the
+  privacy default is immutable — a request-level `"allow"` is silently
+  overwritten, never honored); `openai-compatible` (+ its
+  `openai-compatible:<name>` endpoints) shallow-merges sanitized keys
+  into the top-level body with `model`/`messages`/`tools`/
+  `tool_choice`/`stream`/`max_tokens`/`stream_options` blocklisted
+  (gateway-managed fields always win). All other providers ignore it.
+- Internal plumbing: `ProviderChatCompletionRequest.serviceTier` /
+  `.providerOptions`, populated from the request body by the aggregator
+  on both chat paths.
+
+Live-probe facts (architect Phase 0, 2026-10-09 — cited verbatim in the
+guides): MiniMax PAYG + Token-Plan keys — `service_tier:"priority"` →
+200 with the response echoing `"service_tier":"priority"`; unknown
+`"bogus-tier"` → 200 silently served as `"standard"` (`base_resp 0`, NO
+error — typos cost nothing but lose priority; priority bills 1.5×).
+OpenRouter — `provider:{order:["DeepInfra"],allow_fallbacks:false,
+data_collection:"deny"}` on `deepseek/deepseek-v4.1-flash` → 200,
+response `provider:"DeepInfra"`; `order:["DeepSeek"]` + deny → 404
+(DeepSeek's own endpoints train on data, the Data Policy filter removes
+them); training-only `:free` ids still 404 under deny. OpenAI —
+`service_tier:"flex"` on `gpt-6.1-sol` → 200, echoed `"flex"`.
+
+The row's DeepSeek `effort` / Kimi `reasoning_efforts` half needed no
+work — both already forward via the unified `reasoning_effort` knob
+since 2026-10-06 (AI-API "Reasoning effort" table).
+
+Server-level acceptance: new hermetic `server.test.ts` describe block
+(task 114) pins all four routes — schema acceptance through a stub,
+real-`MinimaxProvider` service_tier forward, real-`OpenrouterProvider`
+merge-with-deny-winning, real-`OpenAICompatibleProvider` merge with the
+blocklist holding.
+
+Commits: `81f441b` (core service_tier + provider_options), `feb6ee2`
+(server schemas + acceptance tests), plus this docs commit (task 114
+bookkeeping).
+
 ## Cross-cutting architecture decisions
 
 Apply these to every connector below; they are the reuse map.

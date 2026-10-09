@@ -164,6 +164,19 @@ always means "provider default" — nothing is sent upstream.
 | `nim/*` | `chat_template_kwargs: {"thinking": false}` (reasoning is ON by default) | `minimal` → thinking off (live-verified ~2.5x faster); every other level and absent → key omitted, default thinking-on |
 | `anthropic/*` | `thinking: { type: 'enabled', budget_tokens }` (extended thinking requires an explicit budget) | `medium` → 2048, `high` → 8192, `max` → 16384 (with `max_tokens` raised to at least budget + 2048); `minimal`/`low`/absent → thinking omitted |
 
+## Other per-request params
+
+Two more optional fields ride the `/v1/chat/completions` body beside
+`reasoning_effort` (both added in the 2026-10-09 params round; the chat
+surface only — `/v1/messages`, `/v1/responses`, and `/v1/ai/generate`
+don't carry them, and neither is exposed in the library or playground
+yet). Providers not listed below ignore the field entirely.
+
+| Field | Shape | Forwarding |
+| --- | --- | --- |
+| `service_tier` | string | Forwarded verbatim by `minimax`/`minimax-token-plan` (e.g. `priority` bills 1.5×; the upstream echoes the tier in its response but the gateway does not return it, and **unknown values are silently served as `standard`** — `"bogus-tier"` → 200, no error) and `openai` (e.g. `flex`). Others ignore it. |
+| `provider_options` | object | Per-provider merge of extension keys: `openrouter` shallow-merges into the upstream `provider` routing object — the gateway's `data_collection: 'deny'` is immutable (merged last, always wins; see the [OpenRouter guide](./OPENROUTER-GUIDE.md#routing-preferences)); `openai-compatible` (+ named endpoints) shallow-merges into the top-level body with `model`, `messages`, `tools`, `tool_choice`, `stream`, `max_tokens`, `stream_options` blocklisted (never overridable). Others ignore it. |
+
 ## Function calling (tools)
 
 Both compatibility routes accept function-calling payloads end to end.

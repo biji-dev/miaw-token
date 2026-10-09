@@ -16,7 +16,7 @@ Requests are forwarded to the official endpoint:
 
 They authenticate with your OpenRouter key (`sk-or-v1-…`) as a Bearer token, and carry attribution headers — `HTTP-Referer: https://github.com/mdedirudianto/miaw-token` and `X-Title: miaw-token` — on every request, so usage is attributed to the app on OpenRouter's dashboards.
 
-Every request body also includes a routing object, `provider: { data_collection: 'deny' }`: prompts are never routed to upstreams that train on them. Finer routing preferences are described under [Routing preferences](#routing-preferences) below; plumbing them per-request is a future playground-params iteration.
+Every request body also includes a routing object, `provider: { data_collection: 'deny' }`: prompts are never routed to upstreams that train on them. Per-request routing preferences ride `provider_options` on the chat body — see [Routing preferences](#routing-preferences) below.
 
 ## Keys, credits, and the free tier
 
@@ -156,12 +156,36 @@ Out of scope for v1 (follow-ups): streaming generation (`partial_image` events),
 
 ## Routing preferences
 
-The request-body `provider` object controls how OpenRouter picks an upstream. miaw-token always sends `data_collection: 'deny'` (privacy default). The remaining knobs exist upstream and are documented here for when they land as playground params — they are **not** forwarded today:
+The upstream `provider` routing object controls how OpenRouter picks an endpoint: which upstream to prefer (`order`), whether fallbacks may rescue the request (`allow_fallbacks`), and whether prompts may reach training endpoints (`data_collection`). miaw-token always sends `data_collection: 'deny'` (privacy default).
+
+Per-request routing is wired through `provider_options` on the `/v1/chat/completions` body (2026-10-09 params round): the gateway **shallow-merges** your object into the upstream `provider` routing object, and exactly one key is immutable — **`data_collection` always merges last as `'deny'`**, so a request-level `"allow"` is silently overwritten (never an error, never honored). Everything else passes through verbatim:
 
 - `order` / `only` / `ignore` — provider slugs to prefer, restrict to, or exclude (e.g. target `deepinfra/turbo`).
+- `allow_fallbacks` — `false` pins routing to the listed `order` instead of letting any other upstream serve.
 - `sort` — `price` | `throughput` | `latency`.
 - `max_price` — per-token price ceiling.
 - `zdr` — zero-data-retention routing.
+
+Worked example (live-verified 2026-10-09): `provider_options: { order: ['DeepInfra'], allow_fallbacks: false }` on `deepseek/deepseek-v4.1-flash` → HTTP 200 with the response's `provider` field reading `"DeepInfra"` — served by exactly the requested upstream:
+
+```bash
+curl http://127.0.0.1:3000/v1/chat/completions \
+  -H "Authorization: Bearer dev-local-key" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "openrouter/deepseek/deepseek-v4.1-flash",
+    "max_tokens": 4096,
+    "provider_options": { "order": ["DeepInfra"], "allow_fallbacks": false },
+    "messages": [{ "role": "user", "content": "Reply with exactly: miaw openrouter ok" }]
+  }'
+```
+
+Gotchas (both live-probed 2026-10-09, both consequences of the immutable deny):
+
+| Symptom | Cause | Fix |
+| --- | --- | --- |
+| 404 `No endpoints found matching your data policy` with `provider_options: { order: ["DeepSeek"] }` | DeepSeek's own endpoints train on request data, so the `data_collection: 'deny'` filter removes every endpoint your `order` asked for — deny wins over routing prefs, by design. | Route an open-weight host instead (e.g. `order: ["DeepInfra"]`), or use the native `deepseek` connector where training filters don't apply. |
+| Training-only `:free` ids still 404 under deny even with `provider_options` | `provider_options` cannot relax the data policy (`data_collection` is immutable), so free variants hosted only on training endpoints stay unreachable — `No endpoints found matching your data policy (Free model training)`. | Expected — pick a data-policy-serving `:free` id (e.g. `dots-studio/dots-3-note-preview:free`) or a paid model (same row as the failure table below). |
 
 Model-id suffixes also route upstream: `:nitro` (fastest provider), `:floor` (cheapest — frequently undercuts direct vendor pricing), `:free`, `:batch`. DeepInfra is the largest upstream host.
 
