@@ -1,4 +1,5 @@
 import { ProviderCredentialMissingError } from './errors.js';
+import { parseResponsesSseFrames } from './responses-events.js';
 import type {
   ChatMessage,
   ProviderAdapter,
@@ -114,8 +115,8 @@ export class PerplexityProvider implements ProviderAdapter {
 
   /**
    * Native Responses passthrough: the Agent API speaks the OpenAI Responses
-   * protocol directly, so `input` rides verbatim (string or ChatMessage[])
-   * and only the stateless pin (`store:false`) is added.
+   * protocol directly, so `input` and the flat tool defs ride verbatim (their
+   * native shape) and only the stateless pin (`store:false`) is added.
    */
   async responses(request: ProviderResponseRequest): Promise<ProviderTextResult> {
     const credential = assertPerplexityCredential(request.credential);
@@ -126,7 +127,10 @@ export class PerplexityProvider implements ProviderAdapter {
         model: request.providerModel,
         input: request.input,
         max_output_tokens: request.maxOutputTokens,
-        store: false
+        store: false,
+        ...(request.tools ? { tools: request.tools } : {}),
+        ...(request.toolChoice !== undefined ? { tool_choice: request.toolChoice } : {}),
+        ...(request.reasoningEffort ? { reasoning: { effort: request.reasoningEffort } } : {})
       })
     });
 
@@ -138,6 +142,48 @@ export class PerplexityProvider implements ProviderAdapter {
       (await response.json()) as PerplexityResponsePayload,
       request.providerModel
     );
+  }
+
+  /**
+   * Native Responses passthrough, streaming: the Agent API's Responses SSE
+   * rides through VERBATIM via the shared wire parser — no translation on
+   * this path. Their quirks (whole function_call items in output_item.added,
+   * a single output_item.done, the empty message placeholder dropped from the
+   * final output, NO [DONE], usage with a cost block inside response.completed's
+   * .response.usage) reach the client untouched; the emulated-chat translation
+   * (parsePerplexitySse) is NOT used here and stays unchanged.
+   */
+  async *streamResponses(
+    request: ProviderResponseRequest
+  ): AsyncIterable<ProviderStreamEvent> {
+    const credential = assertPerplexityCredential(request.credential);
+    const response = await this.fetchFn(`${this.baseUrl}/responses`, {
+      method: 'POST',
+      headers: createPerplexityHeaders(credential),
+      body: JSON.stringify({
+        model: request.providerModel,
+        input: request.input,
+        max_output_tokens: request.maxOutputTokens,
+        store: false,
+        stream: true,
+        ...(request.tools ? { tools: request.tools } : {}),
+        ...(request.toolChoice !== undefined ? { tool_choice: request.toolChoice } : {}),
+        ...(request.reasoningEffort ? { reasoning: { effort: request.reasoningEffort } } : {})
+      })
+    });
+
+    const contentType = response.headers.get('content-type') ?? '';
+
+    if (!response.ok) {
+      throw new Error(`Perplexity request failed (${response.status}): ${await response.text()}`);
+    }
+
+    if (!contentType.includes('text/event-stream')) {
+      // Some errors arrive as a 200 JSON body instead of an SSE stream.
+      throw new Error(`Perplexity stream failed (${response.status}): ${await response.text()}`);
+    }
+
+    yield* parseResponsesSseFrames(response);
   }
 
   /**

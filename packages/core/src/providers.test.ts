@@ -146,6 +146,100 @@ describe('OpenAIProvider', () => {
     expect(response.content).toBe('Hello from nested output.');
   });
 
+  it('forwards flat Responses tools, tool_choice, and reasoning on responses()', async () => {
+    const fetchMock = vi.fn(async () => {
+      return new Response(
+        JSON.stringify({
+          id: 'resp_tools',
+          model: 'gpt-5.5-2026-04-23',
+          output_text: 'Checking Tokyo.',
+          output: [{ type: 'message', content: [{ type: 'output_text', text: 'Checking Tokyo.' }] }]
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const provider = new OpenAIProvider();
+    const response = await provider.responses({
+      model: 'openai/gpt-5.5',
+      providerModel: 'gpt-5.5',
+      credential: { provider: 'openai', type: 'api-key', value: 'sk-openai-test' },
+      input: 'weather in Tokyo?',
+      maxOutputTokens: 512,
+      tools: [
+        {
+          type: 'function',
+          name: 'get_weather',
+          description: 'Current weather',
+          parameters: { type: 'object', properties: { city: { type: 'string' } } }
+        }
+      ],
+      toolChoice: { type: 'function', name: 'get_weather' },
+      reasoningEffort: 'low'
+    });
+
+    expect(response.content).toBe('Checking Tokyo.');
+    expect(fetchMock.mock.calls[0][0]).toBe('https://api.openai.com/v1/responses');
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    const body = JSON.parse(String(init.body));
+    // Flat Responses defs ride VERBATIM (OpenAI's native shape) — no nesting.
+    expect(body.tools).toEqual([
+      {
+        type: 'function',
+        name: 'get_weather',
+        description: 'Current weather',
+        parameters: { type: 'object', properties: { city: { type: 'string' } } }
+      }
+    ]);
+    expect(body.tool_choice).toEqual({ type: 'function', name: 'get_weather' });
+    expect(body.reasoning).toEqual({ effort: 'low' });
+  });
+
+  it('maps function_call output and usage onto toolCalls, usage, and finishReason on responses()', async () => {
+    // Recorded non-stream shape: the function_call item rides WHOLE inside
+    // output[] with usage alongside.
+    const fetchMock = vi.fn(async () => {
+      return new Response(
+        JSON.stringify({
+          id: 'resp_fc',
+          model: 'gpt-5.5-2026-04-23',
+          output: [
+            {
+              id: 'fc_1',
+              type: 'function_call',
+              call_id: 'call_1',
+              name: 'get_weather',
+              arguments: '{"city":"Tokyo"}',
+              status: 'completed'
+            }
+          ],
+          usage: { input_tokens: 93, output_tokens: 20 }
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const provider = new OpenAIProvider();
+    const response = await provider.responses({
+      model: 'openai/gpt-5.5',
+      providerModel: 'gpt-5.5',
+      credential: { provider: 'openai', type: 'api-key', value: 'sk-openai-test' },
+      input: 'weather in Tokyo?'
+    });
+
+    expect(response.toolCalls).toEqual([
+      {
+        id: 'call_1',
+        type: 'function',
+        function: { name: 'get_weather', arguments: '{"city":"Tokyo"}' }
+      }
+    ]);
+    expect(response.usage).toEqual({ inputTokens: 93, outputTokens: 20 });
+    expect(response.finishReason).toBe('tool_calls');
+  });
+
   it('posts image generation requests to the OpenAI Images API and extracts base64 results', async () => {
     const fetchMock = vi.fn(async () => {
       return new Response(
@@ -471,6 +565,185 @@ describe('OpenAIProvider', () => {
     await expect(collectStream(new OpenAIProvider(), streamRequest)).rejects.toThrow(
       'OpenAI stream failed (200)'
     );
+  });
+
+  // Recorded api.openai.com Responses SSE lifecycle (2026-10-09 wire shape),
+  // frame by frame ([event, data] pairs): created → in_progress → lazy
+  // message item/part lifecycle → text deltas → close per part/item →
+  // completed-with-usage. No [DONE] — the Responses protocol has no sentinel.
+  const RESPONSES_STREAM_FRAMES: Array<[string, string]> = [
+    [
+      'response.created',
+      '{"type":"response.created","response":{"id":"resp_0a","object":"response","created_at":1791645300,"status":"in_progress","model":"gpt-5.5","output":[],"usage":null}}'
+    ],
+    [
+      'response.in_progress',
+      '{"type":"response.in_progress","response":{"id":"resp_0a","object":"response","created_at":1791645300,"status":"in_progress","model":"gpt-5.5","output":[],"usage":null}}'
+    ],
+    [
+      'response.output_item.added',
+      '{"type":"response.output_item.added","output_index":0,"item":{"id":"msg_0a","type":"message","status":"in_progress","content":[],"role":"assistant"}}'
+    ],
+    [
+      'response.content_part.added',
+      '{"type":"response.content_part.added","item_id":"msg_0a","output_index":0,"content_index":0,"part":{"type":"output_text","annotations":[],"text":""}}'
+    ],
+    [
+      'response.output_text.delta',
+      '{"type":"response.output_text.delta","item_id":"msg_0a","output_index":0,"content_index":0,"delta":"1"}'
+    ],
+    [
+      'response.output_text.delta',
+      '{"type":"response.output_text.delta","item_id":"msg_0a","output_index":0,"content_index":0,"delta":", 2"}'
+    ],
+    [
+      'response.output_text.done',
+      '{"type":"response.output_text.done","item_id":"msg_0a","output_index":0,"content_index":0,"text":"1, 2"}'
+    ],
+    [
+      'response.content_part.done',
+      '{"type":"response.content_part.done","item_id":"msg_0a","output_index":0,"content_index":0,"part":{"type":"output_text","annotations":[],"text":"1, 2"}}'
+    ],
+    [
+      'response.output_item.done',
+      '{"type":"response.output_item.done","output_index":0,"item":{"id":"msg_0a","type":"message","status":"completed","content":[{"type":"output_text","annotations":[],"text":"1, 2"}],"role":"assistant"}}'
+    ],
+    [
+      'response.completed',
+      '{"type":"response.completed","response":{"id":"resp_0a","object":"response","created_at":1791645300,"status":"completed","model":"gpt-5.5","output":[{"id":"msg_0a","type":"message","status":"completed","content":[{"type":"output_text","annotations":[],"text":"1, 2"}],"role":"assistant"}],"usage":{"input_tokens":93,"output_tokens":5,"total_tokens":98}}}'
+    ]
+  ];
+
+  function responsesSseFixture(frames: Array<[string, string]>): string {
+    return `${frames.map(([name, data]) => `event: ${name}\ndata: ${data}`).join('\n\n')}\n\n`;
+  }
+
+  async function collectResponsesStream(
+    provider: OpenAIProvider,
+    request: Parameters<OpenAIProvider['streamResponses']>[0]
+  ) {
+    const events = [];
+    for await (const event of provider.streamResponses(request)) {
+      events.push(event);
+    }
+    return events;
+  }
+
+  const responsesStreamRequest = {
+    model: 'openai/gpt-5.5',
+    providerModel: 'gpt-5.5',
+    credential: { provider: 'openai', type: 'api-key' as const, value: 'sk-openai-test' },
+    input: 'count to two',
+    maxOutputTokens: 512
+  };
+
+  it('streams the native Responses SSE lifecycle verbatim and ends after response.completed', async () => {
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(responsesSseFixture(RESPONSES_STREAM_FRAMES), {
+          status: 200,
+          headers: { 'content-type': 'text/event-stream' }
+        })
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const provider = new OpenAIProvider();
+    const events = await collectResponsesStream(provider, responsesStreamRequest);
+
+    // One-for-one, in order, {type, data} exactly as OpenAI sends them — no
+    // reshaping, no synthesis, and the stream simply ENDS after
+    // response.completed (no [DONE] frame in the Responses protocol).
+    expect(events).toEqual(
+      RESPONSES_STREAM_FRAMES.map(([type, data]) => ({ type, data: JSON.parse(data) }))
+    );
+
+    expect(fetchMock.mock.calls[0][0]).toBe('https://api.openai.com/v1/responses');
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(String(init.body))).toEqual({
+      model: 'gpt-5.5',
+      input: 'count to two',
+      max_output_tokens: 512,
+      stream: true
+    });
+  });
+
+  it('streams function_call lifecycle frames verbatim on streamResponses', async () => {
+    // Recorded tool-call stream shape: the function_call item opens with
+    // output_item.added, arguments arrive as deltas, and done/item.done close
+    // it before response.completed.
+    const toolFrames: Array<[string, string]> = [
+      RESPONSES_STREAM_FRAMES[0],
+      [
+        'response.output_item.added',
+        '{"type":"response.output_item.added","output_index":0,"item":{"id":"fc_0a","type":"function_call","status":"in_progress","arguments":"","call_id":"call_0a","name":"get_weather"}}'
+      ],
+      [
+        'response.function_call_arguments.delta',
+        '{"type":"response.function_call_arguments.delta","item_id":"fc_0a","output_index":0,"delta":"{\\"city\\":"}'
+      ],
+      [
+        'response.function_call_arguments.delta',
+        '{"type":"response.function_call_arguments.delta","item_id":"fc_0a","output_index":0,"delta":"\\"Tokyo\\"}"}'
+      ],
+      [
+        'response.function_call_arguments.done',
+        '{"type":"response.function_call_arguments.done","item_id":"fc_0a","output_index":0,"arguments":"{\\"city\\":\\"Tokyo\\"}"}'
+      ],
+      [
+        'response.output_item.done',
+        '{"type":"response.output_item.done","output_index":0,"item":{"id":"fc_0a","type":"function_call","status":"completed","arguments":"{\\"city\\":\\"Tokyo\\"}","call_id":"call_0a","name":"get_weather"}}'
+      ],
+      [
+        'response.completed',
+        '{"type":"response.completed","response":{"id":"resp_0a","object":"response","created_at":1791645300,"status":"completed","model":"gpt-5.5","output":[{"id":"fc_0a","type":"function_call","status":"completed","arguments":"{\\"city\\":\\"Tokyo\\"}","call_id":"call_0a","name":"get_weather"}],"usage":{"input_tokens":93,"output_tokens":20,"total_tokens":113}}}'
+      ]
+    ];
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(responsesSseFixture(toolFrames), {
+          status: 200,
+          headers: { 'content-type': 'text/event-stream' }
+        })
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const provider = new OpenAIProvider();
+    const events = await collectResponsesStream(provider, {
+      ...responsesStreamRequest,
+      tools: [{ type: 'function', name: 'get_weather' }]
+    });
+
+    expect(events).toEqual(toolFrames.map(([type, data]) => ({ type, data: JSON.parse(data) })));
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(String(init.body)).tools).toEqual([{ type: 'function', name: 'get_weather' }]);
+  });
+
+  it('rejects a non-OK streamResponses response with the provider error shape', async () => {
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            error: {
+              message: 'The model `gpt-nope` does not exist or you do not have access to it.',
+              type: 'invalid_request_error',
+              param: 'model',
+              code: 'model_not_found'
+            }
+          }),
+          { status: 404, headers: { 'content-type': 'application/json' } }
+        )
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const events: unknown[] = [];
+    await expect(async () => {
+      for await (const event of new OpenAIProvider().streamResponses(responsesStreamRequest)) {
+        events.push(event);
+      }
+    }).rejects.toThrow(
+      'Provider request failed (404): {"error":{"message":"The model `gpt-nope` does not exist or you do not have access to it.","type":"invalid_request_error","param":"model","code":"model_not_found"}}'
+    );
+    expect(events).toEqual([]);
   });
 
   it('exposes streamChatCompletion on the wired zai-web provider with responses still hidden', () => {

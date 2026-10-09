@@ -25,6 +25,14 @@ const fixtureTool = {
   }
 };
 
+// The native Responses surface takes flat defs verbatim — no nesting step.
+const flatResponsesTool = {
+  type: 'function' as const,
+  name: 'get_weather',
+  description: 'Current weather for a city',
+  parameters: { type: 'object', properties: { city: { type: 'string' } }, required: ['city'] }
+};
+
 // Captured live 2026-10-08 on perplexity/glm-5.3-flash (verbatim shape:
 // message output item, cost/details extras, incomplete_details:null).
 function createResponsesPayload(): Response {
@@ -76,6 +84,17 @@ async function collectStream(
 ) {
   const events = [];
   for await (const event of provider.streamChatCompletion(request)) {
+    events.push(event);
+  }
+  return events;
+}
+
+async function collectResponsesStream(
+  provider: PerplexityProvider,
+  request: Parameters<PerplexityProvider['streamResponses']>[0]
+) {
+  const events = [];
+  for await (const event of provider.streamResponses(request)) {
     events.push(event);
   }
   return events;
@@ -742,6 +761,287 @@ describe('PerplexityProvider native Responses surface', () => {
 
     const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(JSON.parse(String(init.body)).input).toEqual(input);
+  });
+
+  it('forwards flat tools, tool_choice and reasoning effort on the native surface', async () => {
+    const fetchMock = vi.fn(async () => createResponsesPayload());
+    const provider = new PerplexityProvider({ fetch: fetchMock });
+
+    await provider.responses({
+      model: 'perplexity/kimi-k3',
+      providerModel: 'perplexity/kimi-k3',
+      credential: fixtureCredential,
+      input: 'What is the weather in Tokyo?',
+      maxOutputTokens: 256,
+      tools: [flatResponsesTool],
+      toolChoice: 'auto',
+      reasoningEffort: 'high'
+    });
+
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    const body = JSON.parse(String(init.body)) as Record<string, unknown>;
+    expect(body.tools).toEqual([flatResponsesTool]);
+    expect(body.tool_choice).toBe('auto');
+    expect(body.reasoning).toEqual({ effort: 'high' });
+    expect(body.store).toBe(false);
+    expect('stream' in body).toBe(false);
+  });
+
+  it('maps function_call output and usage onto the native text result', async () => {
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            id: 'resp_7c2f1a40-8b3d-4e6a-9c5f-1d0e2a4b6c88',
+            object: 'response',
+            model: 'perplexity/kimi-k3',
+            status: 'completed',
+            output: [
+              {
+                type: 'function_call',
+                call_id: '01a1c2e3-4d5f-4a6b-8c9d-0e1f2a3b4c5d',
+                name: 'get_weather',
+                arguments: '{"city":"Tokyo"}',
+                status: 'completed'
+              }
+            ],
+            usage: { input_tokens: 204, output_tokens: 101 }
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } }
+        )
+    );
+    const provider = new PerplexityProvider({ fetch: fetchMock });
+
+    const response = await provider.responses({
+      model: 'perplexity/kimi-k3',
+      providerModel: 'perplexity/kimi-k3',
+      credential: fixtureCredential,
+      input: 'What is the weather in Tokyo?'
+    });
+
+    expect(response.toolCalls).toEqual([
+      {
+        id: '01a1c2e3-4d5f-4a6b-8c9d-0e1f2a3b4c5d',
+        type: 'function',
+        function: { name: 'get_weather', arguments: '{"city":"Tokyo"}' }
+      }
+    ]);
+    expect(response.usage).toEqual({ inputTokens: 204, outputTokens: 101 });
+    expect(response.finishReason).toBe('tool_calls');
+  });
+
+  it('streams native Responses SSE through verbatim, ending after response.completed', async () => {
+    // Pinned live shape 2026-10-09 (tool-call round on kimi-k3): the message
+    // placeholder carries content:null, the function_call arrives WHOLE in
+    // output_item.added, there is a single output_item.done (the empty message
+    // placeholder is dropped from the final output), there is NO [DONE], and
+    // usage (with Perplexity's cost block) rides response.completed's
+    // .response.usage. streamResponses must reshape NOTHING.
+    const recordedEvents: Array<{ type: string; data: Record<string, unknown> }> = [
+      {
+        type: 'response.created',
+        data: {
+          type: 'response.created',
+          sequence_number: 0,
+          response: {
+            id: 'resp_2f8a4c60-9d1e-4b7a-8e3f-6c0d5a9b1e22',
+            object: 'response',
+            model: 'perplexity/kimi-k3',
+            status: 'in_progress'
+          }
+        }
+      },
+      {
+        type: 'response.in_progress',
+        data: {
+          type: 'response.in_progress',
+          sequence_number: 1,
+          response: { id: 'resp_2f8a4c60-9d1e-4b7a-8e3f-6c0d5a9b1e22' }
+        }
+      },
+      {
+        type: 'response.output_item.added',
+        data: {
+          type: 'response.output_item.added',
+          sequence_number: 2,
+          output_index: 0,
+          item: {
+            type: 'message',
+            id: 'msg_1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5e',
+            role: 'assistant',
+            status: 'in_progress',
+            content: null
+          }
+        }
+      },
+      {
+        type: 'response.output_text.delta',
+        data: {
+          type: 'response.output_text.delta',
+          sequence_number: 3,
+          item_id: 'msg_1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5e',
+          output_index: 0,
+          content_index: 0,
+          delta: 'Checking '
+        }
+      },
+      {
+        type: 'response.output_text.delta',
+        data: {
+          type: 'response.output_text.delta',
+          sequence_number: 4,
+          item_id: 'msg_1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5e',
+          output_index: 0,
+          content_index: 0,
+          delta: 'Tokyo weather.'
+        }
+      },
+      {
+        type: 'response.output_item.added',
+        data: {
+          type: 'response.output_item.added',
+          sequence_number: 5,
+          output_index: 1,
+          item: {
+            arguments: '{"city":"Tokyo"}',
+            call_id: 'call_9f8e7d6c-5a4b-4c3d-8e2f-1b0a9c8d7e6f',
+            id: 'fc_3e4d5c6b-7a89-4c0d-9e1f-2a3b4c5d6e7f',
+            name: 'get_weather',
+            status: 'completed',
+            type: 'function_call'
+          }
+        }
+      },
+      {
+        type: 'response.output_item.done',
+        data: {
+          type: 'response.output_item.done',
+          sequence_number: 6,
+          output_index: 1,
+          item: {
+            arguments: '{"city":"Tokyo"}',
+            call_id: 'call_9f8e7d6c-5a4b-4c3d-8e2f-1b0a9c8d7e6f',
+            id: 'fc_3e4d5c6b-7a89-4c0d-9e1f-2a3b4c5d6e7f',
+            name: 'get_weather',
+            status: 'completed',
+            type: 'function_call'
+          }
+        }
+      },
+      {
+        type: 'response.completed',
+        data: {
+          type: 'response.completed',
+          sequence_number: 7,
+          response: {
+            id: 'resp_2f8a4c60-9d1e-4b7a-8e3f-6c0d5a9b1e22',
+            object: 'response',
+            model: 'perplexity/kimi-k3',
+            status: 'completed',
+            output: [
+              {
+                arguments: '{"city":"Tokyo"}',
+                call_id: 'call_9f8e7d6c-5a4b-4c3d-8e2f-1b0a9c8d7e6f',
+                id: 'fc_3e4d5c6b-7a89-4c0d-9e1f-2a3b4c5d6e7f',
+                name: 'get_weather',
+                status: 'completed',
+                type: 'function_call'
+              }
+            ],
+            usage: {
+              input_tokens: 204,
+              output_tokens: 101,
+              total_tokens: 305,
+              cost: {
+                currency: 'USD',
+                input_cost: 0.0004,
+                output_cost: 0.0006,
+                total_cost: 0.001
+              }
+            }
+          }
+        }
+      }
+    ];
+    const fetchMock = vi.fn(async () =>
+      sseResponse(
+        recordedEvents.map(
+          (event) => `event: ${event.type}\ndata: ${JSON.stringify(event.data)}\n\n`
+        )
+      )
+    );
+    const provider = new PerplexityProvider({ fetch: fetchMock });
+
+    const events = await collectResponsesStream(provider, {
+      model: 'perplexity/kimi-k3',
+      providerModel: 'perplexity/kimi-k3',
+      credential: fixtureCredential,
+      input: 'What is the weather in Tokyo?',
+      tools: [flatResponsesTool],
+      toolChoice: 'auto'
+    });
+
+    // One-for-one verbatim: same event count, same types, full data payloads
+    // untouched — nothing synthesized, nothing dropped.
+    expect(events).toEqual(recordedEvents);
+    expect(events.at(-1)?.type).toBe('response.completed');
+  });
+
+  it('forwards the tools body fields with stream:true and store:false', async () => {
+    const fetchMock = vi.fn(async () =>
+      sseResponse([
+        'event: response.completed\ndata: {"type":"response.completed","sequence_number":0,"response":{"id":"resp_done","status":"completed","output":[],"usage":{"input_tokens":1,"output_tokens":1,"cost":{"currency":"USD","input_cost":0.0001,"output_cost":0.0001,"total_cost":0.0002}}}}\n\n'
+      ])
+    );
+    const provider = new PerplexityProvider({ fetch: fetchMock });
+
+    await collectResponsesStream(provider, {
+      model: 'perplexity/kimi-k3',
+      providerModel: 'perplexity/kimi-k3',
+      credential: fixtureCredential,
+      input: 'What is the weather in Tokyo?',
+      maxOutputTokens: 256,
+      tools: [flatResponsesTool],
+      toolChoice: 'auto',
+      reasoningEffort: 'medium'
+    });
+
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    const body = JSON.parse(String(init.body)) as Record<string, unknown>;
+    expect(body.stream).toBe(true);
+    expect(body.store).toBe(false);
+    expect(body.tools).toEqual([flatResponsesTool]);
+    expect(body.tool_choice).toBe('auto');
+    expect(body.reasoning).toEqual({ effort: 'medium' });
+  });
+
+  it('surfaces the bogus-slug 400 envelope from streamResponses', async () => {
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            error: {
+              message: 'validation failed: model "perplexity/nope-999" is not supported',
+              type: 'invalid_request',
+              code: 400
+            }
+          }),
+          { status: 400 }
+        )
+    );
+    const provider = new PerplexityProvider({ fetch: fetchMock });
+
+    await expect(
+      collectResponsesStream(provider, {
+        model: 'perplexity/nope-999',
+        providerModel: 'perplexity/nope-999',
+        credential: fixtureCredential,
+        input: 'hello'
+      })
+    ).rejects.toThrow(
+      'Perplexity request failed (400): {"error":{"message":"validation failed: model ' +
+        '\\"perplexity/nope-999\\" is not supported","type":"invalid_request","code":400}}'
+    );
   });
 });
 

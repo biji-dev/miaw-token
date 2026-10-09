@@ -30,6 +30,20 @@ describe('Codex prompt formatting', () => {
       '[USER]\nSummarize this.'
     );
   });
+
+  it('renders Responses tool items as labeled text instead of dropping them', () => {
+    expect(
+      formatCodexResponsePrompt([
+        { role: 'user', content: 'What is the weather?' },
+        { type: 'function_call', call_id: 'call_1', name: 'get_weather', arguments: '{"city":"Oslo"}' },
+        { type: 'function_call_output', call_id: 'call_1', output: 'Sunny, 12°C' }
+      ])
+    ).toContain(
+      '[USER]\nWhat is the weather?\n\n' +
+        '[FUNCTION_CALL get_weather (call_id call_1)]\n{"city":"Oslo"}\n\n' +
+        '[FUNCTION_CALL_OUTPUT (call_id call_1)]\nSunny, 12°C'
+    );
+  });
 });
 
 describe('CodexCliProvider', () => {

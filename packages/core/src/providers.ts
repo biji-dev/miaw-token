@@ -9,6 +9,7 @@ import {
   ProviderCredential,
   ProviderStreamEvent,
   ProviderTextResult,
+  ProviderToolCall,
   QwenBaxiaTokenSource
 } from './types.js';
 import {
@@ -22,6 +23,7 @@ import {
   parseOpenAiChatSse,
   toProviderToolCalls
 } from './openai-chat-sse.js';
+import { parseResponsesSseFrames } from './responses-events.js';
 import { CodexCliProvider } from './codex-provider.js';
 import { ChatgptWebProvider, CHATGPT_WEB_PROVIDER_ID } from './chatgpt-web-provider.js';
 import { DeepseekProvider, DEEPSEEK_PROVIDER_ID } from './deepseek-provider.js';
@@ -162,7 +164,11 @@ export class OpenAIProvider implements ProviderAdapter {
       body: JSON.stringify({
         model: request.providerModel,
         input: request.input,
-        max_output_tokens: request.maxOutputTokens
+        max_output_tokens: request.maxOutputTokens,
+        // Flat Responses tool defs ride VERBATIM (OpenAI's native shape).
+        ...(request.tools ? { tools: request.tools } : {}),
+        ...(request.toolChoice !== undefined ? { tool_choice: request.toolChoice } : {}),
+        ...(request.reasoningEffort ? { reasoning: { effort: request.reasoningEffort } } : {})
       })
     });
 
@@ -180,14 +186,72 @@ export class OpenAIProvider implements ProviderAdapter {
           type?: string;
           text?: string;
         }>;
+        call_id?: string;
+        name?: string;
+        arguments?: string;
       }>;
+      usage?: {
+        input_tokens?: number;
+        output_tokens?: number;
+      };
     };
+
+    const toolCalls = extractResponsesToolCalls(data.output);
 
     return {
       id: data.id ?? `resp_${crypto.randomUUID()}`,
       model: data.model ?? request.providerModel,
-      content: data.output_text ?? extractResponsesOutputText(data.output)
+      content: data.output_text ?? extractResponsesOutputText(data.output),
+      ...(toolCalls.length > 0 ? { toolCalls } : {}),
+      ...(data.usage
+        ? {
+            usage: {
+              inputTokens: data.usage.input_tokens,
+              outputTokens: data.usage.output_tokens
+            }
+          }
+        : {}),
+      ...(toolCalls.length > 0 ? { finishReason: 'tool_calls' as const } : {})
     };
+  }
+
+  /**
+   * Native Responses streaming path (streamChatCompletion pattern): api.openai.com
+   * speaks its own Responses SSE natively, so events pass through VERBATIM —
+   * event names and payloads exactly as OpenAI sends them (response.created →
+   * response.in_progress → output_item.added → content_part.added →
+   * output_text.delta×N → … → response.completed; tool calls add
+   * function_call_arguments.delta/done; NO [DONE]). No reshaping, filtering, or
+   * synthesized frames here — the generic wire parser does the streaming.
+   */
+  async *streamResponses(
+    request: ProviderResponseRequest
+  ): AsyncIterable<ProviderStreamEvent> {
+    const response = await fetch(`${this.baseUrl}/responses`, {
+      method: 'POST',
+      headers: createOpenAIHeaders(request.credential),
+      body: JSON.stringify({
+        model: request.providerModel,
+        input: request.input,
+        max_output_tokens: request.maxOutputTokens,
+        ...(request.tools ? { tools: request.tools } : {}),
+        ...(request.toolChoice !== undefined ? { tool_choice: request.toolChoice } : {}),
+        ...(request.reasoningEffort ? { reasoning: { effort: request.reasoningEffort } } : {}),
+        stream: true
+      })
+    });
+
+    if (!response.ok) {
+      throw await readProviderError(response);
+    }
+
+    const contentType = response.headers.get('content-type') ?? '';
+    if (!contentType.includes('text/event-stream')) {
+      // Some errors arrive as a 200 JSON body instead of an SSE stream.
+      throw new Error(`OpenAI responses stream failed (${response.status}): ${await response.text()}`);
+    }
+
+    yield* parseResponsesSseFrames(response);
   }
 
   async imageGeneration(request: ProviderImageGenerationRequest) {
@@ -714,6 +778,23 @@ function extractResponsesOutputText(output: Array<{ content?: Array<{ type?: str
     .filter((content) => content.type === 'output_text' && content.text)
     .map((content) => content.text)
     .join('');
+}
+
+/**
+ * Responses `function_call` output items → hub toolCalls (OpenAI chat shape,
+ * correlated by `call_id` — the id clients echo back). Missing name/arguments
+ * degrade to empty strings so downstream consumers never see undefined.
+ */
+function extractResponsesToolCalls(
+  output: Array<{ type?: string; call_id?: string; name?: string; arguments?: string }> = []
+): ProviderToolCall[] {
+  return output
+    .filter((item) => item.type === 'function_call')
+    .map((item) => ({
+      id: item.call_id ?? '',
+      type: 'function' as const,
+      function: { name: item.name ?? '', arguments: item.arguments ?? '' }
+    }));
 }
 
 function compactImageRequestBody(body: Record<string, unknown>): Record<string, unknown> {

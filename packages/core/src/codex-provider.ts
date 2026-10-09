@@ -8,7 +8,8 @@ import type {
   ProviderChatCompletionRequest,
   ProviderModelListRequest,
   ProviderResponseRequest,
-  ProviderTextResult
+  ProviderTextResult,
+  ResponsesInputItem
 } from './types.js';
 
 const DEFAULT_CODEX_TIMEOUT_MS = 120_000;
@@ -125,18 +126,12 @@ export class CodexCliProvider implements ProviderAdapter {
 }
 
 export function formatCodexChatPrompt(messages: ChatMessage[]): string {
-  return [
-    'You are being called through a local OpenAI-compatible gateway.',
-    'Respond to the conversation below. Return only the assistant response content.',
-    '',
-    'Conversation:',
-    messages.map((message) => `[${message.role.toUpperCase()}]\n${message.content}`).join('\n\n')
-  ].join('\n');
+  return formatCodexConversationPrompt(messages);
 }
 
 export function formatCodexResponsePrompt(input: ProviderResponseRequest['input']): string {
   if (Array.isArray(input)) {
-    return formatCodexChatPrompt(input);
+    return formatCodexConversationPrompt(input);
   }
 
   return [
@@ -145,6 +140,33 @@ export function formatCodexResponsePrompt(input: ProviderResponseRequest['input'
     '',
     input
   ].join('\n');
+}
+
+/**
+ * The Codex adapter is a plain-text bridge with no tool support, so tool
+ * traffic from Responses input items is rendered as labeled text instead of
+ * being dropped.
+ */
+function formatCodexConversationPrompt(items: Array<ChatMessage | ResponsesInputItem>): string {
+  return [
+    'You are being called through a local OpenAI-compatible gateway.',
+    'Respond to the conversation below. Return only the assistant response content.',
+    '',
+    'Conversation:',
+    items.map(formatCodexInputItem).join('\n\n')
+  ].join('\n');
+}
+
+function formatCodexInputItem(item: ChatMessage | ResponsesInputItem): string {
+  if ('role' in item && 'content' in item) {
+    return `[${item.role.toUpperCase()}]\n${item.content}`;
+  }
+
+  if (item.type === 'function_call') {
+    return `[FUNCTION_CALL ${item.name} (call_id ${item.call_id})]\n${item.arguments}`;
+  }
+
+  return `[FUNCTION_CALL_OUTPUT (call_id ${item.call_id})]\n${item.output}`;
 }
 
 async function runCodexCommand(request: CodexCommandRequest): Promise<void> {
