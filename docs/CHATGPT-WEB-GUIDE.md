@@ -119,6 +119,9 @@ Optional overrides:
   capture. Discovery order: this variable → `QWEN_BROWSER_PATH` → the
   Playwright browser cache (shared with the zai sidecar's token collector) →
   system Chrome/Chromium/Edge/Brave.
+- `CHATGPT_WEB_HEADLESS=false` — show the resident browser window (hidden
+  by default), e.g. to solve a Cloudflare challenge by hand. The window
+  also only spawns on the first real generation, never for model listings.
 
 You can also set the session at runtime from the playground's Connect panel
 or `PUT /v1/ai/credentials/chatgpt-web` (paste the JSON blob or bare cookie).

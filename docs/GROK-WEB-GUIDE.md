@@ -60,8 +60,8 @@ Optional overrides:
 ```bash
 # Point the bridge at a different base URL
 GROK_WEB_BASE_URL=https://grok.com
-# Hide the resident browser window
-GROK_WEB_HEADLESS=true
+# Show the resident browser window (hidden by default)
+GROK_WEB_HEADLESS=false
 # Ask for a plain-node transport, which cannot speak the Cloudflare-fronted
 # WebSocket gateway; warns and stays on the resident browser (live-verified
 # 2026-10-04)

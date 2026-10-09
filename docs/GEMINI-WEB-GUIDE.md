@@ -93,7 +93,7 @@ profile that logged in natively serves the signed-in app.
 | `GEMINI_WEB_SESSION` | session JSON (or raw `Cookie:` header) — the token file fills this |
 | `GEMINI_WEB_BASE_URL` | override `https://gemini.google.com` |
 | `GEMINI_WEB_TRANSPORT=node` | plain Node fetch instead of the resident browser |
-| `GEMINI_WEB_HEADLESS=true` | hide the resident browser window |
+| `GEMINI_WEB_HEADLESS=false` | show the resident browser window (hidden by default) |
 | `GEMINI_WEB_PROFILE_DIR` | login profile directory (default `.gemini-web-profile`) |
 | `GEMINI_BROWSER_PATH` | Chrome/Chromium binary (falls back to `CHATGPT_BROWSER_PATH` → `QWEN_BROWSER_PATH` → system Chrome → Playwright cache) |
 
@@ -129,7 +129,7 @@ profile that logged in natively serves the signed-in app.
 | `refused the request … IP` | Google's abuse layer dislikes the IP; switch network or wait |
 | `usage limit reached` | the account quota; wait for the window or switch models |
 | login lands in a loop | delete `.gemini-web-profile/`, retry on the fresh profile |
-| resident window annoying | `GEMINI_WEB_HEADLESS=true` |
+| resident window needed (solve a check by hand) | `GEMINI_WEB_HEADLESS=false` |
 
 Implementation: `packages/core/src/gemini-web-provider.ts` (protocol),
 `packages/server/src/gemini-web-agent.ts` (resident browser),
