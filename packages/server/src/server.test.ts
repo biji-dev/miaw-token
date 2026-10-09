@@ -2822,6 +2822,418 @@ describe('server streaming flush contracts', () => {
   });
 });
 
+describe('server /v1/responses streaming surface', () => {
+  const headers = { authorization: 'Bearer local-key' };
+
+  // The provider request/response types are not exported from the core index,
+  // so derive them from the adapter (the tools-describe precedent).
+  type ResponsesFn = NonNullable<ProviderAdapter['responses']>;
+  type ResponsesRequest = Parameters<ResponsesFn>[0];
+  type StreamResponsesFn = NonNullable<ProviderAdapter['streamResponses']>;
+  type ChatCompletionFn = NonNullable<ProviderAdapter['chatCompletion']>;
+  type ChatRequest = Parameters<ChatCompletionFn>[0];
+  type TextResult = Awaited<ReturnType<ChatCompletionFn>>;
+
+  /** The `coding-fast` alias resolves to the openai provider (default registry),
+   *  so an injected openai stub owns the whole /v1/responses surface. */
+  function buildResponsesServer(adapter: ProviderAdapter) {
+    return buildServer({
+      gatewayApiKeys: ['local-key'],
+      providers: { openai: adapter }
+    });
+  }
+
+  function injectStreamingResponse(
+    app: FastifyInstance,
+    payload: Record<string, unknown> = { model: 'coding-fast', stream: true, input: 'hi' }
+  ) {
+    return app.inject({
+      method: 'POST',
+      url: '/v1/responses',
+      headers,
+      payload
+    });
+  }
+
+  /** Named-event frames (`event: X\ndata: {...}`) as { event, data } pairs. */
+  function parseNamedSseFrames(body: string): Array<{ event: string; data: any }> {
+    return body
+      .split('\n\n')
+      .filter((frame) => frame.trim().length > 0)
+      .map((frame) => {
+        const lines = frame.split('\n');
+        const eventLine = lines.find((line) => line.startsWith('event: '));
+        const dataLine = lines.find((line) => line.startsWith('data: '));
+        return {
+          event: eventLine!.slice('event: '.length),
+          data: JSON.parse(dataLine!.slice('data: '.length))
+        };
+      });
+  }
+
+  function chatChunk(
+    delta: ProviderChatCompletionChunk['choices'][number]['delta'],
+    finish: ProviderChatCompletionChunk['choices'][number]['finish_reason'],
+    usage?: { prompt_tokens: number; completion_tokens: number }
+  ): ProviderStreamEvent {
+    return {
+      type: 'chat.completion.chunk',
+      data: {
+        id: 'chunk_resp_tr',
+        object: 'chat.completion.chunk',
+        created: 1_700_000_000,
+        model: 'gpt-6.1-sol',
+        choices: [{ index: 0, delta, finish_reason: finish }],
+        ...(usage ? { usage } : {})
+      }
+    };
+  }
+
+  it('passes a native streamResponses stream through verbatim with no [DONE]', async () => {
+    const created = {
+      type: 'response.created',
+      response: {
+        id: 'resp_native_1',
+        object: 'response',
+        created_at: 1_700_000_000,
+        status: 'in_progress',
+        model: 'gpt-6.1-sol',
+        output: [],
+        usage: null
+      }
+    };
+    const delta = {
+      type: 'response.output_text.delta',
+      item_id: 'msg_native_1',
+      output_index: 0,
+      content_index: 0,
+      delta: 'Hi'
+    };
+    const completed = {
+      type: 'response.completed',
+      response: {
+        id: 'resp_native_1',
+        object: 'response',
+        created_at: 1_700_000_000,
+        status: 'completed',
+        model: 'gpt-6.1-sol',
+        output: [],
+        usage: { input_tokens: 4, output_tokens: 1 }
+      }
+    };
+    const app = buildResponsesServer({
+      id: 'openai',
+      async *streamResponses(): AsyncGenerator<ProviderStreamEvent> {
+        yield { type: 'response.created', data: created };
+        yield { type: 'response.output_text.delta', data: delta };
+        yield { type: 'response.completed', data: completed };
+      }
+    });
+
+    const response = await injectStreamingResponse(app);
+
+    expect(response.statusCode).toBe(200);
+    expect(response.headers['content-type']).toContain('text/event-stream');
+    const frames = parseNamedSseFrames(response.body);
+    expect(frames.map((frame) => frame.event)).toEqual([
+      'response.created',
+      'response.output_text.delta',
+      'response.completed'
+    ]);
+    // The native payloads ride through verbatim — no reshaping.
+    expect(frames[0].data).toEqual(created);
+    expect(frames[1].data).toEqual(delta);
+    expect(frames[2].data).toEqual(completed);
+    // Responses streams end on response.completed — no [DONE] sentinel.
+    expect(response.body.includes('[DONE]')).toBe(false);
+  });
+
+  it('translates a chat-only streamChatCompletion into the Responses event lifecycle', async () => {
+    // ONLY streamChatCompletion — no streamResponses, no responses() — so
+    // streamResponse must take the chatChunksToResponsesEvents branch.
+    const app = buildResponsesServer({
+      id: 'openai',
+      async *streamChatCompletion(): AsyncGenerator<ProviderStreamEvent> {
+        yield chatChunk({ role: 'assistant' }, null);
+        yield chatChunk({ content: 'Hello' }, null);
+        yield chatChunk({ content: '!' }, null);
+        yield chatChunk({}, 'stop', { prompt_tokens: 5, completion_tokens: 2 });
+      }
+    });
+
+    const response = await injectStreamingResponse(app);
+
+    expect(response.statusCode).toBe(200);
+    expect(response.headers['content-type']).toContain('text/event-stream');
+    const frames = parseNamedSseFrames(response.body);
+    expect(frames.map((frame) => frame.event)).toEqual([
+      'response.created',
+      'response.output_item.added',
+      'response.content_part.added',
+      'response.output_text.delta',
+      'response.output_text.delta',
+      'response.output_text.done',
+      'response.content_part.done',
+      'response.output_item.done',
+      'response.completed'
+    ]);
+    // Chat usage maps onto the Responses usage shape on the completed frame.
+    const completed = frames.at(-1)!.data as { response: { usage: unknown } };
+    expect(completed.response.usage).toEqual({ input_tokens: 5, output_tokens: 2 });
+    // The two text deltas concatenate to the full answer.
+    const text = frames
+      .filter((frame) => frame.event === 'response.output_text.delta')
+      .map((frame) => (frame.data as { delta: string }).delta)
+      .join('');
+    expect(text).toBe('Hello!');
+    expect(response.body.includes('[DONE]')).toBe(false);
+  });
+
+  it('replays a buffered responses() result as the created → delta → completed lifecycle', async () => {
+    const responses: ResponsesFn = vi.fn(async (_request: ResponsesRequest) => ({
+      id: 'resp_x',
+      model: 'coding-fast',
+      content: 'Done.',
+      usage: { inputTokens: 3, outputTokens: 1 }
+    }));
+    const app = buildResponsesServer({ id: 'openai', responses });
+
+    const response = await injectStreamingResponse(app);
+
+    expect(response.statusCode).toBe(200);
+    expect(response.headers['content-type']).toContain('text/event-stream');
+    const frames = parseNamedSseFrames(response.body);
+    // Exactly three events; the completed frame is the terminal frame.
+    expect(frames.map((frame) => frame.event)).toEqual([
+      'response.created',
+      'response.output_text.delta',
+      'response.completed'
+    ]);
+    expect(frames[0].data).toMatchObject({
+      response: { id: 'resp_x', status: 'in_progress', output: [], usage: null }
+    });
+    expect(frames[1].data).toMatchObject({ delta: 'Done.' });
+    expect(frames[2].data).toMatchObject({
+      response: {
+        id: 'resp_x',
+        status: 'completed',
+        output: [{ type: 'message', role: 'assistant', content: 'Done.' }],
+        usage: { input_tokens: 3, output_tokens: 1 }
+      }
+    });
+    expect(response.body.includes('[DONE]')).toBe(false);
+  });
+
+  it('forwards Responses tool history, tools, and tool_choice verbatim to a native streamResponses', async () => {
+    const input = [
+      { type: 'message', role: 'user', content: 'weather in Tokyo?' },
+      { type: 'function_call', call_id: 'call_1', name: 'get_weather', arguments: '{"city":"Tokyo"}' },
+      { type: 'function_call_output', call_id: 'call_1', output: '{"temp_c":18}' }
+    ];
+    const tools = [
+      {
+        type: 'function',
+        name: 'get_weather',
+        parameters: { type: 'object', properties: { city: { type: 'string' } }, required: ['city'] }
+      }
+    ];
+    const streamResponses: StreamResponsesFn = vi.fn(
+      async function* (): AsyncGenerator<ProviderStreamEvent> {
+        yield {
+          type: 'response.created',
+          data: { type: 'response.created', response: { id: 'resp_tool_loop', status: 'in_progress' } }
+        };
+        yield {
+          type: 'response.completed',
+          data: { type: 'response.completed', response: { id: 'resp_tool_loop', status: 'completed' } }
+        };
+      }
+    );
+    const app = buildResponsesServer({ id: 'openai', supportsTools: true, streamResponses });
+
+    const response = await injectStreamingResponse(app, {
+      model: 'coding-fast',
+      stream: true,
+      input,
+      tools,
+      tool_choice: 'auto'
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.headers['content-type']).toContain('text/event-stream');
+    // The SSE response streams whatever the stub yields.
+    const frames = parseNamedSseFrames(response.body);
+    expect(frames.map((frame) => frame.event)).toEqual(['response.created', 'response.completed']);
+
+    // The tool loop reached the native provider verbatim: flat Responses tools,
+    // the 'auto' choice, and the function_call/function_call_output history.
+    const received = vi.mocked(streamResponses).mock.calls[0][0];
+    expect(received.input).toEqual(input);
+    expect(received.tools).toEqual(tools);
+    expect(received.toolChoice).toBe('auto');
+  });
+
+  it('maps a chat tool call to one function_call output item on non-stream /v1/responses', async () => {
+    const chatCompletion: ChatCompletionFn = vi.fn(
+      async (request: ChatRequest): Promise<TextResult> => ({
+        id: 'chatcmpl_resp_tools',
+        model: request.model,
+        content: '',
+        toolCalls: [
+          { id: 'call_9', type: 'function', function: { name: 'get_weather', arguments: '{"city":"Tokyo"}' } }
+        ],
+        usage: { inputTokens: 9, outputTokens: 4 }
+      })
+    );
+    const app = buildResponsesServer({ id: 'openai', supportsTools: true, chatCompletion });
+
+    const response = await app.inject({
+      method: 'POST',
+      url: '/v1/responses',
+      headers,
+      payload: {
+        model: 'coding-fast',
+        input: [
+          { type: 'message', role: 'user', content: 'weather in Tokyo?' },
+          { type: 'function_call', call_id: 'call_1', name: 'get_weather', arguments: '{"city":"Tokyo"}' },
+          { type: 'function_call_output', call_id: 'call_1', output: '{"temp_c":18}' }
+        ],
+        tools: [
+          {
+            type: 'function',
+            name: 'get_weather',
+            parameters: { type: 'object', properties: { city: { type: 'string' } }, required: ['city'] }
+          }
+        ],
+        tool_choice: 'auto'
+      }
+    });
+
+    expect(response.statusCode).toBe(200);
+    // Exactly one function_call item — the empty content emits NO message item.
+    expect(response.json()).toMatchObject({
+      object: 'response',
+      status: 'completed',
+      output_text: '',
+      output: [
+        { type: 'function_call', call_id: 'call_9', name: 'get_weather', arguments: '{"city":"Tokyo"}' }
+      ],
+      usage: { input_tokens: 9, output_tokens: 4 }
+    });
+
+    // The chat request carried the nested chat tools and the normalized
+    // history: function_call → assistant tool_calls, function_call_output →
+    // role:'tool' with its tool_call_id.
+    const received = vi.mocked(chatCompletion).mock.calls[0][0];
+    expect(received.tools).toEqual([
+      {
+        type: 'function',
+        function: {
+          name: 'get_weather',
+          parameters: { type: 'object', properties: { city: { type: 'string' } }, required: ['city'] }
+        }
+      }
+    ]);
+    expect(received.messages).toEqual([
+      { role: 'user', content: 'weather in Tokyo?' },
+      {
+        role: 'assistant',
+        content: '',
+        tool_calls: [
+          { id: 'call_1', type: 'function', function: { name: 'get_weather', arguments: '{"city":"Tokyo"}' } }
+        ]
+      },
+      { role: 'tool', tool_call_id: 'call_1', content: '{"temp_c":18}' }
+    ]);
+  });
+
+  it('keeps the JSON error envelope for an unknown model on streaming /v1/responses', async () => {
+    const app = buildResponsesServer({
+      id: 'openai',
+      async *streamResponses(): AsyncGenerator<ProviderStreamEvent> {}
+    });
+
+    const response = await injectStreamingResponse(app, {
+      model: 'nope/does-not-exist',
+      stream: true,
+      input: 'hi'
+    });
+
+    // The unknown model fails on the route's first-frame pre-pull, BEFORE any
+    // SSE header is committed — the JSON error handler must still own it.
+    expect(response.statusCode).toBe(404);
+    expect(response.headers['content-type']).not.toContain('text/event-stream');
+    const envelope = response.json();
+    expect(envelope.error.message).toContain('nope/does-not-exist');
+    expect(envelope.error.type).toBe('invalid_request_error');
+  });
+
+  it('rejects streaming tools on a provider without supportsTools with the honest 400', async () => {
+    const streamResponses: StreamResponsesFn = vi.fn(
+      async function* (): AsyncGenerator<ProviderStreamEvent> {}
+    );
+    const app = buildResponsesServer({ id: 'openai', streamResponses });
+
+    const response = await injectStreamingResponse(app, {
+      model: 'coding-fast',
+      stream: true,
+      input: 'weather in Tokyo?',
+      tools: [
+        {
+          type: 'function',
+          name: 'get_weather',
+          parameters: { type: 'object', properties: { city: { type: 'string' } }, required: ['city'] }
+        }
+      ]
+    });
+
+    // The gate fires on the route's first-frame pre-pull, so the honest 400
+    // stays a normal JSON error envelope — not a half-open SSE stream.
+    expect(response.statusCode).toBe(400);
+    expect(response.headers['content-type']).not.toContain('text/event-stream');
+    expect(response.json()).toEqual({
+      error: {
+        message: 'Unsupported operation: responses.tools',
+        type: 'invalid_request_error',
+        code: 'unsupported_operation'
+      }
+    });
+    // The gate fires BEFORE the provider: the stub was never reached.
+    expect(vi.mocked(streamResponses).mock.calls).toHaveLength(0);
+  });
+
+  it('delivers mid-stream responses failures as an in-band named error event', async () => {
+    const app = buildResponsesServer({
+      id: 'openai',
+      async *streamResponses(): AsyncGenerator<ProviderStreamEvent> {
+        yield {
+          type: 'response.created',
+          data: { type: 'response.created', response: { id: 'resp_then_boom', status: 'in_progress' } }
+        };
+        throw new Error('vendor exploded');
+      }
+    });
+
+    const response = await injectStreamingResponse(app);
+
+    // After the first frame the 200 + SSE headers are committed, so the
+    // failure rides in-band as a named `error` event.
+    expect(response.statusCode).toBe(200);
+    expect(response.headers['content-type']).toContain('text/event-stream');
+
+    const frames = parseNamedSseFrames(response.body);
+    expect(frames.map((frame) => frame.event)).toEqual(['response.created', 'error']);
+    expect(frames[1].data).toEqual({
+      type: 'error',
+      code: 'internal_error',
+      message: 'vendor exploded'
+    });
+    // The error frame terminates the stream — nothing follows, no [DONE].
+    expect(response.body.includes('[DONE]')).toBe(false);
+    expect(response.body.endsWith('\n\n')).toBe(true);
+  });
+});
+
 describe('server tools end-to-end (mocked providers)', () => {
   // The get_weather fixture — readable names and arguments make the
   // round-trip assertions scannable.

@@ -252,6 +252,57 @@ const openAiModelListSchema: SharedSchema = {
   }
 };
 
+// Responses input items. The message variant's `type` stays optional — plain
+// `{role, content}` items are messages too; `required` is what discriminates
+// the anyOf variants (same pattern as the Anthropic content blocks above).
+const responsesInputItemSchema: SharedSchema = {
+  $id: 'ResponsesInputItem',
+  anyOf: [
+    {
+      type: 'object',
+      required: ['role', 'content'],
+      properties: {
+        type: { const: 'message' },
+        role: { type: 'string' },
+        content: { type: 'string' }
+      }
+    },
+    {
+      type: 'object',
+      required: ['type', 'call_id', 'name', 'arguments'],
+      properties: {
+        type: { const: 'function_call' },
+        call_id: { type: 'string' },
+        name: { type: 'string' },
+        arguments: { type: 'string' }
+      }
+    },
+    {
+      type: 'object',
+      required: ['type', 'call_id', 'output'],
+      properties: {
+        type: { const: 'function_call_output' },
+        call_id: { type: 'string' },
+        output: { type: 'string' }
+      }
+    }
+  ]
+};
+
+const responsesToolDefSchema: SharedSchema = {
+  $id: 'ResponsesToolDef',
+  type: 'object',
+  description: 'Flat Responses function tool definition (NOT the nested chat shape).',
+  required: ['type', 'name'],
+  properties: {
+    type: { const: 'function' },
+    name: { type: 'string' },
+    description: { type: 'string' },
+    parameters: { type: 'object' },
+    strict: { type: 'boolean' }
+  }
+};
+
 const openAiResponseRequestSchema: SharedSchema = {
   $id: 'OpenAIResponseRequest',
   type: 'object',
@@ -259,12 +310,49 @@ const openAiResponseRequestSchema: SharedSchema = {
   properties: {
     model: { type: 'string' },
     input: {
-      anyOf: [{ type: 'string' }, { type: 'array', items: { $ref: 'ChatMessage#' } }],
-      description: 'Prompt text or conversation messages.'
+      anyOf: [
+        { type: 'string' },
+        { type: 'array', items: { anyOf: [{ $ref: 'ChatMessage#' }, { $ref: 'ResponsesInputItem#' }] } }
+      ],
+      description:
+        'Prompt text, conversation messages, or Responses function-call items (function_call and function_call_output).'
     },
     stream: { type: 'boolean' },
-    max_output_tokens: { type: 'integer', minimum: 1 }
+    max_output_tokens: { type: 'integer', minimum: 1 },
+    tools: { type: 'array', items: { $ref: 'ResponsesToolDef#' } },
+    tool_choice: {},
+    reasoning: {
+      type: 'object',
+      properties: {
+        effort: { type: 'string', enum: ['minimal', 'low', 'medium', 'high', 'max'] }
+      }
+    }
   }
+};
+
+const responsesOutputItemSchema: SharedSchema = {
+  $id: 'ResponsesOutputItem',
+  anyOf: [
+    {
+      type: 'object',
+      required: ['type', 'role', 'content'],
+      properties: {
+        type: { const: 'message' },
+        role: { const: 'assistant' },
+        content: { type: 'string' }
+      }
+    },
+    {
+      type: 'object',
+      required: ['type', 'call_id', 'name', 'arguments'],
+      properties: {
+        type: { const: 'function_call' },
+        call_id: { type: 'string' },
+        name: { type: 'string' },
+        arguments: { type: 'string' }
+      }
+    }
+  ]
 };
 
 const openAiResponseObjectSchema: SharedSchema = {
@@ -277,7 +365,15 @@ const openAiResponseObjectSchema: SharedSchema = {
     created_at: { type: 'integer' },
     model: { type: 'string' },
     output_text: { type: 'string' },
-    status: { type: 'string', enum: ['completed'] }
+    status: { type: 'string', enum: ['completed'] },
+    output: { type: 'array', items: { $ref: 'ResponsesOutputItem#' } },
+    usage: {
+      type: 'object',
+      properties: {
+        input_tokens: { type: 'integer' },
+        output_tokens: { type: 'integer' }
+      }
+    }
   }
 };
 
@@ -639,7 +735,10 @@ const sharedSchemas: SharedSchema[] = [
   openAiChatCompletionResponseSchema,
   openAiModelObjectSchema,
   openAiModelListSchema,
+  responsesInputItemSchema,
+  responsesToolDefSchema,
   openAiResponseRequestSchema,
+  responsesOutputItemSchema,
   openAiResponseObjectSchema,
   openAiImageGenerationRequestSchema,
   openAiImageEditRequestSchema,
@@ -771,6 +870,11 @@ const anthropicSseExample =
   'event: content_block_delta\ndata: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Hello"}}\n\n' +
   'event: message_stop\ndata: {"type":"message_stop"}\n\n';
 
+const responsesSseExample =
+  'event: response.created\ndata: {"type":"response.created","response":{…,"status":"in_progress"}}\n\n' +
+  'event: response.output_text.delta\ndata: {"type":"response.output_text.delta","delta":"Hello"}\n\n' +
+  'event: response.completed\ndata: {"type":"response.completed","response":{…,"status":"completed"}}\n\n';
+
 const unifiedSseExample =
   'data: {"type":"delta","text":"Hel"}\n\n' +
   'data: {"type":"delta","text":"lo!"}\n\n' +
@@ -881,12 +985,25 @@ const operationDocs: Record<string, OperationDoc> = {
   },
   'POST /v1/responses': {
     responses: {
-      200: jsonResponse('OpenAIResponseObject', 'Response object.'),
+      200: dualResponse(
+        'OpenAIResponseObject',
+        responsesSseExample,
+        'Response object, or an SSE stream of Responses events when `stream` is true.',
+        'Named events ending with `response.completed` — no `[DONE]` sentinel.'
+      ),
       ...generationErrors(false)
     },
     requestExample: {
       model: 'openai/gpt-5.5',
-      input: 'Say hello in one sentence.'
+      input: 'Say hello in one sentence.',
+      tools: [
+        {
+          type: 'function',
+          name: 'get_weather',
+          description: 'Current weather for a city.',
+          parameters: { type: 'object', properties: { city: { type: 'string' } } }
+        }
+      ]
     }
   },
   'POST /v1/images/generations': {

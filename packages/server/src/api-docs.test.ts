@@ -24,7 +24,7 @@ const expectedOperations: Record<string, string[]> = {
 
 const publicOperations = ['GET /healthz', 'GET /v1/ai/auth/callback'];
 const knownTags = ['System', 'OpenAI-compatible', 'Anthropic-compatible', 'Unified AI', 'Credentials & OAuth'];
-const streamingOperations = ['POST /v1/chat/completions', 'POST /v1/messages', 'POST /v1/ai/generate'];
+const streamingOperations = ['POST /v1/chat/completions', 'POST /v1/responses', 'POST /v1/messages', 'POST /v1/ai/generate'];
 
 function fetchSpec() {
   const app = buildServer({ gatewayApiKeys: ['local-key'] });

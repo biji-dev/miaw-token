@@ -11,7 +11,8 @@ import {
   type OpenAIChatCompletionRequest,
   type OpenAIImageEditRequest,
   type OpenAIImageGenerationRequest,
-  type OpenAIResponseRequest
+  type OpenAIResponseRequest,
+  type ProviderStreamEvent
 } from '@miaw-token/core';
 import { existsSync } from 'node:fs';
 import { chmod, writeFile } from 'node:fs/promises';
@@ -141,13 +142,43 @@ export function buildServer(options: ServerOptions = {}): FastifyInstance {
           tags: ['OpenAI-compatible'],
           summary: 'Create a response.',
           description:
-            'OpenAI-compatible Responses API. Served natively by providers that support it and emulated through chat completions otherwise.',
+            'OpenAI-compatible Responses API. Served natively by providers that support it and emulated through chat completions otherwise. Set `stream` to true for an SSE response with named events (`response.created`, `response.output_text.delta`, `response.completed`, …). Streams end on `response.completed` — there is no `[DONE]` sentinel.',
           body: { $ref: 'OpenAIResponseRequest#' },
           response: { 200: { $ref: 'OpenAIResponseObject#' } }
         }
       },
       async (request, reply) => {
         const authToken = extractGatewayToken(request.headers);
+        if (request.body.stream) {
+          const events = aggregator.streamResponse({ authToken, body: request.body });
+          const frames = responsesSseFrames(events);
+          // Pull the first frame before committing to SSE so pre-flight failures
+          // (bad gateway key, unknown model, vendor 4xx, tools gate) still reach the
+          // JSON error handler instead of a half-open event stream.
+          const first = await frames.next();
+          const sseHeaders = reply
+            .header('content-type', 'text/event-stream; charset=utf-8')
+            .header('cache-control', 'no-cache');
+          if (first.done) {
+            return sseHeaders.send('');
+          }
+          const rest = async function* (): AsyncGenerator<string> {
+            yield first.value;
+            try {
+              for await (const frame of frames) {
+                yield frame;
+              }
+            } catch (failure) {
+              // Mid-stream the status code is already committed; surface the
+              // failure in-band as a Responses error event and end the stream.
+              const message = failure instanceof Error ? failure.message : String(failure);
+              yield `event: error\ndata: ${JSON.stringify({ type: 'error', code: 'internal_error', message })}\n\n`;
+            }
+          };
+          // Fastify sends Node streams; a bare async generator is rejected.
+          return sseHeaders.send(Readable.from(rest()));
+        }
+
         const body = await aggregator.createResponse({ authToken, body: request.body });
         return reply.send(body);
       }
@@ -1279,6 +1310,24 @@ function anthropicSseFrames(
         yield `event: ${event.type}\n`;
       }
       yield `data: ${JSON.stringify(event.data)}\n\n`;
+    }
+  })();
+}
+
+/**
+ * Frames a Responses event stream as named SSE events (`event: <type>` +
+ * `data: <json>`), yielded as produced so tokens reach the client as they
+ * arrive. Throws propagate to the caller: before the first frame the route's
+ * JSON error handler still applies; after it, the route converts failures to
+ * in-band `error` events. Responses streams end on `response.completed` —
+ * there is no `[DONE]` sentinel.
+ */
+function responsesSseFrames(
+  events: AsyncIterable<ProviderStreamEvent>
+): AsyncGenerator<string> {
+  return (async function* () {
+    for await (const event of events) {
+      yield `event: ${event.type}\ndata: ${JSON.stringify(event.data)}\n\n`;
     }
   })();
 }

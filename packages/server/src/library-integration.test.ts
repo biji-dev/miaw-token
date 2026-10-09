@@ -1025,6 +1025,60 @@ describe.skipIf(!RUN)('native /anthropic surfaces (real calls)', () => {
   }
 });
 
+/**
+ * Native /v1/responses streaming (openai pattern): api.openai.com speaks the
+ * Responses SSE natively, so the aggregator's streamResponse takes the
+ * verbatim-passthrough branch — the real lifecycle (response.created → … →
+ * response.completed) with no [DONE] sentinel and nothing after the terminal
+ * frame.
+ */
+describe.skipIf(!RUN)('native /v1/responses streaming (real calls)', () => {
+  it.skipIf(!ready.openai)(
+    'streams /v1/responses through the native OpenAI SSE passthrough',
+    { timeout: 120_000 },
+    async () => {
+      const types: string[] = [];
+      let text = '';
+      let completedInputTokens = 0;
+      await withRpmRetry(async () => {
+        for await (const event of ai!.getAggregator().streamResponse({
+          body: {
+            model: 'openai/gpt-6.1-sol',
+            input: 'Reply with the single word: ok',
+            stream: true,
+            max_output_tokens: 900
+          }
+        })) {
+          types.push(event.type);
+          if (event.type === 'response.output_text.delta') {
+            const delta = (event.data as { delta?: unknown }).delta;
+            if (typeof delta === 'string') {
+              text += delta;
+            }
+          }
+          if (event.type === 'response.completed') {
+            completedInputTokens =
+              (event.data as { response?: { usage?: { input_tokens?: number } } }).response?.usage
+                ?.input_tokens ?? 0;
+          }
+        }
+      });
+
+      expect(types[0]).toBe('response.created');
+      // NO event after response.completed — the terminal frame is last.
+      expect(types.at(-1)).toBe('response.completed');
+      expect(types.indexOf('response.completed')).toBe(types.length - 1);
+      expect(types).toContain('response.output_text.delta');
+      expect(text.trim().length).toBeGreaterThan(0);
+      expect(completedInputTokens).toBeGreaterThan(0);
+      console.log(
+        `[native-responses] openai stream ok (${types.length} events: ` +
+          `${[...new Set(types)].join(' → ')}): "${text.trim().slice(0, 60)}"`
+      );
+    }
+  );
+});
+
 describe.skipIf(!RUN)('kimi-web web-bridge specifics (real calls)', () => {
   it.skipIf(!ready['kimi-web'])(
     'remembers earlier turns through the flattened prompt',
