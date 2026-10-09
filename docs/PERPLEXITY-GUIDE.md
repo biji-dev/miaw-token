@@ -100,9 +100,29 @@ The curated static set keeps the sidebar usable before the first live sync (pric
 - `reasoning:{effort:"low"|"medium"|"high"}` is accepted; the gateway's reasoning-effort ladder maps `minimal`/`low` → `low`, `medium` → `medium`, `high`/`max` → `high`.
 - `store:false` is sent on every call (stateless gateway).
 
+### Streaming (`stream: true` on `/v1/responses`)
+
+`POST /v1/responses` with `stream: true` is **native passthrough** — no
+translation anywhere. The connector's `streamResponses()` forwards the Agent
+API's own Responses SSE verbatim (the chat→Responses translation is *not*
+involved on this path), pinned live 2026-10-09:
+
+- Event sequence: `response.created` → `response.in_progress` →
+  `response.output_item.added` → `response.output_text.delta`×N → closing
+  `done` frames → `response.completed`. **There is no `[DONE]` sentinel** —
+  the stream ends after `response.completed`.
+- Tool calls arrive **whole** in `output_item.added` (the same
+  no-argument-delta quirk as the buffered surface) — no
+  `response.function_call_arguments.*` events on this backend.
+- Usage rides `response.completed` (inside its `.response.usage`), including
+  the USD `cost` block — forwarded untouched.
+- Pre-flight failures (bad key, unknown slug, the tools gate) still arrive as
+  the regular JSON error envelope; vendor failures **after** the stream has
+  started arrive in-band as named `event: error` frames.
+
 ## Local Integration Test
 
-**The Agent API surface was crosschecked live with a funded key on 2026-10-08:** `GET /v1/models` (the 52-id catalog above), `/v1/responses` non-stream + stream (SSE lifecycle, usage on `response.completed`), a tool round-trip end-to-end (`get_weather`), strict system-prompt adherence, all three reasoning efforts on kimi-k3, the bad-key 401 and bogus-slug 400 bodies, and the Router API 403 (limited preview). If a page here 404s after editing guides, rebuild the site (`npm run docs:site`) — the gateway serves the built dist.
+**The Agent API surface was crosschecked live with a funded key on 2026-10-08:** `GET /v1/models` (the 52-id catalog above), `/v1/responses` non-stream + stream (SSE lifecycle, usage on `response.completed`), a tool round-trip end-to-end (`get_weather`), strict system-prompt adherence, all three reasoning efforts on kimi-k3, the bad-key 401 and bogus-slug 400 bodies, and the Router API 403 (limited preview). Re-confirmed 2026-10-09: the streaming lifecycle (incl. the whole-function_call quirk, no `[DONE]`) and the flat tools shapes were pinned again. If a page here 404s after editing guides, rebuild the site (`npm run docs:site`) — the gateway serves the built dist.
 
 The integration suite carries a generate + stream case on `perplexity/perplexity/glm-5.3-flash` with generous headroom (1024 tokens — the glm family can burn output budget on hidden reasoning); it runs only with `MIAW_INTEGRATION=1` and a funded key in `.env` (it skips gracefully otherwise):
 
@@ -119,7 +139,7 @@ curl http://127.0.0.1:3000/v1/models \
 
 Expected: the response includes the curated `perplexity/perplexity/glm-5.3-flash` id (and the rest of the quartet).
 
-All three gateway surfaces work: `/v1/chat/completions` (OpenAI clients — translated chat→Responses in-provider), `/v1/messages` (Anthropic clients — via the generic chat emulation), and `/v1/responses` (native passthrough).
+All three gateway surfaces work: `/v1/chat/completions` (OpenAI clients — translated chat→Responses in-provider), `/v1/messages` (Anthropic clients — via the generic chat emulation), and `/v1/responses` (native passthrough for BOTH buffered and streaming — since 2026-10-09 it also carries `tools`/`tool_choice`/`reasoning.effort` natively, in flat Responses shapes).
 
 ## Tradeoffs
 

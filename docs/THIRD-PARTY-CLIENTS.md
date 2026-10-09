@@ -50,7 +50,7 @@ OpenAI-protocol models (including all `zai-web/*`) also serve Anthropic-protocol
 clients through built-in cross-protocol emulation, and the emulation is
 bidirectional: Anthropic-native `anthropic/claude-*` models answer on
 `/v1/chat/completions` and `/v1/responses` too, translated locally (with
-streaming chunks on the OpenAI surface). Streaming is incremental in both
+incremental streaming chunks on both surfaces). Streaming is incremental in both
 directions: Anthropic-native models stream real `chat.completion.chunk`
 frames on the OpenAI surface, and OpenAI-protocol models with a streaming
 method stream the full `message_start`…`message_stop` Anthropic lifecycle on
@@ -90,7 +90,27 @@ carrying `tools` is rejected up front with **HTTP 400**
 (`unsupported_operation` on the OpenAI surface, `invalid_request_error`
 on the Anthropic surface) instead of silently dropping the tools. If an
 agent needs tools, point it at one of the supported models above.
-`/v1/responses` takes no `tools` field.
+
+**OpenAI Responses clients** (`POST /v1/responses`) get the same tools
+story in flat Responses shapes: send `tools: [{type:'function', name,
+description?, parameters?}]` + `tool_choice`, and continue the loop by
+appending `{type:'function_call', call_id, name, arguments}` (echoed
+from the response's `output`) and `{type:'function_call_output',
+call_id, output}` items to `input`, keyed by `call_id`. Native on the
+Responses-native providers (`openai`, `perplexity`); translated to chat
+tools on emulated providers; the same `supportsTools` 400 gate applies.
+The response carries the structured result in `output` items + `usage`,
+while `output_text` stays the flattened text for older clients.
+
+`/v1/responses` also streams for OpenAI SDK users: `stream: true` works
+on every model — named SSE events (`response.created`,
+`response.output_text.delta`, `response.completed`, …) with **no
+`[DONE]` sentinel** (the stream ends after `response.completed`, usage
+inside the final `response` object). Responses-native providers
+(`openai`, `perplexity`) pass their upstream stream through verbatim;
+other providers translate their chat stream locally; stream-less
+connectors (`codex`, `openai-subscription`, `zai-subscription`) replay a
+buffered created → full-text delta → completed lifecycle.
 
 ## Claude Code
 

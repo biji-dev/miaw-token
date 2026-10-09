@@ -126,8 +126,9 @@ regular JSON error envelope with the right status; failures after the stream
 has started arrive as an in-band `data: {"type":"error","message":...}` event
 followed by `data: [DONE]`, and the same rule guards the compatibility
 endpoints — a failure that reaches the error handler on an already-committed
-SSE response is framed in-band (`data: {"error":...}` on OpenAI-shaped
-routes, `event: error` on `/v1/messages`) instead of a broken connection.
+SSE response is framed in-band (`data: {"error":...}` on
+`/v1/chat/completions`, named `event: error` frames on `/v1/messages` and
+`/v1/responses`) instead of a broken connection.
 
 Both compatibility routes flush incrementally as the provider produces:
 `chat.completion.chunk` frames stream out per chunk on
@@ -172,10 +173,10 @@ the OpenAI error envelope on `/v1/chat/completions`,
 `invalid_request_error` in the Anthropic envelope on `/v1/messages` —
 never a silently dropped `tools` field.
 
-**Supported (`supportsTools`) — 14 connectors:** `openai`,
+**Supported (`supportsTools`) — 15 connectors:** `openai`,
 `anthropic`, `deepseek`, `kimi`, `minimax`, `minimax-token-plan`,
 `qwencloud`, `zai-subscription`, `grok`, `mistral`, `nim`,
-`hunyuan`, `openrouter`, and `openai-compatible` (+ every
+`hunyuan`, `openrouter`, `perplexity`, and `openai-compatible` (+ every
 `openai-compatible:<name>` config-file endpoint). **Not supported:**
 `mimo` (upstream unverified), all `*-web` web-session bridges,
 `codex`, `openai-subscription`, and `zai-web` (sidecar support
@@ -222,12 +223,138 @@ translated to OpenAI tools on chat-only providers. Responses carry
 `content_block_start` / `input_json_delta` / `content_block_stop` per
 accumulated call.
 
-### `/v1/responses` and `/v1/ai/generate`
+### Responses surface — `POST /v1/responses`
 
-`POST /v1/responses` and `POST /v1/ai/generate` take **no `tools`
-field** — tools on those surfaces are v1 out of scope and their
-schemas don't accept one. Use the chat-completions or messages route
-when a model needs tools.
+The OpenAI Responses-protocol route, served by every connector: natively by
+providers that speak Responses upstream, emulated through chat completions
+otherwise. It streams (`stream: true`) and carries the full function-calling
+loop — the two subsections below.
+
+#### Streaming
+
+`stream: true` serves an SSE response in one of three honest tiers, so every
+model streams on this route:
+
+- **Native passthrough** — the two connectors whose upstream speaks Responses
+  SSE: `openai` (api.openai.com) and `perplexity` (the Agent API). Upstream
+  events are forwarded verbatim — event names, payloads, and vendor quirks
+  included.
+- **Translated from chat** — every connector with a streaming chat method
+  (`deepseek`, `grok`, `kimi`, `minimax`, `mistral`, `nim`, `openrouter`,
+  `qwencloud`, `anthropic/claude-*` via its chat bridge, the `*-web`
+  web-session bridges, `openai-compatible` + its endpoints): chat chunks are
+  translated to the same Responses event family locally, flushed incrementally
+  as the provider produces them.
+- **Buffered minimal lifecycle** — connectors with no streaming method on
+  either surface (`codex`, `openai-subscription`, `zai-subscription`): the
+  complete answer arrives as `response.created` → one full-text
+  `response.output_text.delta` → `response.completed`.
+
+Pre-flight failures (bad gateway key, unknown model, vendor 4xx, the tools
+gate below) still reach the regular JSON error envelope; failures after the
+stream has started arrive in-band as a named `event: error` frame and the
+stream ends.
+
+#### Wire format
+
+Named SSE events — `event: <type>` + `data: <json>` — with **no `[DONE]`
+sentinel**: the stream simply ends after `response.completed`. On native
+OpenAI the sequence is (pinned live 2026-10-09):
+
+```
+event: response.created
+event: response.in_progress
+event: response.output_item.added       (the message item opens)
+event: response.content_part.added
+event: response.output_text.delta       ×N — the tokens
+event: response.output_text.done
+event: response.content_part.done
+event: response.output_item.done
+event: response.completed               (usage inside the final response object)
+```
+
+Tool calls add `response.function_call_arguments.delta` / `.done` frames
+between the item frames. `usage` is `{input_tokens, output_tokens}` inside
+the `response` object of `response.completed`. Translated streams emit the
+same event family (reasoning deltas ride `response.reasoning_text.delta`
+where the provider produces them); the buffered tier emits the minimal
+three-event subset above. Perplexity's quirks pass through untouched: tool
+calls arrive whole in `output_item.added` (no argument-delta events), and its
+`response.completed` usage carries a USD `cost` breakdown.
+
+#### Tools
+
+`POST /v1/responses` carries the function-calling loop in flat Responses
+shapes (the Responses protocol, not the nested chat shapes):
+
+| Field | Shape | Notes |
+| --- | --- | --- |
+| `tools` | `[{type:'function', name, description?, parameters?, strict?}]` | Flat defs — forwarded verbatim on Responses-native providers; translated to nested chat tools on emulated providers (`strict` is dropped there — chat has no such knob). |
+| `tool_choice` | `'auto' \| 'none' \| 'required' \| {type:'function', name}` | |
+| `reasoning` | `{effort}` | Same effort ladder as the other surfaces. |
+| `function_call` item | `{type:'function_call', call_id, name, arguments}` in `input` | The model's tool call, echoed back. |
+| `function_call_output` item | `{type:'function_call_output', call_id, output}` in `input` | The tool result, correlated by `call_id`. |
+
+Responses carry `output` items — the assistant `message` first, then one flat
+`function_call` item per call (`call_id` is what clients echo back) — plus
+`usage` when the provider reports one. `output_text` stays the flattened
+text, so pre-tools clients keep working; `output`/`usage` carry the
+structured result.
+
+End-to-end (buffered for brevity; a streamed turn emits the same result as
+its item/completed events):
+
+```bash
+# 1. Ask with a tool:
+curl http://127.0.0.1:3000/v1/responses \
+  -H 'authorization: Bearer dev-local-key' \
+  -H 'content-type: application/json' \
+  -d '{
+    "model": "openai/gpt-5.5",
+    "input": "What is the weather in Osaka?",
+    "tools": [{"type":"function","name":"get_weather","description":"Current weather",
+               "parameters":{"type":"object","properties":{"city":{"type":"string"}},"required":["city"]}}]
+  }'
+# → {"id":"resp_…","object":"response","status":"completed","model":"openai/gpt-5.5",
+#    "output_text":"",
+#    "output":[{"type":"function_call","call_id":"call_…","name":"get_weather",
+#               "arguments":"{\"city\":\"Osaka\"}"}],
+#    "usage":{…}}
+
+# 2. Run the tool, send the result back keyed by call_id:
+curl http://127.0.0.1:3000/v1/responses \
+  -H 'authorization: Bearer dev-local-key' \
+  -H 'content-type: application/json' \
+  -d '{
+    "model": "openai/gpt-5.5",
+    "input": [
+      {"role":"user","content":"What is the weather in Osaka?"},
+      {"type":"function_call","call_id":"call_…","name":"get_weather","arguments":"{\"city\":\"Osaka\"}"},
+      {"type":"function_call_output","call_id":"call_…","output":"21°C, clear"}
+    ],
+    "tools": [{"type":"function","name":"get_weather","parameters":{…}}]
+  }'
+# → the final answer in output_text / output
+```
+
+The same capability gate as the other surfaces runs before any mapping:
+`tools` aimed at a provider without `supportsTools` answers **HTTP 400**
+`unsupported_operation` (`Unsupported operation: responses.tools`) — never a
+silently dropped `tools` field. Buffered, streamed, and emulated requests all
+pass the gate; the ten `*-web` bridges, `mimo`, `codex`,
+`openai-subscription`, and `zai-web` are refused here honestly.
+
+Deliberately out of scope for v1: native Responses **upstreams** for
+`grok`/`minimax` (their `/v1/responses` requests still ride the chat
+emulation), `parallel_tool_calls`, and reasoning output items beyond
+`response.reasoning_text.delta`.
+
+### `/v1/ai/generate` — no tools on the unified surface
+
+`POST /v1/ai/generate` takes **no `tools` field** — tools on the unified
+surface are v1 out of scope and its schema doesn't accept one. Use the
+chat-completions, messages, or responses routes when a model needs tools
+(see [Function calling (tools)](#function-calling-tools)).
 
 ### `GET /v1/ai/schema`
 

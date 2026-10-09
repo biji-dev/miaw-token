@@ -702,6 +702,84 @@ Commits: `dc86011` (feat core — provider `imageGeneration` + curated
 static, tasks 90–91) + `c0b5be2` (hermetic tests, tasks 90–92), plus
 this docs commit (task 93 bookkeeping).
 
+#### `/v1/responses` streaming + tools (2026-10-09) — the two remaining surface gaps closed
+
+Trigger: the stale state of `POST /v1/responses` — streaming was unwired
+(whole-buffered non-stream only) and the request schema carried no
+`tools` field, while `/v1/chat/completions` and `/v1/messages` had both
+shipped streaming + tools on 2026-10-08. What shipped:
+
+- **Streaming in three honest branches** (`Aggregator.streamResponse`;
+  no provider left without a valid Responses stream): native
+  `streamResponses` passthrough — only `openai` (api.openai.com) and
+  `perplexity` (Agent API) have Responses-native upstreams, events
+  forwarded verbatim through the shared `parseResponsesSseFrames` wire
+  parser; the translated stream for chat-only providers
+  (`chatChunksToResponsesEvents` — `response.created`, lazy item/part
+  lifecycle, text/reasoning deltas, per-call function_call lifecycle,
+  `response.completed` after the input ends so trailing usage-only
+  chunks are consumed); and the buffered minimal lifecycle
+  (created → one full-text delta → completed) for the stream-less
+  connectors (`codex`, `openai-subscription`, `zai-subscription`). The
+  route pre-pulls the first frame (pre-flight failures — bad key,
+  unknown model, vendor 4xx, the tools gate — keep the JSON error
+  envelope), flushes incrementally, and converts mid-stream failures to
+  named `event: error` frames. Named events throughout, **no `[DONE]`**
+  — streams end on `response.completed`.
+- **Tools end-to-end**: flat Responses defs
+  (`{type:'function', name, description?, parameters?, strict?}`) +
+  `tool_choice` (`'auto'|'none'|'required'|{type:'function', name}`) +
+  `reasoning.effort` accepted on the request; responses carry `output`
+  items (assistant `message` first, then one flat `function_call` per
+  call, `call_id` correlation) + `usage`; `function_call` /
+  `function_call_output` history items fold into assistant `tool_calls`
+  + `role:'tool'` messages on the emulated path and ride verbatim on the
+  native providers. Shared helpers live in the pure
+  `packages/core/src/responses-events.ts` bridge. `output_text` stays
+  the flattened text for pre-tools clients.
+- **Capability gate on every branch**: `tools` + provider without
+  `supportsTools` → HTTP 400 `unsupported_operation`
+  (`Unsupported operation: responses.tools`) — the same honest refusal
+  as the other surfaces (the ten `*-web` bridges, `mimo`, `codex`,
+  `openai-subscription`, `zai-web`).
+- **Out of scope v1 (documented, not gaps)**: Grok/MiniMax native
+  Responses upstreams (still emulated via chat — coverage §3c row moved
+  to closed-with-scope), `parallel_tool_calls`, reasoning output items
+  beyond `response.reasoning_text.delta`, and web providers on
+  `/v1/responses` tools (the gate refuses them).
+
+Verification: hermetic suites extended for the pure translator (new
+`packages/core/src/responses-events.test.ts`) plus stream/gate cases in
+the aggregator and provider suites — offline suite 1304 passed / 106
+skipped over 74 files on 2026-10-09 (was 1261/105), `npm run typecheck`
+clean, `npm run build` green. Gateway live round (2026-10-09): streamed
+`/v1/responses` on all three tiers — openai/gpt-6.1-sol native (full
+verbatim event family, usage on `response.completed`, no `[DONE]`),
+perplexity/perplexity/kimi-k3 native (verbatim incl. their frame
+shapes), deepseek/deepseek-flash emulated (translated lifecycle +
+`response.reasoning_text.delta` bursts), codex/gpt-5.5 buffered
+(created → one full-text delta → completed); native tools loop
+end-to-end (get_weather call → `function_call` output item + usage →
+`function_call_output` feedback → final answer) AND emulated tools loop
+end-to-end on deepseek; streamed native tools (5
+`function_call_arguments.delta` frames through the gateway); honest 400
+`responses.tools` on codex; non-stream regressions unchanged on both
+native providers; `/v1/chat/completions` + `/v1/messages` untouched.
+Wire facts pinned live 2026-10-09: OpenAI SSE =
+`response.created` → `response.in_progress` → item/part lifecycle →
+`response.output_text.delta`×N → closing done frames →
+`response.completed` (usage `{input_tokens, output_tokens}` inside the
+final `response` object; tool calls add
+`response.function_call_arguments.delta`/`.done`; no `[DONE]`);
+Perplexity SSE = same family with tool calls arriving WHOLE in
+`output_item.added` (no argument deltas) and usage + a USD `cost` block
+on `response.completed`.
+
+Commits: `5d4b472` (core types + translator + aggregator), `a4fbd88`
+(openai + perplexity native streaming, codex item rendering), `74914c0`
+(server route + schemas + tests), plus this docs commit (task 106
+bookkeeping).
+
 ## Cross-cutting architecture decisions
 
 Apply these to every connector below; they are the reuse map.
