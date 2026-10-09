@@ -62,8 +62,8 @@ sidecar today already works for the image path, no user action needed.
 | `hunyuan` | API | `hy-image-v3` + `hy-image-v3.5-preview` (multi-turn edit, 4K); image families confirmed live in intl /models | `/v1/wand/hunyuan-image/v3-generation` + `/v35-generation` on TokenHub intl | ✅ `HUNYUAN_API_KEY` | wire it — custom endpoint/params; service-gate risk | **2** |
 | `nim` | API | FLUX.1-schnell/-dev hosted (genai endpoints, custom payload) | `POST ai.api.nvidia.com/v1/genai/black-forest-labs/flux.1-schnell` | ✅ `NVIDIA_API_KEY` | wire it — response shape underdocumented, capture live | **2** |
 | `openai-compatible` | Generic | together (FLUX.1-schnell **free**, width/height/steps), siliconflow (FLUX/Kwai, URL 1h expiry), novita (flux family) | generic `POST {base}/v1/images/generations` passthrough | ✅ per-preset `keyEnv` (presets currently keyless in `.env`) | wire passthrough + per-preset image statics | **2** |
-| `gemini` (direct) | API — **new connector** | Nano Banana family via the Interactions API (see spec) | `POST generativelanguage.googleapis.com/v1beta/interactions` | 🟡 user-approved 2026-10-09; `GEMINI_API_KEY` to be added to `.env` | **CONFIRMED** — native nano-banana/3-pro without OR markup | 2 |
-| `zai` (PAYG, new credential path) | API | `glm-image`, `cogview-4-250304` | `POST api.z.ai/api/paas/v4/images/generations` | 🟡 user has the key; `ZAI_API_KEY` to be added to `.env` | **CONFIRMED 2026-10-09** — ships alongside the free image.z.ai bridge | 2 |
+| `gemini` (direct) | API — **new connector** | Nano Banana family via the Interactions API (see spec) | `POST generativelanguage.googleapis.com/v1beta/interactions` | ✅ `GEMINI_API_KEY` in `.env` (2026-10-09) | **CONFIRMED** — native nano-banana/3-pro without OR markup | 2 |
+| `zai` (PAYG, new credential path) | API | `glm-image`, `cogview-4-250304` | `POST api.z.ai/api/paas/v4/images/generations` | ✅ `ZAI_API_KEY` in `.env` (2026-10-09) | **CONFIRMED 2026-10-09** — ships alongside the free image.z.ai bridge | 2 |
 | `gemini-web` | Web (browser) | nano-banana image gen in gemini.google.com UI | browser transport — capture image parts in responses | ✅ `GEMINI_WEB_SESSION` | wire it — protocol capture needed | **3** |
 | `grok-web` | Web (WS) | grok.com Imagine (provider already sends `enable_image_generation: true` upstream) | WS imagine flags + image-attachment extraction | ✅ `GROK_WEB_SESSION` | wire it — response shape + asset fetch to capture live | **3** |
 | `qwen-web` + `qwencloud-web` | Web | chat.qwen.ai "Image Generation" mode (Qwen-Image family) | image-mode protocol discovery behind Baxia | ✅ `QWEN_WEB_TOKEN` / `QWENCLOUD_WEB_SESSION` | wire it — discovery round first, heaviest of the web tier | **3** |
@@ -98,7 +98,7 @@ first, then live round through the gateway with our own key).
 | --- | --- | --- |
 | **0 — baseline** | already shipped (openai / openai-subscription / openrouter) + OR `openai/*` image 401 re-check | exists; the re-check is a 5-minute probe |
 | **1 — quick wins** | `grok` (xAI images), `minimax` (image-01), `zai-web` (image.z.ai bridge) | existing keys, synchronous REST, no browser protocol work; three sessions or one batched session |
-| **2 — medium API** | `hunyuan` (hy-image-v3), `nim` (FLUX), `openai-compatible` passthrough; `gemini` direct + `zai` PAYG **confirmed by user 2026-10-09** (add `GEMINI_API_KEY` + `ZAI_API_KEY` to `.env` before their rounds) | custom endpoint/payload shapes but still plain REST |
+| **2 — medium API** | `hunyuan` (hy-image-v3), `nim` (FLUX), `openai-compatible` passthrough; `gemini` direct + `zai` PAYG **confirmed by user 2026-10-09** (`GEMINI_API_KEY` + `ZAI_API_KEY` both in `.env` since 2026-10-09) | custom endpoint/payload shapes but still plain REST |
 | **3 — web protocols** | `gemini-web` (nano banana capture), `grok-web` (imagine extraction), `qwen-web`/`qwencloud-web` (image-mode discovery); `chatgpt-web` optional last | browser/WS protocol capture sessions — the M1 web-bridge discipline applies |
 | **4 — conditional/stretch** | `qwencloud` DashScope-native, `mistral` agent-tool, `minimax-web` triage, `minimax-token-plan` probe, `openrouter` statics expansion + OR 401 re-check if not done | each gated on an unknown (key acceptance, workspace host, UI availability) — cheap probes first, park on red |
 
@@ -452,7 +452,7 @@ docs.siliconflow.com images API; novita docs.
 ### 7. Gemini direct (NEW `gemini` connector) — CONFIRMED 2026-10-09
 
 **Decision (user, 2026-10-09): yes.** Build the connector image-first;
-`GEMINI_API_KEY` (Google AI Studio) goes into `.env` before this round.
+`GEMINI_API_KEY` (Google AI Studio) is already in `.env` (2026-10-09).
 Chat on the direct API is a separate future scope — this connector ships
 with image methods (+ `listModels` over the image families) only, which
 the structural-capability design supports cleanly (openai-subscription's
@@ -490,8 +490,8 @@ gemini-3-pro-image model page.
 
 ### 8. Z.AI PAYG images (`ZAI_API_KEY` path) — CONFIRMED 2026-10-09
 
-User confirmed 2026-10-09 (key already in hand — add `ZAI_API_KEY` to
-`.env` before this round). Paid Z.AI images alongside the free bridge:
+User confirmed 2026-10-09 (key in `.env` since 2026-10-09). Paid Z.AI
+images alongside the free bridge:
 `POST https://api.z.ai/api/paas/v4/images/generations`, models `glm-image`
 (default `quality:'hd'` ~20s; `standard` ~5-10s) + `cogview-4-250304`,
 `size` preset tables per model, response `{created, data:[{url}]}`
@@ -623,8 +623,8 @@ docs before any decision.
 ## Open questions
 
 1. ~~Gemini direct / Z.AI PAYG key decisions~~ — **RESOLVED 2026-10-09**:
-   both confirmed by the user; `GEMINI_API_KEY` + `ZAI_API_KEY` still need
-   to be added to `.env` before the Phase 2 rounds.
+   both confirmed by the user; `GEMINI_API_KEY` + `ZAI_API_KEY` are both
+   in `.env` since 2026-10-09 — Phase 2 unblocked.
 2. **Hunyuan image service gate** — console binding state unknown; the
    hy3 chat gate history (402 401006 saga) predicts drift risk.
 3. **QwenCloud workspace host mapping** (#13) — blocker for the only
