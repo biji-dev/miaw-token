@@ -1,9 +1,11 @@
 import { normalizeChatFinishReason, toProviderToolCalls } from './openai-chat-sse.js';
-import { ProviderCredentialMissingError } from './errors.js';
+import { InvalidRequestError, ProviderCredentialMissingError } from './errors.js';
 import type {
+  OpenAIImagesResponse,
   ProviderAdapter,
   ProviderChatCompletionRequest,
   ProviderCredential,
+  ProviderImageGenerationRequest,
   ProviderModelListRequest,
   ProviderStreamEvent,
   ProviderTextResult
@@ -128,6 +130,55 @@ export class GrokProvider implements ProviderAdapter {
     return (data.data ?? [])
       .map((model) => model.id)
       .filter((id): id is string => typeof id === 'string' && id.length > 0);
+  }
+
+  async imageGeneration(request: ProviderImageGenerationRequest): Promise<OpenAIImagesResponse> {
+    const credential = assertGrokCredential(request.credential);
+
+    if (request.quality !== undefined) {
+      throw new InvalidRequestError(
+        'Grok image generation does not support the "quality" parameter — xAI has no quality knob. ' +
+          'Express size as "WxH": the gateway translates it to aspect_ratio (1:1, 3:4, 4:3, 9:16, 16:9, 2:3, 3:2, ' +
+          '9:19.5, 19.5:9, 9:20, 20:9, 1:2, 2:1, 21:9, 5:2) and resolution (1k/1.5k/2k from the long edge) — ' +
+          'see docs/GROK-GUIDE.md.'
+      );
+    }
+
+    const { aspectRatio, resolution } = request.size
+      ? translateGrokImageSize(request.size)
+      : { aspectRatio: undefined, resolution: undefined };
+
+    const response = await this.fetchFn(`${this.baseUrl}/images/generations`, {
+      method: 'POST',
+      headers: createGrokHeaders(credential),
+      body: JSON.stringify({
+        model: request.providerModel,
+        prompt: request.prompt,
+        ...(request.n ? { n: request.n } : {}),
+        ...(request.responseFormat ? { response_format: request.responseFormat } : {}),
+        ...(aspectRatio ? { aspect_ratio: aspectRatio } : {}),
+        ...(resolution ? { resolution } : {}),
+        ...(request.outputFormat ? { output_format: request.outputFormat } : {})
+      })
+    });
+
+    if (!response.ok) {
+      throw new Error(`Grok image generation failed (${response.status}): ${await response.text()}`);
+    }
+
+    const data = (await response.json()) as {
+      created?: number;
+      data?: Array<{ url?: string; b64_json?: string; mime_type?: string; revised_prompt?: string }>;
+    };
+
+    return {
+      created: typeof data.created === 'number' ? data.created : Math.floor(this.now() / 1000),
+      data: (data.data ?? []).map((image) => ({
+        ...(typeof image.url === 'string' ? { url: image.url } : {}),
+        ...(typeof image.b64_json === 'string' ? { b64_json: image.b64_json } : {}),
+        ...(image.revised_prompt !== undefined ? { revised_prompt: image.revised_prompt } : {})
+      }))
+    };
   }
 
   private async *parseGrokSse(response: Response, model: string): AsyncIterable<ProviderStreamEvent> {
@@ -268,6 +319,38 @@ function createGrokChatBody(
     // convention); when requested it rides a trailing choices-empty chunk.
     ...(stream ? { stream_options: { include_usage: true } } : {})
   };
+}
+
+// xAI's documented aspect_ratio set (minus 'auto' — only exact WxH input snaps
+// here; 'auto' is what xAI itself defaults to when no aspect_ratio is sent).
+const GROK_IMAGE_ASPECT_RATIOS = [
+  '1:1', '3:4', '4:3', '9:16', '16:9', '2:3', '3:2',
+  '9:19.5', '19.5:9', '9:20', '20:9', '1:2', '2:1', '21:9', '5:2'
+] as const;
+
+function translateGrokImageSize(size: string): { aspectRatio: string; resolution: '1k' | '1.5k' | '2k' } {
+  const match = /^(\d+)x(\d+)$/.exec(size.trim());
+  if (!match || Number(match[1]) === 0 || Number(match[2]) === 0) {
+    throw new InvalidRequestError(
+      `Invalid size "${size}" for Grok image generation — expected "WxH" (e.g. "1024x1024"); ` +
+        'the gateway translates it to the nearest xAI aspect_ratio (1:1, 3:4, 4:3, 9:16, 16:9, 2:3, 3:2, ' +
+        '9:19.5, 19.5:9, 9:20, 20:9, 1:2, 2:1, 21:9, 5:2) and resolution (1k/1.5k/2k) — see docs/GROK-GUIDE.md.'
+    );
+  }
+
+  const width = Number(match[1]);
+  const height = Number(match[2]);
+  const logRatio = Math.log(width / height);
+  const aspectRatio = GROK_IMAGE_ASPECT_RATIOS
+    .map((ratio) => {
+      const [a, b] = ratio.split(':').map(Number);
+      return { ratio, distance: Math.abs(Math.log(a / b) - logRatio) };
+    })
+    .reduce((best, candidate) => (candidate.distance < best.distance ? candidate : best)).ratio;
+
+  const longEdge = Math.max(width, height);
+  const resolution = longEdge >= 2048 ? '2k' : longEdge >= 1500 ? '1.5k' : '1k';
+  return { aspectRatio, resolution };
 }
 
 function assertGrokCredential(credential: ProviderCredential | undefined): ProviderCredential {

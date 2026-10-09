@@ -476,13 +476,31 @@ export function createDefaultModelRegistry(
   if (options.enableGrokProvider) {
     // Curated to xAI's current flagship per docs.x.ai (checked 2026-10-01);
     // the id map stays swappable for Grok 5. A fast/coding variant is added
-    // only once the live /models listing confirms its exact id.
-    models.push({
-      id: 'grok/grok-4.7',
-      provider: 'grok',
-      providerModel: 'grok-4.7',
-      displayName: 'Grok 4.7 via xAI API'
-    });
+    // only once the live /models listing confirms its exact id. The Imagine
+    // image model enters as a curated static + `imagine-fast` alias riding
+    // alongside the chat flagship (2026-10-09 image round); the dynamic
+    // /models sync keeps filtering imagine ids by design.
+    models.push(
+      {
+        id: 'grok/grok-4.7',
+        provider: 'grok',
+        providerModel: 'grok-4.7',
+        displayName: 'Grok 4.7 via xAI API'
+      },
+      {
+        id: 'grok/grok-imagine-image-2.0',
+        provider: 'grok',
+        providerModel: 'grok-imagine-image-2.0',
+        displayName: 'Grok Imagine Image 2.0 via xAI API'
+      },
+      {
+        id: 'imagine-fast',
+        provider: 'grok',
+        providerModel: 'grok-imagine-image-2.0',
+        target: 'grok/grok-imagine-image-2.0',
+        displayName: 'Imagine Fast'
+      }
+    );
   }
 
   if (options.enableKimiProvider) {

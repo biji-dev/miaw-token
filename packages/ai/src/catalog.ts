@@ -328,7 +328,7 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
       preferred: 'api-key',
       envVars: ['XAI_API_KEY']
     },
-    capabilities: ['chat', 'stream'],
+    capabilities: ['chat', 'stream', 'image-generation'],
     defaultEnabled: false,
     enableEnvVar: 'ENABLE_GROK_PROVIDER'
   },
