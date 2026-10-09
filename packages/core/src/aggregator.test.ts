@@ -296,6 +296,100 @@ describe('Aggregator', () => {
     expect(response).toEqual({ created: 1, data: [{ b64_json: 'x' }] });
   });
 
+  it('adds the grok image static and alias to the static registry when enabled', () => {
+    // Curated image static + alias so the id is servable pre-sync (2026-10-09
+    // image round): the grok dynamic /models filter keeps dropping imagine
+    // ids by design, so these statics are the only path into the catalog.
+    const aggregator = new Aggregator({
+      registry: createDefaultModelRegistry({ enableGrokProvider: true })
+    });
+
+    expect(aggregator.listModels()).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: 'grok/grok-imagine-image-2.0',
+          provider: 'grok',
+          providerModel: 'grok-imagine-image-2.0'
+        })
+      ])
+    );
+    expect(aggregator.findModel('imagine-fast')).toMatchObject({
+      provider: 'grok',
+      providerModel: 'grok-imagine-image-2.0'
+    });
+    // Exact ids win over alias targets (registry resolution rule): the
+    // static id must resolve to its own entry, not echo the alias.
+    expect(aggregator.findModel('grok/grok-imagine-image-2.0')).toMatchObject({
+      id: 'grok/grok-imagine-image-2.0'
+    });
+  });
+
+  it('routes image generations for the grok image static to the provider imageGeneration', async () => {
+    // The mock supplies imageGeneration: the aggregator routes on the
+    // registry entry regardless of whether the real GrokProvider method
+    // exists (task 120), so GrokProvider is not imported here.
+    const imageGeneration = vi.fn(async () => ({ created: 1, data: [{ b64_json: 'x' }] }));
+    const aggregator = new Aggregator({
+      registry: createDefaultModelRegistry({ enableGrokProvider: true }),
+      gatewayApiKeys: ['local-key'],
+      providers: {
+        grok: { id: 'grok', imageGeneration } as never
+      }
+    });
+
+    const response = await aggregator.createImageGeneration({
+      authToken: 'local-key',
+      body: {
+        model: 'grok/grok-imagine-image-2.0',
+        prompt: 'a watercolor cat astronaut',
+        n: 2,
+        size: '1536x1024'
+      }
+    });
+
+    // The spy call also carries `credential` (undefined without a
+    // credentialStore) plus the optional quality/outputFormat keys, hence
+    // objectContaining rather than exact equality.
+    expect(imageGeneration).toHaveBeenCalledWith(
+      expect.objectContaining({
+        model: 'grok-imagine-image-2.0',
+        providerModel: 'grok-imagine-image-2.0',
+        prompt: 'a watercolor cat astronaut',
+        n: 2,
+        size: '1536x1024',
+        responseFormat: 'b64_json'
+      })
+    );
+    expect(response).toEqual({ created: 1, data: [{ b64_json: 'x' }] });
+  });
+
+  it('routes image generations through the imagine-fast alias', async () => {
+    const imageGeneration = vi.fn(async () => ({ created: 1, data: [{ b64_json: 'x' }] }));
+    const aggregator = new Aggregator({
+      registry: createDefaultModelRegistry({ enableGrokProvider: true }),
+      gatewayApiKeys: ['local-key'],
+      providers: {
+        grok: { id: 'grok', imageGeneration } as never
+      }
+    });
+
+    await aggregator.createImageGeneration({
+      authToken: 'local-key',
+      body: {
+        model: 'imagine-fast',
+        prompt: 'a watercolor cat astronaut'
+      }
+    });
+
+    expect(imageGeneration).toHaveBeenCalledWith(
+      expect.objectContaining({
+        model: 'grok-imagine-image-2.0',
+        providerModel: 'grok-imagine-image-2.0',
+        responseFormat: 'b64_json'
+      })
+    );
+  });
+
   it('routes Z.AI chat completions with the env credential when enabled', async () => {
     const aggregator = new Aggregator({
       registry: createDefaultModelRegistry({ enableZaiSubscriptionProvider: true }),

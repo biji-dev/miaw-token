@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { InvalidRequestError, ProviderCredentialMissingError } from './errors.js';
 import { GROK_DEFAULT_BASE_URL, GrokProvider, createGrokHeaders } from './grok-provider.js';
 
 // Fixture values stay innocuous — inline real-looking key prefixes trip the
@@ -507,5 +508,304 @@ describe('GrokProvider', () => {
     const body = JSON.parse(String(init.body));
     expect(body.tools).toEqual([fixtureTool]);
     expect(body.tool_choice).toBe('auto');
+  });
+
+  describe('imageGeneration', () => {
+    function createMinimalImageResponse(): Response {
+      return new Response(JSON.stringify({ created: 1759978000, data: [{ b64_json: 'aGVsbG8=' }] }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' }
+      });
+    }
+
+    it('generates images via /images/generations, dropping mime_type and usage', async () => {
+      // Docs shape: b64_json items also carry mime_type — no gateway field for
+      // it, so it is dropped; usage (cost_in_usd_ticks) has no mapping either.
+      const fetchMock = vi.fn(
+        async () =>
+          new Response(
+            JSON.stringify({
+              created: 1759978000,
+              data: [{ b64_json: 'aGVsbG8=', mime_type: 'image/jpeg' }]
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } }
+          )
+      );
+      const provider = new GrokProvider({ fetch: fetchMock });
+
+      const response = await provider.imageGeneration({
+        model: 'grok/grok-imagine-image-2.0',
+        providerModel: 'grok-imagine-image-2.0',
+        credential: fixtureCredential,
+        prompt: 'a watercolor cat astronaut',
+        responseFormat: 'b64_json'
+      });
+
+      expect(response).toEqual({ created: 1759978000, data: [{ b64_json: 'aGVsbG8=' }] });
+      expect(response.data[0]).not.toHaveProperty('mime_type');
+      expect(response.data[0]).not.toHaveProperty('revised_prompt');
+      expect(response).not.toHaveProperty('usage');
+
+      expect(fetchMock).toHaveBeenCalledWith(
+        `${GROK_DEFAULT_BASE_URL}/images/generations`,
+        expect.objectContaining({
+          method: 'POST',
+          headers: {
+            authorization: 'Bearer grok-fixture-key',
+            'content-type': 'application/json'
+          }
+        })
+      );
+      const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+      const requestBody = JSON.parse(String(init.body));
+      expect(requestBody).toEqual({
+        model: 'grok-imagine-image-2.0',
+        prompt: 'a watercolor cat astronaut',
+        response_format: 'b64_json'
+      });
+      for (const key of ['n', 'aspect_ratio', 'resolution', 'size', 'quality', 'output_format']) {
+        expect(requestBody).not.toHaveProperty(key);
+      }
+    });
+
+    it('sends no response_format key when responseFormat is omitted', async () => {
+      const fetchMock = vi.fn(async () => createMinimalImageResponse());
+      const provider = new GrokProvider({ fetch: fetchMock });
+
+      await provider.imageGeneration({
+        model: 'grok/grok-imagine-image-2.0',
+        providerModel: 'grok-imagine-image-2.0',
+        credential: fixtureCredential,
+        prompt: 'a watercolor cat astronaut'
+      });
+
+      const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+      expect(JSON.parse(String(init.body))).not.toHaveProperty('response_format');
+    });
+
+    it('passes response_format url through and maps url items verbatim', async () => {
+      // Unlike OpenRouter, xAI serves url mode natively — no local rejection.
+      const fetchMock = vi.fn(
+        async () =>
+          new Response(
+            JSON.stringify({ data: [{ url: 'https://assets.x.ai/img_abc.jpeg', mime_type: 'image/jpeg' }] }),
+            { status: 200, headers: { 'content-type': 'application/json' } }
+          )
+      );
+      const provider = new GrokProvider({ fetch: fetchMock });
+
+      const response = await provider.imageGeneration({
+        model: 'grok/grok-imagine-image-2.0',
+        providerModel: 'grok-imagine-image-2.0',
+        credential: fixtureCredential,
+        prompt: 'a watercolor cat astronaut',
+        responseFormat: 'url'
+      });
+
+      const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+      expect(JSON.parse(String(init.body)).response_format).toBe('url');
+      expect(response.data[0]).toEqual({ url: 'https://assets.x.ai/img_abc.jpeg' });
+    });
+
+    it('synthesizes created from the injected clock when upstream omits it', async () => {
+      const fetchMock = vi.fn(
+        async () =>
+          new Response(JSON.stringify({ data: [{ b64_json: 'aGVsbG8=' }] }), {
+            status: 200,
+            headers: { 'content-type': 'application/json' }
+          })
+      );
+      const provider = new GrokProvider({ fetch: fetchMock, now: () => 1_700_000_000_000 });
+
+      const response = await provider.imageGeneration({
+        model: 'grok/grok-imagine-image-2.0',
+        providerModel: 'grok-imagine-image-2.0',
+        credential: fixtureCredential,
+        prompt: 'a watercolor cat astronaut'
+      });
+
+      expect(response.created).toBe(1_700_000_000);
+    });
+
+    it('maps revised_prompt through when upstream sends one', async () => {
+      const fetchMock = vi.fn(
+        async () =>
+          new Response(
+            JSON.stringify({
+              data: [{ b64_json: 'aGVsbG8=', revised_prompt: 'a cat astronaut in watercolors' }]
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } }
+          )
+      );
+      const provider = new GrokProvider({ fetch: fetchMock });
+
+      const response = await provider.imageGeneration({
+        model: 'grok/grok-imagine-image-2.0',
+        providerModel: 'grok-imagine-image-2.0',
+        credential: fixtureCredential,
+        prompt: 'a watercolor cat astronaut'
+      });
+
+      expect(response.data[0]).toEqual({
+        b64_json: 'aGVsbG8=',
+        revised_prompt: 'a cat astronaut in watercolors'
+      });
+    });
+
+    // Gateway size "WxH" snaps to the nearest xAI aspect_ratio in log space;
+    // resolution follows the long edge (>=2048 → 2k, >=1500 → 1.5k, else 1k).
+    it.each([
+      ['1024x1024', '1:1', '1k'],
+      ['1536x1024', '3:2', '1.5k'],
+      ['1024x1536', '2:3', '1.5k'],
+      ['1920x1080', '16:9', '1.5k'],
+      ['1080x1920', '9:16', '1.5k'],
+      ['2048x2048', '1:1', '2k'],
+      // 2.37:1 snaps past 20:9 to 21:9 in log space.
+      ['2560x1080', '21:9', '2k'],
+      ['1024x512', '2:1', '1k'],
+      ['512x1024', '1:2', '1k'],
+      // Resolution boundaries: 1500 is the 1.5k floor, 2047 just misses 2k.
+      ['1500x750', '2:1', '1.5k'],
+      ['2047x1024', '2:1', '1.5k']
+    ])('translates size %s to aspect_ratio %s and resolution %s', async (size, aspectRatio, resolution) => {
+      const fetchMock = vi.fn(async () => createMinimalImageResponse());
+      const provider = new GrokProvider({ fetch: fetchMock });
+
+      await provider.imageGeneration({
+        model: 'grok/grok-imagine-image-2.0',
+        providerModel: 'grok-imagine-image-2.0',
+        credential: fixtureCredential,
+        prompt: 'a watercolor cat astronaut',
+        size
+      });
+
+      const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+      const body = JSON.parse(String(init.body));
+      expect(body.aspect_ratio).toBe(aspectRatio);
+      expect(body.resolution).toBe(resolution);
+      expect(body).not.toHaveProperty('size');
+    });
+
+    it('forwards n alongside the translated size params', async () => {
+      const fetchMock = vi.fn(async () => createMinimalImageResponse());
+      const provider = new GrokProvider({ fetch: fetchMock });
+
+      await provider.imageGeneration({
+        model: 'grok/grok-imagine-image-2.0',
+        providerModel: 'grok-imagine-image-2.0',
+        credential: fixtureCredential,
+        prompt: 'a watercolor cat astronaut',
+        n: 3,
+        size: '1024x1024'
+      });
+
+      const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+      const body = JSON.parse(String(init.body));
+      expect(body.n).toBe(3);
+      expect(body.aspect_ratio).toBe('1:1');
+      expect(body.resolution).toBe('1k');
+    });
+
+    it('maps a short data array verbatim when n exceeds returned images', async () => {
+      const fetchMock = vi.fn(async () => createMinimalImageResponse());
+      const provider = new GrokProvider({ fetch: fetchMock });
+
+      const response = await provider.imageGeneration({
+        model: 'grok/grok-imagine-image-2.0',
+        providerModel: 'grok-imagine-image-2.0',
+        credential: fixtureCredential,
+        prompt: 'a watercolor cat astronaut',
+        n: 2
+      });
+
+      expect(response.data).toHaveLength(1);
+    });
+
+    it('rejects quality before any fetch — xAI has no quality knob', async () => {
+      const fetchMock = vi.fn();
+      const provider = new GrokProvider({ fetch: fetchMock });
+
+      const error = await provider
+        .imageGeneration({
+          model: 'grok/grok-imagine-image-2.0',
+          providerModel: 'grok-imagine-image-2.0',
+          credential: fixtureCredential,
+          prompt: 'a watercolor cat astronaut',
+          quality: 'high'
+        })
+        .catch((caught: unknown) => caught);
+
+      expect(error).toBeInstanceOf(InvalidRequestError);
+      const requestError = error as InvalidRequestError;
+      expect(requestError.message).toContain('"quality"');
+      expect(requestError.message).toContain('aspect_ratio');
+      expect(requestError.statusCode).toBe(400);
+      expect(requestError.code).toBe('invalid_request');
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it.each(['1024', '1024x0'])('rejects malformed size %s before any fetch', async (size) => {
+      const fetchMock = vi.fn();
+      const provider = new GrokProvider({ fetch: fetchMock });
+
+      const error = await provider
+        .imageGeneration({
+          model: 'grok/grok-imagine-image-2.0',
+          providerModel: 'grok-imagine-image-2.0',
+          credential: fixtureCredential,
+          prompt: 'a watercolor cat astronaut',
+          size
+        })
+        .catch((caught: unknown) => caught);
+
+      expect(error).toBeInstanceOf(InvalidRequestError);
+      const requestError = error as InvalidRequestError;
+      expect(requestError.message).toContain('Invalid size');
+      expect(requestError.message).toContain('WxH');
+      expect(requestError.statusCode).toBe(400);
+      expect(requestError.code).toBe('invalid_request');
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('passes an upstream failure through with status and body', async () => {
+      const fetchMock = vi.fn(
+        async () =>
+          new Response(JSON.stringify({ error: { message: 'Model grok-bogus not found' } }), {
+            status: 404,
+            headers: { 'content-type': 'application/json' }
+          })
+      );
+      const provider = new GrokProvider({ fetch: fetchMock });
+
+      const error = await provider
+        .imageGeneration({
+          model: 'grok/grok-imagine-image-2.0',
+          providerModel: 'grok-imagine-image-2.0',
+          credential: fixtureCredential,
+          prompt: 'a watercolor cat astronaut'
+        })
+        .catch((caught: unknown) => caught);
+
+      expect((error as Error).message).toContain('Grok image generation failed (404)');
+      expect((error as Error).message).toContain('Model grok-bogus not found');
+    });
+
+    it('throws the missing-credential error before any fetch for image generation', async () => {
+      const fetchMock = vi.fn();
+      const provider = new GrokProvider({ fetch: fetchMock });
+
+      const error = await provider
+        .imageGeneration({
+          model: 'grok/grok-imagine-image-2.0',
+          providerModel: 'grok-imagine-image-2.0',
+          prompt: 'a watercolor cat astronaut'
+        })
+        .catch((caught: unknown) => caught);
+
+      expect(error).toBeInstanceOf(ProviderCredentialMissingError);
+      expect((error as Error).message).toContain('XAI_API_KEY');
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
   });
 });
