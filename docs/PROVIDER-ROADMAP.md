@@ -143,7 +143,8 @@ Summary of the queue (details + specs in the image roadmap):
 - **Phase 0** ✅ openai / openai-subscription / openrouter wired; OR
   `openai/*` image-endpoint 401 re-check open.
 - **Phase 1 — quick wins** (keys in hand, sync REST): `grok`
-  (grok-imagine-image-2.0 on `/v1/images/*`), `minimax` (image-01 on
+  ✅ **shipped + live-verified 2026-10-09** (grok-imagine-image-2.0 on
+  `/v1/images/*`), `minimax` (image-01 on
   `/v1/image_generation`), `zai-web` (image.z.ai bridge — reference
   implementation already vendored in the sidecar).
 - **Phase 2 — medium API**: `hunyuan` (hy-image-v3 via TokenHub `/wand/`
@@ -863,6 +864,53 @@ blocklist holding.
 Commits: `81f441b` (core service_tier + provider_options), `feb6ee2`
 (server schemas + acceptance tests), plus this docs commit (task 114
 bookkeeping).
+
+#### Grok image generation round (2026-10-09) — image campaign Phase 1 round 1
+
+Trigger: the image-generation campaign's first quick win
+(`docs/IMAGE-GENERATION-ROADMAP.md` spec #1) — xAI's images endpoint is
+near-OpenAI-shaped on a key we already hold. Built via `/delegate-tasks`
+(3 Flash builders on specs 120-122, typecheck + full-suite gate, first
+run green). What shipped:
+
+- **`imageGeneration` on `GrokProvider`** — upstream `POST
+  /v1/images/generations` on api.x.ai (same Bearer key/base as chat),
+  model `grok-imagine-image-2.0`. Gateway `size` `"WxH"` translates
+  provider-side to `aspect_ratio` (log-space snap over xAI's 15-value
+  set) + `resolution` (long edge ≥2048→`2k`, ≥1500→`1.5k`, else `1k`);
+  `quality` → honest 400 `invalid_request` naming the supported knobs
+  (xAI has none); both `response_format` modes native (gateway default
+  b64_json always sent explicitly); response mapped onto the OpenAI
+  images shape (`mime_type` + `usage.cost_in_usd_ticks` dropped —
+  guide-documented only; `created` synthesized — xAI never sends one).
+- **Curated static `grok/grok-imagine-image-2.0` + `imagine-fast` alias**
+  in `models.ts` (collision-free, mirrors `image-fast`); dynamic /models
+  sync keeps filtering imagine ids by design (statics-not-loosening,
+  decision #6). `grok` catalog entry gains `image-generation`.
+
+Live verification (our key, 2026-10-09, gateway + direct probes): happy
+path 18s → real 832×1248 JPEG on the size-omitted default (xAI's own
+default renders portrait ~2:3, not square); size translation honored
+exactly at every tier — 1536x1024→1728×1152 (3:2, "1.5k"=1728 long
+edge), 2048x2048→2048×2048 ("2k"), 1024x1024→1024×1024 ("1k");
+`response_format:'url'` → publicly-fetchable `imgen.x.ai` URL (plain
+curl 200, no auth); `n:2` returns the full 2-image data[] and bills
+exactly 2×; honest-400 envelopes for `quality` + malformed `size`;
+bogus id → upstream 404 `{"code":"not-found","error":"The model … does
+not have access…"}` relayed verbatim; alias routes end-to-end; grok
+chat regression healthy. Suite 1358/106 on the round's tree (baseline
+1332/106).
+
+Quirks pinned: **upstream default response mode is `url`** when
+`response_format` is omitted (never leaks — gateway always sends
+explicit); **mime varies by tier** — JPEG at 1k/1.5k, PNG at 2k (~5.3
+MB at 2048²) — per-item `mime_type` authoritative; `output_format`
+**accepted-and-ignored** at 1k (requested png, got JPEG — nano-banana
+tolerance pattern); tier pricing via `usage.cost_in_usd_ticks`
+(1 USD = 10^10 ticks): **1k $0.04 / 1.5k $0.05 / 2k $0.06 per image**,
+linear in `n`. Follow-ups noted (out of scope v1): `imageEdit`
+(multi-ref `<IMAGE_n>`), deferred-async mode. Full write-up:
+GROK-GUIDE.md "Image generation".
 
 ## Cross-cutting architecture decisions
 

@@ -13,6 +13,7 @@ Miaw Token only reads the API key you put in `XAI_API_KEY`. It does not read you
 Requests are forwarded to the official endpoint:
 
 - OpenAI protocol: `POST https://api.x.ai/v1/chat/completions`
+- Images: `POST https://api.x.ai/v1/images/generations`
 
 They authenticate with your xAI key as a Bearer token. Nothing else is attached — no attribution headers, no routing objects — the request body is plain OpenAI chat completions (`model`, `messages`, `temperature`, `max_tokens`, `stream`).
 
@@ -61,10 +62,11 @@ The curated static set keeps the sidebar usable before the first live sync:
 | Model | Curated id |
 | --- | --- |
 | Grok 4.7 | `grok/grok-4.7` |
+| Grok Imagine Image 2.0 (image generation) | `grok/grok-imagine-image-2.0` (alias `imagine-fast`) |
 
 `grok-4.7` is xAI's current flagship (500k-token context; released ~2026-09-24, successor to grok-4.6 at the same standard rates). The id map is deliberately small and swappable — when Grok 5 ships, curating it is a one-entry change in `packages/core/src/models.ts`.
 
-The full live catalog is fetched from `GET /api.x.ai/v1/models` (60s TTL) and joined into the unified catalog as `grok/<model>` ids. The dynamic sync filters out the non-chat families xAI lists alongside the text models — the Imagine image/video family (`grok-imagine-*`) and the voice family (`grok-voice-*`) — because this chat-completions connector cannot serve them. Any text-model id also resolves without a curated entry — `grok/<model>` routes straight through.
+The full live catalog is fetched from `GET /api.x.ai/v1/models` (60s TTL) and joined into the unified catalog as `grok/<model>` ids. The dynamic sync filters out the non-chat families xAI lists alongside the text models — the Imagine image/video family (`grok-imagine-*`) and the voice family (`grok-voice-*`) — because this chat-completions connector cannot serve them. Any text-model id also resolves without a curated entry — `grok/<model>` routes straight through. The Imagine family stays out of the sync by design — but the flagship image id is now served as a **curated static** through `POST /v1/images/generations` (see [Image generation](#image-generation)); chat completions still cannot serve it.
 
 A "fast" serving variant of grok-4.7 (same model, faster infrastructure, higher multiplier) exists in xAI's pricing, but the live `/models` listing (verified 2026-10-01) has **no separate fast/coding model id** — the catalog is 8 text ids (grok-4.7/-4.6/-4.5/-4.3, the dated grok-4.20 family, grok-build-0.1) plus the `grok-imagine-*` image/video family. Only the fast *billing* differs, so nothing extra to curate.
 
@@ -78,9 +80,67 @@ ANTHROPIC_API_KEY=dev-local-key \
 claude -p "hello" --model grok/grok-4.7
 ```
 
+## Image generation
+
+xAI serves image generation over its dedicated endpoint, `POST https://api.x.ai/v1/images/generations` — the Imagine model family — with the same `XAI_API_KEY` Bearer key and `api.x.ai/v1` base as chat completions. On Miaw Token the surface is `POST /v1/images/generations` (the OpenAI images shape), and its `model` field takes the curated static `grok/grok-imagine-image-2.0` or its `imagine-fast` alias.
+
+The adapter translates the OpenAI-shaped body onto xAI's params (live-verified 2026-10-09 through the gateway + direct probes on our key — an unsupportable value is an honest 400 `invalid_request`, never a silent default):
+
+| Gateway param | Upstream | Rule |
+| --- | --- | --- |
+| `model` | `model` | `grok-imagine-image-2.0` (static + alias) |
+| `prompt` | `prompt` | verbatim |
+| `n` | `n` | verbatim when set; live-verified `n:2` returns the full 2-image `data[]` — mapped verbatim regardless, never padded |
+| `size` `"WxH"` | `aspect_ratio` + `resolution` | nearest aspect ratio of the 15-value set (1:1, 3:4, 4:3, 9:16, 16:9, 2:3, 3:2, 9:19.5, 19.5:9, 9:20, 20:9, 1:2, 2:1, 21:9, 5:2); long edge ≥2048 → `2k`, ≥1500 → `1.5k`, else `1k`; omitted → xAI's own defaults; malformed → honest 400 `invalid_request` naming the supported set |
+| `response_format` | `response_format` | `url` and `b64_json` are both native upstream; the gateway defaults to `b64_json` and always sends an explicit value (xAI's own default when the field is omitted is `url` — that never leaks through the gateway) |
+| `quality` | — | honest 400 `invalid_request` (xAI has no quality knob) |
+| `output_format` | `output_format` | forwarded verbatim; live-verified **accepted-and-ignored** at 1k (requested `png`, got JPEG — same tolerance as OpenRouter's nano-banana) |
+
+Worked snaps: `1024x1024` → 1:1/`1k` · `1536x1024` → 3:2/`1.5k` · `1920x1080` → 16:9/`1.5k` · `2560x1080` → 21:9/`2k` · `2048x2048` → 1:1/`2k`.
+
+The reply maps onto the OpenAI images shape: `data[].url` / `b64_json` per the requested format, and `created` synthesized locally — live probing shows xAI **never sends a `created` field**, so the gateway's value is always local. xAI documents no `revised_prompt` for this endpoint — the gateway maps one only if it ever appears. Two upstream response fields have no slot in that shape and are documented only here: per-item `mime_type` and `usage.cost_in_usd_ticks`.
+
+Billing (live-pinned 2026-10-09, our key): xAI posts **no flat per-image price** — each generated image bills in `usage.cost_in_usd_ticks` (1 USD = 10^10 ticks), scaling linearly with `n`. The gateway response has no field carrying it, so this section is the documentation of record:
+
+| Resolution | Ticks per image | USD | Observed output |
+| --- | --- | --- | --- |
+| `1k` | 400 000 000 | $0.04 | JPEG, long edge 1024 (exactly 1024×1024 at 1:1) |
+| `1.5k` | 500 000 000 | $0.05 | JPEG, long edge 1728 (1728×1152 at 3:2) |
+| `2k` | 600 000 000 | $0.06 | **PNG**, long edge 2048 (2048×2048 at 1:1, ~5.3 MB) |
+
+`n:2` billed exactly 2 × the per-image price ($0.08 at 1k). Note the tier's **mime varies**: 1k/1.5k came back JPEG, 2k came back PNG (per-item `mime_type` is authoritative upstream and is dropped by the gateway — sniff the file signature when the extension matters).
+
+Try it through the gateway (the gateway default is `b64_json`; decode the returned base64 into a file):
+
+```bash
+curl http://127.0.0.1:3000/v1/images/generations \
+  -H "Authorization: Bearer dev-local-key" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "grok/grok-imagine-image-2.0",
+    "prompt": "a watercolor cat napping in a sunlit window",
+    "size": "1536x1024"
+  }' | jq -r '.data[0].b64_json' | base64 --decode > image.jpg
+```
+
+Verified quirks (live 2026-10-09 unless stated):
+
+- **`quality` is an honest 400** `invalid_request`: xAI has no quality knob, so the gateway refuses rather than forward a dead parameter.
+- **Malformed `size` is an honest 400** `invalid_request` naming the supported aspect-ratio set — never a silent default.
+- **`n > 1` returns the full set** — `n:2` produced 2 distinct images both through the gateway and direct. The adapter still maps `data[]` verbatim (never-pad-never-error) as defensive behavior.
+- **`size` omitted** → xAI's own default rendered **832×1248** (portrait, ~2:3, ~1k, JPEG) on our probe — not square; pass an explicit `size` when the frame matters.
+- **`output_format` is accepted-and-ignored** at 1k (requested `png`, got JPEG) — forwarded verbatim, upstream decides.
+- **Upstream default response mode is `url`** when `response_format` is omitted; the gateway always sends an explicit format so this only matters on direct API calls.
+- **`mime_type` and `usage.cost_in_usd_ticks` are dropped** — no gateway fields; documented only here.
+- **url mode URLs are publicly fetchable** — `https://imgen.x.ai/…` answered plain curl 200 with no auth (1024×1024 JPEG on the probe).
+- **Bogus model ids** → upstream 404 `{"code":"not-found","error":"The model … does not exist or your team … does not have access to it…"}` — surfaced verbatim in the error message (the gateway wraps provider-relayed upstream failures in its generic 500 envelope, same as grok chat).
+- Image **edit** (`POST /v1/images/edits` upstream — multi-reference `<IMAGE_n>` editing) and xAI's deferred-async mode are follow-up rounds, not shipped here.
+
+Chat completions cannot serve the Imagine family — it stays filtered from the dynamic sync — so this images endpoint is its only surface on Miaw Token.
+
 ## Local Integration Test
 
-All of the surfaces below were crosschecked live through the gateway with a funded key on 2026-10-01: `/v1/models`, `/v1/chat/completions` (non-stream + SSE with usage), `/v1/messages` (non-stream + SSE, Anthropic event framing), the key-status route (501 as designed), and this page at `/docs/grok`. If a page here 404s after editing guides, rebuild the site (`npm run docs:site`) — the gateway serves the built dist.
+All of the surfaces below were crosschecked live through the gateway with a funded key on 2026-10-01: `/v1/models`, `/v1/chat/completions` (non-stream + SSE with usage), `/v1/messages` (non-stream + SSE, Anthropic event framing), the key-status route (501 as designed), and this page at `/docs/grok`. The image surface was live-verified 2026-10-09 (see [Image generation](#image-generation)): happy path b64 decode, size-translation probes at all three tiers, url mode + public fetch, `n:2`, alias routing, and both honest-400 envelopes. If a page here 404s after editing guides, rebuild the site (`npm run docs:site`) — the gateway serves the built dist.
 
 List models:
 
@@ -128,6 +188,10 @@ Expected: HTTP 200, the reply contains the model answer, and `model` echoes the 
 | `Grok request failed (4xx): <body>` | Upstream rejected the request — the body is surfaced verbatim. | Read the body; it names the failing field (usually model id or key). |
 | 501 `key_status_unsupported` on the key-status route | Expected — grok has no key-status surface. | Use the console's billing page for balance. |
 | 200 but empty content | `max_tokens` too small for a thinking model. | Raise `max_tokens` (the integration tests use 4096). |
+| 400 `invalid_request` "Grok image generation does not support the "quality" parameter" | xAI has no quality knob. | Drop `quality`; express size as `WxH` (translated to aspect_ratio + resolution). |
+| 400 `invalid_request` "Invalid size "…" — expected "WxH"" | Malformed `size` on `/v1/images/generations`. | Use `WxH` e.g. `1024x1024`, `1536x1024`. |
+| `Grok image generation failed (4xx): <body>` on `/v1/images/generations` | Upstream rejected the request (bogus model id, param violation) — body surfaced verbatim. | Read the body; it names the failing field. |
+| Fewer images than `n` in `data[]` | Upstream may return fewer than requested. | Known quirk — `data[]` is what was returned; retry or lower `n`. |
 
 ## Automated Coverage
 

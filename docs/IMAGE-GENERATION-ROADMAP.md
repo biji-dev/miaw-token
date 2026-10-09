@@ -32,13 +32,14 @@ The gateway surface is already provider-agnostic and shipped:
   `image-generation` / `image-edit` flags exist there, currently set only
   for `openai` and `openai-subscription`.
 
-Three connectors are wired today:
+Four connectors are wired today:
 
 | Provider | Models | Notes |
 | --- | --- | --- |
 | `openai` | `gpt-image-1-mini` (+`image-fast` alias), `gpt-image-2.5-flare`, `gpt-image-2.5-sunburst` (statics, `models.ts:83-106`); dynamic `/models` keeps `gpt-image*` / `dall-e-3` families | generation + edit; `response_format` suppressed on gpt-image ids (`supportsImageResponseFormat`) |
 | `openai-subscription` | `chatgpt-image-subscription` alias → `chatgpt/image-generation` | generation + edit via the Responses API `image_generation` tool, `ENABLE_OPENAI_SUBSCRIPTION_IMAGE_PROVIDER`-gated |
 | `openrouter` | `google/gemini-nano-banana-2.1` static + all dynamic-sync image ids (59 on 2026-10-09) | dedicated upstream `POST /api/v1/images`, b64-only (`response_format:'url'` → honest 400); quirks in OPENROUTER-GUIDE.md "Image generation" |
+| `grok` | `grok-imagine-image-2.0` static (+`imagine-fast` alias); dynamic sync keeps filtering imagine ids by design | generation (edit = follow-up); `size` WxH translates provider-side to `aspect_ratio` + `resolution` (log-space snap over the 15-value set; ≥2048→2k, ≥1500→1.5k, else 1k); both response modes native; ticks pricing 1k/1.5k/2k = $0.04/$0.05/$0.06 per image; quirks in GROK-GUIDE.md "Image generation" (2026-10-09) |
 
 Carried open item from the 2026-10-09 OR round: **OpenRouter's `openai/*`
 image endpoints 401 upstream with OR's own `sk-proj-` credential** (hit on
@@ -55,7 +56,7 @@ sidecar today already works for the image path, no user action needed.
 | `openai` | API | gpt-image family, gen + edit | wired | ✅ | ✅ **shipped** | 0 |
 | `openai-subscription` | OAuth sub | ChatGPT image gen via Responses tool, gen + edit | wired | ✅ | ✅ **shipped** | 0 |
 | `openrouter` | API | 59 image ids incl. nano-banana-2.1 | wired | ✅ | ✅ **shipped**; expansion = more statics + `openai/*` 401 re-check | 0/4 |
-| `grok` (xAI) | API | `grok-imagine-image-2.0` live upstream (seen in /models 2026-10-07, filtered by design); gen + edit + deferred-async | `POST /v1/images/generations` + `/edits` on api.x.ai | ✅ `XAI_API_KEY` | wire it — lowest effort, near-OpenAI shape | **1** |
+| `grok` (xAI) | API | `grok-imagine-image-2.0` live upstream (seen in /models 2026-10-07, filtered by design); gen + edit + deferred-async | `POST /v1/images/generations` + `/edits` on api.x.ai | ✅ `XAI_API_KEY` | ✅ **shipped + live-verified 2026-10-09** (generation; edit = follow-up round) | **1** |
 | `minimax` | API | `image-01` t2i + i2i subject-reference | `POST /v1/image_generation` on api.minimax.io | ✅ `MINIMAX_API_KEY` | wire it — own envelope, minimax-style quirks expected | **1** |
 | `zai-web` | Web (sidecar) | image.z.ai "Z-Image" product — free with chat.z.ai account | OAuth `ZAI_TOKEN` → session → `POST image.z.ai/api/proxy/images/generate` | ✅ `ZAI_TOKEN` (sidecar env) | wire it — full reference implementation already vendored | **1** |
 | `hunyuan` | API | `hy-image-v3` + `hy-image-v3.5-preview` (multi-turn edit, 4K); image families confirmed live in intl /models | `/v1/wand/hunyuan-image/v3-generation` + `/v35-generation` on TokenHub intl | ✅ `HUNYUAN_API_KEY` | wire it — custom endpoint/params; service-gate risk | **2** |
@@ -79,8 +80,8 @@ sidecar today already works for the image path, no user action needed.
 | `kimi` + `kimi-web` | API/Web | none — Moonshot has no text-to-image model (platform.kimi.ai is LLM/multimodal-input only) | — | — | N/A — re-check if Moonshot ships one | — |
 | `perplexity` | API | none — Agent API is search/chat only | — | — | N/A — permanent | — |
 
-Reading of the matrix: **13 of 28 connectors can serve images** (3
-shipped + 3 quick wins + 3 medium API + 4 web tier), 4 more are
+Reading of the matrix: **13 of 28 connectors can serve images** (4
+shipped + 2 quick wins + 3 medium API + 4 web tier), 4 more are
 conditional (qwencloud, mistral, minimax-web, minimax-token-plan), and
 the rest are honest 400s forever. "ChatGPT" from the original ask is
 already served (`openai` gpt-image + `openai-subscription` ChatGPT
@@ -189,7 +190,24 @@ with our own key/credential before implementation hard-codes them.
 
 ## Phase 1 — quick wins
 
-### 1. xAI API (`grok`) — image generation + edit
+### 1. xAI API (`grok`) — image generation + edit — ✅ SHIPPED + LIVE-VERIFIED 2026-10-09 (generation)
+
+Shipped as image-campaign Phase 1 round 1: `imageGeneration` on `GrokProvider`
+(+ curated static `grok/grok-imagine-image-2.0` + `imagine-fast` alias +
+`image-generation` catalog capability). Live round corrected the research
+constants — all ⚠ items resolved: **upstream default response mode is `url`**
+when `response_format` omitted (gateway always sends explicit, default
+b64_json); **`created` never arrives** — always synthesized locally;
+**`n:2` returns the full data[]** and bills linearly; **`output_format`
+accepted-and-ignored** at 1k; **mime varies by tier** (JPEG @1k/1.5k,
+PNG @2k — per-item `mime_type` authoritative, dropped by gateway); tier
+pricing 1k $0.04 / 1.5k $0.05 / 2k $0.06 per image via
+`usage.cost_in_usd_ticks` (1 USD = 10^10 ticks); "1k"=1024 / "1.5k"=1728 /
+"2k"=2048 long-edge pixels; size-omitted default rendered 832×1248 portrait
+JPEG; bogus ids → upstream 404 `{"code":"not-found","error":"The model …
+does not have access…"}`. `imageEdit` (multi-ref `<IMAGE_n>`) and
+deferred-async remain follow-up rounds. Full write-up: GROK-GUIDE.md
+"Image generation".
 
 **Upstream contract** (official docs, docs.x.ai REST reference):
 
