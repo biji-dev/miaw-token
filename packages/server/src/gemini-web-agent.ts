@@ -27,7 +27,7 @@ const CHUNK_BINDING = '__miawGeminiChunk';
 export interface GeminiWebAgentOptions {
   /** Login profile directory; defaults to the repo-root .gemini-web-profile. */
   profileDir?: string;
-  /** Defaults to headful (bot-check-safe); set true for servers. */
+  /** Defaults to headless (hidden window); set false to show it, e.g. to solve a challenge by hand. */
   headless?: boolean;
   executablePath?: string;
   /** Defaults to https://gemini.google.com. */
@@ -57,7 +57,7 @@ export function createGeminiWebAgent(options: GeminiWebAgentOptions = {}) {
     options.profileDir ??
     env.GEMINI_WEB_PROFILE_DIR ??
     fileURLToPath(new URL('../../../.gemini-web-profile', import.meta.url));
-  const headless = options.headless ?? env.GEMINI_WEB_HEADLESS === 'true';
+  const headless = options.headless ?? env.GEMINI_WEB_HEADLESS !== 'false';
   const log = options.log ?? (() => {});
 
   let agentPromise: Promise<AgentPage> | undefined;

@@ -1369,8 +1369,9 @@ export async function setupChatgptWeb(deps: FlowDeps): Promise<void> {
         deps.log(`Session written to ${outputPath} — the gateway picks it up on start.`);
         await updateEnvFile(deps.envFilePath, { ENABLE_CHATGPT_WEB_PROVIDER: 'true' });
         deps.log('Enabled ENABLE_CHATGPT_WEB_PROVIDER=true.');
-        deps.log('A resident Chrome window opens on first chatgpt-web request (Cloudflare requires');
-        deps.log('a real browser; set CHATGPT_WEB_HEADLESS=true to hide it, or CHATGPT_WEB_TRANSPORT=node');
+        deps.log('The resident Chrome stays hidden (headless) on chatgpt-web requests; it only');
+        deps.log('spawns on the first real request. Set CHATGPT_WEB_HEADLESS=false to see the window');
+        deps.log('(e.g. to solve a Cloudflare challenge by hand), or CHATGPT_WEB_TRANSPORT=node');
         deps.log('to try plain Node fetch first).');
         return;
       }

@@ -32,7 +32,7 @@ const DEFAULT_TURN_TIMEOUT_MS = 180_000;
 export interface GrokWebAgentOptions {
   /** Persistent profile directory; defaults to the repo-root .grok-web-profile. */
   profileDir?: string;
-  /** Defaults to headful (Cloudflare-safe); set true for servers. */
+  /** Defaults to headless (hidden window); set false to show it, e.g. to solve a challenge by hand. */
   headless?: boolean;
   executablePath?: string;
   /** Defaults to https://grok.com. */
@@ -66,7 +66,7 @@ export function createGrokWebAgent(options: GrokWebAgentOptions = {}) {
     options.profileDir ??
     env.GROK_WEB_PROFILE_DIR ??
     fileURLToPath(new URL('../../../.grok-web-profile', import.meta.url));
-  const headless = options.headless ?? env.GROK_WEB_HEADLESS === 'true';
+  const headless = options.headless ?? env.GROK_WEB_HEADLESS !== 'false';
   const log = options.log ?? (() => {});
 
   let agentPromise: Promise<AgentPage> | undefined;

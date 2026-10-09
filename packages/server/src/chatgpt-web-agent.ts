@@ -26,7 +26,7 @@ const START_TIMEOUT_MS = 60_000;
 export interface ChatgptWebAgentOptions {
   /** Persistent profile directory; defaults to the repo-root .chatgpt-web-profile. */
   profileDir?: string;
-  /** Defaults to headful (Cloudflare-safe); set true for servers. */
+  /** Defaults to headless (hidden window); set false to show it, e.g. to solve a challenge by hand. */
   headless?: boolean;
   executablePath?: string;
   /** Defaults to https://chatgpt.com. */
@@ -58,7 +58,7 @@ export function createChatgptWebAgent(options: ChatgptWebAgentOptions = {}) {
     options.profileDir ??
     env.CHATGPT_WEB_PROFILE_DIR ??
     fileURLToPath(new URL('../../../.chatgpt-web-profile', import.meta.url));
-  const headless = options.headless ?? env.CHATGPT_WEB_HEADLESS === 'true';
+  const headless = options.headless ?? env.CHATGPT_WEB_HEADLESS !== 'false';
   const log = options.log ?? (() => {});
 
   let agentPromise: Promise<AgentPage> | undefined;

@@ -485,6 +485,40 @@ describe('server compatibility endpoints', () => {
     expect(configured.grokWebBrowserReady?.()).toBe(false);
   });
 
+  it('mounts the chatgpt/gemini resident agents with cold-browser model listing', async () => {
+    const unconfigured = readServerOptionsFromEnv({
+      AGGREGATOR_API_KEYS: 'local-key',
+      CHATGPT_WEB_PROFILE_DIR: '/nonexistent/miaw-chatgpt-test-profile',
+      GEMINI_WEB_PROFILE_DIR: '/nonexistent/miaw-gemini-test-profile'
+    });
+    expect(unconfigured.chatgptWebBrowserTransport).toBeUndefined();
+    expect(unconfigured.geminiWebBrowserTransport).toBeUndefined();
+
+    // chatgpt-web seeds from CHATGPT_WEB_SESSION; gemini-web just needs the
+    // login profile directory to exist. Neither constructor may launch the
+    // browser — the browserReady flags start false so model listings skip
+    // until the first real generation warms them up.
+    const geminiProfile = await mkdtemp(join(tmpdir(), 'miaw-gemini-reader-'));
+    try {
+      const configured = readServerOptionsFromEnv({
+        AGGREGATOR_API_KEYS: 'local-key',
+        CHATGPT_WEB_PROFILE_DIR: '/nonexistent/miaw-chatgpt-test-profile',
+        CHATGPT_WEB_SESSION: '{"sessionToken":"unit-token"}',
+        GEMINI_WEB_PROFILE_DIR: geminiProfile
+      });
+      expect(configured.chatgptWebBrowserTransport).toBe(true);
+      expect(typeof configured.chatgptWebFetch).toBe('function');
+      expect(typeof configured.chatgptWebBrowserReady).toBe('function');
+      expect(configured.chatgptWebBrowserReady?.()).toBe(false);
+      expect(configured.geminiWebBrowserTransport).toBe(true);
+      expect(typeof configured.geminiWebFetch).toBe('function');
+      expect(typeof configured.geminiWebBrowserReady).toBe('function');
+      expect(configured.geminiWebBrowserReady?.()).toBe(false);
+    } finally {
+      await rm(geminiProfile, { recursive: true, force: true });
+    }
+  });
+
   it('serves per-provider key credit status', async () => {
     const app = buildServer({
       gatewayApiKeys: ['local-key'],
