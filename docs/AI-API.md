@@ -140,7 +140,7 @@ that surface (`codex`, `openai-subscription`, `openai`, `zai-web`,
 `zai-subscription`, `qwencloud`, `anthropic`) still answer with a single
 buffered delta wrapped in the same framing.
 
-### Images model scope — `POST /v1/images/generations` + `/v1/images/edits`
+### Images model scope — `POST /v1/images/generations` + `POST /v1/images/edits`
 
 Both images routes accept **any image-capable model id the catalog
 resolves**, not just `openai/*` (the gpt-image family — the default is
@@ -149,6 +149,13 @@ resolves**, not just `openai/*` (the gpt-image family — the default is
 [OpenRouter guide](./OPENROUTER-GUIDE.md#image-generation)), as does the
 `chatgpt-image-subscription` alias (gated behind
 `ENABLE_OPENAI_SUBSCRIPTION_IMAGE_PROVIDER=true`).
+
+Every other connector currently answers these routes with an honest
+400 `unsupported_operation` — the per-provider image-generation
+campaign that changes this (grok / minimax / zai-web first, then
+hunyuan / nim / openai-compatible, then the web tiers) is speced in
+[IMAGE-GENERATION-ROADMAP.md](./IMAGE-GENERATION-ROADMAP.md), which
+also carries the definitive "who can serve images" matrix.
 
 ## Reasoning effort
 

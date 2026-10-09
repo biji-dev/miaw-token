@@ -129,6 +129,38 @@ triggers. Each entry says when to run it and which session shape to use
 Standing prerequisite (user-side, blocks a clean M1 first run):
 re-auth `npm run auth:chatgpt-web` and `npm run auth:openai-subscription`.
 
+## Image-generation campaign (queued 2026-10-09)
+
+Cross-cutting follow-on to the 2026-10-09 OpenRouter image round: bring
+image generation to every connector whose upstream offers it. **The
+requirement source is `docs/IMAGE-GENERATION-ROADMAP.md`** — capability
+matrix for all 28 connectors, phased queue, cross-cutting decisions, and
+a per-provider spec (this file keeps owning chat-side connector specs;
+each shipped image phase adds its run-log entry here as usual).
+
+Summary of the queue (details + specs in the image roadmap):
+
+- **Phase 0** ✅ openai / openai-subscription / openrouter wired; OR
+  `openai/*` image-endpoint 401 re-check open.
+- **Phase 1 — quick wins** (keys in hand, sync REST): `grok`
+  (grok-imagine-image-2.0 on `/v1/images/*`), `minimax` (image-01 on
+  `/v1/image_generation`), `zai-web` (image.z.ai bridge — reference
+  implementation already vendored in the sidecar).
+- **Phase 2 — medium API**: `hunyuan` (hy-image-v3 via TokenHub `/wand/`
+  endpoints), `nim` (hosted FLUX genai endpoints), `openai-compatible`
+  images passthrough (together/siliconflow/novita presets); optional new
+  keys: `gemini` direct (Interactions API, nano-banana family), Z.AI
+  PAYG images.
+- **Phase 3 — web protocols**: `gemini-web` (nano-banana capture),
+  `grok-web` (Imagine extraction — flags already sent upstream),
+  `qwen-web`/`qwencloud-web` (image-mode discovery); `chatgpt-web`
+  optional last (subscription path already ships).
+- **Phase 4 — conditional**: `qwencloud` DashScope-native image API,
+  `mistral` Agents-tool path, minimax-web/token-plan triage probes,
+  OpenRouter statics expansion.
+- Permanent N/A (no upstream image model): anthropic, codex,
+  zai-subscription, deepseek(+web), mimo(+web), kimi(+web), perplexity.
+
 ### M1 run log
 
 **2026-10-07 (first run)** — full `MIAW_INTEGRATION` suite (89 passed /

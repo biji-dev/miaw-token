@@ -1,0 +1,633 @@
+# Image-generation roadmap (internal)
+
+Working notes for the image-generation campaign across all 28 connectors.
+Not part of the published site. Researched 2026-10-09 against live sources
+(official vendor docs, the vendored sidecar reference, OpenRouter's catalog,
+OSS gateway projects); sources per provider in Part B and the list at the
+bottom. Companion to `PROVIDER-ROADMAP.md` — that file owns the chat-side
+connector specs; this file owns everything `/v1/images/generations` and
+`/v1/images/edits`.
+
+**Update this file when live verification during implementation changes any
+constant** — same discipline as `PROVIDER-ROADMAP.md`. Each provider section
+below is the spec for its implementation session; facts marked ⚠ *verify
+live* come from third-party sources or undocumented surfaces and must be
+confirmed with our own key before being treated as truth.
+
+## Current state (2026-10-09)
+
+The gateway surface is already provider-agnostic and shipped:
+
+- `POST /v1/images/generations` + `POST /v1/images/edits` →
+  `Aggregator.createImageGeneration` / `createImageEdit` → optional
+  `provider.imageGeneration` / `provider.imageEdit` hooks
+  (`packages/core/src/types.ts`, `aggregator.ts:745-791`). A provider
+  without the method gets an honest 400 `unsupported_operation` — same
+  gate pattern as tools. Default model `openai/gpt-image-1-mini`
+  (`DEFAULT_OPENAI_IMAGE_MODEL`), default `response_format: 'b64_json'`.
+- Image capability is **structural** (does the provider implement the
+  method?) — there is no `supportsImages` boolean on `ProviderAdapter`, and
+  none should be added. Client-side visibility rides the
+  `PROVIDER_CATALOG` capabilities arrays (`packages/ai/src/catalog.ts`):
+  `image-generation` / `image-edit` flags exist there, currently set only
+  for `openai` and `openai-subscription`.
+
+Three connectors are wired today:
+
+| Provider | Models | Notes |
+| --- | --- | --- |
+| `openai` | `gpt-image-1-mini` (+`image-fast` alias), `gpt-image-2.5-flare`, `gpt-image-2.5-sunburst` (statics, `models.ts:83-106`); dynamic `/models` keeps `gpt-image*` / `dall-e-3` families | generation + edit; `response_format` suppressed on gpt-image ids (`supportsImageResponseFormat`) |
+| `openai-subscription` | `chatgpt-image-subscription` alias → `chatgpt/image-generation` | generation + edit via the Responses API `image_generation` tool, `ENABLE_OPENAI_SUBSCRIPTION_IMAGE_PROVIDER`-gated |
+| `openrouter` | `google/gemini-nano-banana-2.1` static + all dynamic-sync image ids (59 on 2026-10-09) | dedicated upstream `POST /api/v1/images`, b64-only (`response_format:'url'` → honest 400); quirks in OPENROUTER-GUIDE.md "Image generation" |
+
+Carried open item from the 2026-10-09 OR round: **OpenRouter's `openai/*`
+image endpoints 401 upstream with OR's own `sk-proj-` credential** (hit on
+`gpt-5-image-mini` and `gpt-5.4-image-2`) — vendor-side, re-check before
+curating any `openai/*` image id on OR.
+
+## Capability matrix — all 28 connectors
+
+Verdicts researched 2026-10-09. "Key in hand" = a credential in `.env` /
+sidecar today already works for the image path, no user action needed.
+
+| Provider | Tier | Upstream image capability | Path | Key in hand | Verdict | Phase |
+| --- | --- | --- | --- | --- | --- | --- |
+| `openai` | API | gpt-image family, gen + edit | wired | ✅ | ✅ **shipped** | 0 |
+| `openai-subscription` | OAuth sub | ChatGPT image gen via Responses tool, gen + edit | wired | ✅ | ✅ **shipped** | 0 |
+| `openrouter` | API | 59 image ids incl. nano-banana-2.1 | wired | ✅ | ✅ **shipped**; expansion = more statics + `openai/*` 401 re-check | 0/4 |
+| `grok` (xAI) | API | `grok-imagine-image-2.0` live upstream (seen in /models 2026-10-07, filtered by design); gen + edit + deferred-async | `POST /v1/images/generations` + `/edits` on api.x.ai | ✅ `XAI_API_KEY` | wire it — lowest effort, near-OpenAI shape | **1** |
+| `minimax` | API | `image-01` t2i + i2i subject-reference | `POST /v1/image_generation` on api.minimax.io | ✅ `MINIMAX_API_KEY` | wire it — own envelope, minimax-style quirks expected | **1** |
+| `zai-web` | Web (sidecar) | image.z.ai "Z-Image" product — free with chat.z.ai account | OAuth `ZAI_TOKEN` → session → `POST image.z.ai/api/proxy/images/generate` | ✅ `ZAI_TOKEN` (sidecar env) | wire it — full reference implementation already vendored | **1** |
+| `hunyuan` | API | `hy-image-v3` + `hy-image-v3.5-preview` (multi-turn edit, 4K); image families confirmed live in intl /models | `/v1/wand/hunyuan-image/v3-generation` + `/v35-generation` on TokenHub intl | ✅ `HUNYUAN_API_KEY` | wire it — custom endpoint/params; service-gate risk | **2** |
+| `nim` | API | FLUX.1-schnell/-dev hosted (genai endpoints, custom payload) | `POST ai.api.nvidia.com/v1/genai/black-forest-labs/flux.1-schnell` | ✅ `NVIDIA_API_KEY` | wire it — response shape underdocumented, capture live | **2** |
+| `openai-compatible` | Generic | together (FLUX.1-schnell **free**, width/height/steps), siliconflow (FLUX/Kwai, URL 1h expiry), novita (flux family) | generic `POST {base}/v1/images/generations` passthrough | ✅ per-preset `keyEnv` (presets currently keyless in `.env`) | wire passthrough + per-preset image statics | **2** |
+| `gemini` (direct) | API — **new connector** | Nano Banana family via the Interactions API (see spec) | `POST generativelanguage.googleapis.com/v1beta/interactions` | 🟡 user-approved 2026-10-09; `GEMINI_API_KEY` to be added to `.env` | **CONFIRMED** — native nano-banana/3-pro without OR markup | 2 |
+| `zai` (PAYG, new credential path) | API | `glm-image`, `cogview-4-250304` | `POST api.z.ai/api/paas/v4/images/generations` | 🟡 user has the key; `ZAI_API_KEY` to be added to `.env` | **CONFIRMED 2026-10-09** — ships alongside the free image.z.ai bridge | 2 |
+| `gemini-web` | Web (browser) | nano-banana image gen in gemini.google.com UI | browser transport — capture image parts in responses | ✅ `GEMINI_WEB_SESSION` | wire it — protocol capture needed | **3** |
+| `grok-web` | Web (WS) | grok.com Imagine (provider already sends `enable_image_generation: true` upstream) | WS imagine flags + image-attachment extraction | ✅ `GROK_WEB_SESSION` | wire it — response shape + asset fetch to capture live | **3** |
+| `qwen-web` + `qwencloud-web` | Web | chat.qwen.ai "Image Generation" mode (Qwen-Image family) | image-mode protocol discovery behind Baxia | ✅ `QWEN_WEB_TOKEN` / `QWENCLOUD_WEB_SESSION` | wire it — discovery round first, heaviest of the web tier | **3** |
+| `chatgpt-web` | Web (browser) | chatgpt.com image tool | image-tool asset extraction | ✅ (session needs re-login) | low priority — ChatGPT images already served by `openai-subscription` | 3-opt |
+| `qwencloud` | API | Qwen-Image family — DashScope-**native** protocol only (NOT compatible-mode); `wan2.7-image` seen live on token-plan /models | sync `multimodal-generation` endpoint (+ async tasks for `qwen-image-plus`) | ✅ `QWENCLOUD_API_KEY` | conditional — workspace-host discovery + key-type acceptance unknown | 4 |
+| `mistral` | API | no standalone images endpoint; image gen only as an **Agents API tool** (FLUX-backed, Studio) | agent create + conversations API | ✅ `MISTRAL_API_KEY` | stretch — heavyweight path for one capability | 4 |
+| `minimax-web` | Web | MiniMax Agent web image creation — ⚠ *verify live* whether the UI exposes it | unknown | ✅ `MINIMAX_WEB_TOKEN` | triage during Phase 1 minimax round | 4 |
+| `minimax-token-plan` | Sub-key | image gen bills per image, not tokens — ⚠ *verify live* whether the plan key works on `/v1/image_generation` | same endpoint as PAYG | ✅ | likely N/A | 4 |
+| `anthropic` | API/OAuth | **none** — Claude produces no images (vision input only) | — | — | N/A — permanent | — |
+| `codex` | CLI sub | none (coding CLI) | — | — | N/A — permanent | — |
+| `zai-subscription` | Sub-key | GLM Coding Plan is chat-only — image gen is not part of the plan | — | — | N/A — permanent (re-check only if Z.AI bundles images into the plan) | — |
+| `deepseek` + `deepseek-web` | API/Web | none — DeepSeek ships no image model | — | — | N/A — permanent | — |
+| `mimo` + `mimo-web` | API/Web | none — MiMo is LLM (+asr/tts, deliberately filtered) | — | — | N/A — permanent | — |
+| `kimi` + `kimi-web` | API/Web | none — Moonshot has no text-to-image model (platform.kimi.ai is LLM/multimodal-input only) | — | — | N/A — re-check if Moonshot ships one | — |
+| `perplexity` | API | none — Agent API is search/chat only | — | — | N/A — permanent | — |
+
+Reading of the matrix: **13 of 28 connectors can serve images** (3
+shipped + 3 quick wins + 3 medium API + 4 web tier), 4 more are
+conditional (qwencloud, mistral, minimax-web, minimax-token-plan), and
+the rest are honest 400s forever. "ChatGPT" from the original ask is
+already served (`openai` gpt-image + `openai-subscription` ChatGPT
+tool); "nano banana" is already served through OpenRouter and gains a
+native path (direct API / gemini-web) in this campaign.
+
+## Delivery phases
+
+Effort-ranked, tiers mixed — each phase is one or more implementation
+sessions, shipped + live-verified per repo convention (hermetic suite green
+first, then live round through the gateway with our own key).
+
+| Phase | Content | Why this order |
+| --- | --- | --- |
+| **0 — baseline** | already shipped (openai / openai-subscription / openrouter) + OR `openai/*` image 401 re-check | exists; the re-check is a 5-minute probe |
+| **1 — quick wins** | `grok` (xAI images), `minimax` (image-01), `zai-web` (image.z.ai bridge) | existing keys, synchronous REST, no browser protocol work; three sessions or one batched session |
+| **2 — medium API** | `hunyuan` (hy-image-v3), `nim` (FLUX), `openai-compatible` passthrough; `gemini` direct + `zai` PAYG **confirmed by user 2026-10-09** (add `GEMINI_API_KEY` + `ZAI_API_KEY` to `.env` before their rounds) | custom endpoint/payload shapes but still plain REST |
+| **3 — web protocols** | `gemini-web` (nano banana capture), `grok-web` (imagine extraction), `qwen-web`/`qwencloud-web` (image-mode discovery); `chatgpt-web` optional last | browser/WS protocol capture sessions — the M1 web-bridge discipline applies |
+| **4 — conditional/stretch** | `qwencloud` DashScope-native, `mistral` agent-tool, `minimax-web` triage, `minimax-token-plan` probe, `openrouter` statics expansion + OR 401 re-check if not done | each gated on an unknown (key acceptance, workspace host, UI availability) — cheap probes first, park on red |
+
+**Image editing** rides as a follow-up per provider wherever upstream
+supports it (never blocks the generation round): xAI edits (multi-ref,
+`<IMAGE_n>`), MiniMax `subject_reference`, Hunyuan v3.5 chat-protocol
+editing, gemini-direct conversational editing, Qwen-Image-Edit, OpenRouter
+`input_references`. v1 generation rounds ship generation only; edit rounds
+are separate sessions listed in each spec.
+
+## Cross-cutting architecture decisions
+
+Numbered, same convention as `PROVIDER-ROADMAP.md` — implementation
+sessions treat these as settled unless a live round contradicts them (then
+update this file first).
+
+1. **No new gateway surface.** Everything lands on the existing
+   `POST /v1/images/generations` + `POST /v1/images/edits` with the
+   existing OpenAI-shaped schema (`model`, `prompt`, `n`, `size`,
+   `quality`, `response_format`, `output_format` [+ `image`/`mask` on
+   edits]). No per-provider image routes.
+2. **Capability stays structural.** Provider adapters express image
+   support by implementing `imageGeneration`/`imageEdit`; the aggregator's
+   `if (!provider.imageGeneration)` honest-400 gate dispatches. The
+   client-visible signal is the `PROVIDER_CATALOG` capabilities array —
+   each image round adds `'image-generation'` (and `'image-edit'` where
+   shipped) to its provider's entry. No new booleans on the adapter
+   interface.
+3. **Gateway param shape is OpenAI; translation is provider-side.**
+   Upstreams that want `aspect_ratio`/`resolution` (xAI, image.z.ai,
+   gemini), `width`/`height` (NIM, together), or preset `size` strings
+   (Z.AI, Qwen, Hunyuan) translate inside the provider from the gateway's
+   `size`/`quality`. `size` is `WxH`; providers that only take a ratio
+   compute it from WxH and snap to the nearest supported preset (table in
+   each spec). Unknown/unsupportable values → honest 400 `invalid_request`
+   naming the supported set, never a silent default.
+4. **Response normalization: b64 is the gateway default and the
+   interop currency.** Aggregator already defaults `responseFormat:
+   'b64_json'`. Providers whose upstream returns URLs (Z.AI 30-day,
+   Hunyuan 12-hour signed, Qwen 24-hour, together/siliconflow 1-hour,
+   image.z.ai) **download server-side and inline b64** when the client
+   asked for b64 (the default) — node fetch is proven against all these
+   hosts except Hunyuan's signed URLs, where the docs warn browser access
+   is rejected but curl works (⚠ verify live). `response_format:'url'` is
+   honored only where the upstream URL is stable and publicly fetchable by
+   the client (image.z.ai, Z.AI PAYG, Qwen); elsewhere it is an honest
+   400, exactly like the OpenRouter precedent. Expiry is disclosed in the
+   provider guide.
+5. **`n` handling.** Native `n` where documented (openai, openrouter,
+   xAI, Qwen sync 1–6). Providers with single-image responses (Z.AI,
+   NIM/FLUX, image.z.ai, gemini) loop server-side up to a small cap
+   (proposal: 4) when `n > 1`; partial failures return what succeeded —
+   never padded, mirroring the OR short-`data[]` precedent. MiniMax/
+   Hunyuan `n` is undocumented → single call, verify live, then decide.
+6. **Curation: curated statics, not filter loosening.** The grok
+   aggregator filter drops `imagine|image|…` ids from dynamic sync
+   (aggregator.ts:333-346) and qwencloud's drops image families — those
+   stay; image models enter the catalog as curated statics in `models.ts`
+   (repo precedent: `google/gemini-nano-banana-2.1`). OpenRouter is the
+   exception (its sync already keeps image ids).
+7. **Playground classification goes capability-driven.** The playground
+   currently classifies image models from the id (OPENROUTER-GUIDE.md
+   "Models" section). Once ≥5 providers serve images, switch to the
+   catalog capability/model-kind instead of id-pattern matching — fold
+   into whichever Phase 2 round is in flight.
+8. **Standard image-round footprint** (per provider, checklist):
+   [ ] provider `imageGeneration` (+ `imageEdit` if in scope) with
+   normalization + honest param errors · [ ] curated statics/alias in
+   `models.ts` · [ ] `PROVIDER_CATALOG` capabilities updated ·
+   [ ] hermetic provider tests (payload shape, param mapping, envelope
+   passthrough, error mapping — pattern: `openrouter-provider.test.ts`
+   image suite) + aggregator routing test · [ ] live verification round
+   through the gateway (happy path incl. real image decode, every mapped
+   param, honest-error envelopes, `n` behavior) · [ ] guide section for
+   published-guide providers (pattern: OPENROUTER-GUIDE "Image
+   generation") · [ ] coverage-report Notes/§3c row + run-log entry in
+   PROVIDER-ROADMAP.md + status flip in this file.
+9. **Out of scope (non-goals) for the whole campaign:** video generation
+   (grok `-video`, Hunyuan video, wan video), audio, xAI `deferred`
+   async + poll mode, Gemini batch API (24h turnaround), Imagen (shut
+   down upstream), upscale/variation endpoints, streaming generation
+   (`partial_image` events) — revisited only after every phase ships.
+
+# Part B — per-provider requirement specs
+
+Each spec is the requirement source for its implementation session.
+Facts marked ⚠ *verify live* are research-sourced and must be confirmed
+with our own key/credential before implementation hard-codes them.
+
+## Phase 1 — quick wins
+
+### 1. xAI API (`grok`) — image generation + edit
+
+**Upstream contract** (official docs, docs.x.ai REST reference):
+
+- `POST https://api.x.ai/v1/images/generations`, Bearer `XAI_API_KEY` —
+  same credential and base as the chat connector.
+- `POST https://api.x.ai/v1/images/edits` — edit follow-up round.
+- Model: `grok-imagine-image-2.0` (live upstream, seen in our 2026-10-07
+  /models probe; docs examples use only this id).
+- Body: `prompt`, `model`, `n`, `response_format` (`url` | `b64_json`),
+  `aspect_ratio` (1:1, 3:4, 4:3, 9:16, 16:9, 2:3, 3:2, 9:19.5, 19.5:9,
+  9:20, 20:9, 1:2, 2:1, 21:9, 5:2, `auto`), `resolution` (`1k`/`1.5k`/
+  `2k`). No `size`/`quality` upstream — translation is mandatory.
+  Edits add `image` (url | base64 data-URL | Files API `file_id`) or
+  `images[]` multi-reference, referenced in-prompt as `<IMAGE_0>`, …
+- Response: `{data: [{url | b64_json, mime_type}]}` — no `revised_prompt`
+  documented. Deferred-async mode (`deferred` + `GET /v1/images/{id}`
+  202→200) and `storage_options`/upload-URLs exist — non-goals.
+- Billing: no flat per-image price; `usage.cost_in_usd_ticks` (1 USD =
+  10¹⁰ ticks) — surface in logs/guide, no gateway field (same treatment
+  as OR `usage.cost`).
+
+**Gateway mapping:**
+
+- Statics: `grok/grok-imagine-image-2.0` (+ alias, proposal:
+  `imagine-fast`). Dynamic filter untouched (imagine ids stay out of
+  sync).
+- Param translation: `size` `WxH` → nearest `aspect_ratio` + `resolution`
+  (2K→`2k`, 1.5K→`1.5k`, else `1k`); explicit ratio tables in provider
+  constants; `quality` → honest 400 (no upstream equivalent).
+- `response_format` passthrough (both modes native). `created` synthesized
+  locally if absent (OR precedent).
+- `imageEdit`: follow-up round — gateway `image` (base64) → upstream
+  data-URL; multi-image via gateway edit `image` array → `images[]`.
+
+**Risks / verify live:** pricing envelope on our key; whether `n > 1`
+returns full `data[]`; b64 vs url default when `response_format` omitted.
+
+**Tests:** hermetic — payload shape (aspect/resolution translation,
+omitted-optionals omitted), envelope mapping, edit round-trip; live —
+happy path decode, param matrix, honest 400s, ticks pricing note.
+
+**Sources:** docs.x.ai REST reference "Images", "Image Generation"
+capability page, Imagine overview; grok2api (OSS, web tier) for product
+mapping only.
+
+### 2. MiniMax PAYG (`minimax`) — image generation
+
+**Upstream contract** (official platform.minimax.io guide):
+
+- `POST https://api.minimax.io/v1/image_generation`, Bearer
+  `MINIMAX_API_KEY` — same base/key family as chat (chat lives at
+  `/v1/chat/completions` on the same host).
+- Model: `image-01`. Body: `model`, `prompt` (~1500-char ceiling reported
+  by third parties), `aspect_ratio` (default 1:1), `response_format`
+  (`base64` shown in official examples; ⚠ url variant verify live),
+  `subject_reference` [{type:'character', image_file: url}] for i2i
+  (single reference only).
+- Response: own envelope — `data.image_base64` (list) in the official
+  examples; ⚠ exact key casing + `base_resp` error shape verify live
+  (MiniMax envelopes are idiosyncratic: string `http_code`, `base_resp`
+  status codes — the chat connector's error mapping is the precedent).
+
+**Gateway mapping:**
+
+- Statics: `minimax/image-01` (+ alias proposal `image-fast-mm`).
+- Param translation: `size` WxH → `aspect_ratio` (snap to MiniMax's
+  supported set); `quality` → honest 400; `n` — undocumented upstream →
+  v1 single call, ⚠ verify whether looping is needed.
+- b64 normalization from `data.image_base64` into `data[].b64_json`.
+
+**Risks / verify live:** whether the PAYG key bills per image and what a
+happy path costs; error envelope for bad prompt/moderation; `n`.
+
+**Tests:** hermetic — envelope mapping incl. `base_resp` error paths,
+aspect snap; live — happy path decode, aspect probe, i2i probe, error
+envelopes.
+
+**Sources:** platform.minimax.io "Image Generation" guide + image API
+references (i2i); minimax.io/news/image-01.
+
+### 3. Z.AI Web (`zai-web`) — image.z.ai bridge
+
+**Upstream contract** — fully specified by the vendored reference
+`sidecar/glm-free-api/image-gen/image-gen.js` (verified recipe, no
+external source needed):
+
+- Auth bootstrap (headless, no browser): `GET
+  https://image.z.ai/api/v1/z-image/auth/` → authorization URL → extract
+  `client_id`/`redirect_uri`/`state` → `POST
+  https://chat.z.ai/api/oauth/authorize` (form, `Authorization: Bearer
+  <ZAI_TOKEN>`, `action:'approve'`) → `redirect_url` → `code` → `POST
+  https://image.z.ai/api/v1/z-image/auth` `{code}` → `data.auth_token`
+  (the image.z.ai session cookie). 401 later → re-run once and retry
+  (the script's refresh-and-retry loop).
+- Generation: `POST https://image.z.ai/api/proxy/images/generate`,
+  `Cookie: session=<auth_token>`, body `{prompt, ratio, resolution,
+  rm_label_watermark}` — ratio ∈ {9:16, 9:21, 21:9, 16:9, 3:4, 1:1,
+  4:3}, resolution ∈ {1K, 2K}, `rm_label_watermark` (true = keep
+  watermark). Response `{code:200, data:{image:{image_url, size, ratio,
+  resolution}}}` — public URL, plain node fetch OK (proven by the script).
+
+**Gateway mapping:**
+
+- Statics: `zai-web/z-image` (alias proposal `image-fast-free`).
+- Param translation: `size` WxH → `ratio` snap; resolution 2K only when
+  requested size ≥ 2048 on the long edge, else 1K; `quality` → honest
+  400; `n` → sequential calls (each returns one image).
+- Response: `image_url` → gateway default b64 via server-side download;
+  `response_format:'url'` honored (URL is publicly fetchable).
+- Credential plumbing decision: implement TS-side in the provider (core
+  reads `ZAI_TOKEN` directly — already in `.env` for the sidecar; plain
+  HTTPS, no sidecar change) rather than adding a sidecar route. Cache the
+  minted session token in-memory with 401-refresh-retry; no disk state.
+
+**Risks / verify live:** token mint TTL (refresh cadence); rate limits on
+image.z.ai; whether the OAuth flow still matches (the script is in-repo
+and was built against the live site — re-run it first as a smoke test).
+
+**Tests:** hermetic — OAuth exchange chain with mocked fetches, 401
+refresh-retry, ratio snap, envelope mapping; live — mint + happy path
+decode, ratio/resolution probes, expired-token refresh path.
+
+**Sources:** `sidecar/glm-free-api/image-gen/image-gen.js` (the spec);
+image.z.ai (product page).
+
+## Phase 2 — medium API
+
+### 4. Tencent Hunyuan (`hunyuan`) — hy-image via TokenHub
+
+**Upstream contract** (official Tencent intl docs, product 1300):
+
+- `POST
+  https://tokenhub-intl.tencentcloudmaas.com/v1/wand/hunyuan-image/v3-generation`,
+  Bearer `HUNYUAN_API_KEY` (same key as chat — TokenHub is one gateway).
+- Models: `hy-image-v3` (this endpoint) and `hy-image-v3.5-preview`
+  (separate `/v1/wand/hunyuan-image/v35-generation`, chat/messages
+  protocol, up to 20 refs ≤20MB, 4K sizes — edit follow-up round). Image
+  families (hy-image, seedream, kling, wand…) confirmed live in the intl
+  /models listing (2026-10-07 sweep §4a).
+- Body: `model`, `prompt` (≤8192), `images` (0–3 reference URLs/base64),
+  `size` `WxH` (512–2048/side, area ≤ 1024×1024 … 37 presets when
+  omitted), `seed`, `footnote` (≤16-char watermark), `revise` (prompt
+  auto-rewrite, +11s).
+- Response: synchronous `{id, created, data:[{url, revised_prompt?}],
+  request_id, tokenhub_usage:{total_tokens}}` — signed URL valid 12
+  hours, browser fetch rejected / curl OK. Errors: 400 format, 401, 422
+  moderation, 429 concurrency, 500 (keep `request_id`).
+
+**Gateway mapping:**
+
+- Statics: `hunyuan/hy-image-v3` (v3.5 rides the edit round).
+- Param translation: `size` passthrough with preset validation;
+  `quality` → honest 400; `n` — undocumented → single call; `seed`/
+  `footnote`/`revise` are provider constants, not gateway params (v1).
+- Response: URL → b64 server-side download (curl semantics = node fetch
+  with explicit headers; ⚠ verify); `revised_prompt` mapped when
+  `revise` on; `tokenhub_usage` logged only.
+
+**Risks / verify live:** **TokenHub per-service gate** — chat history says
+services need console binding and drift to Stopped (402 401006); check
+the image service gate for our account before anything else. Postpaid
+billing must be enabled. Latency with `revise` on (+11s).
+
+**Tests:** hermetic — payload/preset validation, envelope + error-code
+mapping (incl. 422 moderation), url→b64; live — gate check first, happy
+path decode, size preset probe, moderation envelope.
+
+**Sources:** intl.cloud.tencent.com/document/product/1300/83708 (v3
+guide) + 83707 (image overview) + 83716 (video — non-goal reference).
+
+### 5. NVIDIA NIM (`nim`) — hosted FLUX
+
+**Upstream contract** (official model pages on build.nvidia.com):
+
+- `POST https://ai.api.nvidia.com/v1/genai/black-forest-labs/flux.1-schnell`
+  (also `flux.1-dev`) — **different host from chat**
+  (`integrate.api.nvidia.com/v1`), same `NVIDIA_API_KEY` Bearer.
+- Body: `{prompt, width, height, seed, steps}` — resolutions 1024×1024,
+  768×1344, 1344×768, 896×1152, 1152×896, 832×1216, 1218×832; schnell
+  steps 1–4. Headers `Accept: application/json`.
+- Response: **undocumented on the model page** — ⚠ capture live
+  (third-party reports mention an `artifacts`/b64 shape and 422 quirks
+  on the dev variant; treat as unknown until probed).
+
+**Gateway mapping:**
+
+- Statics: `nim/flux.1-schnell` (default) + `nim/flux.1-dev`; per-model
+  endpoint map in provider constants (genai path per model).
+- Param translation: `size` WxH → `width`/`height` snap to the supported
+  table; `quality` → honest 400; `n` → sequential calls; `steps`/`seed`
+  provider constants v1.
+- Response: whatever the live capture shows → b64 normalization.
+
+**Risks / verify live:** response shape (the round starts with a capture
+probe); trial-credit billing for image endpoints; whether `-dev` 422s
+affect the `image` field (forum report).
+
+**Tests:** hermetic after capture (envelope fixture); live — capture
+probe, happy path decode, resolution snap, both models.
+
+**Sources:** build.nvidia.com/black-forest-labs/flux_1-schnell (+ dev);
+build.nvidia.com/models?label=image for the wider catalog (curate only
+the two).
+
+### 6. Generic OpenAI-compatible (`openai-compatible`) — images passthrough
+
+**Upstream contract** (per-host, OpenAI-shaped):
+
+- Generic: `POST {baseUrl}/v1/images/generations` with the endpoint's
+  bearer key — works wherever the host implements it; hosts without it
+  surface their own error verbatim (honest).
+- Presets with image models (research 2026-10-09): **together** —
+  `black-forest-labs/FLUX.1-schnell` (**free endpoint**) + `-dev`, params
+  `width`/`height`/`steps`/`n`, docs.together.ai reference; 
+  **siliconflow** — FLUX.1 (+ Kontext edit family) and Kwai-Kolors,
+  `size` presets, URL responses expiring in 1 hour;
+  **novita** — flux1-schnell/dev/pro family. groq/cerebras/fireworks/
+  deepinfra/chutes: no image endpoints known — stay generation-less
+  (honest 400), revisit on catalog changes.
+
+**Gateway mapping:**
+
+- `imageGeneration` on the compat provider: passthrough of `model`/
+  `prompt`/`n` + host param dialect (together width/height vs
+  siliconflow size) via a small per-preset table; URL→b64 download for
+  1-hour URLs when b64 requested; `response_format:'url'` honored with
+  expiry disclosed.
+- Statics: `together` preset gains `black-forest-labs/FLUX.1-schnell`;
+  `siliconflow` gains its FLUX id(s); `novita` gains `flux1-schnell`.
+  Dynamic sync for compat already strips image families — statics only.
+- Per-preset keys: none exist in `.env` today — the routes work the
+  moment a user sets the preset's `keyEnv`; hermetic tests carry the
+  round, live probes optional (note in guide).
+
+**Risks / verify live:** siliconflow preset chat ids were broken in the
+§4b sweep (replaced 2026-10-07) — confirm preset health before curating;
+together free-tier limits.
+
+**Sources:** docs.together.ai images overview + API reference;
+docs.siliconflow.com images API; novita docs.
+
+### 7. Gemini direct (NEW `gemini` connector) — CONFIRMED 2026-10-09
+
+**Decision (user, 2026-10-09): yes.** Build the connector image-first;
+`GEMINI_API_KEY` (Google AI Studio) goes into `.env` before this round.
+Chat on the direct API is a separate future scope — this connector ships
+with image methods (+ `listModels` over the image families) only, which
+the structural-capability design supports cleanly (openai-subscription's
+image-alias is the precedent for a surface-scoped connector).
+
+**Upstream contract** (official docs, ai.google.dev — the image stack has
+moved to the **Interactions API**; `generateContent` +
+`responseModalities` is the legacy path and Imagen is shut down):
+
+- `POST https://generativelanguage.googleapis.com/v1beta/interactions`,
+  header `x-goog-api-key: <GEMINI_API_KEY>`.
+- Models: `gemini-nano-banana-2.1` (workhorse), `gemini-3-pro-image`
+  (premium, interleaved text+image), `gemini-3.1-flash-image`,
+  `gemini-3.1-flash-lite-image` (1K only), legacy `gemini-2.5-flash-image`.
+- Body: `input` blocks (text + `image` blocks with base64 data — up to 14
+  reference images), `response_format: {type:'image', mime_type,
+  aspect_ratio, image_size: '1K'|'2K'|'4K'}`, optional `tools`
+  (google_search grounding) and `generation_config.thinking_level`
+  (billed). Multi-turn editing via `previous_interaction_id`.
+- Response: `interaction.output_image.data` (base64) convenience or
+  `steps[].model_output` blocks; SynthID watermark on all images.
+
+**Gateway mapping:** statics `gemini/gemini-nano-banana-2.1` +
+`gemini/gemini-3-pro-image` (+flash-lite as the cheap tier);
+`size`→aspect_ratio+image_size snap; b64 native; `n` → sequential;
+edit round = reference-image input blocks (conversational editing rides
+`previous_interaction_id` — stateless v1: treat each edit as fresh with
+the prior image as reference).
+
+**Risks / verify live:** key creation + billing tier; thinking-level
+default cost; 4K availability on our key.
+
+**Sources:** ai.google.dev/gemini-api/docs/image-generation + the
+gemini-3-pro-image model page.
+
+### 8. Z.AI PAYG images (`ZAI_API_KEY` path) — CONFIRMED 2026-10-09
+
+User confirmed 2026-10-09 (key already in hand — add `ZAI_API_KEY` to
+`.env` before this round). Paid Z.AI images alongside the free bridge:
+`POST https://api.z.ai/api/paas/v4/images/generations`, models `glm-image`
+(default `quality:'hd'` ~20s; `standard` ~5-10s) + `cogview-4-250304`,
+`size` preset tables per model, response `{created, data:[{url}]}`
+(30-day URL) + `content_filter` levels. b64 via server-side download.
+Spec mirrors #7's mapping pattern; new credential `ZAI_API_KEY` in
+`credentials.ts` + configuration.md. Otherwise skip — Phase 1 #3 covers
+Z.AI free.
+
+**Sources:** docs.z.ai api-reference/image/generate-image +
+guides/image/cogview-4.
+
+## Phase 3 — web protocols
+
+### 9. Gemini Web (`gemini-web`) — nano banana capture
+
+The gemini.google.com UI generates images (nano banana models). Our
+resident-Chrome provider (browser transport, `GEMINI_WEB_SESSION`)
+currently renders text only. Round shape: **protocol capture first** —
+drive the UI to generate an image, capture how the image part arrives in
+the response stream (inline blob vs URL), how to download it (browser
+context fetch), and which model selector maps to which nano-banana tier;
+then implement `imageGeneration` on the provider (statics proposal:
+`gemini-web/nano-banana`, model-kind flagged). Effort: medium — browser
+automation + asset extraction, no new auth. ⚠ Everything verify-live by
+definition; no external source is authoritative for the internal shape.
+OSS cross-reference: gemini web automation projects on GitHub for the
+image-part shape.
+
+### 10. Grok Web (`grok-web`) — Imagine extraction
+
+The provider **already sends** `enable_image_generation: true` +
+`image_generation_count: 2` in the grok.com WS payload
+(`grok-web-provider.ts:299-300` — upstream toggle, currently discarded).
+Round shape: capture a live imagine exchange on our session; extract the
+image-attachment shape (URLs on grok's asset CDN, Cloudflare-protected —
+the authenticated browser context fetches them; chenyme/grok2api routes
+asset traffic through dedicated egress for the same reason); map model
+ids per grok2api's convention (`grok-imagine-image-lite` /
+`grok-imagine-image` / `grok-imagine-image-2.0` ↔ upstream product tier,
+2.0 = `enable_pro`) — ⚠ grok2api reports image models need at least the
+"Basic" account tier; verify our free session qualifies. Statics:
+`grok-web/grok-imagine-image` (+ `-2.0` if the tier allows). b64 via
+browser-context download.
+
+**Sources:** chenyme/grok2api (OSS reference for model mapping + asset
+handling); our own WS transport.
+
+### 11. Qwen Web (`qwen-web` + `qwencloud-web`) — image-mode discovery
+
+chat.qwen.ai exposes an "Image Generation" mode in the model picker
+(Qwen-Image family — 20B MMDiT, text-rendering strength; latest 3.0 per
+qwen.ai blog). Round shape: discovery session with our harvested Baxia
+tokens — capture what the chat payload changes in image mode (model id /
+feature flag / response part type) by driving the UI and reading traffic;
+then a normal implementation round on the native bridge. qwencloud-web
+(qwencloud.com /try-ai) gets the same protocol if its UI exposes the
+mode. Effort: medium-high (Baxia + discovery). Statics proposal:
+`qwen-web/qwen-image`. ⚠ All verify-live.
+
+**Sources:** qwen.ai (product/blog); our qwen-web protocol notes.
+
+### 12. ChatGPT Web (`chatgpt-web`) — optional last
+
+chatgpt.com generates images via its image tool; our resident-Chrome
+provider could extract the tool's asset output. Deliberately last:
+ChatGPT image generation is already served by `openai-subscription`
+(shipped), so this only adds the free-tier path. Same capture-then-wire
+shape as #9. Session currently needs re-login (`npm run auth:chatgpt-web`)
+— M1 prerequisite.
+
+## Phase 4 — conditional / stretch
+
+### 13. QwenCloud (`qwencloud`) — DashScope-native image API
+
+Qwen-Image is **not** served on the OpenAI-compatible endpoint — it is
+DashScope-native only (official API reference): sync `POST
+…/api/v1/services/aigc/multimodal-generation/generation` (models
+`qwen-image-2.0-pro`, `qwen-image-2.0`, `qwen-image-max`, plus 3.0 family
+via a separate API), async task flow (`text2image/image-synthesis` +
+task poll) for `qwen-image-plus`/`qwen-image` (non-goal v1). URL-only
+responses (24h), `parameters` carry `size` (preset tables per family),
+`n` 1–6 (2.0 series), `negative_prompt`, `seed`, `prompt_extend`,
+`watermark`. Endpoints are **workspace-host-shaped**
+(`{WorkspaceId}.ap-southeast-1.maas.aliyuncs.com` / cn-beijing) —
+mapping from our qwencloud base URLs is the open question; `wan2.7-image`
+was seen live on our token-plan host's /models (2026-10-07), so the
+family is at least visible to our key type. **Probe first** (cheap):
+does our `sk-sp-` key accept the sync endpoint at the host our connector
+already routes to? Green → implement (envelope `output.choices[0].
+message.content[0].image` URL → b64 download); red (workspace binding /
+key-type rejection) → park with findings recorded here.
+
+### 14. Mistral (`mistral`) — Agents-tool image generation
+
+No standalone images endpoint on La Plateforme. The only API path is the
+Agents product: create an agent with the `image_generation` tool enabled
+(FLUX-backed) and converse with it — images return in the conversation
+output. Stretch: an agent-creation side-channel for one capability,
+medium-high effort, no curation-worthy Mistran model id of our own
+(FLUX output). Only worth it if the user wants Mistral-branded image
+access; otherwise permanent N/A. ⚠ verify the tool's output shape in
+docs before any decision.
+
+### 15. Triage probes (cheap, run during earlier rounds)
+
+- `minimax-web`: does agent.minimax.io expose image creation? If yes →
+  discovery round spec here; if no → N/A row.
+- `minimax-token-plan`: does the Token Plan key work on
+  `/v1/image_generation`? (Image gen bills per image, not chat tokens —
+  expected no.)
+- `openrouter` statics expansion: add 1–2 more curated image statics
+  (candidates from the 59-id pool: a seedream/flux.2 id) + re-check the
+  `openai/*` image 401 (Phase 0 item) — one probe round.
+- `kimi`/`kimi-web`: re-check whether Moonshot shipped an image model
+  (none as of 2026-10-09; platform.kimi.ai is LLM-only).
+
+## N/A verdicts (permanent, with reasons)
+
+| Provider | Reason |
+| --- | --- |
+| `anthropic` | Claude generates no images — API output is text (incl. thinking) only; vision is input-only |
+| `codex` | Coding CLI surface; no image capability |
+| `zai-subscription` | GLM Coding Plan covers chat models only; Z.AI images live behind image.z.ai (covered by `zai-web`) or PAYG (#8) |
+| `deepseek`, `deepseek-web` | No DeepSeek image model exists |
+| `mimo`, `mimo-web` | MiMo is LLM-only (asr/tts exist and are deliberately filtered) |
+| `kimi`, `kimi-web` | Moonshot ships no text-to-image model (re-check quarterly) |
+| `perplexity` | Agent API is search/chat only |
+
+## Open questions
+
+1. ~~Gemini direct / Z.AI PAYG key decisions~~ — **RESOLVED 2026-10-09**:
+   both confirmed by the user; `GEMINI_API_KEY` + `ZAI_API_KEY` still need
+   to be added to `.env` before the Phase 2 rounds.
+2. **Hunyuan image service gate** — console binding state unknown; the
+   hy3 chat gate history (402 401006 saga) predicts drift risk.
+3. **QwenCloud workspace host mapping** (#13) — blocker for the only
+   Chinese-cloud API image path that lacks an alternative tier.
+4. **grok-web tier gating** — does our free grok.com session qualify for
+   Imagine at all (grok2api says Basic tier minimum)?
+5. **Playground capability-driven image classification** (#cross-cutting
+   7) — fold into a Phase 2 round or its own small UI session.
+
+## Sources
+
+- Official: docs.x.ai (images REST + Imagine), ai.google.dev
+  (image-generation + gemini-3-pro-image), docs.z.ai (generate-image,
+  cogview-4), intl.cloud.tencent.com product 1300 (hy-image v3/v3.5),
+  alibabacloud.com / help.aliyun.com Model Studio (qwen-image APIs),
+  platform.minimax.io (image generation), build.nvidia.com (flux_1-
+  schnell/dev), docs.together.ai + docs.siliconflow.com + novita
+  (images), docs.mistral.ai (agents image_generation tool),
+  platform.kimi.ai (absence of image API).
+- In-repo: `sidecar/glm-free-api/image-gen/image-gen.js` (image.z.ai
+  recipe), `grok-web-provider.ts:299-300` (imagine flags already sent),
+  OPENROUTER-GUIDE.md "Image generation" (surface + quirk precedent).
+- OSS cross-references: chenyme/grok2api (grok.com imagine mapping,
+  asset egress), NVIDIA developer forums (flux.1-dev 422 report).
