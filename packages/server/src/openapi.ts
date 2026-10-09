@@ -177,6 +177,14 @@ const openAiChatCompletionRequestSchema: SharedSchema = {
       enum: ['minimal', 'low', 'medium', 'high', 'max'],
       description: 'Reasoning-effort hint; providers map it to their native knob (e.g. deepseek effort, kimi efforts, nim thinking).'
     },
+    service_tier: {
+      type: 'string',
+      description: 'Per-request processing tier (e.g. "priority" on MiniMax at 1.5x price, "flex" on OpenAI). Forwarded verbatim by minimax, minimax-token-plan, and openai; ignored elsewhere. MiniMax serves unknown values as "standard" (no error).'
+    },
+    provider_options: {
+      type: 'object',
+      description: 'Per-request provider extension object. openrouter: shallow-merged into the upstream `provider` routing object — the gateway\'s `data_collection: "deny"` always wins. openai-compatible: shallow top-level body merge — model, messages, tools, tool_choice, stream, max_tokens and stream_options can never be overridden. Other providers ignore it.'
+    },
     tools: {
       type: 'array',
       items: openAiFunctionToolItemSchema,

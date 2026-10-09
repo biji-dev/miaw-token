@@ -7,6 +7,8 @@ import type { AddressInfo } from 'node:net';
 import { buildServer as buildServerBase, readServerOptionsFromEnv } from './index.js';
 import {
   DeepseekProvider,
+  MinimaxProvider,
+  OpenAICompatibleProvider,
   OpenrouterProvider,
   type CredentialStore,
   type ProviderAdapter,
@@ -4004,5 +4006,213 @@ describe('server tools end-to-end (mocked providers)', () => {
     // NOT a Fastify 400: the block-array body reached the provider verbatim.
     expect(response.statusCode).toBe(200);
     expect(vi.mocked(messages).mock.calls[0][0].messages).toEqual(history);
+  });
+});
+
+describe('server per-request params passthrough (service_tier + provider_options)', () => {
+  const headers = { authorization: 'Bearer local-key' };
+
+  // The provider request/response types are not exported from the core index,
+  // so derive them from the adapter (the tools-describe precedent).
+  type ChatCompletionFn = NonNullable<ProviderAdapter['chatCompletion']>;
+  type ChatRequest = Parameters<ChatCompletionFn>[0];
+  type TextResult = Awaited<ReturnType<ChatCompletionFn>>;
+
+  /** OpenAI chat.completion JSON every fixture provider's parser accepts. */
+  function stubChatJson(model: string): Response {
+    return new Response(
+      JSON.stringify({
+        id: 'chatcmpl_params_fixture',
+        object: 'chat.completion',
+        created: 1_700_000_000,
+        model,
+        choices: [
+          {
+            index: 0,
+            message: { role: 'assistant', content: 'params ok' },
+            finish_reason: 'stop'
+          }
+        ],
+        usage: { prompt_tokens: 3, completion_tokens: 2 }
+      }),
+      { status: 200, headers: { 'content-type': 'application/json' } }
+    );
+  }
+
+  it('accepts service_tier + provider_options through route validation and hands them to the provider', async () => {
+    const chatCompletion: ChatCompletionFn = vi.fn(
+      async (request: ChatRequest): Promise<TextResult> => ({
+        id: 'chatcmpl_params_1',
+        model: request.model,
+        content: 'params ok'
+      })
+    );
+    const app = buildServer({
+      gatewayApiKeys: ['local-key'],
+      providers: { 'params-stub': { id: 'params-stub', chatCompletion } },
+      registry: [
+        { id: 'params-stub/params-model', provider: 'params-stub', providerModel: 'params-upstream' }
+      ]
+    });
+
+    const response = await app.inject({
+      method: 'POST',
+      url: '/v1/chat/completions',
+      headers,
+      payload: {
+        model: 'params-stub/params-model',
+        messages: [{ role: 'user', content: 'hello' }],
+        service_tier: 'priority',
+        provider_options: { order: ['DeepInfra'] }
+      }
+    });
+
+    // Both fields survive the OpenAIChatCompletionRequest schema and reach
+    // the provider under their internal names — not a Fastify 400.
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toMatchObject({ object: 'chat.completion', model: 'params-upstream' });
+    const received = vi.mocked(chatCompletion).mock.calls[0][0];
+    expect(received.serviceTier).toBe('priority');
+    expect(received.providerOptions).toEqual({ order: ['DeepInfra'] });
+  });
+
+  it('forwards service_tier in the real minimax upstream body', async () => {
+    const fetchMock = vi.fn(async () => stubChatJson('MiniMax-M3'));
+    const app = buildServer({
+      gatewayApiKeys: ['local-key'],
+      // Static catalogs only — the constructor's dynamic-model sync would
+      // otherwise race this fetch mock with a GET /models call.
+      dynamicModelProviders: [],
+      // Lib-tier credential (anthropic bridge precedent): hermetic, never
+      // consults process env or the OS keychain.
+      credentials: {
+        minimax: { provider: 'minimax', type: 'api-key', value: 'minimax-fixture-key' }
+      },
+      providers: {
+        minimax: new MinimaxProvider({ fetch: fetchMock, now: () => 1_700_000_000_000 })
+      },
+      registry: [{ id: 'minimax/MiniMax-M3', provider: 'minimax', providerModel: 'MiniMax-M3' }]
+    });
+
+    const response = await app.inject({
+      method: 'POST',
+      url: '/v1/chat/completions',
+      headers,
+      payload: {
+        model: 'minimax/MiniMax-M3',
+        messages: [{ role: 'user', content: 'hello' }],
+        service_tier: 'priority'
+      }
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledWith(
+      'https://api.minimax.io/v1/chat/completions',
+      expect.objectContaining({
+        method: 'POST',
+        headers: expect.objectContaining({ authorization: 'Bearer minimax-fixture-key' })
+      })
+    );
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    // Live-probed 2026-10-09: priority 200s and the upstream echoes it
+    // (1.5× billing) — the gateway passes the tier through verbatim.
+    expect(JSON.parse(String(init.body)).service_tier).toBe('priority');
+  });
+
+  it('merges provider_options into the real openrouter provider routing object with the deny default winning', async () => {
+    const fetchMock = vi.fn(async () => stubChatJson('deepseek/deepseek-v4.1-flash'));
+    const app = buildServer({
+      gatewayApiKeys: ['local-key'],
+      dynamicModelProviders: [],
+      credentials: {
+        openrouter: { provider: 'openrouter', type: 'api-key', value: 'or-fixture-key' }
+      },
+      providers: {
+        openrouter: new OpenrouterProvider({ fetch: fetchMock, now: () => 1_700_000_000_000 })
+      },
+      registry: [
+        {
+          id: 'openrouter/test-model',
+          provider: 'openrouter',
+          providerModel: 'deepseek/deepseek-v4.1-flash'
+        }
+      ]
+    });
+
+    const response = await app.inject({
+      method: 'POST',
+      url: '/v1/chat/completions',
+      headers,
+      payload: {
+        model: 'openrouter/test-model',
+        messages: [{ role: 'user', content: 'hello' }],
+        provider_options: { order: ['DeepInfra'], data_collection: 'allow' }
+      }
+    });
+
+    expect(response.statusCode).toBe(200);
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    // The request's routing prefs ride into the upstream `provider` object;
+    // the request-level data_collection:'allow' does NOT — the gateway's
+    // deny literal merges last, so it can never be relaxed per-request.
+    expect(JSON.parse(String(init.body)).provider).toEqual({
+      order: ['DeepInfra'],
+      data_collection: 'deny'
+    });
+  });
+
+  it('merges provider_options into the openai-compatible body with the gateway blocklist holding', async () => {
+    const fetchMock = vi.fn(async () => stubChatJson('test-upstream-model'));
+    const app = buildServer({
+      gatewayApiKeys: ['local-key'],
+      dynamicModelProviders: [],
+      credentials: {
+        'openai-compatible:test': {
+          provider: 'openai-compatible:test',
+          type: 'api-key',
+          value: 'compat-fixture-key'
+        }
+      },
+      providers: {
+        'openai-compatible:test': new OpenAICompatibleProvider({
+          id: 'openai-compatible:test',
+          baseUrl: 'https://compat.test/v1',
+          fetch: fetchMock
+        })
+      },
+      registry: [
+        {
+          id: 'openai-compatible:test/test-model',
+          provider: 'openai-compatible:test',
+          providerModel: 'test-upstream-model'
+        }
+      ]
+    });
+
+    const response = await app.inject({
+      method: 'POST',
+      url: '/v1/chat/completions',
+      headers,
+      payload: {
+        model: 'openai-compatible:test/test-model',
+        messages: [{ role: 'user', content: 'hello' }],
+        provider_options: { top_k: 7, custom_flag: true, model: 'evil-override-model' }
+      }
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(fetchMock).toHaveBeenCalledWith(
+      'https://compat.test/v1/chat/completions',
+      expect.objectContaining({ method: 'POST' })
+    );
+    const body = JSON.parse(
+      String((fetchMock.mock.calls[0] as [string, RequestInit])[1].body)
+    ) as Record<string, unknown>;
+    // Benign extension keys merge into the top-level upstream body…
+    expect(body.top_k).toBe(7);
+    expect(body.custom_flag).toBe(true);
+    // …but a blocked core key never does — the registry's providerModel wins.
+    expect(body.model).toBe('test-upstream-model');
   });
 });
