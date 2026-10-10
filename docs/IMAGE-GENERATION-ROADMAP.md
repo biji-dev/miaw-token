@@ -41,6 +41,7 @@ Four connectors are wired today:
 | `openrouter` | `google/gemini-nano-banana-2.1` static + all dynamic-sync image ids (59 on 2026-10-09) | dedicated upstream `POST /api/v1/images`, b64-only (`response_format:'url'` → honest 400); quirks in OPENROUTER-GUIDE.md "Image generation" |
 | `grok` | `grok-imagine-image-2.0` static (+`imagine-fast` alias); dynamic sync keeps filtering imagine ids by design | generation (edit = follow-up); `size` WxH translates provider-side to `aspect_ratio` + `resolution` (log-space snap over the 15-value set; ≥2048→2k, ≥1500→1.5k, else 1k); both response modes native; ticks pricing 1k/1.5k/2k = $0.04/$0.05/$0.06 per image; quirks in GROK-GUIDE.md "Image generation" (2026-10-09) |
 | `minimax` | `image-01` static (+`image-fast-mm` alias); dynamic-sync allowlist keeps image-01 out by design | generation (edit = follow-up); `size` WxH → `aspect_ratio` snap over MiniMax's 8-value set; `b64_json`→`base64` enum translation; both response modes native (OSS URLs publicly fetchable); `n` native 1–9; errors ride in-band `base_resp` (200 + status_code≠0); $0.0035/image list; quirks in MINIMAX-GUIDE.md "Image generation" (2026-10-10) |
+| `zai-web` | `z-image` static (+`image-fast-free` alias); no dynamic image sync by design | generation (no edit surface upstream); TS-side OAuth bridge reusing `ZAI_TOKEN` (env > `.zai-web-token.env`); `size` WxH → 7-value `ratio` snap + 1K/2K from long edge; `n` sequential ≤4; b64 via the `_next/image` passthrough proxy (raw OSS URLs 403 publicly); url mode returns the proxy URL (≤7-day TTL); ~50s @1K / ~168s @2K per image; quirks in ZAI-WEB-GUIDE.md "Image generation" (2026-10-10) |
 
 Carried open item from the 2026-10-09 OR round: **OpenRouter's `openai/*`
 image endpoints 401 upstream with OR's own `sk-proj-` credential** (hit on
@@ -59,7 +60,7 @@ sidecar today already works for the image path, no user action needed.
 | `openrouter` | API | 59 image ids incl. nano-banana-2.1 | wired | ✅ | ✅ **shipped**; expansion = more statics + `openai/*` 401 re-check | 0/4 |
 | `grok` (xAI) | API | `grok-imagine-image-2.0` live upstream (seen in /models 2026-10-07, filtered by design); gen + edit + deferred-async | `POST /v1/images/generations` + `/edits` on api.x.ai | ✅ `XAI_API_KEY` | ✅ **shipped + live-verified 2026-10-09** (generation; edit = follow-up round) | **1** |
 | `minimax` | API | `image-01` t2i + i2i subject-reference | `POST /v1/image_generation` on api.minimax.io | ✅ `MINIMAX_API_KEY` | ✅ **shipped + live-verified 2026-10-10** (generation; `subject_reference` i2i probe-confirmed → edit follow-up) | **1** |
-| `zai-web` | Web (sidecar) | image.z.ai "Z-Image" product — free with chat.z.ai account | OAuth `ZAI_TOKEN` → session → `POST image.z.ai/api/proxy/images/generate` | ✅ `ZAI_TOKEN` (sidecar env) | wire it — full reference implementation already vendored | **1** |
+| `zai-web` | Web (sidecar) | image.z.ai "Z-Image" product — free with chat.z.ai account | OAuth `ZAI_TOKEN` → session → `POST image.z.ai/api/proxy/images/generate` | ✅ `ZAI_TOKEN` (sidecar env) | ✅ **shipped + live-verified 2026-10-10** (generation; no edit surface upstream — N/A) | **1** |
 | `hunyuan` | API | `hy-image-v3` + `hy-image-v3.5-preview` (multi-turn edit, 4K); image families confirmed live in intl /models | `/v1/wand/hunyuan-image/v3-generation` + `/v35-generation` on TokenHub intl | ✅ `HUNYUAN_API_KEY` | wire it — custom endpoint/params; service-gate risk | **2** |
 | `nim` | API | FLUX.1-schnell/-dev hosted (genai endpoints, custom payload) | `POST ai.api.nvidia.com/v1/genai/black-forest-labs/flux.1-schnell` | ✅ `NVIDIA_API_KEY` | wire it — response shape underdocumented, capture live | **2** |
 | `openai-compatible` | Generic | together (FLUX.1-schnell **free**, width/height/steps), siliconflow (FLUX/Kwai, URL 1h expiry), novita (flux family) | generic `POST {base}/v1/images/generations` passthrough | ✅ per-preset `keyEnv` (presets currently keyless in `.env`) | wire passthrough + per-preset image statics | **2** |
@@ -81,10 +82,11 @@ sidecar today already works for the image path, no user action needed.
 | `kimi` + `kimi-web` | API/Web | none — Moonshot has no text-to-image model (platform.kimi.ai is LLM/multimodal-input only) | — | — | N/A — re-check if Moonshot ships one | — |
 | `perplexity` | API | none — Agent API is search/chat only | — | — | N/A — permanent | — |
 
-Reading of the matrix: **14 of 28 connectors can serve images** (5
-shipped + 1 quick win + 3 medium API + 4 web tier + 1 flipped token-plan
-follow-up), 3 more are conditional (qwencloud, mistral, and the
-minimax-web discovery round), and the rest are honest 400s forever.
+Reading of the matrix: **14 of 28 connectors can serve images** (6
+shipped — Phase 1 complete 2026-10-10 — + 3 medium API + 4 web tier + 1
+flipped token-plan follow-up), 3 more are conditional (qwencloud, mistral,
+and the minimax-web discovery round), and the rest are honest 400s
+forever.
 "ChatGPT" from the original ask is already served (`openai` gpt-image +
 `openai-subscription` ChatGPT tool); "nano banana" is already served
 through OpenRouter and gains a native path (direct API / gemini-web) in
@@ -99,7 +101,7 @@ first, then live round through the gateway with our own key).
 | Phase | Content | Why this order |
 | --- | --- | --- |
 | **0 — baseline** | already shipped (openai / openai-subscription / openrouter) + OR `openai/*` image 401 re-check | exists; the re-check is a 5-minute probe |
-| **1 — quick wins** | `grok` (xAI images), `minimax` (image-01), `zai-web` (image.z.ai bridge) | existing keys, synchronous REST, no browser protocol work; three sessions or one batched session |
+| **1 — quick wins** | ✅ **COMPLETE 2026-10-10** — `grok` (2026-10-09), `minimax` (2026-10-10), `zai-web` (2026-10-10) all shipped + live-verified | existing keys, synchronous REST, no browser protocol work; three sessions or one batched session |
 | **2 — medium API** | `hunyuan` (hy-image-v3), `nim` (FLUX), `openai-compatible` passthrough; `gemini` direct + `zai` PAYG **confirmed by user 2026-10-09** (`GEMINI_API_KEY` + `ZAI_API_KEY` both in `.env` since 2026-10-09) | custom endpoint/payload shapes but still plain REST |
 | **3 — web protocols** | `gemini-web` (nano banana capture), `grok-web` (imagine extraction), `qwen-web`/`qwencloud-web` (image-mode discovery); `chatgpt-web` optional last | browser/WS protocol capture sessions — the M1 web-bridge discipline applies |
 | **4 — conditional/stretch** | `qwencloud` DashScope-native, `mistral` agent-tool, `minimax-web` triage, `minimax-token-plan` probe, `openrouter` statics expansion + OR 401 re-check if not done | each gated on an unknown (key acceptance, workspace host, UI availability) — cheap probes first, park on red |
@@ -331,47 +333,97 @@ envelopes.
 **Sources:** platform.minimax.io "Image Generation" guide + image API
 references (i2i); minimax.io/news/image-01.
 
-### 3. Z.AI Web (`zai-web`) — image.z.ai bridge
+### 3. Z.AI Web (`zai-web`) — image.z.ai bridge — ✅ SHIPPED + LIVE-VERIFIED 2026-10-10 (generation) — PHASE 1 COMPLETE
 
-**Upstream contract** — fully specified by the vendored reference
-`sidecar/glm-free-api/image-gen/image-gen.js` (verified recipe, no
-external source needed):
+Shipped as image-campaign Phase 1 round 3 (the closer): `imageGeneration`
+as a dedicated TS bridge (`packages/core/src/zai-web-image.ts`) attached
+onto the zai-web `OpenAIProvider` instance (overriding the inherited
+sidecar-path method; `imageEdit` nulled → honest 400), + curated static
+`zai-web/z-image` + `image-fast-free` alias + `image-generation` catalog
+capability. The architect's live round found **two drifts vs the vendored
+reference and the research** — both resolved: the token exchange now
+requires its **trailing slash** (`POST /api/v1/z-image/auth/` — the
+slashless path 307-redirects and the reference's raw HTTP client dies
+there), and the upstream `image_url` is **NOT publicly fetchable** (OSS
+V4-signed URLs return 403 `InvalidAccessKeyId` on every direct fetch —
+generate-time AND gallery-list, with/without browser headers; upstream
+signing key dead for external callers). The working download — found and
+verified live — is image.z.ai's own optimizer as a pure passthrough proxy:
+`https://image.z.ai/_next/image?url=<enc>&w=2048&q=75` (identical bytes at
+every w/q, no session) — it serves BOTH the b64 server-side download and
+the `response_format:'url'` payload (proxy URL, never the raw OSS URL;
+effective TTL ≤ 7 days = the embedded signature's `x-oss-expires=604800`).
+Credential decision: **reuse `ZAI_TOKEN`** (env > `.zai-web-token.env` at
+repo root — the sidecar manager's own resolution; the sidecar's
+`tokens.sqlite` pool is Aliyun captcha **device tokens**, wrong kind),
+plumbed as a lazy `zaiWebChatTokenSource` option (server env wiring →
+`AggregatorOptions` → provider factory); mint cached in-memory only, 401
+(HTTP or in-band `code:401`) → re-mint once → retry, still 401 → honest
+"re-extract ZAI_TOKEN" error. Live round through the gateway: statics in
+`/v1/models`; happy path b64 = real 1280×1280 JPEG (size-omitted →
+upstream default 1:1@1K); `1920x1080` → 1728×960 exact (16:9 snap); url
+mode via the alias → proxy URL publicly fetchable (200, 229KB JPEG); `n:2`
+→ 2 sequential items; quality / malformed size / `n:5` → instant honest
+400s; zai-web chat regression pong; cold-process mint ✓. Latency pinned:
+**1K ≈ 50–58s, 2K ≈ 168s per image, n=2 ≈ 115s**; no 429 across ~12
+sequential generates; mint TTL unmeasured (≥ minutes of active use,
+re-mint covers); bogus ratio → HTTP 500 in-band `{"code":500}`; no model
+field upstream (`providerModel:'z-image'` decorative), no `created`, no
+`revised_prompt`. Suite 1426/106 on the round's tree (baseline 1389/106,
++37 image cases). Full write-up: ZAI-WEB-GUIDE.md "Image generation".
+
+**Upstream contract** — from the vendored reference
+`sidecar/glm-free-api/image-gen/image-gen.js`, corrected by the live round:
 
 - Auth bootstrap (headless, no browser): `GET
-  https://image.z.ai/api/v1/z-image/auth/` → authorization URL → extract
+  https://image.z.ai/api/v1/z-image/auth/` → authorization URL (at
+  `data.url`; top-level `url` tolerated) → extract
   `client_id`/`redirect_uri`/`state` → `POST
   https://chat.z.ai/api/oauth/authorize` (form, `Authorization: Bearer
   <ZAI_TOKEN>`, `action:'approve'`) → `redirect_url` → `code` → `POST
-  https://image.z.ai/api/v1/z-image/auth` `{code}` → `data.auth_token`
-  (the image.z.ai session cookie). 401 later → re-run once and retry
-  (the script's refresh-and-retry loop).
+  https://image.z.ai/api/v1/z-image/auth/` **(trailing slash — the
+  slashless path 307-redirects to it, live 2026-10-10)** `{code}` →
+  `data.auth_token` (the image.z.ai session cookie). 401 later (HTTP 401
+  or in-band `code:401` on HTTP 200) → re-mint once and retry, then fail
+  honestly.
 - Generation: `POST https://image.z.ai/api/proxy/images/generate`,
   `Cookie: session=<auth_token>`, body `{prompt, ratio, resolution,
-  rm_label_watermark}` — ratio ∈ {9:16, 9:21, 21:9, 16:9, 3:4, 1:1,
-  4:3}, resolution ∈ {1K, 2K}, `rm_label_watermark` (true = keep
-  watermark). Response `{code:200, data:{image:{image_url, size, ratio,
-  resolution}}}` — public URL, plain node fetch OK (proven by the script).
+  rm_label_watermark}` — **no model field**; ratio ∈ {9:16, 9:21, 21:9,
+  16:9, 3:4, 1:1, 4:3}, resolution ∈ {1K, 2K}, `rm_label_watermark` (true
+  = keep watermark, constant). Omitting ratio+resolution is valid →
+  upstream default 1:1 @ 1K. Response `{code:200, data:{image:{image_url,
+  size, ratio, resolution, width, height, …}}}` — `image_url` is an OSS
+  V4-signed URL that 403s for external callers; downloads route through
+  the `_next/image` passthrough proxy (above). Errors ride both HTTP
+  status and in-band `code ≠ 200` on HTTP 200 (bogus ratio → 500).
 
-**Gateway mapping:**
+**Gateway mapping (shipped as described):**
 
-- Statics: `zai-web/z-image` (alias proposal `image-fast-free`).
-- Param translation: `size` WxH → `ratio` snap; resolution 2K only when
-  requested size ≥ 2048 on the long edge, else 1K; `quality` → honest
-  400; `n` → sequential calls (each returns one image).
-- Response: `image_url` → gateway default b64 via server-side download;
-  `response_format:'url'` honored (URL is publicly fetchable).
-- Credential plumbing decision: implement TS-side in the provider (core
-  reads `ZAI_TOKEN` directly — already in `.env` for the sidecar; plain
-  HTTPS, no sidecar change) rather than adding a sidecar route. Cache the
-  minted session token in-memory with 401-refresh-retry; no disk state.
+- Statics: `zai-web/z-image` + `image-fast-free` alias (verified
+  collision-free).
+- Param translation: `size` WxH → `ratio` log-space snap over the 7-value
+  set; resolution 2K only when the long edge ≥ 2048, else 1K; `quality` →
+  honest 400; `n` → sequential calls capped at 4, partial results returned
+  as-is.
+- Response: `image_url` → gateway default b64 via server-side download
+  through the `_next/image` proxy; `response_format:'url'` returns the
+  proxy URL (publicly fetchable; ≤7-day effective TTL).
+- Credential plumbing (shipped): TS-side in the provider, plain HTTPS, no
+  sidecar change; `ZAI_TOKEN` resolved env-first with the
+  `.zai-web-token.env` fallback via the lazy `zaiWebChatTokenSource`
+  option; minted session cached in-memory with 401-re-mint-retry; no disk
+  state.
 
-**Risks / verify live:** token mint TTL (refresh cadence); rate limits on
-image.z.ai; whether the OAuth flow still matches (the script is in-repo
-and was built against the live site — re-run it first as a smoke test).
+**Risks / verify live:** all resolved 2026-10-10 (see the shipped summary
+above — OAuth flow re-verified with the trailing-slash correction; mint
+TTL unmeasured but re-mint covers; no rate limits observed on sequential
+use; OSS URLs dead → proxy download).
 
-**Tests:** hermetic — OAuth exchange chain with mocked fetches, 401
-refresh-retry, ratio snap, envelope mapping; live — mint + happy path
-decode, ratio/resolution probes, expired-token refresh path.
+**Tests:** hermetic — 20-case suite (mint chain + caching, both 401
+channels + still-401, snap table, partials, honest 400s, no-token) +
+registry/routing trio + wiring tests; live — the gateway round above
+(refresh-retry and bearer-rejection paths are hermetic-verified only —
+they need a dead credential to exercise live).
 
 **Sources:** `sidecar/glm-free-api/image-gen/image-gen.js` (the spec);
 image.z.ai (product page).

@@ -142,11 +142,13 @@ Summary of the queue (details + specs in the image roadmap):
 
 - **Phase 0** ✅ openai / openai-subscription / openrouter wired; OR
   `openai/*` image-endpoint 401 re-check open.
-- **Phase 1 — quick wins** (keys in hand, sync REST): `grok`
+- **Phase 1 — quick wins** ✅ **COMPLETE 2026-10-10**: `grok`
   ✅ **shipped + live-verified 2026-10-09** (grok-imagine-image-2.0 on
-  `/v1/images/*`), `minimax` (image-01 on
-  `/v1/image_generation`), `zai-web` (image.z.ai bridge — reference
-  implementation already vendored in the sidecar).
+  `/v1/images/*`), `minimax` ✅ **shipped + live-verified 2026-10-10**
+  (image-01 on `/v1/image_generation`), `zai-web` ✅ **shipped +
+  live-verified 2026-10-10** (image.z.ai bridge — reference
+  implementation already vendored in the sidecar; two live drifts
+  corrected, see the round-3 run log below).
 - **Phase 2 — medium API**: `hunyuan` (hy-image-v3 via TokenHub `/wand/`
   endpoints), `nim` (hosted FLUX genai endpoints), `openai-compatible`
   images passthrough (together/siliconflow/novita presets); optional new
@@ -972,6 +974,79 @@ capability-driven playground-classification trigger is met. Follow-ups
 noted (out of scope v1): `imageEdit` (`subject_reference`), the
 token-plan image static. Full write-up: MINIMAX-GUIDE.md "Image
 generation".
+
+#### Z.AI Web image generation round (2026-10-10) — image campaign Phase 1 round 3 · PHASE 1 COMPLETE
+
+Trigger: the image-generation campaign's Phase 1 closer
+(`docs/IMAGE-GENERATION-ROADMAP.md` spec #3 "Z.AI Web (zai-web)") —
+image.z.ai's free "Z-Image" behind the account the chat sidecar already
+holds. Built via `/delegate-tasks` (4 Flash builders on specs 140-143,
+typecheck + full-suite gate; two architect escalations resolved mid-run:
+`AggregatorOptions` lives in `types.ts` not aggregator.ts — spec
+corrected — and three contract fixes in the delivered module). What
+shipped:
+
+- **`createZaiWebImageGeneration` in `packages/core/src/zai-web-image.ts`**
+  — a direct TS bridge (plain HTTPS, NO sidecar involvement, no Go
+  changes) attached onto the zai-web `OpenAIProvider` instance in
+  `providers.ts`, overriding the inherited `imageGeneration` (which would
+  POST the chat sidecar) and nulling `imageEdit` (no edit surface
+  upstream → aggregator honest-400). OAuth-mints an image.z.ai session
+  from the chat.z.ai bearer (in-memory cache; 401 — HTTP **or** in-band
+  `code:401` — re-mints once and retries, still-401 → honest
+  "re-extract ZAI_TOKEN" error). Gateway `size` WxH → 7-value `ratio`
+  log-space snap + `1K/2K` from the long edge (≥2048); size-omitted →
+  upstream default 1:1@1K; `quality`/malformed size/`n>4` → honest 400;
+  `n` sequential ≤4, partial results never padded; watermark kept
+  (`rm_label_watermark:true` constant).
+- **Credential decision (the round's architect question)**: reuse
+  `ZAI_TOKEN` with the sidecar manager's exact resolution (env first,
+  else `.zai-web-token.env` at repo root), plumbed as a lazy
+  `zaiWebChatTokenSource` option (server `readServerOptionsFromEnv` →
+  `AggregatorOptions` → provider factory). The sidecar's `tokens.sqlite`
+  pool was investigated and rejected — it holds Aliyun captcha **device
+  tokens**, not chat.z.ai bearers.
+- **Curated static `zai-web/z-image` + `image-fast-free` alias** in
+  `models.ts` (collision-free; upstream takes no model id — providerModel
+  decorative, minimax precedent). `zai-web` catalog entry gains
+  `image-generation`.
+
+Live verification (our token, 2026-10-10, gateway + direct probes): the
+architect's smoke round found **two drifts before any code was written** —
+the OAuth token exchange now 307s to its **trailing-slash** path (the
+vendored reference TUI dies there; also its CommonJS breaks under the
+repo's `"type":"module"`), and the research's "publicly fetchable
+image_url" premise is dead: OSS V4-signed URLs return 403
+`InvalidAccessKeyId` on every direct fetch (generate-time and
+gallery-list, with/without browser headers). Working download found and
+pinned: image.z.ai's own `_next/image` optimizer is a **public
+passthrough proxy** (`/_next/image?url=<enc>&w=2048&q=75`, identical
+bytes at every w/q, no session) — it serves both the b64 server-side
+download and the `response_format:'url'` payload (proxy URL, ≤7-day
+effective TTL = embedded `x-oss-expires=604800`). Gateway round: statics
+listed in `/v1/models`; happy b64 = real 1280×1280 JPEG in 58s including
+the mint; `1920x1080` → 1728×960 exact; url mode via the alias → proxy
+URL publicly fetchable (200, 229KB); `n:2` → 2 sequential items (115s);
+quality/bad-size/`n:5` → instant honest 400s; cold-process mint ✓;
+zai-web chat regression pong (after an environment-only hiccup: a stale
+external sidecar on 3001 died mid-round — the embedded manager respawned
+it on gateway restart; not this round's code). Suite **1426/106** on the
+round's tree (baseline 1389/106, +37 image cases); refresh-retry and
+bearer-rejection paths are hermetic-verified only (they need a dead
+credential to exercise live).
+
+Quirks pinned: latency **1K ≈ 50–58s, 2K ≈ 168s per image** (n-capped
+requests run minutes — documented in the guide); no 429 across ~12
+sequential generates; mint TTL unmeasured (≥ minutes of active use;
+re-mint covers); errors ride both HTTP status and in-band `code ≠ 200`
+(bogus ratio → HTTP 500 `{"code":500}`); no `created`/`revised_prompt`
+upstream; images land in the image.z.ai web gallery (same account);
+bonus endpoints recorded (GET `/api/proxy/images/list` gallery,
+`/api/v1/z-image/images/config`). Follow-ups (out of scope): none
+upstream — no edit surface exists (unlike grok/minimax, no imageEdit
+round is possible); playground capability-driven classification
+(decision #7, trigger met) still folds into a Phase 2 round. Full
+write-up: ZAI-WEB-GUIDE.md "Image generation".
 
 ## Cross-cutting architecture decisions
 

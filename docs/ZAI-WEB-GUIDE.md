@@ -135,6 +135,11 @@ Every zai-web model speaks **both client protocols**: OpenAI-compatible
 `/v1/chat/completions`, Anthropic-compatible `/v1/messages` (served through
 the gateway's cross-protocol emulation), and the unified `/v1/ai/generate`.
 
+Image generation rides the same provider as a curated static —
+`zai-web/z-image` (alias `image-fast-free`) serves
+`POST /v1/images/generations` via the image.z.ai bridge (see
+[Image generation](#image-generation)); it takes no upstream model id.
+
 ## 4. Verify
 
 Through the gateway (OpenAI-compatible):
@@ -157,6 +162,85 @@ curl http://127.0.0.1:3000/v1/ai/generate \
 
 Streaming (`"stream": true`) works through the gateway's buffered SSE
 fallback, like the other subscription providers.
+
+## Image generation
+
+Free **"Z-Image"** generation on [image.z.ai](https://image.z.ai), riding the
+same chat.z.ai account the sidecar already uses. The curated model is
+`zai-web/z-image` (alias `image-fast-free`), served through the gateway's
+`POST /v1/images/generations` (the OpenAI images shape).
+
+One important distinction from chat: **image traffic does not go through the
+sidecar**. The gateway talks to image.z.ai and chat.z.ai directly over plain
+HTTPS, OAuth-minting an image.z.ai session from the same `ZAI_TOKEN`. The
+minted token is cached in memory only and re-minted once on a 401 — after
+that, an honest error.
+
+**Credential source:** the bridge reuses `ZAI_TOKEN` exactly like the sidecar
+manager — the `ZAI_TOKEN` environment variable first, else
+`.zai-web-token.env` at the repo root. It deliberately does **not** touch the
+sidecar's `tokens.sqlite` pool: those are Aliyun captcha **device tokens**,
+not chat.z.ai bearers. There is no extra setup when the chat sidecar already
+works, and a missing token produces an honest "not configured" 400-style
+error naming `ZAI_TOKEN`.
+
+The adapter translates the OpenAI-shaped body onto image.z.ai's params:
+
+| Gateway | Upstream | Notes |
+| --- | --- | --- |
+| `prompt` | `prompt` | — |
+| `size` `"WxH"` | `ratio` + `resolution` | log-space snap over `9:16, 9:21, 21:9, 16:9, 3:4, 1:1, 4:3`; `2K` only when the long edge ≥ 2048, else `1K`; omitted `size` → upstream default 1:1 @ 1K (1280×1280) |
+| `n` | sequential calls | one image per call, capped at 4 (honest 400 beyond); partial results returned as-is, never padded |
+| `response_format` | — | `b64_json` (default) downloads server-side; `url` returns a publicly-fetchable proxy URL (below) |
+| `quality` | — | honest 400 `invalid_request` — no quality knob upstream |
+
+The upstream `rm_label_watermark` flag stays `true` — the watermark is KEPT
+(the reference default and this round's constant); it is not a gateway
+parameter.
+
+**URL + download reality** (the load-bearing live correction): the upstream
+`image_url` is an OSS V4-signed URL (`z-ai-audio.oss-cn-hongkong.aliyuncs.com`,
+7-day design TTL) that is **NOT publicly fetchable** — every direct fetch
+returns 403 `InvalidAccessKeyId` (dead signing key for external callers,
+observed on both generate-time and gallery-list URLs). The bridge therefore
+routes ALL downloads through image.z.ai's own public image optimizer —
+`https://image.z.ai/_next/image?url=<encoded>&w=2048&q=75` — verified as a
+pure passthrough (identical bytes at every width/quality; original 1280×1280
+JPEG magic `ffd8ffe0`). `response_format: "url"` hands the client that PROXY
+URL (publicly fetchable, no session), NOT the raw OSS URL; effective expiry
+≤ 7 days (the embedded signature's TTL) — prefer the default b64 mode for
+anything durable.
+
+Quirks pinned live (2026-10-10):
+
+- **Latency**: ~50s per 1K image, ~168s per 2K image — `n:4` @ 1K ≈ 3.5
+  minutes.
+- **The OAuth code-exchange endpoint now requires its trailing slash**
+  (`/api/v1/z-image/auth/`; the slashless path 307-redirects) — fixed in the
+  port, recorded here because the vendored TUI still carries the old path.
+- **Errors ride BOTH channels**: HTTP status AND in-band `{code: N}` on HTTP
+  200. 401 specifically can arrive in-band; bogus upstream params (e.g. a
+  non-supported ratio past our snap) surface as HTTP 500 `{"code":500}`.
+- **No `created` epoch upstream** — synthesized; no `revised_prompt`; no
+  model parameter at all (`providerModel: 'z-image'` is decorative).
+- **No rate-limit (429) observed** across 7 sequential generates; a minted
+  image session stayed valid ≥ 6.5 minutes of active use (exact TTL
+  unmeasured — re-mint covers it).
+- **Images land in the image.z.ai web gallery** (visible in the account's
+  history at image.z.ai) — same account as chat.
+
+Try it through the gateway:
+
+```bash
+curl http://127.0.0.1:3000/v1/images/generations \
+  -H 'authorization: Bearer dev-local-key' \
+  -H 'content-type: application/json' \
+  -d '{"model":"zai-web/z-image","prompt":"a watercolor cat astronaut","size":"1024x1024"}'
+```
+
+`imageEdit` is deliberately absent — `/v1/images/edits` answers an honest 400
+`unsupported_operation`. image.z.ai exposes no edit surface; revisit only if
+the product adds one.
 
 ## Troubleshooting
 
@@ -185,3 +269,7 @@ fallback, like the other subscription providers.
 - If Z.AI rotates its signing salt or tightens the captcha, only the sidecar
   needs updating — miaw-token's provider is unaffected as long as the sidecar
   keeps an OpenAI-compatible surface.
+- The image path mints its own image.z.ai session per gateway process
+  (in-memory, refreshed on 401); expect the first call after a restart to
+  take a few extra seconds for the OAuth exchange, and every image call to
+  be slow (upstream generation ~50s @ 1K).
