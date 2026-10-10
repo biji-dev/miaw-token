@@ -592,7 +592,10 @@ export function createDefaultModelRegistry(
     // still-listed M2/M2.1/M2.5 generations (and the highspeed variants —
     // widen the allowlist to serve them) never route. The chat endpoint
     // accepts ids case-insensitively but the gateway id mirrors the canonical
-    // casing the dynamic sync generates.
+    // casing the dynamic sync generates. The image-01 image model enters as a
+    // curated static + `image-fast-mm` alias riding alongside the chat pair
+    // (2026-10-10 image round); the dynamic sync allowlist keeps image-01 out
+    // by design — the same statics-not-loosening rule as grok.
     models.push(
       {
         id: 'minimax/MiniMax-M3',
@@ -605,6 +608,19 @@ export function createDefaultModelRegistry(
         provider: 'minimax',
         providerModel: 'MiniMax-M2.7',
         displayName: 'MiniMax M2.7 via MiniMax API'
+      },
+      {
+        id: 'minimax/image-01',
+        provider: 'minimax',
+        providerModel: 'image-01',
+        displayName: 'MiniMax Image 01 via MiniMax API'
+      },
+      {
+        id: 'image-fast-mm',
+        provider: 'minimax',
+        providerModel: 'image-01',
+        target: 'minimax/image-01',
+        displayName: 'Image Fast MM'
       }
     );
   }

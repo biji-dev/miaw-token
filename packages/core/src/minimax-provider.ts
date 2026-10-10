@@ -1,4 +1,4 @@
-import { ProviderCredentialMissingError } from './errors.js';
+import { InvalidRequestError, ProviderCredentialMissingError } from './errors.js';
 import {
   createVendorAnthropicHeaders,
   deriveAnthropicBaseUrl,
@@ -8,11 +8,13 @@ import {
 } from './anthropic-sse.js';
 import { normalizeChatFinishReason, toProviderToolCalls } from './openai-chat-sse.js';
 import type {
+  OpenAIImagesResponse,
   ProviderAdapter,
   ProviderAnthropicMessageRequest,
   ProviderChatCompletionRequest,
   ProviderCredential,
   ProviderId,
+  ProviderImageGenerationRequest,
   ProviderModelListRequest,
   ProviderStreamEvent,
   ProviderTextResult
@@ -244,6 +246,80 @@ export class MinimaxProvider implements ProviderAdapter {
       .filter((id): id is string => typeof id === 'string' && id.length > 0);
   }
 
+  /**
+   * Image generation on MiniMax's own /v1/image_generation endpoint (model
+   * image-01) — the OpenAI-images gateway shape translates provider-side:
+   * size WxH snaps to MiniMax's 8-value aspect_ratio set, response_format
+   * b64_json maps to MiniMax's 'base64' enum. The envelope is MiniMax's own
+   * (data.image_base64 / data.image_urls + metadata + base_resp), not
+   * OpenAI's.
+   */
+  async imageGeneration(request: ProviderImageGenerationRequest): Promise<OpenAIImagesResponse> {
+    const credential = assertMinimaxCredential(request.credential, this.credentialHint);
+
+    if (request.quality !== undefined) {
+      throw new InvalidRequestError(
+        'Minimax image generation does not support the "quality" parameter — image-01 has no quality knob. ' +
+          'Express size as "WxH": the gateway translates it to aspect_ratio (1:1, 16:9, 4:3, 3:2, 2:3, 3:4, 9:16, 21:9) — ' +
+          'see docs/MINIMAX-GUIDE.md.'
+      );
+    }
+
+    const aspectRatio = request.size ? translateMinimaxImageAspectRatio(request.size) : undefined;
+
+    const response = await this.fetchFn(`${this.baseUrl}/image_generation`, {
+      method: 'POST',
+      headers: createMinimaxHeaders(credential),
+      body: JSON.stringify({
+        model: request.providerModel,
+        prompt: request.prompt,
+        ...(request.n ? { n: request.n } : {}),
+        ...(request.responseFormat
+          ? { response_format: request.responseFormat === 'b64_json' ? 'base64' : 'url' }
+          : {}),
+        ...(aspectRatio ? { aspect_ratio: aspectRatio } : {}),
+        ...(request.outputFormat ? { output_format: request.outputFormat } : {})
+      })
+    });
+
+    if (!response.ok) {
+      throw new Error(`Minimax image generation failed (${response.status}): ${await response.text()}`);
+    }
+
+    const data = (await response.json()) as {
+      created?: number;
+      data?: { image_base64?: unknown; image_urls?: unknown };
+      base_resp?: { status_code?: unknown; status_msg?: unknown };
+    };
+
+    // MiniMax reports some failures in-band: HTTP 200 with a non-zero
+    // base_resp.status_code (the chat-envelope convention — e.g. 1026
+    // sensitive-content, 2013 invalid params, 1008 balance).
+    const statusCode = data.base_resp?.status_code;
+    if (typeof statusCode === 'number' && statusCode !== 0) {
+      const statusMsg =
+        typeof data.base_resp?.status_msg === 'string'
+          ? data.base_resp.status_msg
+          : JSON.stringify(data.base_resp);
+      throw new Error(`Minimax image generation failed (${statusCode}): ${statusMsg}`);
+    }
+
+    const base64List = Array.isArray(data.data?.image_base64)
+      ? data.data.image_base64.filter((item): item is string => typeof item === 'string')
+      : [];
+    const urlList = Array.isArray(data.data?.image_urls)
+      ? data.data.image_urls.filter((item): item is string => typeof item === 'string')
+      : [];
+
+    return {
+      created: typeof data.created === 'number' ? data.created : Math.floor(this.now() / 1000),
+      data: [
+        ...base64List.map((b64) => ({ b64_json: b64 })),
+        ...urlList.map((url) => ({ url }))
+      ]
+    };
+  }
+
   private async *parseMinimaxSse(
     response: Response,
     model: string
@@ -468,6 +544,33 @@ function createMinimaxChatBody(
     ...(!suppressTools && request.tools ? { tools: request.tools } : {}),
     ...(request.toolChoice && !suppressTools ? { tool_choice: request.toolChoice } : {})
   };
+}
+
+// MiniMax's documented aspect_ratio set (image API reference, checked
+// 2026-10-09) — 8 values, default 1:1 when no aspect_ratio is sent.
+const MINIMAX_IMAGE_ASPECT_RATIOS = [
+  '1:1', '16:9', '4:3', '3:2', '2:3', '3:4', '9:16', '21:9'
+] as const;
+
+function translateMinimaxImageAspectRatio(size: string): string {
+  const match = /^(\d+)x(\d+)$/.exec(size.trim());
+  if (!match || Number(match[1]) === 0 || Number(match[2]) === 0) {
+    throw new InvalidRequestError(
+      `Invalid size "${size}" for Minimax image generation — expected "WxH" (e.g. "1024x1024"); ` +
+        'the gateway translates it to the nearest MiniMax aspect_ratio (1:1, 16:9, 4:3, 3:2, 2:3, 3:4, 9:16, 21:9) — ' +
+        'see docs/MINIMAX-GUIDE.md.'
+    );
+  }
+
+  const width = Number(match[1]);
+  const height = Number(match[2]);
+  const logRatio = Math.log(width / height);
+  return MINIMAX_IMAGE_ASPECT_RATIOS
+    .map((ratio) => {
+      const [a, b] = ratio.split(':').map(Number);
+      return { ratio, distance: Math.abs(Math.log(a / b) - logRatio) };
+    })
+    .reduce((best, candidate) => (candidate.distance < best.distance ? candidate : best)).ratio;
 }
 
 export const MINIMAX_CREDENTIAL_HINT =
