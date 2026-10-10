@@ -578,6 +578,113 @@ describe('Aggregator', () => {
     );
   });
 
+  it('adds the hunyuan image static and alias to the static registry when enabled', () => {
+    // Covers the hunyuan image pair plus the pre-existing openrouter image
+    // static's kind marker (both this round's marking pass); the dynamic-sync
+    // allowlist keeps hy-image ids out, so the statics are the catalog path.
+    const aggregator = new Aggregator({
+      registry: createDefaultModelRegistry({
+        enableHunyuanProvider: true,
+        enableOpenrouterProvider: true
+      })
+    });
+
+    expect(aggregator.listModels()).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: 'hunyuan/hy-image-v3',
+          provider: 'hunyuan',
+          providerModel: 'hy-image-v3'
+        })
+      ])
+    );
+    expect(aggregator.findModel('image-fast-hy')).toMatchObject({
+      provider: 'hunyuan',
+      providerModel: 'hy-image-v3'
+    });
+    // Exact ids win over alias targets (registry resolution rule): the
+    // static id must resolve to its own entry, not echo the alias.
+    expect(aggregator.findModel('hunyuan/hy-image-v3')).toMatchObject({
+      id: 'hunyuan/hy-image-v3'
+    });
+    // Decision #7 model-kind: image statics (and their alias rows) carry
+    // kind 'image' through listModels; chat statics carry none.
+    expect(aggregator.listModels()).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: 'hunyuan/hy-image-v3', kind: 'image' }),
+        expect.objectContaining({ id: 'image-fast-hy', kind: 'image' }),
+        expect.objectContaining({ id: 'openrouter/google/gemini-nano-banana-2.1', kind: 'image' })
+      ])
+    );
+    expect(
+      aggregator.listModels().find((model) => model.id === 'hunyuan/hy4-preview')
+    ).not.toHaveProperty('kind');
+  });
+
+  it('routes image generations for the hunyuan image static to the provider imageGeneration', async () => {
+    // The mock supplies imageGeneration: the aggregator routes on the
+    // registry entry regardless of whether the real HunyuanProvider method
+    // exists (task 144), so HunyuanProvider is not imported here.
+    const imageGeneration = vi.fn(async () => ({ created: 1, data: [{ b64_json: 'x' }] }));
+    const aggregator = new Aggregator({
+      registry: createDefaultModelRegistry({ enableHunyuanProvider: true }),
+      gatewayApiKeys: ['local-key'],
+      providers: {
+        hunyuan: { id: 'hunyuan', imageGeneration } as never
+      }
+    });
+
+    const response = await aggregator.createImageGeneration({
+      authToken: 'local-key',
+      body: {
+        model: 'hunyuan/hy-image-v3',
+        prompt: 'a red cube on white background',
+        size: '1024x1024'
+      }
+    });
+
+    // The spy call also carries `credential` (undefined without a
+    // credentialStore) plus the optional quality/outputFormat keys, hence
+    // objectContaining rather than exact equality.
+    expect(imageGeneration).toHaveBeenCalledWith(
+      expect.objectContaining({
+        model: 'hy-image-v3',
+        providerModel: 'hy-image-v3',
+        prompt: 'a red cube on white background',
+        size: '1024x1024',
+        responseFormat: 'b64_json'
+      })
+    );
+    expect(response).toEqual({ created: 1, data: [{ b64_json: 'x' }] });
+  });
+
+  it('routes image generations through the image-fast-hy alias', async () => {
+    const imageGeneration = vi.fn(async () => ({ created: 1, data: [{ b64_json: 'x' }] }));
+    const aggregator = new Aggregator({
+      registry: createDefaultModelRegistry({ enableHunyuanProvider: true }),
+      gatewayApiKeys: ['local-key'],
+      providers: {
+        hunyuan: { id: 'hunyuan', imageGeneration } as never
+      }
+    });
+
+    await aggregator.createImageGeneration({
+      authToken: 'local-key',
+      body: {
+        model: 'image-fast-hy',
+        prompt: 'a red cube on white background'
+      }
+    });
+
+    expect(imageGeneration).toHaveBeenCalledWith(
+      expect.objectContaining({
+        model: 'hy-image-v3',
+        providerModel: 'hy-image-v3',
+        responseFormat: 'b64_json'
+      })
+    );
+  });
+
   it('routes Z.AI chat completions with the env credential when enabled', async () => {
     const aggregator = new Aggregator({
       registry: createDefaultModelRegistry({ enableZaiSubscriptionProvider: true }),

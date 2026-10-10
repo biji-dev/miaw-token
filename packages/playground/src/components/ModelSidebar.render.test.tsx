@@ -3,8 +3,14 @@ import { describe, expect, it } from 'vitest';
 import type { ModelInfo, ProviderInfo } from '@miaw-token/ai';
 import { ModelSidebar } from './ModelSidebar';
 
-function model(id: string, provider: string): ModelInfo {
-  return { id, provider: provider as never, providerModel: id.split('/').at(-1) ?? id, aliases: [] };
+function model(id: string, provider: string, kind?: 'chat' | 'image'): ModelInfo {
+  return {
+    id,
+    provider: provider as never,
+    providerModel: id.split('/').at(-1) ?? id,
+    aliases: [],
+    ...(kind ? { kind } : {})
+  };
 }
 
 function provider(overrides: Partial<ProviderInfo> & { id: string }): ProviderInfo {
@@ -93,6 +99,35 @@ describe('ModelSidebar render', () => {
     );
 
     expect(html).not.toContain('aria-label="Show image models"');
+    expect(html).toContain('aria-label="Show chat models"');
+  });
+
+  it('shows the image chip for a kind:image static even without an "image" id substring', () => {
+    // The nano-banana regression: openrouter's curated image static has no
+    // "image" substring — pre-fix the chip was missing and the model read chat.
+    const html = renderSidebar([
+      provider({
+        id: 'openrouter',
+        credentialConfigured: true,
+        models: [model('openrouter/google/gemini-nano-banana-2.1', 'openrouter', 'image')]
+      })
+    ]);
+
+    expect(html).toContain('aria-label="Show image models"');
+    expect(html).toContain('aria-label="Show chat models"');
+  });
+
+  it('shows the image chip for an untyped id containing "image" (fallback preserved)', () => {
+    // Dynamic-sync ids carry no kind — the id pattern stays the fallback.
+    const html = renderSidebar([
+      provider({
+        id: 'openai',
+        credentialConfigured: true,
+        models: [model('openai/gpt-image-2', 'openai')]
+      })
+    ]);
+
+    expect(html).toContain('aria-label="Show image models"');
     expect(html).toContain('aria-label="Show chat models"');
   });
 
