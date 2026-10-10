@@ -77,7 +77,7 @@ export async function manageZaiWebSidecar(
   }
 
   const token =
-    options.token ?? (await readTokenEnv(options.repoRoot, options.readTokenFile));
+    options.token ?? (await readZaiWebTokenFile(options.repoRoot, options.readTokenFile));
   if (!token) {
     log('[zai-web] no chat.z.ai session token — set ZAI_TOKEN or .zai-web-token.env');
     return nothing;
@@ -174,7 +174,13 @@ function forward(log: (message: string) => void, chunk: Buffer): void {
   }
 }
 
-async function readTokenEnv(
+/**
+ * Reads the chat.z.ai session token from `<repoRoot>/.zai-web-token.env` — the
+ * same file the embedded sidecar manager consumes. Also the lazy fallback the
+ * server wiring hands the zai-web image bridge (`readServerOptionsFromEnv`),
+ * so no file read happens at boot.
+ */
+export async function readZaiWebTokenFile(
   repoRoot: string | undefined,
   read: ((path: string) => Promise<string>) | undefined
 ): Promise<string | undefined> {

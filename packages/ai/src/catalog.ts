@@ -95,7 +95,7 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
       preferred: 'api-key',
       envVars: ['ZAI_WEB_API_KEY']
     },
-    capabilities: ['chat', 'stream', 'messages'],
+    capabilities: ['chat', 'stream', 'messages', 'image-generation'],
     defaultEnabled: false,
     enableEnvVar: 'ENABLE_ZAI_WEB_PROVIDER'
   },

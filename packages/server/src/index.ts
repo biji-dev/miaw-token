@@ -25,6 +25,7 @@ import { getDecoratedSpec, registerApiReference, registerOpenApi } from './opena
 import { readOpenAICompatibleEndpointsFile } from './openai-compatible-endpoints-file.js';
 import { createQwenBaxiaHarvester } from './qwen-baxia-harvester.js';
 import { registerPlayground } from './playground.js';
+import { readZaiWebTokenFile } from './zai-web-sidecar.js';
 
 export interface ServerOptions extends MiawAIOptions {
   logger?: boolean;
@@ -858,7 +859,10 @@ export function buildServer(options: ServerOptions = {}): FastifyInstance {
 
 export function readServerOptionsFromEnv(
   env: NodeJS.ProcessEnv = process.env,
-  deps: { readOpenAICompatibleEndpointsFile?: typeof readOpenAICompatibleEndpointsFile } = {}
+  deps: {
+    readOpenAICompatibleEndpointsFile?: typeof readOpenAICompatibleEndpointsFile;
+    readZaiWebTokenFile?: typeof readZaiWebTokenFile;
+  } = {}
 ): ServerOptions {
   return {
     gatewayApiKeys: splitCsv(env.AGGREGATOR_API_KEYS),
@@ -871,6 +875,10 @@ export function readServerOptionsFromEnv(
     enableZaiSubscriptionProvider: env.ENABLE_ZAI_SUBSCRIPTION_PROVIDER !== 'false',
     enableZaiWebProvider: env.ENABLE_ZAI_WEB_PROVIDER !== 'false',
     zaiWebBaseUrl: env.ZAI_WEB_BASE_URL,
+    // Lazy on purpose: the .zai-web-token.env read only happens when the image
+    // bridge actually mints, so readServerOptionsFromEnv stays synchronous.
+    zaiWebChatTokenSource: async () =>
+      env.ZAI_TOKEN ?? (await (deps.readZaiWebTokenFile ?? readZaiWebTokenFile)(undefined, undefined)),
     enableQwenWebProvider: env.ENABLE_QWEN_WEB_PROVIDER !== 'false',
     qwenWebBaseUrl: env.QWEN_WEB_BASE_URL,
     qwenWebBaxiaTokenSource: createQwenBaxiaHarvester(),

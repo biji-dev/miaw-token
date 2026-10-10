@@ -156,6 +156,7 @@ export class Aggregator {
         enableZaiSubscriptionProvider: options.enableZaiSubscriptionProvider,
         enableZaiWebProvider: options.enableZaiWebProvider,
         zaiWebBaseUrl: options.zaiWebBaseUrl,
+        zaiWebChatTokenSource: options.zaiWebChatTokenSource,
         enableQwenWebProvider: options.enableQwenWebProvider,
         qwenWebBaseUrl: options.qwenWebBaseUrl,
         qwenWebBaxiaTokenSource: options.qwenWebBaxiaTokenSource,

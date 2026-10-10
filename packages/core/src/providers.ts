@@ -63,6 +63,7 @@ import { QwenWebProvider, QWEN_WEB_PROVIDER_ID } from './qwen-web-provider.js';
 import { QwencloudProvider, QWENCLOUD_PROVIDER_ID } from './qwencloud-provider.js';
 import { QwencloudWebProvider, QWENCLOUD_WEB_PROVIDER_ID } from './qwencloud-web-provider.js';
 import { ZaiSubscriptionProvider } from './zai-subscription-provider.js';
+import { createZaiWebImageGeneration } from './zai-web-image.js';
 
 const CLAUDE_CODE_SYSTEM_PREFIX = "You are Claude Code, Anthropic's official CLI for Claude.";
 const OAUTH_BETA_HEADERS = 'claude-code-20250219,oauth-2025-04-20';
@@ -498,6 +499,8 @@ export function createDefaultProviders(
     enableZaiSubscriptionProvider?: boolean;
     enableZaiWebProvider?: boolean;
     zaiWebBaseUrl?: string;
+    /** chat.z.ai bearer source for the direct image.z.ai image bridge (env ZAI_TOKEN or .zai-web-token.env). */
+    zaiWebChatTokenSource?: () => Promise<string | undefined>;
     enableQwenWebProvider?: boolean;
     qwenWebBaseUrl?: string;
     qwenWebBaxiaTokenSource?: QwenBaxiaTokenSource;
@@ -601,6 +604,15 @@ export function createDefaultProviders(
     (zaiWeb as Partial<Pick<OpenAIProvider, 'responses'>>).responses = undefined;
     // Sidecar tool support is unknown; keep the aggregator's tools gate closed.
     (zaiWeb as Partial<Pick<OpenAIProvider, 'supportsTools'>>).supportsTools = false;
+    // image.z.ai bridge (2026-10-10 image round): overrides the inherited
+    // OpenAIProvider.imageGeneration (which would POST the chat sidecar) with the
+    // direct image.z.ai implementation; edits stay a follow-up round, so the
+    // aggregator's structural gate keeps honest-400-ing them.
+    (zaiWeb as Partial<Pick<ProviderAdapter, 'imageEdit'>>).imageEdit = undefined;
+    (zaiWeb as Partial<Pick<ProviderAdapter, 'imageGeneration'>>).imageGeneration =
+      createZaiWebImageGeneration({
+        tokenSource: options.zaiWebChatTokenSource ?? (async () => undefined)
+      });
     providers[ZAI_WEB_PROVIDER_ID] = zaiWeb;
   }
 

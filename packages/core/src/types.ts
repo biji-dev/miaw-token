@@ -446,6 +446,8 @@ export interface AggregatorOptions {
   enableZaiSubscriptionProvider?: boolean;
   enableZaiWebProvider?: boolean;
   zaiWebBaseUrl?: string;
+  /** chat.z.ai bearer source for the zai-web image.z.ai image bridge (lazy — env ZAI_TOKEN or .zai-web-token.env). */
+  zaiWebChatTokenSource?: () => Promise<string | undefined>;
   enableQwenWebProvider?: boolean;
   qwenWebBaseUrl?: string;
   qwenWebBaxiaTokenSource?: QwenBaxiaTokenSource;

@@ -219,6 +219,12 @@ export function createDefaultModelRegistry(
   }
 
   if (options.enableZaiWebProvider) {
+    // The image round (2026-10-10) adds image.z.ai's "Z-Image" as a curated
+    // static + `image-fast-free` alias alongside the chat trio; upstream
+    // takes no model id, so providerModel is decorative (echo-only, the
+    // minimax identity-assert precedent — the bridge ignores it).
+    // `image-fast-free` is verified collision-free (existing image aliases:
+    // `image-fast` openai, `imagine-fast` grok, `image-fast-mm` minimax).
     models.push(
       {
         id: 'zai-web/glm-5.3',
@@ -237,6 +243,19 @@ export function createDefaultModelRegistry(
         provider: 'zai-web',
         providerModel: 'glm-5.2',
         displayName: 'GLM 5.2 via Z.AI Web Chat'
+      },
+      {
+        id: 'zai-web/z-image',
+        provider: 'zai-web',
+        providerModel: 'z-image',
+        displayName: 'Z-Image via image.z.ai (free)'
+      },
+      {
+        id: 'image-fast-free',
+        provider: 'zai-web',
+        providerModel: 'z-image',
+        target: 'zai-web/z-image',
+        displayName: 'Image Fast (free)'
       }
     );
   }
