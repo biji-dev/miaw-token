@@ -481,6 +481,7 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
       'flagship and the Nemotron 3.5 Lightning fast companion (the ~80-id public ' +
       'catalog mixes in guard models, embedders and legacy generations). Nemotron ' +
       'reasoning is on by default and streams as reasoning_content. ' +
+      'Hosted FLUX.1-schnell and FLUX.1-dev image generation ride per-model genai endpoints on ai.api.nvidia.com (a different host from chat, same key), returning base64 JPEG. ' +
       'Set NVIDIA_API_KEY to an API key from build.nvidia.com. ' +
       'See docs/NIM-GUIDE.md.',
     auth: {
@@ -488,7 +489,7 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
       preferred: 'api-key',
       envVars: ['NVIDIA_API_KEY']
     },
-    capabilities: ['chat', 'stream'],
+    capabilities: ['chat', 'stream', 'image-generation'],
     defaultEnabled: false,
     enableEnvVar: 'ENABLE_NVIDIA_PROVIDER'
   },

@@ -817,7 +817,12 @@ export function createDefaultModelRegistry(
     // (guard models, embedders, the omni reasoning nano, legacy
     // llama-nemotron generations) stays un-curated. The dynamic /models sync
     // allowlists the same NVIDIA_CURATED_MODELS ids, so non-chat ids never
-    // route.
+    // route. Hosted-FLUX image statics enter as curated statics (2026-10-10
+    // image round, roadmap spec #5) — the ids are not on chat's /models
+    // listing and the dynamic sync allowlists only NVIDIA_CURATED_MODELS, so
+    // the statics are the only catalog path; `kind: 'image'` is decision #7
+    // (playground classification). No alias this round: the image-fast-*
+    // family is taken by other providers and FLUX's own names are clear.
     models.push(
       {
         id: 'nim/nvidia/nemotron-3-ultra-550b-a55b',
@@ -830,6 +835,20 @@ export function createDefaultModelRegistry(
         provider: 'nim',
         providerModel: 'nvidia/nemotron-3.5-lightning-30b-a3b',
         displayName: 'Nemotron 3.5 Lightning via NVIDIA NIM API'
+      },
+      {
+        id: 'nim/flux.1-schnell',
+        provider: 'nim',
+        providerModel: 'flux.1-schnell',
+        displayName: 'FLUX.1 Schnell via NVIDIA NIM API',
+        kind: 'image' as const
+      },
+      {
+        id: 'nim/flux.1-dev',
+        provider: 'nim',
+        providerModel: 'flux.1-dev',
+        displayName: 'FLUX.1 Dev via NVIDIA NIM API',
+        kind: 'image' as const
       }
     );
   }
