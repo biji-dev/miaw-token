@@ -32,6 +32,7 @@ const ALL_FLAGS_ON = {
   enableMistralProvider: true,
   enablePerplexityProvider: true,
   enableNvidiaProvider: true,
+  enableGeminiProvider: true,
   enableOpenaiCompatibleProvider: true,
   // Env single mode pointed at the groq preset so the bare provider
   // registers (and parity/models fixtures hold); config-file endpoints
@@ -318,6 +319,23 @@ describe('library provider/model completeness', () => {
     // the descriptor against regressions.
     const anthropic = PROVIDER_CATALOG.find((provider) => provider.id === 'anthropic');
     expect(anthropic?.capabilities).toEqual(['chat', 'stream', 'messages']);
+  });
+
+  it('lights the image-only gemini connector up through its enable flag', async () => {
+    // No chat routing here on purpose: the connector is image-first
+    // (Interactions API) — PROVIDER_CASES' generate/stream each() must
+    // never include it.
+    const ai = offlineAi({ enableGeminiProvider: true });
+    await ai.setCredential('gemini', { type: 'api-key', value: 'sk-gemini' });
+
+    const provider = (await ai.listProviders()).find((entry) => entry.id === 'gemini');
+    expect(provider?.enabled).toBe(true);
+    expect(provider?.credentialConfigured).toBe(true);
+    const ids = ai.listModels({ provider: 'gemini' }).map((model) => model.id);
+    expect(ids).toContain('gemini/gemini-nano-banana-2.1');
+    expect(ids).toContain('gemini/gemini-3-pro-image');
+    expect(ids).toContain('gemini/gemini-3.1-flash-lite-image');
+    expect(ids).toContain('image-fast-gm');
   });
 });
 

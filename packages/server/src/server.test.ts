@@ -194,6 +194,7 @@ describe('server compatibility endpoints', () => {
     expect(defaults.enableMinimaxTokenPlanProvider).toBe(true);
     expect(defaults.enableMistralProvider).toBe(true);
     expect(defaults.enableNvidiaProvider).toBe(true);
+    expect(defaults.enableGeminiProvider).toBe(true);
 
     const optedOut = readServerOptionsFromEnv({
       AGGREGATOR_API_KEYS: 'local-key',
@@ -209,7 +210,8 @@ describe('server compatibility endpoints', () => {
       ENABLE_MINIMAX_PROVIDER: 'false',
       ENABLE_MINIMAX_TOKEN_PLAN_PROVIDER: 'false',
       ENABLE_MISTRAL_PROVIDER: 'false',
-      ENABLE_NVIDIA_PROVIDER: 'false'
+      ENABLE_NVIDIA_PROVIDER: 'false',
+      ENABLE_GEMINI_PROVIDER: 'false'
     });
     expect(optedOut.enableCodexProvider).toBe(false);
     expect(optedOut.enableOpenAISubscriptionProvider).toBe(false);
@@ -224,6 +226,7 @@ describe('server compatibility endpoints', () => {
     expect(optedOut.enableMinimaxTokenPlanProvider).toBe(false);
     expect(optedOut.enableMistralProvider).toBe(false);
     expect(optedOut.enableNvidiaProvider).toBe(false);
+    expect(optedOut.enableGeminiProvider).toBe(false);
   });
 
   it('registers perplexity by default and leaves it unregistered under ENABLE_PERPLEXITY_PROVIDER=false', async () => {

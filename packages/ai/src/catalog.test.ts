@@ -29,6 +29,7 @@ const ALL_FLAGS_ON = {
   enableMistralProvider: true,
   enablePerplexityProvider: true,
   enableNvidiaProvider: true,
+  enableGeminiProvider: true,
   enableOpenaiCompatibleProvider: true,
   // Env single mode pointed at the groq preset so the bare provider
   // registers (and parity/models fixtures hold); config-file endpoints
@@ -265,6 +266,10 @@ describe('provider catalog', () => {
     const nim = getProviderDescriptor('nim')!;
     expect(isProviderEnabled(nim)).toBe(false);
     expect(isProviderEnabled(nim, { enableNvidiaProvider: true })).toBe(true);
+
+    const gemini = getProviderDescriptor('gemini')!;
+    expect(isProviderEnabled(gemini)).toBe(false);
+    expect(isProviderEnabled(gemini, { enableGeminiProvider: true })).toBe(true);
 
     const compat = getProviderDescriptor('openai-compatible')!;
     expect(isProviderEnabled(compat)).toBe(false);

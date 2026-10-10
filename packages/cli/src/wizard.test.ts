@@ -707,9 +707,10 @@ describe('runSetup all', () => {
       log: (line) => ws.logs.push(line)
     });
 
-    // create .env + 28 flow confirmations (deepseek-web, grok-web, kimi-web,
-    // mimo-web, minimax-token-plan, openai-compatible and perplexity added their own)
-    expect(ws.prompts.confirm.mock.calls.length).toBe(29);
+    // create .env + 29 flow confirmations (deepseek-web, grok-web, kimi-web,
+    // mimo-web, minimax-token-plan, openai-compatible, perplexity and gemini
+    // added their own)
+    expect(ws.prompts.confirm.mock.calls.length).toBe(30);
     expect(ws.logs.some((line) => line.includes('Claude (Anthropic OAuth)'))).toBe(true);
     expect(ws.logs.some((line) => line.includes('Setup summary'))).toBe(true);
     expect(ws.logs.some((line) => line.includes('miaw-token status'))).toBe(true);

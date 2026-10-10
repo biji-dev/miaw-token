@@ -768,6 +768,109 @@ describe('Aggregator', () => {
     expect(response).toEqual({ created: 1, data: [{ b64_json: 'x' }] });
   });
 
+  it('adds the gemini image statics and alias to the static registry when enabled', () => {
+    // Gemini direct image statics (2026-10-11 image round, roadmap spec #7):
+    // the connector is image-first (Interactions API, no chat this round) and
+    // the provider's listModels filters the dynamic sync to exactly the
+    // curated trio, so the statics are the whole catalog. The image-fast-gm
+    // alias rides the workhorse (verified collision-free — existing aliases:
+    // image-fast, imagine-fast, image-fast-mm, image-fast-free,
+    // image-fast-hy).
+    const aggregator = new Aggregator({
+      registry: createDefaultModelRegistry({ enableGeminiProvider: true })
+    });
+
+    expect(aggregator.listModels()).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: 'gemini/gemini-nano-banana-2.1',
+          provider: 'gemini',
+          providerModel: 'gemini-nano-banana-2.1',
+          kind: 'image'
+        }),
+        expect.objectContaining({
+          id: 'gemini/gemini-3-pro-image',
+          provider: 'gemini',
+          providerModel: 'gemini-3-pro-image',
+          kind: 'image'
+        }),
+        expect.objectContaining({
+          id: 'gemini/gemini-3.1-flash-lite-image',
+          provider: 'gemini',
+          providerModel: 'gemini-3.1-flash-lite-image',
+          kind: 'image'
+        })
+      ])
+    );
+    // The alias resolves to the workhorse: providerModel is what routes,
+    // target is the registry id it points at.
+    expect(aggregator.findModel('image-fast-gm')).toMatchObject({
+      providerModel: 'gemini-nano-banana-2.1',
+      target: 'gemini/gemini-nano-banana-2.1'
+    });
+  });
+
+  it('routes image generations for the gemini image static to the provider imageGeneration', async () => {
+    // The mock supplies imageGeneration: the aggregator routes on the
+    // registry entry regardless of whether the real GeminiProvider method
+    // exists (task 157), so GeminiProvider is not imported here.
+    const imageGeneration = vi.fn(async () => ({ created: 1, data: [{ b64_json: 'x' }] }));
+    const aggregator = new Aggregator({
+      registry: createDefaultModelRegistry({ enableGeminiProvider: true }),
+      gatewayApiKeys: ['local-key'],
+      providers: {
+        gemini: { id: 'gemini', imageGeneration } as never
+      }
+    });
+
+    const response = await aggregator.createImageGeneration({
+      authToken: 'local-key',
+      body: {
+        model: 'gemini/gemini-nano-banana-2.1',
+        prompt: 'a red cube on white background',
+        size: '1024x1024',
+        n: 2
+      }
+    });
+
+    // The aggregator passes gateway params through UNTRANSLATED (translation
+    // is provider-side, decision #3): size stays 1024x1024 — the aspect_ratio
+    // snap over the 14-ratio set and the 1K/2K/4K tier happen inside the real
+    // provider (task 157's territory). No response_format key was sent, so
+    // responseFormat carries the gateway default b64_json (inline base64 is
+    // all the Interactions envelope produces). The spy call also carries
+    // `credential` (undefined without a credentialStore) plus the optional
+    // quality key, hence objectContaining rather than exact equality.
+    expect(imageGeneration).toHaveBeenCalledWith(
+      expect.objectContaining({
+        model: 'gemini-nano-banana-2.1',
+        providerModel: 'gemini-nano-banana-2.1',
+        prompt: 'a red cube on white background',
+        n: 2,
+        size: '1024x1024',
+        responseFormat: 'b64_json'
+      })
+    );
+    expect(response).toEqual({ created: 1, data: [{ b64_json: 'x' }] });
+
+    // Routing through the alias reaches the same providerModel.
+    await aggregator.createImageGeneration({
+      authToken: 'local-key',
+      body: {
+        model: 'image-fast-gm',
+        prompt: 'a red cube on white background',
+        size: '1024x1024',
+        n: 2
+      }
+    });
+    expect(imageGeneration).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        model: 'gemini-nano-banana-2.1',
+        providerModel: 'gemini-nano-banana-2.1'
+      })
+    );
+  });
+
   it('routes image generations for a compat preset static through the OpenAICompatibleProvider dialect', async () => {
     // Together statics ride the bare env endpoint because the base URL
     // matches the preset (spec #6 + together dialect): width/height ints,
