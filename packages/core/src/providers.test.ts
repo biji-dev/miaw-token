@@ -903,6 +903,52 @@ describe('createDefaultProviders zai-web registration', () => {
       expect.anything()
     );
   });
+
+  it('wires the direct image.z.ai imageGeneration onto the enabled zai-web provider', () => {
+    const providers = createDefaultProviders({ enableZaiWebProvider: true });
+    const provider = providers['zai-web'];
+    expect(typeof provider!.imageGeneration).toBe('function');
+    // The bridge must REPLACE the inherited OpenAIProvider method (which would
+    // POST image traffic at the chat sidecar), not decorate it.
+    expect(provider!.imageGeneration).not.toBe(OpenAIProvider.prototype.imageGeneration);
+    // Edits stay a follow-up round — the capability stays unset.
+    expect(provider!.imageEdit).toBeUndefined();
+  });
+
+  it('answers image requests honestly without a chat token source: zero fetches, not-configured error naming ZAI_TOKEN', async () => {
+    const fetchMock = vi.fn(async () => new Response('{}', { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const providers = createDefaultProviders({ enableZaiWebProvider: true });
+    await expect(
+      providers['zai-web']!.imageGeneration!({
+        model: 'zai-web/z-image',
+        providerModel: 'z-image',
+        prompt: 'a watercolor cat astronaut'
+      })
+    ).rejects.toThrow(/not configured/);
+    await expect(
+      providers['zai-web']!.imageGeneration!({
+        model: 'zai-web/z-image',
+        providerModel: 'z-image',
+        prompt: 'a watercolor cat astronaut'
+      })
+    ).rejects.toThrow(/ZAI_TOKEN/);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('accepts zaiWebChatTokenSource and keeps the sidecar chat patches intact', () => {
+    // Bridge call behavior with a token source is task 141's subject — here
+    // only the option acceptance (typecheck) and the unchanged chat patches.
+    const providers = createDefaultProviders({
+      enableZaiWebProvider: true,
+      zaiWebChatTokenSource: async () => 'tok'
+    });
+    const provider = providers['zai-web'];
+    expect(provider).toBeDefined();
+    expect(provider!.responses).toBeUndefined();
+    expect(provider!.supportsTools).toBe(false);
+  });
 });
 
 describe('createDefaultProviders deepseek registration', () => {

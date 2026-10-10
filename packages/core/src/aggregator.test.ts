@@ -484,6 +484,100 @@ describe('Aggregator', () => {
     );
   });
 
+  it('adds the zai-web image static and alias to the static registry when enabled', () => {
+    // Curated image static + alias (2026-10-10 image round, roadmap spec #3):
+    // zai-web has no dynamic sync for image ids, so these statics are the
+    // only path into the catalog.
+    const aggregator = new Aggregator({
+      registry: createDefaultModelRegistry({ enableZaiWebProvider: true })
+    });
+
+    expect(aggregator.listModels()).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: 'zai-web/z-image',
+          provider: 'zai-web',
+          providerModel: 'z-image'
+        })
+      ])
+    );
+    expect(aggregator.findModel('image-fast-free')).toMatchObject({
+      provider: 'zai-web',
+      providerModel: 'z-image'
+    });
+    // Exact ids win over alias targets (registry resolution rule): the
+    // static id must resolve to its own entry, not echo the alias.
+    expect(aggregator.findModel('zai-web/z-image')).toMatchObject({
+      id: 'zai-web/z-image'
+    });
+  });
+
+  it('routes image generations for the zai-web image static to the provider imageGeneration', async () => {
+    // The mock supplies imageGeneration: the aggregator routes on the
+    // registry entry regardless of whether the real zai-web provider method
+    // exists (task 140), so the provider is not imported here.
+    const imageGeneration = vi.fn(async () => ({ created: 1, data: [{ b64_json: 'x' }] }));
+    const aggregator = new Aggregator({
+      registry: createDefaultModelRegistry({ enableZaiWebProvider: true }),
+      gatewayApiKeys: ['local-key'],
+      providers: {
+        'zai-web': { id: 'zai-web', imageGeneration } as never
+      }
+    });
+
+    const response = await aggregator.createImageGeneration({
+      authToken: 'local-key',
+      body: {
+        model: 'zai-web/z-image',
+        prompt: 'a watercolor cat astronaut',
+        n: 2,
+        size: '1024x1024'
+      }
+    });
+
+    // The spy call also carries `credential` (undefined without a
+    // credentialStore) plus the optional quality/outputFormat keys, hence
+    // objectContaining rather than exact equality.
+    expect(imageGeneration).toHaveBeenCalledWith(
+      expect.objectContaining({
+        model: 'z-image',
+        providerModel: 'z-image',
+        prompt: 'a watercolor cat astronaut',
+        n: 2,
+        size: '1024x1024',
+        responseFormat: 'b64_json'
+      })
+    );
+    expect(response).toEqual({ created: 1, data: [{ b64_json: 'x' }] });
+  });
+
+  it('routes image generations through the image-fast-free alias', async () => {
+    const imageGeneration = vi.fn(async () => ({ created: 1, data: [{ b64_json: 'x' }] }));
+    const aggregator = new Aggregator({
+      registry: createDefaultModelRegistry({ enableZaiWebProvider: true }),
+      gatewayApiKeys: ['local-key'],
+      providers: {
+        'zai-web': { id: 'zai-web', imageGeneration } as never
+      }
+    });
+
+    await aggregator.createImageGeneration({
+      authToken: 'local-key',
+      body: {
+        model: 'image-fast-free',
+        prompt: 'a watercolor cat astronaut'
+      }
+    });
+
+    expect(imageGeneration).toHaveBeenCalledWith(
+      expect.objectContaining({
+        model: 'z-image',
+        providerModel: 'z-image',
+        responseFormat: 'b64_json'
+      })
+    );
+  });
+
   it('routes Z.AI chat completions with the env credential when enabled', async () => {
     const aggregator = new Aggregator({
       registry: createDefaultModelRegistry({ enableZaiSubscriptionProvider: true }),
