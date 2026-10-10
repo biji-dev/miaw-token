@@ -390,6 +390,100 @@ describe('Aggregator', () => {
     );
   });
 
+  it('adds the minimax image static and alias to the static registry when enabled', () => {
+    // Curated image static + alias so the id is servable pre-sync (2026-10-10
+    // image round): the minimax dynamic /models allowlist keeps image-01 out
+    // by design, so these statics are the only path into the catalog.
+    const aggregator = new Aggregator({
+      registry: createDefaultModelRegistry({ enableMinimaxProvider: true })
+    });
+
+    expect(aggregator.listModels()).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: 'minimax/image-01',
+          provider: 'minimax',
+          providerModel: 'image-01'
+        })
+      ])
+    );
+    expect(aggregator.findModel('image-fast-mm')).toMatchObject({
+      provider: 'minimax',
+      providerModel: 'image-01'
+    });
+    // Exact ids win over alias targets (registry resolution rule): the
+    // static id must resolve to its own entry, not echo the alias.
+    expect(aggregator.findModel('minimax/image-01')).toMatchObject({
+      id: 'minimax/image-01'
+    });
+  });
+
+  it('routes image generations for the minimax image static to the provider imageGeneration', async () => {
+    // The mock supplies imageGeneration: the aggregator routes on the
+    // registry entry regardless of whether the real MinimaxProvider method
+    // exists (task 130), so MinimaxProvider is not imported here.
+    const imageGeneration = vi.fn(async () => ({ created: 1, data: [{ b64_json: 'x' }] }));
+    const aggregator = new Aggregator({
+      registry: createDefaultModelRegistry({ enableMinimaxProvider: true }),
+      gatewayApiKeys: ['local-key'],
+      providers: {
+        minimax: { id: 'minimax', imageGeneration } as never
+      }
+    });
+
+    const response = await aggregator.createImageGeneration({
+      authToken: 'local-key',
+      body: {
+        model: 'minimax/image-01',
+        prompt: 'a watercolor cat astronaut',
+        n: 2,
+        size: '1920x1080'
+      }
+    });
+
+    // The spy call also carries `credential` (undefined without a
+    // credentialStore) plus the optional quality/outputFormat keys, hence
+    // objectContaining rather than exact equality.
+    expect(imageGeneration).toHaveBeenCalledWith(
+      expect.objectContaining({
+        model: 'image-01',
+        providerModel: 'image-01',
+        prompt: 'a watercolor cat astronaut',
+        n: 2,
+        size: '1920x1080',
+        responseFormat: 'b64_json'
+      })
+    );
+    expect(response).toEqual({ created: 1, data: [{ b64_json: 'x' }] });
+  });
+
+  it('routes image generations through the image-fast-mm alias', async () => {
+    const imageGeneration = vi.fn(async () => ({ created: 1, data: [{ b64_json: 'x' }] }));
+    const aggregator = new Aggregator({
+      registry: createDefaultModelRegistry({ enableMinimaxProvider: true }),
+      gatewayApiKeys: ['local-key'],
+      providers: {
+        minimax: { id: 'minimax', imageGeneration } as never
+      }
+    });
+
+    await aggregator.createImageGeneration({
+      authToken: 'local-key',
+      body: {
+        model: 'image-fast-mm',
+        prompt: 'a watercolor cat astronaut'
+      }
+    });
+
+    expect(imageGeneration).toHaveBeenCalledWith(
+      expect.objectContaining({
+        model: 'image-01',
+        providerModel: 'image-01',
+        responseFormat: 'b64_json'
+      })
+    );
+  });
+
   it('routes Z.AI chat completions with the env credential when enabled', async () => {
     const aggregator = new Aggregator({
       registry: createDefaultModelRegistry({ enableZaiSubscriptionProvider: true }),

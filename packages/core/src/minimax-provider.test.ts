@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { InvalidRequestError, ProviderCredentialMissingError } from './errors.js';
 import {
   MINIMAX_DEFAULT_BASE_URL,
   MinimaxProvider,
@@ -875,5 +876,277 @@ describe('MinimaxProvider tools', () => {
     expect(chunks[3].choices).toEqual([{ index: 0, delta: {}, finish_reason: 'tool_calls' }]);
     expect(chunks.at(-1)?.choices).toEqual([{ index: 0, delta: {}, finish_reason: 'tool_calls' }]);
     expect(chunks.at(-1)?.usage).toEqual({ prompt_tokens: 19, completion_tokens: 12 });
+  });
+});
+
+describe('MinimaxProvider imageGeneration', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  // Docs-shaped success fixture (image API reference): MiniMax's own envelope
+  // carries id + metadata + base_resp — none of which map onto the gateway
+  // response. Overrides shallow-merge at the top level.
+  function imageGenerationResponse(overrides?: Record<string, unknown>): Response {
+    return new Response(
+      JSON.stringify({
+        id: '03ff3cd0820949eb8a410056b5f21d38',
+        data: { image_base64: ['aGVsbG8='] },
+        metadata: { success_count: '1', failed_count: '0' },
+        base_resp: { status_code: 0, status_msg: 'success' },
+        ...overrides
+      }),
+      { status: 200, headers: { 'content-type': 'application/json' } }
+    );
+  }
+
+  const baseRequest = {
+    model: 'minimax/image-01',
+    providerModel: 'image-01',
+    credential: fixtureCredential,
+    prompt: 'a watercolor cat astronaut'
+  };
+
+  it('generates via /image_generation, mapping image_base64 onto b64_json and dropping the MiniMax envelope', async () => {
+    const fetchMock = vi.fn(async () => imageGenerationResponse());
+    const provider = new MinimaxProvider({ fetch: fetchMock });
+
+    const response = await provider.imageGeneration({ ...baseRequest, responseFormat: 'b64_json' });
+
+    // Exactly one key per item — no url/revised_prompt leakage — and none of
+    // MiniMax's own envelope fields (id/metadata/base_resp) on the result.
+    expect(response.data).toEqual([{ b64_json: 'aGVsbG8=' }]);
+    expect(response.data[0]).not.toHaveProperty('url');
+    expect(response.data[0]).not.toHaveProperty('revised_prompt');
+    expect(response).not.toHaveProperty('id');
+    expect(response).not.toHaveProperty('metadata');
+    expect(response).not.toHaveProperty('base_resp');
+    expect(typeof response.created).toBe('number');
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      `${MINIMAX_DEFAULT_BASE_URL}/image_generation`,
+      expect.objectContaining({
+        method: 'POST',
+        headers: {
+          authorization: 'Bearer minimax-fixture-key',
+          'content-type': 'application/json'
+        }
+      })
+    );
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    const requestBody = JSON.parse(String(init.body));
+    expect(requestBody).toEqual({
+      model: 'image-01',
+      prompt: 'a watercolor cat astronaut',
+      response_format: 'base64'
+    });
+    for (const key of [
+      'n',
+      'aspect_ratio',
+      'size',
+      'quality',
+      'output_format',
+      'subject_reference',
+      'width',
+      'height',
+      'seed'
+    ]) {
+      expect(requestBody).not.toHaveProperty(key);
+    }
+  });
+
+  it('maps responseFormat url to MiniMax response_format url and image_urls onto url items', async () => {
+    const fetchMock = vi.fn(
+      async () =>
+        imageGenerationResponse({
+          data: { image_urls: ['https://MiniMax-fixture-bucket.example/img_abc.jpeg'] }
+        })
+    );
+    const provider = new MinimaxProvider({ fetch: fetchMock });
+
+    const response = await provider.imageGeneration({ ...baseRequest, responseFormat: 'url' });
+
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(String(init.body)).response_format).toBe('url');
+    expect(response.data).toEqual([{ url: 'https://MiniMax-fixture-bucket.example/img_abc.jpeg' }]);
+    expect(response.data[0]).not.toHaveProperty('b64_json');
+  });
+
+  it('sends no response_format key when responseFormat is omitted', async () => {
+    const fetchMock = vi.fn(async () => imageGenerationResponse());
+    const provider = new MinimaxProvider({ fetch: fetchMock });
+
+    await provider.imageGeneration(baseRequest);
+
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(String(init.body))).not.toHaveProperty('response_format');
+  });
+
+  it('synthesizes created from the injected clock (MiniMax sends no created field)', async () => {
+    const fetchMock = vi.fn(async () => imageGenerationResponse());
+    const provider = new MinimaxProvider({ fetch: fetchMock, now: () => 1_700_000_000_000 });
+
+    const response = await provider.imageGeneration(baseRequest);
+
+    expect(response.created).toBe(1_700_000_000);
+  });
+
+  // Gateway size "WxH" snaps to the nearest MiniMax aspect_ratio in log space;
+  // 2:1 input (1024x512) lands on 16:9 — nearer than 21:9 in log space.
+  // MiniMax has no resolution knob, so no resolution key is ever sent.
+  it.each([
+    ['1024x1024', '1:1'],
+    ['1920x1080', '16:9'],
+    ['1152x864', '4:3'],
+    ['1248x832', '3:2'],
+    ['832x1248', '2:3'],
+    ['864x1152', '3:4'],
+    ['720x1280', '9:16'],
+    ['2560x1080', '21:9'],
+    ['1080x1920', '9:16'],
+    ['1024x768', '4:3'],
+    ['1024x512', '16:9'],
+    ['512x1024', '9:16'],
+    ['1300x600', '21:9']
+  ])('translates size %s to aspect_ratio %s', async (size, aspectRatio) => {
+    const fetchMock = vi.fn(async () => imageGenerationResponse());
+    const provider = new MinimaxProvider({ fetch: fetchMock });
+
+    await provider.imageGeneration({ ...baseRequest, size });
+
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    const body = JSON.parse(String(init.body));
+    expect(body.aspect_ratio).toBe(aspectRatio);
+    expect(body).not.toHaveProperty('size');
+    expect(body).not.toHaveProperty('resolution');
+  });
+
+  it('forwards n alongside the translated aspect_ratio', async () => {
+    const fetchMock = vi.fn(async () => imageGenerationResponse());
+    const provider = new MinimaxProvider({ fetch: fetchMock });
+
+    await provider.imageGeneration({ ...baseRequest, n: 3, size: '1024x1024' });
+
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    const body = JSON.parse(String(init.body));
+    expect(body.n).toBe(3);
+    expect(body.aspect_ratio).toBe('1:1');
+  });
+
+  it('maps a short data list verbatim when n exceeds returned images', async () => {
+    const fetchMock = vi.fn(async () => imageGenerationResponse({ data: { image_base64: ['aGVsbG8='] } }));
+    const provider = new MinimaxProvider({ fetch: fetchMock });
+
+    const response = await provider.imageGeneration({ ...baseRequest, n: 2 });
+
+    expect(response.data).toHaveLength(1);
+  });
+
+  it('maps multiple image_base64 items in order', async () => {
+    const fetchMock = vi.fn(
+      async () => imageGenerationResponse({ data: { image_base64: ['aGVsbG8=', 'aGVsbG8y'] } })
+    );
+    const provider = new MinimaxProvider({ fetch: fetchMock });
+
+    const response = await provider.imageGeneration(baseRequest);
+
+    expect(response.data).toEqual([{ b64_json: 'aGVsbG8=' }, { b64_json: 'aGVsbG8y' }]);
+  });
+
+  it('tolerates an empty data object with a zero base_resp status', async () => {
+    const fetchMock = vi.fn(async () => imageGenerationResponse({ data: {} }));
+    const provider = new MinimaxProvider({ fetch: fetchMock });
+
+    const response = await provider.imageGeneration(baseRequest);
+
+    expect(response.data).toEqual([]);
+  });
+
+  it('forwards output_format verbatim when the request carries outputFormat', async () => {
+    const fetchMock = vi.fn(async () => imageGenerationResponse());
+    const provider = new MinimaxProvider({ fetch: fetchMock });
+
+    await provider.imageGeneration({ ...baseRequest, outputFormat: 'png' });
+
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(String(init.body)).output_format).toBe('png');
+  });
+
+  it('rejects quality before any fetch — image-01 has no quality knob', async () => {
+    const fetchMock = vi.fn();
+    const provider = new MinimaxProvider({ fetch: fetchMock });
+
+    const error = await provider
+      .imageGeneration({ ...baseRequest, quality: 'high' })
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(InvalidRequestError);
+    const requestError = error as InvalidRequestError;
+    expect(requestError.message).toContain('"quality"');
+    expect(requestError.message).toContain('aspect_ratio');
+    expect(requestError.statusCode).toBe(400);
+    expect(requestError.code).toBe('invalid_request');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it.each(['1024', '1024x0'])('rejects malformed size %s before any fetch', async (size) => {
+    const fetchMock = vi.fn();
+    const provider = new MinimaxProvider({ fetch: fetchMock });
+
+    const error = await provider
+      .imageGeneration({ ...baseRequest, size })
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(InvalidRequestError);
+    const requestError = error as InvalidRequestError;
+    expect(requestError.message).toContain('Invalid size');
+    expect(requestError.message).toContain('WxH');
+    expect(requestError.statusCode).toBe(400);
+    expect(requestError.code).toBe('invalid_request');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('surfaces an in-band base_resp failure carried in a 200 envelope', async () => {
+    const fetchMock = vi.fn(
+      async () =>
+        imageGenerationResponse({
+          data: {},
+          base_resp: { status_code: 1026, status_msg: 'Sensitive content detected in prompt' }
+        })
+    );
+    const provider = new MinimaxProvider({ fetch: fetchMock });
+
+    const error = await provider.imageGeneration(baseRequest).catch((caught: unknown) => caught);
+
+    expect((error as Error).message).toContain('Minimax image generation failed (1026)');
+    expect((error as Error).message).toContain('Sensitive content detected in prompt');
+  });
+
+  it('passes a non-OK upstream failure through with status and verbatim body', async () => {
+    const bodyText = '{"base_resp":{"status_code":1004,"status_msg":"authorized_error"}}';
+    const fetchMock = vi.fn(async () => new Response(bodyText, { status: 401 }));
+    const provider = new MinimaxProvider({ fetch: fetchMock });
+
+    const error = await provider.imageGeneration(baseRequest).catch((caught: unknown) => caught);
+
+    expect((error as Error).message).toContain('Minimax image generation failed (401)');
+    expect((error as Error).message).toContain(bodyText);
+  });
+
+  it('throws the missing-credential error before any fetch for image generation', async () => {
+    const fetchMock = vi.fn();
+    const provider = new MinimaxProvider({ fetch: fetchMock });
+
+    const error = await provider
+      .imageGeneration({
+        model: 'minimax/image-01',
+        providerModel: 'image-01',
+        prompt: 'a watercolor cat astronaut'
+      })
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(ProviderCredentialMissingError);
+    expect((error as Error).message).toContain('MINIMAX_API_KEY');
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });
