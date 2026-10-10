@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { InvalidRequestError, ProviderCredentialMissingError } from './errors.js';
 import { NIM_DEFAULT_BASE_URL, NimProvider, createNimHeaders } from './nim-provider.js';
 
 // Fixture values stay innocuous — inline real-looking key prefixes trip the
@@ -681,5 +682,422 @@ describe('NimProvider', () => {
     const body = JSON.parse(String(init.body));
     expect(body.tools).toEqual([fixtureTool]);
     expect(body.tool_choice).toBe('auto');
+  });
+});
+
+describe('NimProvider imageGeneration', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  // Live capture 2026-10-10 (the round's green flux.1-dev probes): the
+  // envelope is a bare artifacts array — no created/usage fields of any
+  // kind, exactly one artifact per call, base64 always raw JPEG. Overrides
+  // shallow-merge at the top level.
+  const fixtureB64 = Buffer.from('fixture-jpeg-bytes').toString('base64');
+
+  function imageGenerationResponse(overrides?: Record<string, unknown>): Response {
+    return new Response(
+      JSON.stringify({
+        artifacts: [{ base64: fixtureB64, finishReason: 'SUCCESS', seed: 3280846386 }],
+        ...overrides
+      }),
+      { status: 200, headers: { 'content-type': 'application/json' } }
+    );
+  }
+
+  // Verbatim 422 fixture (live capture 2026-10-10): an off-ladder 1000×1000
+  // trips FastAPI's per-side literal_error validator — one detail entry per
+  // bad side, msg/ctx both carrying the 10-value ladder.
+  const nim422Body = JSON.stringify({
+    detail: [
+      {
+        type: 'literal_error',
+        loc: ['body', 'height'],
+        msg: 'Input should be 768, 832, 896, 960, 1024, 1088, 1152, 1216, 1280 or 1344',
+        input: 1000,
+        ctx: { expected: '768, 832, 896, 960, 1024, 1088, 1152, 1216, 1280 or 1344' }
+      },
+      {
+        type: 'literal_error',
+        loc: ['body', 'width'],
+        msg: 'Input should be 768, 832, 896, 960, 1024, 1088, 1152, 1216, 1280 or 1344',
+        input: 1000,
+        ctx: { expected: '768, 832, 896, 960, 1024, 1088, 1152, 1216, 1280 or 1344' }
+      }
+    ]
+  });
+
+  const baseImageRequest = {
+    model: 'flux.1-schnell',
+    providerModel: 'flux.1-schnell',
+    credential: { provider: 'nim', type: 'api-key' as const, value: 'nvapi-fixture' },
+    prompt: 'a red cube on white background'
+  };
+
+  it('posts to the hosted-FLUX genai endpoint on ai.api.nvidia.com — never the chat baseUrl', async () => {
+    // The image host is a CONSTANT (ai.api.nvidia.com); the chat host is
+    // overridable via baseUrl. Constructing with an override proves images
+    // never touch it.
+    const fetchSpy = vi.fn(async () => imageGenerationResponse());
+    const provider = new NimProvider({
+      fetch: fetchSpy,
+      now: () => 1_700_000_000_000,
+      baseUrl: 'https://chat-override.test/v1'
+    });
+
+    const response = await provider.imageGeneration({ ...baseImageRequest, size: '1000x1000' });
+
+    expect(fetchSpy.mock.calls[0][0]).toBe(
+      'https://ai.api.nvidia.com/v1/genai/black-forest-labs/flux.1-schnell'
+    );
+    expect(fetchSpy).toHaveBeenCalledWith(
+      'https://ai.api.nvidia.com/v1/genai/black-forest-labs/flux.1-schnell',
+      expect.objectContaining({
+        method: 'POST',
+        headers: {
+          authorization: 'Bearer nvapi-fixture',
+          accept: 'application/json',
+          'content-type': 'application/json'
+        }
+      })
+    );
+    const [, init] = fetchSpy.mock.calls[0] as [string, RequestInit];
+    // Off-ladder 1000x1000 snaps to 1024x1024; steps is schnell's 4-step
+    // provider constant; seed stays the server-random 0.
+    expect(JSON.parse(String(init.body))).toEqual({
+      prompt: 'a red cube on white background',
+      width: 1024,
+      height: 1024,
+      seed: 0,
+      steps: 4
+    });
+    // Upstream carries no created epoch — synthesized from the injected clock.
+    expect(response).toEqual({ created: 1_700_000_000, data: [{ b64_json: fixtureB64 }] });
+  });
+
+  it('routes flux.1-dev to its own genai endpoint with the dev steps constant', async () => {
+    const fetchSpy = vi.fn(async () => imageGenerationResponse());
+    const provider = new NimProvider({ fetch: fetchSpy, now: () => 1_700_000_000_000 });
+
+    await provider.imageGeneration({ ...baseImageRequest, providerModel: 'flux.1-dev' });
+
+    expect(fetchSpy.mock.calls[0][0]).toBe(
+      'https://ai.api.nvidia.com/v1/genai/black-forest-labs/flux.1-dev'
+    );
+    const [, init] = fetchSpy.mock.calls[0] as [string, RequestInit];
+    const body = JSON.parse(String(init.body));
+    expect(body.steps).toBe(20);
+    expect(body.seed).toBe(0);
+  });
+
+  it('sends the 1024×1024 upstream default explicitly when size is absent', async () => {
+    const fetchSpy = vi.fn(async () => imageGenerationResponse());
+    const provider = new NimProvider({ fetch: fetchSpy, now: () => 1_700_000_000_000 });
+
+    await provider.imageGeneration(baseImageRequest);
+
+    const [, init] = fetchSpy.mock.calls[0] as [string, RequestInit];
+    // Live-pinned 2026-10-10: the size-less upstream lane returns the same
+    // 1024×1024 but 5–60× slower (26s clean, 310s under concurrency vs ~4s),
+    // so the default is sent EXPLICITLY to stay on the fast lane.
+    expect(JSON.parse(String(init.body))).toEqual({
+      prompt: 'a red cube on white background',
+      width: 1024,
+      height: 1024,
+      seed: 0,
+      steps: 4
+    });
+  });
+
+  it.each([
+    { size: '720x2000', width: 768, height: 1344 },
+    { size: '920x920', width: 896, height: 896 },
+    { size: '864x864', width: 896, height: 896 },
+    { size: '1344x1344', width: 1344, height: 1344 },
+    { size: '1000x1000', width: 1024, height: 1024 }
+  ])('snaps size $size to ladder $width x $height', async ({ size, width, height }) => {
+    // Each side snaps INDEPENDENTLY to the nearest of the 10-value ladder
+    // (864 is equidistant 832/896 — the tie rounds UP, never undersizing).
+    const fetchSpy = vi.fn(async () => imageGenerationResponse());
+    const provider = new NimProvider({ fetch: fetchSpy, now: () => 1_700_000_000_000 });
+
+    await provider.imageGeneration({ ...baseImageRequest, size });
+
+    const [, init] = fetchSpy.mock.calls[0] as [string, RequestInit];
+    const body = JSON.parse(String(init.body));
+    expect(body.width).toBe(width);
+    expect(body.height).toBe(height);
+  });
+
+  it('rejects quality before any fetch — hosted FLUX exposes no quality knob', async () => {
+    const fetchSpy = vi.fn();
+    const provider = new NimProvider({ fetch: fetchSpy });
+
+    const error = await provider
+      .imageGeneration({ ...baseImageRequest, quality: 'high' })
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(InvalidRequestError);
+    const requestError = error as InvalidRequestError;
+    expect(requestError.message).toBe(
+      'Nim image generation does not support the "quality" parameter — hosted FLUX exposes no quality knob ' +
+        '(steps and seed are provider constants). Express size as "WxH" — each side snaps to the nearest of ' +
+        '768, 832, 896, 960, 1024, 1088, 1152, 1216, 1280, 1344 — see docs/NIM-GUIDE.md.'
+    );
+    expect(requestError.statusCode).toBe(400);
+    expect(requestError.code).toBe('invalid_request');
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('rejects responseFormat url before any fetch — the upstream returns inline base64 only', async () => {
+    const fetchSpy = vi.fn();
+    const provider = new NimProvider({ fetch: fetchSpy });
+
+    const error = await provider
+      .imageGeneration({ ...baseImageRequest, responseFormat: 'url' })
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(InvalidRequestError);
+    const requestError = error as InvalidRequestError;
+    expect(requestError.message).toBe(
+      'Nim image generation does not support response_format "url" — the upstream returns inline base64 only ' +
+        '(no URL is ever produced). The gateway default b64_json passes the bytes through — see docs/NIM-GUIDE.md.'
+    );
+    expect(requestError.statusCode).toBe(400);
+    expect(requestError.code).toBe('invalid_request');
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it.each(['1000', 'axb', '0x100'])('rejects malformed size %s before any fetch', async (size) => {
+    const fetchSpy = vi.fn();
+    const provider = new NimProvider({ fetch: fetchSpy });
+
+    const error = await provider
+      .imageGeneration({ ...baseImageRequest, size })
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(InvalidRequestError);
+    const requestError = error as InvalidRequestError;
+    expect(requestError.message).toBe(
+      `Invalid size "${size}" for Nim image generation — expected "WxH" (e.g. "1024x1024"); ` +
+        'the gateway snaps each side to the nearest of 768, 832, 896, 960, 1024, 1088, 1152, ' +
+        '1216, 1280, 1344 (the upstream validator\'s ladder) — see docs/NIM-GUIDE.md.'
+    );
+    expect(requestError.statusCode).toBe(400);
+    expect(requestError.code).toBe('invalid_request');
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('rejects an unknown providerModel before any fetch, naming both supported ids', async () => {
+    const fetchSpy = vi.fn();
+    const provider = new NimProvider({ fetch: fetchSpy });
+
+    const error = await provider
+      .imageGeneration({ ...baseImageRequest, providerModel: 'flux.1-pro' })
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(InvalidRequestError);
+    const requestError = error as InvalidRequestError;
+    expect(requestError.message).toBe(
+      'Unknown image model "flux.1-pro" for Nim image generation — ' +
+        'supported: flux.1-schnell, flux.1-dev (hosted FLUX on ai.api.nvidia.com/v1/genai) — see docs/NIM-GUIDE.md.'
+    );
+    expect(requestError.statusCode).toBe(400);
+    expect(requestError.code).toBe('invalid_request');
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('throws the missing-credential error before any fetch for image generation', async () => {
+    const fetchSpy = vi.fn();
+    const provider = new NimProvider({ fetch: fetchSpy });
+
+    const error = await provider
+      .imageGeneration({ ...baseImageRequest, credential: undefined })
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(ProviderCredentialMissingError);
+    expect((error as Error).message).toContain('NVIDIA_API_KEY');
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it.each([0, 5, 1.5])('rejects n %s before any fetch — sequential calls capped at 4', async (n) => {
+    const fetchSpy = vi.fn();
+    const provider = new NimProvider({ fetch: fetchSpy });
+
+    const error = await provider
+      .imageGeneration({ ...baseImageRequest, n })
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(InvalidRequestError);
+    const requestError = error as InvalidRequestError;
+    expect(requestError.message).toBe(
+      `Invalid n ${n} for Nim image generation — hosted FLUX returns one image per call ` +
+        '(~4s each on flux.1-dev); n is served by sequential calls capped at 4 — see docs/NIM-GUIDE.md.'
+    );
+    expect(requestError.statusCode).toBe(400);
+    expect(requestError.code).toBe('invalid_request');
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('issues exactly one upstream call for n 1 and for n omitted', async () => {
+    const singleSpy = vi.fn(async () => imageGenerationResponse());
+    const singleProvider = new NimProvider({ fetch: singleSpy, now: () => 1_700_000_000_000 });
+
+    const single = await singleProvider.imageGeneration({ ...baseImageRequest, n: 1 });
+
+    expect(singleSpy).toHaveBeenCalledTimes(1);
+    expect(single.data).toEqual([{ b64_json: fixtureB64 }]);
+
+    const omittedSpy = vi.fn(async () => imageGenerationResponse());
+    const omittedProvider = new NimProvider({ fetch: omittedSpy, now: () => 1_700_000_000_000 });
+
+    const omitted = await omittedProvider.imageGeneration(baseImageRequest);
+
+    expect(omittedSpy).toHaveBeenCalledTimes(1);
+    expect(omitted.data).toEqual([{ b64_json: fixtureB64 }]);
+  });
+
+  it('serves n 2 with two sequential calls carrying identical bodies', async () => {
+    const fetchSpy = vi.fn(async () => imageGenerationResponse());
+    const provider = new NimProvider({ fetch: fetchSpy, now: () => 1_700_000_000_000 });
+
+    const response = await provider.imageGeneration({ ...baseImageRequest, n: 2 });
+
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    const [, firstInit] = fetchSpy.mock.calls[0] as [string, RequestInit];
+    const [, secondInit] = fetchSpy.mock.calls[1] as [string, RequestInit];
+    // seed stays the constant 0 (= server-random) on every call, so each
+    // item of the loop gets an independent image.
+    expect(JSON.parse(String(secondInit.body))).toEqual(JSON.parse(String(firstInit.body)));
+    expect(response).toEqual({
+      created: 1_700_000_000,
+      data: [{ b64_json: fixtureB64 }, { b64_json: fixtureB64 }]
+    });
+  });
+
+  it('surfaces the FastAPI 422 off-ladder envelope with status and the ladder msg', async () => {
+    // The gateway snaps sizes onto the ladder itself, so a live 422 means an
+    // upstream disagreement (or a future ladder change) — the body rides the
+    // error verbatim per the file's failed-(status)-with-body style.
+    const fetchSpy = vi.fn(
+      async () =>
+        new Response(nim422Body, { status: 422, headers: { 'content-type': 'application/json' } })
+    );
+    const provider = new NimProvider({ fetch: fetchSpy, now: () => 1_700_000_000_000 });
+
+    const error = await provider.imageGeneration(baseImageRequest).catch((caught: unknown) => caught);
+
+    expect((error as Error).message).toContain('Nim image generation failed (422)');
+    expect((error as Error).message).toContain(
+      'Input should be 768, 832, 896, 960, 1024, 1088, 1152, 1216, 1280 or 1344'
+    );
+  });
+
+  it('surfaces the schnell 504 gateway timeout with status and empty body', async () => {
+    // Live 2026-10-10: flux.1-schnell answered 504 with an EMPTY body 4/4
+    // probes — the honest status prefix is all there is to surface.
+    const fetchSpy = vi.fn(async () => new Response('', { status: 504 }));
+    const provider = new NimProvider({ fetch: fetchSpy, now: () => 1_700_000_000_000 });
+
+    const error = await provider.imageGeneration(baseImageRequest).catch((caught: unknown) => caught);
+
+    expect((error as Error).message).toContain('Nim image generation failed (504)');
+  });
+
+  it('names the surface and the undici cause when the fetch itself rejects', async () => {
+    // Live-found 2026-10-10 on the 504ing schnell endpoint: node's 300s undici
+    // headers timeout aborts just before the upstream's ~302s 504, so the
+    // gateway sees a bare "fetch failed" rejection — unwrap the cause and
+    // name the surface instead of surfacing it raw.
+    const timeoutError = new Error('fetch failed');
+    timeoutError.cause = new Error('Headers Timeout Error');
+    const fetchSpy = vi.fn(async () => {
+      throw timeoutError;
+    });
+    const provider = new NimProvider({ fetch: fetchSpy, now: () => 1_700_000_000_000 });
+
+    const error = await provider.imageGeneration(baseImageRequest).catch((caught: unknown) => caught);
+
+    expect((error as Error).message).toBe(
+      'Nim image generation request failed: fetch failed (Headers Timeout Error)'
+    );
+  });
+
+  it('rejects a 200 response with a non-JSON body', async () => {
+    const fetchSpy = vi.fn(async () => new Response('upstream text', { status: 200 }));
+    const provider = new NimProvider({ fetch: fetchSpy, now: () => 1_700_000_000_000 });
+
+    const error = await provider.imageGeneration(baseImageRequest).catch((caught: unknown) => caught);
+
+    expect((error as Error).message).toBe(
+      'Nim image generation returned a non-JSON body: upstream text'
+    );
+  });
+
+  it('rejects a 200 artifact missing base64', async () => {
+    const fetchSpy = vi.fn(
+      async () => imageGenerationResponse({ artifacts: [{ finishReason: 'SUCCESS', seed: 1 }] })
+    );
+    const provider = new NimProvider({ fetch: fetchSpy, now: () => 1_700_000_000_000 });
+
+    const error = await provider.imageGeneration(baseImageRequest).catch((caught: unknown) => caught);
+
+    expect((error as Error).message).toBe(
+      'Nim image generation response missing artifacts[0].base64: ' +
+        '{"artifacts":[{"finishReason":"SUCCESS","seed":1}]}'
+    );
+  });
+
+  it('refuses a CONTENT_FILTERED artifact even when base64 bytes are present', async () => {
+    const fetchSpy = vi.fn(
+      async () =>
+        imageGenerationResponse({
+          artifacts: [{ base64: fixtureB64, finishReason: 'CONTENT_FILTERED' }]
+        })
+    );
+    const provider = new NimProvider({ fetch: fetchSpy, now: () => 1_700_000_000_000 });
+
+    const error = await provider.imageGeneration(baseImageRequest).catch((caught: unknown) => caught);
+
+    // A filtered artifact never ships as an image — the only item failed, so
+    // the recorded error throws and no data escapes.
+    expect((error as Error).message).toBe(
+      'Nim image generation artifact did not finish successfully (finishReason CONTENT_FILTERED)'
+    );
+  });
+
+  it('keeps the first success when a later n-loop call fails — never padded', async () => {
+    const fetchSpy = vi
+      .fn()
+      .mockResolvedValueOnce(imageGenerationResponse())
+      .mockResolvedValueOnce(new Response('upstream exploded', { status: 500 }));
+    const provider = new NimProvider({ fetch: fetchSpy, now: () => 1_700_000_000_000 });
+
+    const response = await provider.imageGeneration({ ...baseImageRequest, n: 2 });
+
+    // Partial-result contract: earlier successes are kept, failures are
+    // recorded, data is NEVER padded to n.
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    expect(response.data).toEqual([{ b64_json: fixtureB64 }]);
+  });
+
+  it('throws the recorded upstream error when every n-loop call fails', async () => {
+    const fetchSpy = vi.fn(
+      async () =>
+        new Response(nim422Body, { status: 422, headers: { 'content-type': 'application/json' } })
+    );
+    const provider = new NimProvider({ fetch: fetchSpy, now: () => 1_700_000_000_000 });
+
+    const error = await provider
+      .imageGeneration({ ...baseImageRequest, n: 2 })
+      .catch((caught: unknown) => caught);
+
+    // Nothing succeeded → the recorded (last) upstream error throws.
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    expect((error as Error).message).toContain('Nim image generation failed (422)');
+    expect((error as Error).message).toContain(
+      'Input should be 768, 832, 896, 960, 1024, 1088, 1152, 1216, 1280 or 1344'
+    );
   });
 });

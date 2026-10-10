@@ -685,6 +685,87 @@ describe('Aggregator', () => {
     );
   });
 
+  it('adds the nim image statics to the static registry when enabled', () => {
+    // Hosted-FLUX image statics (2026-10-10 image round, roadmap spec #5):
+    // the ids are not on chat's /models listing and the dynamic-sync
+    // allowlist keeps only NVIDIA_CURATED_MODELS, so the statics are the
+    // only catalog path. No alias this round (image-fast-* is taken; FLUX's
+    // own names are clear).
+    const aggregator = new Aggregator({
+      registry: createDefaultModelRegistry({ enableNvidiaProvider: true })
+    });
+
+    expect(aggregator.listModels()).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: 'nim/flux.1-schnell',
+          provider: 'nim',
+          providerModel: 'flux.1-schnell',
+          kind: 'image'
+        }),
+        expect.objectContaining({
+          id: 'nim/flux.1-dev',
+          provider: 'nim',
+          providerModel: 'flux.1-dev',
+          kind: 'image'
+        })
+      ])
+    );
+    // Decision #7 model-kind: image statics carry kind 'image' through
+    // listModels; chat statics carry none, exactly like the hunyuan case
+    // asserts hy4-preview.
+    expect(
+      aggregator
+        .listModels()
+        .find((model) => model.id === 'nim/nvidia/nemotron-3-ultra-550b-a55b')
+    ).not.toHaveProperty('kind');
+  });
+
+  it('routes image generations for the nim image static to the provider imageGeneration', async () => {
+    // The mock supplies imageGeneration: the aggregator routes on the
+    // registry entry regardless of whether the real NimProvider method
+    // exists (task 149), so NimProvider is not imported here.
+    const imageGeneration = vi.fn(async () => ({ created: 1, data: [{ b64_json: 'x' }] }));
+    const aggregator = new Aggregator({
+      registry: createDefaultModelRegistry({ enableNvidiaProvider: true }),
+      gatewayApiKeys: ['local-key'],
+      providers: {
+        nim: { id: 'nim', imageGeneration } as never
+      }
+    });
+
+    const response = await aggregator.createImageGeneration({
+      authToken: 'local-key',
+      body: {
+        model: 'nim/flux.1-dev',
+        prompt: 'a red cube on white background',
+        size: '1000x1000',
+        n: 2,
+        response_format: 'b64_json',
+        output_format: 'png'
+      }
+    });
+
+    // The aggregator passes gateway params through UNTRANSLATED (translation
+    // is provider-side, decision #3): size stays 1000x1000 and output_format
+    // rides outputFormat — the snap to 1024×1024 happens inside the real
+    // provider (task 150's territory). The spy call also carries `credential`
+    // (undefined without a credentialStore) plus the optional quality key,
+    // hence objectContaining rather than exact equality.
+    expect(imageGeneration).toHaveBeenCalledWith(
+      expect.objectContaining({
+        model: 'flux.1-dev',
+        providerModel: 'flux.1-dev',
+        prompt: 'a red cube on white background',
+        n: 2,
+        size: '1000x1000',
+        responseFormat: 'b64_json',
+        outputFormat: 'png'
+      })
+    );
+    expect(response).toEqual({ created: 1, data: [{ b64_json: 'x' }] });
+  });
+
   it('routes Z.AI chat completions with the env credential when enabled', async () => {
     const aggregator = new Aggregator({
       registry: createDefaultModelRegistry({ enableZaiSubscriptionProvider: true }),
