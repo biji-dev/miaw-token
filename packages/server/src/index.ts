@@ -978,6 +978,8 @@ export function readServerOptionsFromEnv(
     perplexityBaseUrl: env.PERPLEXITY_BASE_URL,
     enableNvidiaProvider: env.ENABLE_NVIDIA_PROVIDER !== 'false',
     nvidiaBaseUrl: env.NVIDIA_BASE_URL,
+    enableGeminiProvider: env.ENABLE_GEMINI_PROVIDER !== 'false',
+    geminiBaseUrl: env.GEMINI_BASE_URL,
     // Enabled unless opted out; unconfigured means simply nothing registered.
     enableOpenaiCompatibleProvider: env.ENABLE_OPENAI_COMPATIBLE_PROVIDER !== 'false',
     openaiCompatibleBaseUrl: env.OPENAI_COMPATIBLE_BASE_URL,

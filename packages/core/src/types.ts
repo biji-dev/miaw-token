@@ -534,6 +534,8 @@ export interface AggregatorOptions {
   perplexityBaseUrl?: string;
   enableNvidiaProvider?: boolean;
   nvidiaBaseUrl?: string;
+  enableGeminiProvider?: boolean;
+  geminiBaseUrl?: string;
   enableOpenaiCompatibleProvider?: boolean;
   /** Env single mode: OPENAI_COMPATIBLE_BASE_URL. */
   openaiCompatibleBaseUrl?: string;

@@ -90,6 +90,7 @@ type EnableOptions = Pick<
   | 'enableMistralProvider'
   | 'enablePerplexityProvider'
   | 'enableNvidiaProvider'
+  | 'enableGeminiProvider'
   | 'enableOpenaiCompatibleProvider'
 >;
 
@@ -142,6 +143,7 @@ export class MiawAI {
       enableMistralProvider: options.enableMistralProvider,
       enablePerplexityProvider: options.enablePerplexityProvider,
       enableNvidiaProvider: options.enableNvidiaProvider,
+      enableGeminiProvider: options.enableGeminiProvider,
       enableOpenaiCompatibleProvider: options.enableOpenaiCompatibleProvider
     };
 

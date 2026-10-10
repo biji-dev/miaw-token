@@ -73,6 +73,7 @@ const META: Record<string, PlatformMeta> = {
   qwencloud: { displayName: 'QwenCloud', company: 'qwen', billing: 'metered', monogram: 'QC' },
   'qwencloud-web': { displayName: 'QwenCloud Web', company: 'qwen', billing: 'subs', monogram: 'QN' },
   'gemini-web': { displayName: 'Gemini Web', company: 'google', billing: 'subs', monogram: 'GW' },
+  gemini: { displayName: 'Gemini API', company: 'google', billing: 'metered', monogram: 'GM' },
   deepseek: { displayName: 'DeepSeek API', company: 'deepseek', billing: 'metered', monogram: 'DS' },
   'deepseek-web': { displayName: 'DeepSeek Web', company: 'deepseek', billing: 'subs', monogram: 'DW' },
   mimo: { displayName: 'MiMo API', company: 'xiaomi', billing: 'metered', monogram: 'MI' },
@@ -286,6 +287,8 @@ export function providerEnableVar(provider: ProviderId | string): string {
       return 'ENABLE_PERPLEXITY_PROVIDER';
     case 'nim':
       return 'ENABLE_NVIDIA_PROVIDER';
+    case 'gemini':
+      return 'ENABLE_GEMINI_PROVIDER';
     case 'openai-compatible':
       return 'ENABLE_OPENAI_COMPATIBLE_PROVIDER';
     default:
@@ -399,6 +402,11 @@ const LINKS: Record<string, ProviderLinks> = {
     docs: '/docs/gemini-web',
     cli: 'npm run setup gemini-web',
     setup: { label: 'Log in to Gemini', url: 'https://gemini.google.com' }
+  },
+  gemini: {
+    docs: '/docs/gemini',
+    cli: 'npm run setup gemini',
+    setup: { label: 'Create a Google AI Studio API key', url: 'https://aistudio.google.com/apikey' }
   },
   qwencloud: {
     docs: '/docs/qwencloud',

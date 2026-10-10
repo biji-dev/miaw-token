@@ -494,6 +494,27 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
     enableEnvVar: 'ENABLE_NVIDIA_PROVIDER'
   },
   {
+    id: 'gemini',
+    displayName: 'Gemini API (Google AI)',
+    description:
+      "Google's Generative Language API at generativelanguage.googleapis.com — an image-first " +
+      'connector over the Interactions API (/v1beta/interactions) serving the Nano Banana family: ' +
+      'gemini-nano-banana-2.1 (workhorse), gemini-3-pro-image (Nano Banana Pro premium) and ' +
+      'gemini-3.1-flash-lite-image (cheap 1K-only tier), all returning inline base64 JPEG with a ' +
+      'SynthID watermark. size WxH translates to aspect_ratio (snap over 14 ratios) + image_size ' +
+      '(1K/2K/4K; the lite tier is 1K-only). Chat on the direct API is future scope — this ' +
+      'connector serves /v1/images/generations only. Set GEMINI_API_KEY to an API key from ' +
+      'aistudio.google.com (AI Studio). See docs/GEMINI-GUIDE.md.',
+    auth: {
+      methods: ['api-key'],
+      preferred: 'api-key',
+      envVars: ['GEMINI_API_KEY']
+    },
+    capabilities: ['image-generation'],
+    defaultEnabled: false,
+    enableEnvVar: 'ENABLE_GEMINI_PROVIDER'
+  },
+  {
     id: 'openai-compatible',
     displayName: 'OpenAI-compatible Endpoint',
     description:
@@ -549,6 +570,7 @@ export function isProviderEnabled(
     enableMistralProvider?: boolean;
     enablePerplexityProvider?: boolean;
     enableNvidiaProvider?: boolean;
+    enableGeminiProvider?: boolean;
     enableOpenaiCompatibleProvider?: boolean;
   } = {}
 ): boolean {
@@ -610,6 +632,8 @@ export function isProviderEnabled(
       return options.enablePerplexityProvider === true;
     case 'nim':
       return options.enableNvidiaProvider === true;
+    case 'gemini':
+      return options.enableGeminiProvider === true;
     case 'openai-compatible':
       return options.enableOpenaiCompatibleProvider === true;
     default:

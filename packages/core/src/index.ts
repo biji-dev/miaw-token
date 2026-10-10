@@ -343,6 +343,15 @@ export {
 } from './nim-provider.js';
 export type { NimProviderOptions } from './nim-provider.js';
 export {
+  GeminiProvider,
+  GEMINI_CURATED_IMAGE_MODELS,
+  GEMINI_DEFAULT_BASE_URL,
+  GEMINI_IMAGE_ASPECT_RATIOS,
+  GEMINI_PROVIDER_ID,
+  createGeminiHeaders
+} from './gemini-provider.js';
+export type { GeminiProviderOptions } from './gemini-provider.js';
+export {
   OPENAI_COMPATIBLE_DEFAULT_ENDPOINTS_FILE,
   OPENAI_COMPATIBLE_ENDPOINTS_FILE_ENV,
   OPENAI_COMPATIBLE_IMAGE_DIALECTS,

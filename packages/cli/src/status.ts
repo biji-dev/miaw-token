@@ -651,6 +651,14 @@ export async function collectStatus(options: StatusOptions = {}): Promise<Status
       hint: env.NVIDIA_API_KEY ? maskCredentialValue(env.NVIDIA_API_KEY) : undefined
     },
     {
+      id: 'gemini',
+      displayName: 'Gemini API (Google AI Studio, image generation)',
+      configured: Boolean(env.GEMINI_API_KEY),
+      enabled: env.ENABLE_GEMINI_PROVIDER !== 'false',
+      source: env.GEMINI_API_KEY ? 'env GEMINI_API_KEY' : undefined,
+      hint: env.GEMINI_API_KEY ? maskCredentialValue(env.GEMINI_API_KEY) : undefined
+    },
+    {
       id: 'openai-compatible',
       displayName: 'OpenAI-compatible endpoints (host presets + self-hosted)',
       configured: Boolean(env.OPENAI_COMPATIBLE_BASE_URL || compatEndpoints.length > 0),

@@ -1095,6 +1095,43 @@ export async function setupNvidiaApiKey(deps: FlowDeps): Promise<void> {
   deps.log('nvidia/nemotron-3-ultra-550b-a55b, nvidia/nemotron-3.5-lightning-30b-a3b.');
 }
 
+export const GEMINI_AISTUDIO_URL = 'https://aistudio.google.com';
+
+export async function setupGeminiApiKey(deps: FlowDeps): Promise<void> {
+  const env = await readMergedEnv(deps);
+
+  if (env.GEMINI_API_KEY) {
+    deps.log(`A Gemini API key is already set (${maskKey(env.GEMINI_API_KEY)}).`);
+    if (!(await deps.prompts.confirm('Replace it?', { default: false }))) {
+      return;
+    }
+  }
+
+  deps.log('How to get a Gemini API key:');
+  deps.log(`  1. Sign in at ${GEMINI_AISTUDIO_URL} (free Google account).`);
+  deps.log('  2. Create an API key — keys serve at');
+  deps.log('     generativelanguage.googleapis.com.');
+  deps.log('  3. Image generation bills per output image token — no free');
+  deps.log('     tier on the image models.');
+  deps.log('  4. The connector curates the Nano Banana trio — chat is');
+  deps.log('     future scope.');
+
+  if (await deps.prompts.confirm('Open aistudio.google.com in your browser now?', { default: true })) {
+    deps.openBrowser(GEMINI_AISTUDIO_URL);
+    deps.log(`If nothing opens, visit ${GEMINI_AISTUDIO_URL} manually.`);
+  }
+
+  const key = await deps.prompts.password('Paste your Gemini API key');
+  await updateEnvFile(deps.envFilePath, {
+    GEMINI_API_KEY: key,
+    ENABLE_GEMINI_PROVIDER: 'true'
+  });
+  deps.log(`Saved GEMINI_API_KEY and ENABLE_GEMINI_PROVIDER=true to ${deps.envFilePath}.`);
+  deps.log('Requests bill per output image token against your Google account.');
+  deps.log('Curated models: gemini/gemini-nano-banana-2.1, gemini/gemini-3-pro-image,');
+  deps.log('gemini/gemini-3.1-flash-lite-image.');
+}
+
 export const PERPLEXITY_CONSOLE_URL = 'https://console.perplexity.ai';
 
 export async function setupPerplexityApiKey(deps: FlowDeps): Promise<void> {

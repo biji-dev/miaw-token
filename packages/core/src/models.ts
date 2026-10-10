@@ -54,6 +54,7 @@ export function createDefaultModelRegistry(
     enableMistralProvider?: boolean;
     enablePerplexityProvider?: boolean;
     enableNvidiaProvider?: boolean;
+    enableGeminiProvider?: boolean;
     enableOpenaiCompatibleProvider?: boolean;
     openaiCompatibleBaseUrl?: string;
     openaiCompatibleEndpoints?: OpenAICompatibleEndpointConfig[];
@@ -848,6 +849,51 @@ export function createDefaultModelRegistry(
         provider: 'nim',
         providerModel: 'flux.1-dev',
         displayName: 'FLUX.1 Dev via NVIDIA NIM API',
+        kind: 'image' as const
+      }
+    );
+  }
+
+  if (options.enableGeminiProvider) {
+    // Gemini direct image statics (2026-10-11 image round, roadmap spec #7):
+    // the connector is image-first (Interactions API /v1beta/interactions, no
+    // chat this round), so the statics are the whole catalog. Curated statics
+    // only because the provider's listModels filters the dynamic sync to
+    // exactly these ids — the other 5 upstream image ids stay un-curated
+    // (nano-banana-pro-preview carries no "image" substring and would
+    // misclassify under the playground's id-pattern fallback — decision
+    // #6/#7, statics not filter loosening). The `image-fast-gm` alias is
+    // verified collision-free (existing: image-fast, imagine-fast,
+    // image-fast-mm, image-fast-free, image-fast-hy); `kind: 'image'` is
+    // decision #7 (playground classification).
+    models.push(
+      {
+        id: 'gemini/gemini-nano-banana-2.1',
+        provider: 'gemini',
+        providerModel: 'gemini-nano-banana-2.1',
+        displayName: 'Nano Banana 2.1 via Gemini API',
+        kind: 'image' as const
+      },
+      {
+        id: 'gemini/gemini-3-pro-image',
+        provider: 'gemini',
+        providerModel: 'gemini-3-pro-image',
+        displayName: 'Nano Banana Pro via Gemini API',
+        kind: 'image' as const
+      },
+      {
+        id: 'gemini/gemini-3.1-flash-lite-image',
+        provider: 'gemini',
+        providerModel: 'gemini-3.1-flash-lite-image',
+        displayName: 'Nano Banana 2 Lite via Gemini API',
+        kind: 'image' as const
+      },
+      {
+        id: 'image-fast-gm',
+        provider: 'gemini',
+        providerModel: 'gemini-nano-banana-2.1',
+        target: 'gemini/gemini-nano-banana-2.1',
+        displayName: 'Image Fast GM',
         kind: 'image' as const
       }
     );

@@ -41,6 +41,7 @@ import {
 } from './openai-compatible-provider.js';
 import { CHATGPT_WEB_PROVIDER_ID } from './chatgpt-web-provider.js';
 import { GEMINI_WEB_PROVIDER_ID } from './gemini-web-provider.js';
+import { GeminiProvider, GEMINI_PROVIDER_ID } from './gemini-provider.js';
 import type {
   AggregatorOptions,
   AnthropicMessageRequest,
@@ -142,6 +143,7 @@ export class Aggregator {
           enableMistralProvider: options.enableMistralProvider,
           enablePerplexityProvider: options.enablePerplexityProvider,
           enableNvidiaProvider: options.enableNvidiaProvider,
+          enableGeminiProvider: options.enableGeminiProvider,
           enableOpenaiCompatibleProvider: options.enableOpenaiCompatibleProvider,
           openaiCompatibleBaseUrl: options.openaiCompatibleBaseUrl,
           openaiCompatibleEndpoints: options.openaiCompatibleEndpoints
@@ -227,6 +229,8 @@ export class Aggregator {
         perplexityBaseUrl: options.perplexityBaseUrl,
         enableNvidiaProvider: options.enableNvidiaProvider,
         nvidiaBaseUrl: options.nvidiaBaseUrl,
+        enableGeminiProvider: options.enableGeminiProvider,
+        geminiBaseUrl: options.geminiBaseUrl,
         enableOpenaiCompatibleProvider: options.enableOpenaiCompatibleProvider,
         openaiCompatibleBaseUrl: options.openaiCompatibleBaseUrl,
         openaiCompatibleEndpoints: options.openaiCompatibleEndpoints
@@ -253,6 +257,7 @@ export class Aggregator {
       MISTRAL_PROVIDER_ID,
       PERPLEXITY_PROVIDER_ID,
       NIM_PROVIDER_ID,
+      GEMINI_PROVIDER_ID,
       ...(options.enableOpenaiCompatibleProvider
         ? resolveOpenAICompatibleEndpoints({
             baseUrl: options.openaiCompatibleBaseUrl,

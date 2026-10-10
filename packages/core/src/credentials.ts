@@ -36,6 +36,7 @@ import { MINIMAX_TOKEN_PLAN_PROVIDER_ID } from './minimax-token-plan-provider.js
 import { MISTRAL_PROVIDER_ID } from './mistral-provider.js';
 import { PERPLEXITY_PROVIDER_ID } from './perplexity-provider.js';
 import { NIM_PROVIDER_ID } from './nim-provider.js';
+import { GEMINI_PROVIDER_ID } from './gemini-provider.js';
 import {
   OPENAI_COMPATIBLE_KEY_ENV,
   OPENAI_COMPATIBLE_PROVIDER_ID,
@@ -399,6 +400,21 @@ export class EnvCredentialStore implements CredentialStore {
           provider,
           type: 'api-key',
           value: this.env.NVIDIA_API_KEY
+        };
+      }
+
+      return undefined;
+    }
+
+    if (provider === GEMINI_PROVIDER_ID) {
+      // Google AI Studio key (aistudio.google.com) for the direct
+      // generativelanguage.googleapis.com connector — distinct from
+      // GEMINI_WEB_SESSION, which is the gemini.google.com web bridge.
+      if (this.env.GEMINI_API_KEY) {
+        return {
+          provider,
+          type: 'api-key',
+          value: this.env.GEMINI_API_KEY
         };
       }
 
