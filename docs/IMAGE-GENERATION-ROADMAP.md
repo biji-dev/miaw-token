@@ -42,6 +42,7 @@ Four connectors are wired today:
 | `grok` | `grok-imagine-image-2.0` static (+`imagine-fast` alias); dynamic sync keeps filtering imagine ids by design | generation (edit = follow-up); `size` WxH translates provider-side to `aspect_ratio` + `resolution` (log-space snap over the 15-value set; ≥2048→2k, ≥1500→1.5k, else 1k); both response modes native; ticks pricing 1k/1.5k/2k = $0.04/$0.05/$0.06 per image; quirks in GROK-GUIDE.md "Image generation" (2026-10-09) |
 | `minimax` | `image-01` static (+`image-fast-mm` alias); dynamic-sync allowlist keeps image-01 out by design | generation (edit = follow-up); `size` WxH → `aspect_ratio` snap over MiniMax's 8-value set; `b64_json`→`base64` enum translation; both response modes native (OSS URLs publicly fetchable); `n` native 1–9; errors ride in-band `base_resp` (200 + status_code≠0); $0.0035/image list; quirks in MINIMAX-GUIDE.md "Image generation" (2026-10-10) |
 | `zai-web` | `z-image` static (+`image-fast-free` alias); no dynamic image sync by design | generation (no edit surface upstream); TS-side OAuth bridge reusing `ZAI_TOKEN` (env > `.zai-web-token.env`); `size` WxH → 7-value `ratio` snap + 1K/2K from long edge; `n` sequential ≤4; b64 via the `_next/image` passthrough proxy (raw OSS URLs 403 publicly); url mode returns the proxy URL (≤7-day TTL); ~50s @1K / ~168s @2K per image; quirks in ZAI-WEB-GUIDE.md "Image generation" (2026-10-10) |
+| `hunyuan` | `hy-image-v3` static (+`image-fast-hy` alias); dynamic sync allowlist keeps hy-image ids out by design | generation (edit = follow-up: v3.5 `/v35-generation` + v3 `images` refs); TokenHub `/wand/` endpoint on the chat key/base; `size` WxH **validated + passed through verbatim** (512–2048/side, ≤1024×1024 total px — no snapping, live-proven exact at off-preset 1448×724); `quality`/`n>1`/`response_format:'url'` honest 400s (signed 12h COS URLs carry no ACAO — b64 server-side download only); moderation arrives **in-band on HTTP 200** (`error` envelope, code 1002 policy, ~1s unbilled — not the documented 422); flat 20,000 tokens = **$0.032/image** any size; ~8–11s/image; quirks in HUNYUAN-GUIDE.md "Image generation" (2026-10-10) |
 
 Carried open item from the 2026-10-09 OR round: **OpenRouter's `openai/*`
 image endpoints 401 upstream with OR's own `sk-proj-` credential** (hit on
@@ -61,7 +62,7 @@ sidecar today already works for the image path, no user action needed.
 | `grok` (xAI) | API | `grok-imagine-image-2.0` live upstream (seen in /models 2026-10-07, filtered by design); gen + edit + deferred-async | `POST /v1/images/generations` + `/edits` on api.x.ai | ✅ `XAI_API_KEY` | ✅ **shipped + live-verified 2026-10-09** (generation; edit = follow-up round) | **1** |
 | `minimax` | API | `image-01` t2i + i2i subject-reference | `POST /v1/image_generation` on api.minimax.io | ✅ `MINIMAX_API_KEY` | ✅ **shipped + live-verified 2026-10-10** (generation; `subject_reference` i2i probe-confirmed → edit follow-up) | **1** |
 | `zai-web` | Web (sidecar) | image.z.ai "Z-Image" product — free with chat.z.ai account | OAuth `ZAI_TOKEN` → session → `POST image.z.ai/api/proxy/images/generate` | ✅ `ZAI_TOKEN` (sidecar env) | ✅ **shipped + live-verified 2026-10-10** (generation; no edit surface upstream — N/A) | **1** |
-| `hunyuan` | API | `hy-image-v3` + `hy-image-v3.5-preview` (multi-turn edit, 4K); image families confirmed live in intl /models | `/v1/wand/hunyuan-image/v3-generation` + `/v35-generation` on TokenHub intl | ✅ `HUNYUAN_API_KEY` | wire it — custom endpoint/params; service-gate risk | **2** |
+| `hunyuan` | API | `hy-image-v3` + `hy-image-v3.5-preview` (multi-turn edit, 4K); image families confirmed live in intl /models | `/v1/wand/hunyuan-image/v3-generation` + `/v35-generation` on TokenHub intl | ✅ `HUNYUAN_API_KEY` | ✅ **shipped + live-verified 2026-10-10** (generation; v3.5 edit + v3 `images` refs = follow-up) | **2** |
 | `nim` | API | FLUX.1-schnell/-dev hosted (genai endpoints, custom payload) | `POST ai.api.nvidia.com/v1/genai/black-forest-labs/flux.1-schnell` | ✅ `NVIDIA_API_KEY` | wire it — response shape underdocumented, capture live | **2** |
 | `openai-compatible` | Generic | together (FLUX.1-schnell **free**, width/height/steps), siliconflow (FLUX/Kwai, URL 1h expiry), novita (flux family) | generic `POST {base}/v1/images/generations` passthrough | ✅ per-preset `keyEnv` (presets currently keyless in `.env`) | wire passthrough + per-preset image statics | **2** |
 | `gemini` (direct) | API — **new connector** | Nano Banana family via the Interactions API (see spec) | `POST generativelanguage.googleapis.com/v1beta/interactions` | ✅ `GEMINI_API_KEY` in `.env` (2026-10-09) | **CONFIRMED** — native nano-banana/3-pro without OR markup | 2 |
@@ -82,8 +83,9 @@ sidecar today already works for the image path, no user action needed.
 | `kimi` + `kimi-web` | API/Web | none — Moonshot has no text-to-image model (platform.kimi.ai is LLM/multimodal-input only) | — | — | N/A — re-check if Moonshot ships one | — |
 | `perplexity` | API | none — Agent API is search/chat only | — | — | N/A — permanent | — |
 
-Reading of the matrix: **14 of 28 connectors can serve images** (6
-shipped — Phase 1 complete 2026-10-10 — + 3 medium API + 4 web tier + 1
+Reading of the matrix: **14 of 28 connectors can serve images** (7
+shipped — Phase 1 complete 2026-10-10 + hunyuan, first Phase 2 round,
+2026-10-10 — + 2 medium API + 4 web tier + 1
 flipped token-plan follow-up), 3 more are conditional (qwencloud, mistral,
 and the minimax-web discovery round), and the rest are honest 400s
 forever.
@@ -102,7 +104,7 @@ first, then live round through the gateway with our own key).
 | --- | --- | --- |
 | **0 — baseline** | already shipped (openai / openai-subscription / openrouter) + OR `openai/*` image 401 re-check | exists; the re-check is a 5-minute probe |
 | **1 — quick wins** | ✅ **COMPLETE 2026-10-10** — `grok` (2026-10-09), `minimax` (2026-10-10), `zai-web` (2026-10-10) all shipped + live-verified | existing keys, synchronous REST, no browser protocol work; three sessions or one batched session |
-| **2 — medium API** | `hunyuan` (hy-image-v3), `nim` (FLUX), `openai-compatible` passthrough; `gemini` direct + `zai` PAYG **confirmed by user 2026-10-09** (`GEMINI_API_KEY` + `ZAI_API_KEY` both in `.env` since 2026-10-09) | custom endpoint/payload shapes but still plain REST |
+| **2 — medium API** | ✅ `hunyuan` **shipped + live-verified 2026-10-10** (round 1 of the phase, with decision #7 folded in); next: `nim` (FLUX), `openai-compatible` passthrough; `gemini` direct + `zai` PAYG **confirmed by user 2026-10-09** (`GEMINI_API_KEY` + `ZAI_API_KEY` both in `.env` since 2026-10-09) | custom endpoint/payload shapes but still plain REST |
 | **3 — web protocols** | `gemini-web` (nano banana capture), `grok-web` (imagine extraction), `qwen-web`/`qwencloud-web` (image-mode discovery); `chatgpt-web` optional last | browser/WS protocol capture sessions — the M1 web-bridge discipline applies |
 | **4 — conditional/stretch** | `qwencloud` DashScope-native, `mistral` agent-tool, `minimax-web` triage, `minimax-token-plan` probe, `openrouter` statics expansion + OR 401 re-check if not done | each gated on an unknown (key acceptance, workspace host, UI availability) — cheap probes first, park on red |
 
@@ -163,13 +165,19 @@ update this file first).
    stay; image models enter the catalog as curated statics in `models.ts`
    (repo precedent: `google/gemini-nano-banana-2.1`). OpenRouter is the
    exception (its sync already keeps image ids).
-7. **Playground classification goes capability-driven.** The playground
-   currently classifies image models from the id (OPENROUTER-GUIDE.md
-   "Models" section). Once ≥5 providers serve images, switch to the
-   catalog capability/model-kind instead of id-pattern matching — fold
-   into whichever Phase 2 round is in flight. (Trigger met 2026-10-10:
-   openai, openai-subscription, openrouter, grok, minimax all serve
-   images.)
+7. **Playground classification goes capability-driven.** ✅ **SHIPPED
+   2026-10-10** (folded into the hunyuan round, Phase 2 round 1): image
+   statics now carry `kind: 'image'` from the registry through
+   `ModelInfo` (declared in the Fastify response schemas so it survives
+   serialization) to the playground, where `modelKind()` is metadata-first
+   with the id-pattern kept only as the fallback for dynamic-sync ids
+   (openrouter's live image families — their sync carries no modality
+   data yet). Fixes the live misclassification of
+   `openrouter/google/gemini-nano-banana-2.1` (no "image" substring → was
+   shown as chat, and ConnectPanel's Test action would have chat-tested
+   it). OpenRouter's catalog entry also gained its missing
+   `image-generation` capability (a Phase 0 omission found during the
+   fold-in).
 8. **Standard image-round footprint** (per provider, checklist):
    [ ] provider `imageGeneration` (+ `imageEdit` if in scope) with
    normalization + honest param errors · [ ] curated statics/alias in
@@ -430,7 +438,27 @@ image.z.ai (product page).
 
 ## Phase 2 — medium API
 
-### 4. Tencent Hunyuan (`hunyuan`) — hy-image via TokenHub
+### 4. Tencent Hunyuan (`hunyuan`) — hy-image via TokenHub — ✅ SHIPPED + LIVE-VERIFIED 2026-10-10 (generation)
+
+Shipped as specced with these live corrections (all live-verified on our
+key 2026-10-10, direct + through the gateway — full write-up in
+HUNYUAN-GUIDE.md "Image generation"): the **service gate was OPEN** (open
+question #2 resolved — no 402 401006; a bare probe answered 200 in ~10s);
+`size` is **true passthrough** (off-preset 1448×724 → exactly 1448×724 px;
+2048×512 → exactly 2048×512; upstream takes any legal pixel pair — the 37
+presets are only the model's menu when size is omitted); the area cap is
+**self-enforced upstream** (2048x1024 → 400 `图片面积不能超过1024x1024`,
+~3s); `output_format` **accepted-and-ignored** (jpeg requested → PNG);
+**moderation rides an in-band HTTP-200 `error` envelope** (code 1002
+"Input Prompt violates policy", ~1s, unbilled — the documented 422 never
+appeared; surfaced verbatim with the `RequestId` trace, which is
+capitalized there vs `request_id` on real HTTP errors); the signed COS
+URL downloads fine via bare node fetch (no auth) but carries **no ACAO**
+→ `response_format:'url'` is an honest 400, b64-only; pricing **flat
+20,000 tokens = $0.032/image at every size**; latency ~8–11s/image;
+`n`/`quality` honest 400s. Statics `hunyuan/hy-image-v3` +
+`image-fast-hy` alias; decision #7's model-kind folded into the same
+round.
 
 **Upstream contract** (official Tencent intl docs, product 1300):
 
@@ -461,10 +489,11 @@ image.z.ai (product page).
   with explicit headers; ⚠ verify); `revised_prompt` mapped when
   `revise` on; `tokenhub_usage` logged only.
 
-**Risks / verify live:** **TokenHub per-service gate** — chat history says
-services need console binding and drift to Stopped (402 401006); check
-the image service gate for our account before anything else. Postpaid
-billing must be enabled. Latency with `revise` on (+11s).
+**Risks / verify live:** ~~TokenHub per-service gate~~ — **resolved
+2026-10-10: the image service was already callable on our account** (chat
+history's 402 401006 gate did not extend to `/wand/hunyuan-image/`).
+Postpaid billing active (hourly settlement observed). Latency with
+`revise` on (+11s) documented but `revise` is never sent in v1.
 
 **Tests:** hermetic — payload/preset validation, envelope + error-code
 mapping (incl. 422 moderation), url→b64; live — gate check first, happy

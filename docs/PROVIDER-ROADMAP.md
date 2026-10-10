@@ -149,11 +149,13 @@ Summary of the queue (details + specs in the image roadmap):
   live-verified 2026-10-10** (image.z.ai bridge — reference
   implementation already vendored in the sidecar; two live drifts
   corrected, see the round-3 run log below).
-- **Phase 2 — medium API**: `hunyuan` (hy-image-v3 via TokenHub `/wand/`
-  endpoints), `nim` (hosted FLUX genai endpoints), `openai-compatible`
-  images passthrough (together/siliconflow/novita presets); optional new
-  keys: `gemini` direct (Interactions API, nano-banana family), Z.AI
-  PAYG images.
+- **Phase 2 — medium API**: ✅ `hunyuan` **shipped + live-verified
+  2026-10-10** (hy-image-v3 on the TokenHub `/wand/` endpoint; decision
+  #7's capability-driven playground classification folded into the same
+  round — see the run log below). Next: `nim` (hosted FLUX genai
+  endpoints), `openai-compatible` images passthrough
+  (together/siliconflow/novita presets); optional new keys: `gemini`
+  direct (Interactions API, nano-banana family), Z.AI PAYG images.
 - **Phase 3 — web protocols**: `gemini-web` (nano-banana capture),
   `grok-web` (Imagine extraction — flags already sent upstream),
   `qwen-web`/`qwencloud-web` (image-mode discovery); `chatgpt-web`
@@ -1047,6 +1049,88 @@ upstream — no edit surface exists (unlike grok/minimax, no imageEdit
 round is possible); playground capability-driven classification
 (decision #7, trigger met) still folds into a Phase 2 round. Full
 write-up: ZAI-WEB-GUIDE.md "Image generation".
+
+#### Hunyuan image generation round (2026-10-10) — image campaign Phase 2 round 1 · decision #7 folded in
+
+Trigger: the image campaign's first Phase 2 round
+(`docs/IMAGE-GENERATION-ROADMAP.md` spec #4 "Tencent Hunyuan (hunyuan)")
+— TokenHub's `/wand/hunyuan-image/v3-generation` on the chat key we
+already hold. Gate probe GREEN before any design work (open question #2
+resolved: the image service was already callable; chat history's
+402 401006 service-gate saga did not extend here). Built via
+`/delegate-tasks` (5 Flash builders on specs 144-148 — impl, hermetic
+tests, registry/catalog, guide, plus the decision-#7 playground fold-in;
+typecheck + full-suite gate first run; one mid-run escalation: the
+spec's registry test needed `enableOpenrouterProvider` alongside the
+hunyuan flag to assert the nano-banana kind marker). What shipped:
+
+- **`imageGeneration` on `HunyuanProvider`** — upstream `POST
+  {baseUrl}/wand/hunyuan-image/v3-generation` (same Bearer key/base as
+  chat; a `HUNYUAN_BASE_URL` override moves it with chat, hermetic-only).
+  Gateway `size` "WxH" is **validated then passed through VERBATIM** —
+  each side 512–2048 and total pixels ≤ 1,048,576 (the documented
+  1024×1024 area cap); no snapping, because upstream takes any legal
+  pixel pair (live-proven: off-preset `1448x724` → exactly 1448×724 px,
+  `2048x512` → exactly 2048×512; the 37 presets are only the model's
+  menu when size is omitted — a neutral prompt yields 1024×1024).
+  `quality`, `n` (≠1), and `response_format:'url'` → honest 400s
+  `invalid_request` (hy-image-v3 has one image per call and no quality
+  knob; the signed URL is not client currency). `output_format`
+  forwarded verbatim — live: **accepted-and-ignored** (jpeg → PNG).
+  Response: 12-hour signed Tencent COS URLs downloaded server-side
+  (bare node fetch, no auth — signature is self-contained) and inlined
+  as b64; `revised_prompt` forwarded when present (echoes the prompt);
+  `id`/`request_id`/`tokenhub_usage` dropped (guide-documented);
+  `created` from upstream, clock-synthesized otherwise.
+- **Decision #7 (playground capability-driven classification) folded
+  in**: `ModelDefinition.kind`/`ModelInfo.kind` `'chat' | 'image'` from
+  the registry through `ai.listModels` (declared in the Fastify
+  `ModelInfo` response schema so serialization keeps it) to a shared
+  playground `modelKind()` — metadata-first, id-pattern only as the
+  dynamic-sync fallback. All 16 image statics/aliases marked (incl.
+  `openrouter/google/gemini-nano-banana-2.1`, previously misclassified
+  as chat — no "image" substring). Also fixed ConnectPanel's Test-action
+  pick (same id-pattern bug: it would have chat-tested nano-banana), and
+  added openrouter's missing `image-generation` catalog capability (a
+  Phase 0 omission found during the fold-in; live-verified through
+  `/v1/ai/providers` after the ai-dist rebuild + gateway restart).
+- **Curated statics `hunyuan/hy-image-v3` + `image-fast-hy` alias**
+  (`models.ts`, collision-free vs image-fast/imagine-fast/image-fast-mm/
+  image-fast-free); dynamic-sync allowlist untouched (hy-image ids never
+  enter dynamic sync — statics-not-loosening, decision #6). `hunyuan`
+  catalog entry gains `image-generation`.
+
+Live verification (our key, 2026-10-10, direct probes + through the
+gateway on the integrated tree): happy path 11s → real 1024×1024 PNG
+(3.15 MB) in a clean OpenAI envelope; size passthrough exact at
+1448×724 and 2048×512; alias routes end-to-end; all five honest-400
+envelopes exact through the gateway; moderation surfaced verbatim
+end-to-end; `kind` + capabilities verified on `/v1/ai/providers`;
+hy4-preview chat regression exact. Suite **1476/106** on the round's
+tree (baseline 1426/106, +50: ~26-case hunyuan image suite + registry
+trio + model-kind unit/render cases + catalog).
+
+Quirks pinned: **moderation rides an in-band HTTP-200 channel** —
+`{"RequestId":…,"error":{"message":"type:business, code:1002, msg:Input
+Prompt violates policy","type":"server_error","code":"internal_server_error"}}`
+with no `data[]`, ~1s, unbilled (the documented 422 never appeared);
+surfaced verbatim, and note the trace field is `RequestId` (capitalized)
+there vs `request_id` on real HTTP errors. **The area cap is
+self-enforced upstream** (2048x1024 → 400 `图片面积不能超过1024x1024`,
+Chinese message, ~3s) — our English pre-flight 400 makes the upstream
+one unreachable. **Signed COS URLs**: server-fetchable everywhere
+(no auth, `Content-Disposition: attachment`), but **no
+`Access-Control-Allow-Origin`** for foreign origins → browser `fetch()`
+CORS-blocked (the vendor "browser access may be rejected" warning is
+this) → url mode honest-400. **Pricing flat**: 20,000 tokens/image at
+$1.6/M = **$0.032/image at every size** (tokenhub_usage cross-checked
+at 1024×1024 / 1448×724 / 2048×512; v3 has no size tiers unlike v3.5's
+1K/2K/4K ladder); postpaid settles hourly. **Latency ~8–11s/image**
+(neutral prompts); `revise` would add ~11s but is never sent in v1.
+Follow-ups (out of scope v1): `imageEdit` (v3 `images` refs 0–3 AND the
+hy-image-v3.5-preview chat-protocol editor on `/v35-generation`),
+`seed`/`footnote`/`revise` as gateway params if ever asked for.
+Full write-up: HUNYUAN-GUIDE.md "Image generation".
 
 ## Cross-cutting architecture decisions
 
