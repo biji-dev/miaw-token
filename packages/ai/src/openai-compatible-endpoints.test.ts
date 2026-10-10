@@ -38,8 +38,24 @@ describe('openAICompatibleEndpointDescriptors', () => {
       id: 'openai-compatible:work-vllm',
       displayName: 'work-vllm',
       auth: { envVars: ['WORK_VLLM_API_KEY'] },
+      // Custom/self-hosted endpoints (no presetId) claim the image surface —
+      // the passthrough dialect serves any host implementing the route.
+      capabilities: ['chat', 'stream', 'image-generation'],
       defaultEnabled: true
     });
+  });
+
+  it('claims image-generation only where the dialect table (or passthrough) covers the endpoint', () => {
+    // Doc-verified 2026-10-10 semantics: together (dialect table) and custom
+    // work-vllm (passthrough) claim the surface; groq lists no image
+    // endpoints upstream, so it stays chat-only.
+    const [together, groq, vllm] = openAICompatibleEndpointDescriptors({
+      endpoints: [{ name: 'together' }, { name: 'groq' }, { name: 'work-vllm', baseUrl: 'https://vllm.internal/v1' }]
+    });
+
+    expect(together!.capabilities).toEqual(['chat', 'stream', 'image-generation']);
+    expect(groq!.capabilities).toEqual(['chat', 'stream']);
+    expect(vllm!.capabilities).toEqual(['chat', 'stream', 'image-generation']);
   });
 });
 

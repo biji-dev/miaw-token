@@ -7,6 +7,7 @@ import {
   EnvCredentialStore,
   EncryptedSqliteCredentialStore,
   ModelNotFoundError,
+  OpenAICompatibleProvider,
   UnsupportedOperationError,
   createDefaultModelRegistry
 } from './index.js';
@@ -24,6 +25,7 @@ const fixtureZaiSubscriptionKey = 'zai-key';
 const fixtureZaiWebKey = 'sidecar-key';
 const fixtureOpenaiEnvKey = 'sk-openai';
 const fixtureAnthropicEnvKey = 'sk-anthropic';
+const fixtureOpenaiCompatibleKey = 'compat-key';
 
 // EnvCredentialStore falls back to the macOS keychain / Claude credential
 // files for the anthropic provider; these empty sources keep
@@ -764,6 +766,127 @@ describe('Aggregator', () => {
       })
     );
     expect(response).toEqual({ created: 1, data: [{ b64_json: 'x' }] });
+  });
+
+  it('routes image generations for a compat preset static through the OpenAICompatibleProvider dialect', async () => {
+    // Together statics ride the bare env endpoint because the base URL
+    // matches the preset (spec #6 + together dialect): width/height ints,
+    // per-model steps, their own response_format "base64" spelling.
+    const fetchSpy = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({ id: 'i', model: 'm', object: 'list', data: [{ index: 0, b64_json: 'QUJD', type: 'b64_json' }] }),
+          { status: 200, headers: { 'content-type': 'application/json' } }
+        )
+    );
+    const aggregator = new Aggregator({
+      registry: createDefaultModelRegistry({
+        enableOpenaiCompatibleProvider: true,
+        openaiCompatibleBaseUrl: 'https://api.together.ai/v1'
+      }),
+      gatewayApiKeys: ['local-key'],
+      credentialStore: new EnvCredentialStore({ OPENAI_COMPATIBLE_API_KEY: fixtureOpenaiCompatibleKey }),
+      providers: {
+        'openai-compatible': new OpenAICompatibleProvider({
+          baseUrl: 'https://api.together.ai/v1',
+          keyEnv: 'TOGETHER_API_KEY',
+          presetId: 'together',
+          fetch: fetchSpy,
+          now: () => 1_700_000_000_000
+        })
+      }
+    });
+
+    const response = await aggregator.createImageGeneration({
+      authToken: 'local-key',
+      body: {
+        model: 'openai-compatible/black-forest-labs/FLUX.1-schnell-Free',
+        prompt: 'a watercolor cat astronaut',
+        n: 1,
+        size: '1024x1024'
+      }
+    });
+
+    // Upstream ships no `created`, so the provider synthesizes it from `now`.
+    expect(response).toEqual({ created: 1_700_000_000, data: [{ b64_json: 'QUJD' }] });
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(fetchSpy.mock.calls[0]?.[0]).toBe('https://api.together.ai/v1/images/generations');
+    expect(JSON.parse(String((fetchSpy.mock.calls[0]?.[1] as RequestInit).body))).toEqual({
+      model: 'black-forest-labs/FLUX.1-schnell-Free',
+      prompt: 'a watercolor cat astronaut',
+      width: 1024,
+      height: 1024,
+      steps: 4,
+      n: 1,
+      response_format: 'base64'
+    });
+  });
+
+  it('adds the compat image statics (kind image) for preset and config endpoints only', () => {
+    // Preset image statics (spec #6): together ships the FLUX pair, groq
+    // none; a named preset endpoint surfaces its statics under the
+    // `openai-compatible:<name>` id and a config-file endpoint curates its
+    // own via "imageModels". The dynamic sync's non-chat filter keeps image
+    // families out of live sync, so these statics are the only catalog path.
+    expect(
+      createDefaultModelRegistry({
+        enableOpenaiCompatibleProvider: true,
+        openaiCompatibleBaseUrl: 'https://api.together.ai/v1'
+      })
+        .list()
+        .filter((model) => model.provider === 'openai-compatible')
+    ).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: 'openai-compatible/black-forest-labs/FLUX.1-schnell-Free',
+          provider: 'openai-compatible',
+          providerModel: 'black-forest-labs/FLUX.1-schnell-Free',
+          kind: 'image'
+        }),
+        expect.objectContaining({
+          id: 'openai-compatible/black-forest-labs/FLUX.2-dev',
+          provider: 'openai-compatible',
+          providerModel: 'black-forest-labs/FLUX.2-dev',
+          kind: 'image'
+        })
+      ])
+    );
+
+    // No image endpoints known for groq → no image statics at all.
+    expect(
+      createDefaultModelRegistry({
+        enableOpenaiCompatibleProvider: true,
+        openaiCompatibleBaseUrl: 'https://api.groq.com/openai/v1'
+      })
+        .list()
+        .filter((model) => model.provider === 'openai-compatible')
+        .some((model) => model.kind === 'image')
+    ).toBe(false);
+
+    expect(
+      createDefaultModelRegistry({
+        enableOpenaiCompatibleProvider: true,
+        openaiCompatibleEndpoints: [
+          { name: 'together' },
+          { name: 'work-vllm', baseUrl: 'https://vllm.internal/v1', imageModels: ['flux.local'] }
+        ]
+      })
+        .list()
+        .filter((model) => String(model.provider).startsWith('openai-compatible'))
+    ).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: 'openai-compatible:together/black-forest-labs/FLUX.1-schnell-Free',
+          provider: 'openai-compatible:together',
+          kind: 'image'
+        }),
+        expect.objectContaining({
+          id: 'openai-compatible:work-vllm/flux.local',
+          provider: 'openai-compatible:work-vllm',
+          kind: 'image'
+        })
+      ])
+    );
   });
 
   it('routes Z.AI chat completions with the env credential when enabled', async () => {
@@ -2070,7 +2193,11 @@ describe('openai-compatible registry + dynamic models', () => {
       'openai-compatible/qwen/qwen3.8-27b',
       'openai-compatible:siliconflow/Qwen/Qwen3.8-2.4T-A95B',
       'openai-compatible:siliconflow/zai-org/GLM-5.3',
-      'openai-compatible:siliconflow/deepseek-ai/DeepSeek-V4.1-Flash'
+      'openai-compatible:siliconflow/deepseek-ai/DeepSeek-V4.1-Flash',
+      // siliconflow's curated image statics ride the same per-endpoint loop
+      // (spec #6): chat ids first, then the image pair, kind 'image'.
+      'openai-compatible:siliconflow/black-forest-labs/FLUX.1-schnell',
+      'openai-compatible:siliconflow/black-forest-labs/FLUX.1-dev'
     ]);
   });
 

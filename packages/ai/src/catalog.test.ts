@@ -153,6 +153,18 @@ describe('provider catalog', () => {
     });
   });
 
+  it('claims chat, stream and image-generation for the openai-compatible catalog entry', () => {
+    // The bare entry claims the image surface broadly: preset dialects cover
+    // together/siliconflow/novita and the passthrough serves any custom host
+    // implementing /v1/images/generations (named-endpoint cards refine this
+    // per endpoint in openai-compatible-endpoints.test.ts).
+    expect(getProviderDescriptor('openai-compatible')?.capabilities).toEqual([
+      'chat',
+      'stream',
+      'image-generation'
+    ]);
+  });
+
   it('returns undefined for unknown providers', () => {
     expect(getProviderDescriptor('not-a-provider')).toBeUndefined();
   });

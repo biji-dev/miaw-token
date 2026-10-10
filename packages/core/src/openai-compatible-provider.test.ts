@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { InvalidRequestError, ProviderCredentialMissingError } from './errors.js';
 import {
+  OPENAI_COMPATIBLE_IMAGE_DIALECTS,
   OPENAI_COMPATIBLE_KEY_ENV,
   OPENAI_COMPATIBLE_PRESETS,
   OPENAI_COMPATIBLE_PROVIDER_ID,
@@ -10,6 +12,7 @@ import {
   findOpenAICompatiblePresetByBaseUrl,
   findOpenAICompatiblePresetById,
   openAICompatibleEndpointProviderId,
+  openAICompatibleEndpointSupportsImages,
   openAICompatibleKeyBindings,
   isOpenAICompatibleProviderId,
   parseOpenAICompatibleEndpointsFile,
@@ -738,6 +741,795 @@ describe('OpenAICompatibleProvider', () => {
   });
 });
 
+describe('OpenAICompatibleProvider imageGeneration', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  // Named-const fixture (commit-checker rule: no inline fake-key strings).
+  const apiKey = {
+    provider: 'openai-compatible',
+    type: 'api-key' as const,
+    value: 'compat-image-key-fixture'
+  };
+  // Injected clock — a synthesized `created` is Math.floor(FIXED_NOW / 1000).
+  const FIXED_NOW = 1_700_000_000_000;
+  const SYNTHESIZED_CREATED = 1_700_000_000;
+
+  const TOGETHER_CDN_URL = 'https://together-cdn.example/img.png';
+  const SILICONFLOW_CDN_URL = 'https://sf-cdn.example/img.png';
+
+  // Envelope builders per dialect (spec fixtures; shallow top-level merges —
+  // the nim image-suite override pattern).
+  function togetherImageResponse(overrides?: Record<string, unknown>): Response {
+    return new Response(
+      JSON.stringify({
+        id: 'img-1',
+        model: 'black-forest-labs/FLUX.1-schnell-Free',
+        object: 'list',
+        data: [{ index: 0, b64_json: 'QUJD', type: 'b64_json' }],
+        ...overrides
+      }),
+      { status: 200, headers: { 'content-type': 'application/json' } }
+    );
+  }
+
+  function siliconflowImageResponse(overrides?: Record<string, unknown>): Response {
+    return new Response(
+      JSON.stringify({
+        images: [{ url: SILICONFLOW_CDN_URL }],
+        timings: { inference: 1.2 },
+        seed: 7,
+        ...overrides
+      }),
+      { status: 200, headers: { 'content-type': 'application/json' } }
+    );
+  }
+
+  function novitaImageResponse(overrides?: Record<string, unknown>): Response {
+    return new Response(
+      JSON.stringify({
+        created: 1789642354,
+        data: [{ b64_json: 'QUJD' }],
+        output_format: 'png',
+        size: null,
+        usage: { total_tokens: 16384 },
+        model: 'Ming-Image-0.1-Design',
+        id: 'n1',
+        ...overrides
+      }),
+      { status: 200, headers: { 'content-type': 'application/json' } }
+    );
+  }
+
+  /** Bare OpenAI `data[]` shape — the passthrough host's contract. */
+  function openAIImageResponse(): Response {
+    return new Response(JSON.stringify({ data: [{ b64_json: 'QUJD' }] }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' }
+    });
+  }
+
+  function bytesResponse(bytes: Uint8Array<ArrayBuffer>): Response {
+    return new Response(bytes, {
+      status: 200,
+      headers: { 'content-type': 'application/octet-stream' }
+    });
+  }
+
+  function baseImageRequest(providerModel: string) {
+    return {
+      model: providerModel,
+      providerModel,
+      credential: apiKey,
+      prompt: 'a red cube on white background'
+    };
+  }
+
+  // One constructor per dialect (the spec sample shape); `now` is injected so
+  // every synthesized `created` is deterministic.
+  function togetherProvider(fetchSpy: typeof fetch): OpenAICompatibleProvider {
+    return new OpenAICompatibleProvider({
+      id: 'openai-compatible',
+      baseUrl: 'https://api.together.ai/v1',
+      keyEnv: 'TOGETHER_API_KEY',
+      presetId: 'together',
+      fetch: fetchSpy,
+      now: () => FIXED_NOW
+    });
+  }
+
+  function siliconflowProvider(fetchSpy: typeof fetch): OpenAICompatibleProvider {
+    return new OpenAICompatibleProvider({
+      id: 'openai-compatible',
+      baseUrl: 'https://api.siliconflow.com/v1',
+      keyEnv: 'SILICONFLOW_API_KEY',
+      presetId: 'siliconflow',
+      fetch: fetchSpy,
+      now: () => FIXED_NOW
+    });
+  }
+
+  function novitaProvider(fetchSpy: typeof fetch): OpenAICompatibleProvider {
+    return new OpenAICompatibleProvider({
+      id: 'openai-compatible',
+      baseUrl: 'https://api.novita.ai/v3/openai',
+      keyEnv: 'NOVITA_API_KEY',
+      presetId: 'novita',
+      fetch: fetchSpy,
+      now: () => FIXED_NOW
+    });
+  }
+
+  function passthroughProvider(fetchSpy: typeof fetch): OpenAICompatibleProvider {
+    // No presetId — a custom/self-hosted host on the OpenAI passthrough
+    // dialect; the named id mirrors the config-file endpoint lane.
+    return new OpenAICompatibleProvider({
+      id: 'openai-compatible:vllm',
+      baseUrl: 'https://vllm.internal:8000/v1',
+      keyEnv: 'OPENAI_COMPATIBLE_VLLM_API_KEY',
+      fetch: fetchSpy,
+      now: () => FIXED_NOW
+    });
+  }
+
+  it('posts to the together images endpoint with Bearer auth and the together response_format enum', async () => {
+    const fetchSpy = vi.fn(async () => togetherImageResponse());
+    const provider = togetherProvider(fetchSpy);
+
+    await provider.imageGeneration(baseImageRequest('black-forest-labs/FLUX.1-schnell-Free'));
+
+    expect(fetchSpy.mock.calls[0][0]).toBe('https://api.together.ai/v1/images/generations');
+    expect(fetchSpy).toHaveBeenCalledWith(
+      'https://api.together.ai/v1/images/generations',
+      expect.objectContaining({
+        method: 'POST',
+        headers: {
+          authorization: 'Bearer compat-image-key-fixture',
+          'content-type': 'application/json'
+        }
+      })
+    );
+    const [, init] = fetchSpy.mock.calls[0] as [string, RequestInit];
+    // Exact key set: omitted size → 1024×1024 sent explicit (together's own
+    // default), schnell's per-model steps constant, native n, and together's
+    // OWN "base64" enum (b64_json is not a together spelling). No
+    // size/image_size/guidance_scale/seed/output_format keys exist.
+    expect(JSON.parse(String(init.body))).toEqual({
+      model: 'black-forest-labs/FLUX.1-schnell-Free',
+      prompt: 'a red cube on white background',
+      width: 1024,
+      height: 1024,
+      steps: 4,
+      n: 1,
+      response_format: 'base64'
+    });
+  });
+
+  it('forwards a WxH size verbatim as width/height on together (no snapping)', async () => {
+    const fetchSpy = vi.fn(async () => togetherImageResponse());
+    const provider = togetherProvider(fetchSpy);
+
+    await provider.imageGeneration({
+      ...baseImageRequest('black-forest-labs/FLUX.1-schnell-Free'),
+      size: '1344x768'
+    });
+
+    const [, init] = fetchSpy.mock.calls[0] as [string, RequestInit];
+    const body = JSON.parse(String(init.body));
+    expect(body.width).toBe(1344);
+    expect(body.height).toBe(768);
+  });
+
+  it('routes FLUX.2-dev to the 20-step per-model constant', async () => {
+    const fetchSpy = vi.fn(async () => togetherImageResponse());
+    const provider = togetherProvider(fetchSpy);
+
+    await provider.imageGeneration(baseImageRequest('black-forest-labs/FLUX.2-dev'));
+
+    const [, init] = fetchSpy.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(String(init.body)).steps).toBe(20);
+  });
+
+  it('forwards responseFormat url as the together "url" enum value', async () => {
+    const fetchSpy = vi.fn(async () => togetherImageResponse());
+    const provider = togetherProvider(fetchSpy);
+
+    await provider.imageGeneration({
+      ...baseImageRequest('black-forest-labs/FLUX.1-schnell-Free'),
+      responseFormat: 'url'
+    });
+
+    const [, init] = fetchSpy.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(String(init.body)).response_format).toBe('url');
+  });
+
+  it('forwards output_format on together when set and leaves the key absent when unset', async () => {
+    const withSpy = vi.fn(async () => togetherImageResponse());
+    await togetherProvider(withSpy).imageGeneration({
+      ...baseImageRequest('black-forest-labs/FLUX.1-schnell-Free'),
+      outputFormat: 'png'
+    });
+    const [, withInit] = withSpy.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(String(withInit.body)).output_format).toBe('png');
+
+    const withoutSpy = vi.fn(async () => togetherImageResponse());
+    await togetherProvider(withoutSpy).imageGeneration(
+      baseImageRequest('black-forest-labs/FLUX.1-schnell-Free')
+    );
+    const [, withoutInit] = withoutSpy.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(String(withoutInit.body))).not.toHaveProperty('output_format');
+  });
+
+  it('accepts n 4 and rejects n 5 / n 0 naming the value, the cap and native n serving', async () => {
+    const fetchSpy = vi.fn(async () => togetherImageResponse());
+    const provider = togetherProvider(fetchSpy);
+
+    const ok = await provider.imageGeneration({
+      ...baseImageRequest('black-forest-labs/FLUX.1-schnell-Free'),
+      n: 4
+    });
+    expect(ok.data).toHaveLength(1);
+    const [, init] = fetchSpy.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(String(init.body)).n).toBe(4);
+
+    for (const n of [5, 0]) {
+      const error = await provider
+        .imageGeneration({ ...baseImageRequest('black-forest-labs/FLUX.1-schnell-Free'), n })
+        .catch((caught: unknown) => caught);
+      expect(error).toBeInstanceOf(InvalidRequestError);
+      const requestError = error as InvalidRequestError;
+      expect(requestError.message).toBe(
+        `Invalid n ${n} for OpenAI-compatible image generation [openai-compatible] — ` +
+          'n is forwarded as the native `n` parameter, capped at 4 — see ' +
+          'docs/OPENAI-COMPATIBLE-GUIDE.md#image-generation.'
+      );
+      expect(requestError.statusCode).toBe(400);
+      expect(requestError.code).toBe('invalid_request');
+    }
+    // The over-cap rejections happen before any fetch — only n 4 hit the wire.
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejects quality before any fetch — no OpenAI-compatible host exposes a quality knob', async () => {
+    const fetchSpy = vi.fn();
+    const provider = togetherProvider(fetchSpy);
+
+    const error = await provider
+      .imageGeneration({ ...baseImageRequest('black-forest-labs/FLUX.1-schnell-Free'), quality: 'high' })
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(InvalidRequestError);
+    const requestError = error as InvalidRequestError;
+    expect(requestError.message).toBe(
+      'OpenAI-compatible image generation [openai-compatible] does not support the "quality" parameter — ' +
+        'OpenAI-compatible image hosts expose no quality knob (dialects translate size, n and ' +
+        'steps instead) — see docs/OPENAI-COMPATIBLE-GUIDE.md#image-generation.'
+    );
+    expect(requestError.statusCode).toBe(400);
+    expect(requestError.code).toBe('invalid_request');
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('rejects a malformed size naming the received value and the WxH form', async () => {
+    const fetchSpy = vi.fn();
+    const provider = togetherProvider(fetchSpy);
+
+    const error = await provider
+      .imageGeneration({ ...baseImageRequest('black-forest-labs/FLUX.1-schnell-Free'), size: 'big' })
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(InvalidRequestError);
+    const requestError = error as InvalidRequestError;
+    expect(requestError.message).toBe(
+      'Invalid size "big" for OpenAI-compatible image generation — expected "WxH" — two integer ' +
+        'pixel dimensions, e.g. "1024x1024" — see docs/OPENAI-COMPATIBLE-GUIDE.md#image-generation.'
+    );
+    expect(requestError.statusCode).toBe(400);
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('maps the together b64 envelope and synthesizes created from the clock (together sends none)', async () => {
+    const fetchSpy = vi.fn(async () => togetherImageResponse());
+    const provider = togetherProvider(fetchSpy);
+
+    const response = await provider.imageGeneration(
+      baseImageRequest('black-forest-labs/FLUX.1-schnell-Free')
+    );
+
+    expect(response).toEqual({ created: SYNTHESIZED_CREATED, data: [{ b64_json: 'QUJD' }] });
+  });
+
+  it('downloads url items for b64 clients with the CDN-required user-agent header', async () => {
+    const fetchSpy = vi
+      .fn()
+      .mockResolvedValueOnce(
+        togetherImageResponse({ data: [{ index: 0, url: TOGETHER_CDN_URL, type: 'url' }] })
+      )
+      .mockResolvedValueOnce(bytesResponse(new Uint8Array([1, 2, 3])));
+    const provider = togetherProvider(fetchSpy);
+
+    const response = await provider.imageGeneration(
+      baseImageRequest('black-forest-labs/FLUX.1-schnell-Free')
+    );
+
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    expect(fetchSpy.mock.calls[1][0]).toBe(TOGETHER_CDN_URL);
+    // Together's CDN 403s a blank UA (node fetch sends none) — the explicit
+    // gateway UA is the exact value the downloader sets.
+    const [, downloadInit] = fetchSpy.mock.calls[1] as [string, RequestInit];
+    expect(downloadInit.headers).toEqual({ 'user-agent': 'miaw-token-gateway' });
+    // The downloaded bytes ride back base64'd, replacing the url.
+    expect(response).toEqual({ created: SYNTHESIZED_CREATED, data: [{ b64_json: 'AQID' }] });
+  });
+
+  it('keeps url items for url clients without any download fetch', async () => {
+    const fetchSpy = vi.fn(async () =>
+      togetherImageResponse({ data: [{ index: 0, url: TOGETHER_CDN_URL, type: 'url' }] })
+    );
+    const provider = togetherProvider(fetchSpy);
+
+    const response = await provider.imageGeneration({
+      ...baseImageRequest('black-forest-labs/FLUX.1-schnell-Free'),
+      responseFormat: 'url'
+    });
+
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(response).toEqual({ created: SYNTHESIZED_CREATED, data: [{ url: TOGETHER_CDN_URL }] });
+  });
+
+  it('surfaces a host 404 verbatim with the endpoint id — bare and named forms', async () => {
+    const notFoundBody = '{"error":{"message":"Model not found: FLUX.1-schnell-Free"}}';
+
+    const bareSpy = vi.fn(
+      async () =>
+        new Response(notFoundBody, { status: 404, headers: { 'content-type': 'application/json' } })
+    );
+    const bareError = await togetherProvider(bareSpy)
+      .imageGeneration(baseImageRequest('black-forest-labs/FLUX.1-schnell-Free'))
+      .catch((caught: unknown) => caught);
+    expect((bareError as Error).message).toBe(
+      `OpenAI-compatible image generation failed [openai-compatible] (404): ${notFoundBody}`
+    );
+
+    const namedSpy = vi.fn(
+      async () =>
+        new Response(notFoundBody, { status: 404, headers: { 'content-type': 'application/json' } })
+    );
+    const namedProvider = new OpenAICompatibleProvider({
+      id: 'openai-compatible:together',
+      baseUrl: 'https://api.together.ai/v1',
+      keyEnv: 'TOGETHER_API_KEY',
+      presetId: 'together',
+      fetch: namedSpy,
+      now: () => FIXED_NOW
+    });
+    const namedError = await namedProvider
+      .imageGeneration(baseImageRequest('black-forest-labs/FLUX.1-schnell-Free'))
+      .catch((caught: unknown) => caught);
+    expect((namedError as Error).message).toBe(
+      `OpenAI-compatible image generation failed [openai-compatible:together] (404): ${notFoundBody}`
+    );
+  });
+
+  it('posts the siliconflow dialect body — image_size + batch_size, no response_format/size/n/steps', async () => {
+    const fetchSpy = vi.fn(async () => siliconflowImageResponse());
+    const provider = siliconflowProvider(fetchSpy);
+
+    await provider.imageGeneration(baseImageRequest('black-forest-labs/FLUX.1-schnell'));
+
+    expect(fetchSpy.mock.calls[0][0]).toBe('https://api.siliconflow.com/v1/images/generations');
+    const [, init] = fetchSpy.mock.calls[0] as [string, RequestInit];
+    // Exact key set: image_size is REQUIRED upstream (their 1024x1024 default
+    // sent explicit), schnell has no steps entry (only FLUX.1-dev does), 'never'
+    // response_format (upstream is URL-only), and batch_size carries the count.
+    expect(JSON.parse(String(init.body))).toEqual({
+      model: 'black-forest-labs/FLUX.1-schnell',
+      prompt: 'a red cube on white background',
+      image_size: '1024x1024',
+      batch_size: 1
+    });
+  });
+
+  it('snaps off-preset sizes to the nearest image_size preset in log space', async () => {
+    const fetchSpy = vi.fn(async () => siliconflowImageResponse());
+    const provider = siliconflowProvider(fetchSpy);
+
+    await provider.imageGeneration({
+      ...baseImageRequest('black-forest-labs/FLUX.1-schnell'),
+      size: '1024x768'
+    });
+
+    // Computed, not guessed: in (ln W, ln H)² space '1024x768' ties '1024x1024'
+    // and '1024x576' EXACTLY (both 0.08276097481015166 — ln(1024/768)² and
+    // ln(768/576)² are the same ln(4/3)²), and the strict `<` keeps the EARLIER
+    // list entry → '1024x1024'.
+    const [, init] = fetchSpy.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(String(init.body)).image_size).toBe('1024x1024');
+
+    // A clean non-tie proves real snapping, not the tie rule: '512x512' is
+    // nearest '768x512' (0.1644 vs 0.2472+ for everything else).
+    const snapSpy = vi.fn(async () => siliconflowImageResponse());
+    await siliconflowProvider(snapSpy).imageGeneration({
+      ...baseImageRequest('black-forest-labs/FLUX.1-schnell'),
+      size: '512x512'
+    });
+    const [, snapInit] = snapSpy.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(String(snapInit.body)).image_size).toBe('768x512');
+  });
+
+  it('translates n 4 to batch_size 4 and rejects n 5 naming batch_size and the cap', async () => {
+    const fetchSpy = vi.fn(async () => siliconflowImageResponse());
+    const provider = siliconflowProvider(fetchSpy);
+
+    const ok = await provider.imageGeneration({
+      ...baseImageRequest('black-forest-labs/FLUX.1-schnell'),
+      n: 4
+    });
+    expect(ok.data).toHaveLength(1);
+    const [, init] = fetchSpy.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(String(init.body)).batch_size).toBe(4);
+
+    const error = await provider
+      .imageGeneration({ ...baseImageRequest('black-forest-labs/FLUX.1-schnell'), n: 5 })
+      .catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(InvalidRequestError);
+    const requestError = error as InvalidRequestError;
+    expect(requestError.message).toBe(
+      'Invalid n 5 for OpenAI-compatible image generation [openai-compatible] — n maps to ' +
+        '`batch_size`, capped at 4 — see docs/OPENAI-COMPATIBLE-GUIDE.md#image-generation.'
+    );
+    expect(requestError.statusCode).toBe(400);
+  });
+
+  it('routes FLUX.1-dev to the num_inference_steps param with its 20-step constant', async () => {
+    const fetchSpy = vi.fn(async () => siliconflowImageResponse());
+    const provider = siliconflowProvider(fetchSpy);
+
+    await provider.imageGeneration(baseImageRequest('black-forest-labs/FLUX.1-dev'));
+
+    const [, init] = fetchSpy.mock.calls[0] as [string, RequestInit];
+    const body = JSON.parse(String(init.body));
+    // The steps PARAM itself differs from together's `steps`.
+    expect(body.num_inference_steps).toBe(20);
+    expect(body).not.toHaveProperty('steps');
+  });
+
+  it('maps the siliconflow images[] envelope, downloads urls for b64 clients, drops timings/seed', async () => {
+    const fetchSpy = vi
+      .fn()
+      .mockResolvedValueOnce(siliconflowImageResponse())
+      .mockResolvedValueOnce(bytesResponse(new Uint8Array([4, 5, 6])));
+    const provider = siliconflowProvider(fetchSpy);
+
+    const response = await provider.imageGeneration(
+      baseImageRequest('black-forest-labs/FLUX.1-schnell')
+    );
+
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    expect(fetchSpy.mock.calls[1][0]).toBe(SILICONFLOW_CDN_URL);
+    // Their own {images, timings, seed} envelope maps onto OpenAI data[] with
+    // the extras dropped and created synthesized (siliconflow sends none).
+    expect(response).toEqual({
+      created: SYNTHESIZED_CREATED,
+      data: [{ b64_json: Buffer.from(new Uint8Array([4, 5, 6])).toString('base64') }]
+    });
+  });
+
+  it('downloads every batch_size image keeping envelope order', async () => {
+    const firstUrl = 'https://sf-cdn.example/img-0.png';
+    const secondUrl = 'https://sf-cdn.example/img-1.png';
+    const fetchSpy = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === firstUrl) {
+        return bytesResponse(new Uint8Array([1]));
+      }
+      if (url === secondUrl) {
+        return bytesResponse(new Uint8Array([2]));
+      }
+      return siliconflowImageResponse({ images: [{ url: firstUrl }, { url: secondUrl }] });
+    });
+    const provider = siliconflowProvider(fetchSpy);
+
+    const response = await provider.imageGeneration({
+      ...baseImageRequest('black-forest-labs/FLUX.1-schnell'),
+      n: 2
+    });
+
+    // 1 POST + 2 downloads, downloads in envelope order.
+    expect(fetchSpy).toHaveBeenCalledTimes(3);
+    expect(fetchSpy.mock.calls[1][0]).toBe(firstUrl);
+    expect(fetchSpy.mock.calls[2][0]).toBe(secondUrl);
+    expect(response).toEqual({
+      created: SYNTHESIZED_CREATED,
+      data: [
+        { b64_json: Buffer.from(new Uint8Array([1])).toString('base64') },
+        { b64_json: Buffer.from(new Uint8Array([2])).toString('base64') }
+      ]
+    });
+  });
+
+  it('rejects quality on siliconflow with the same message shape as together', async () => {
+    const fetchSpy = vi.fn();
+    const provider = siliconflowProvider(fetchSpy);
+
+    const error = await provider
+      .imageGeneration({ ...baseImageRequest('black-forest-labs/FLUX.1-schnell'), quality: 'high' })
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(InvalidRequestError);
+    expect((error as InvalidRequestError).message).toBe(
+      'OpenAI-compatible image generation [openai-compatible] does not support the "quality" parameter — ' +
+        'OpenAI-compatible image hosts expose no quality knob (dialects translate size, n and ' +
+        'steps instead) — see docs/OPENAI-COMPATIBLE-GUIDE.md#image-generation.'
+    );
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('posts to the novita SPLIT image-plane base, never the chat base', async () => {
+    const fetchSpy = vi.fn(async () => novitaImageResponse());
+    const provider = novitaProvider(fetchSpy);
+
+    await provider.imageGeneration(baseImageRequest('ming-image-0.1-design'));
+
+    // The chat preset base is https://api.novita.ai/v3/openai — images answer
+    // on the /openai/v1 plane (imageBaseUrl override).
+    expect(fetchSpy.mock.calls[0][0]).toBe('https://api.novita.ai/openai/v1/images/generations');
+  });
+
+  it('posts the novita OpenAI-enum body without size/width/height/batch_size/steps keys', async () => {
+    const fetchSpy = vi.fn(async () => novitaImageResponse());
+    const provider = novitaProvider(fetchSpy);
+
+    await provider.imageGeneration(baseImageRequest('ming-image-0.1-design'));
+
+    const [, init] = fetchSpy.mock.calls[0] as [string, RequestInit];
+    // response_format is the STANDARD OpenAI enum verbatim here; size omitted
+    // → key absent (ming's "auto" default applies upstream).
+    expect(JSON.parse(String(init.body))).toEqual({
+      model: 'ming-image-0.1-design',
+      prompt: 'a red cube on white background',
+      response_format: 'b64_json'
+    });
+  });
+
+  it('passes novita size verbatim — WxH strings and "auto" alike', async () => {
+    const pixelSpy = vi.fn(async () => novitaImageResponse());
+    await novitaProvider(pixelSpy).imageGeneration({
+      ...baseImageRequest('ming-image-0.1-design'),
+      size: '2048x2048'
+    });
+    const [, pixelInit] = pixelSpy.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(String(pixelInit.body)).size).toBe('2048x2048');
+
+    const autoSpy = vi.fn(async () => novitaImageResponse());
+    await novitaProvider(autoSpy).imageGeneration({
+      ...baseImageRequest('ming-image-0.1-design'),
+      size: 'auto'
+    });
+    const [, autoInit] = autoSpy.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(String(autoInit.body)).size).toBe('auto');
+  });
+
+  it('forwards output_format jpeg on novita (png/jpeg documented)', async () => {
+    const fetchSpy = vi.fn(async () => novitaImageResponse());
+    const provider = novitaProvider(fetchSpy);
+
+    await provider.imageGeneration({
+      ...baseImageRequest('ming-image-0.1-design'),
+      outputFormat: 'jpeg'
+    });
+
+    const [, init] = fetchSpy.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(String(init.body)).output_format).toBe('jpeg');
+  });
+
+  it('serves n 2 with two sequential novita calls, no n key, items in order', async () => {
+    const fetchSpy = vi.fn(async () => novitaImageResponse());
+    const provider = novitaProvider(fetchSpy);
+
+    const response = await provider.imageGeneration({
+      ...baseImageRequest('ming-image-0.1-design'),
+      n: 2
+    });
+
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    const [, firstInit] = fetchSpy.mock.calls[0] as [string, RequestInit];
+    const [, secondInit] = fetchSpy.mock.calls[1] as [string, RequestInit];
+    // 'loop' serving: the body never carries n — one image per call.
+    expect(JSON.parse(String(firstInit.body))).toEqual({
+      model: 'ming-image-0.1-design',
+      prompt: 'a red cube on white background',
+      response_format: 'b64_json'
+    });
+    expect(JSON.parse(String(secondInit.body))).toEqual(JSON.parse(String(firstInit.body)));
+    expect(response).toEqual({
+      created: 1789642354,
+      data: [{ b64_json: 'QUJD' }, { b64_json: 'QUJD' }]
+    });
+  });
+
+  it('keeps the first novita success when a later loop call fails — never padded', async () => {
+    const fetchSpy = vi
+      .fn()
+      .mockResolvedValueOnce(novitaImageResponse())
+      .mockResolvedValueOnce(new Response('boom', { status: 500 }));
+    const provider = novitaProvider(fetchSpy);
+
+    const response = await provider.imageGeneration({
+      ...baseImageRequest('ming-image-0.1-design'),
+      n: 2
+    });
+
+    // Partial-result contract: 1 item kept, no throw, data never padded to 2.
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    expect(response).toEqual({ created: 1789642354, data: [{ b64_json: 'QUJD' }] });
+  });
+
+  it('throws the LAST recorded error when every novita loop call fails', async () => {
+    const fetchSpy = vi
+      .fn()
+      .mockResolvedValueOnce(new Response('first boom', { status: 500 }))
+      .mockResolvedValueOnce(new Response('boom', { status: 500 }));
+    const provider = novitaProvider(fetchSpy);
+
+    const error = await provider
+      .imageGeneration({ ...baseImageRequest('ming-image-0.1-design'), n: 2 })
+      .catch((caught: unknown) => caught);
+
+    // The verbatim body is the SECOND call's — the loop surfaces the last
+    // recorded error, not the first.
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    expect((error as Error).message).toBe(
+      'OpenAI-compatible image generation failed [openai-compatible] (500): boom'
+    );
+  });
+
+  it('keeps the novita upstream created and drops the usage/output_format/size extras', async () => {
+    const fetchSpy = vi.fn(async () => novitaImageResponse());
+    const provider = novitaProvider(fetchSpy);
+
+    const response = await provider.imageGeneration(baseImageRequest('ming-image-0.1-design'));
+
+    // created is the UPSTREAM epoch (not the injected clock's 1700000000);
+    // the exact key set proves usage/output_format/size never leak through.
+    expect(response).toEqual({ created: 1789642354, data: [{ b64_json: 'QUJD' }] });
+  });
+
+  it('forwards the passthrough body verbatim — n uncapped, size only when the client sent one', async () => {
+    const fetchSpy = vi.fn(async () => openAIImageResponse());
+    const provider = passthroughProvider(fetchSpy);
+
+    // No documented cap on the passthrough dialect: n 9 forwards verbatim.
+    await provider.imageGeneration({
+      ...baseImageRequest('flux.local'),
+      size: '768x768',
+      n: 9
+    });
+
+    const [, init] = fetchSpy.mock.calls[0] as [string, RequestInit];
+    // Exact key set: NO width/height/steps/batch_size/image_size/output_format.
+    expect(JSON.parse(String(init.body))).toEqual({
+      model: 'flux.local',
+      prompt: 'a red cube on white background',
+      size: '768x768',
+      n: 9,
+      response_format: 'b64_json'
+    });
+
+    const minimalSpy = vi.fn(async () => openAIImageResponse());
+    await passthroughProvider(minimalSpy).imageGeneration(baseImageRequest('flux.local'));
+    const [, minimalInit] = minimalSpy.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(String(minimalInit.body))).toEqual({
+      model: 'flux.local',
+      prompt: 'a red cube on white background',
+      response_format: 'b64_json'
+    });
+  });
+
+  it('normalizes both envelopes on passthrough — OpenAI data[] and a siliconflow-shaped images[]', async () => {
+    const openAISpy = vi.fn(async () => openAIImageResponse());
+    const openAIResponse = await passthroughProvider(openAISpy).imageGeneration(
+      baseImageRequest('flux.local')
+    );
+    expect(openAIResponse).toEqual({ created: SYNTHESIZED_CREATED, data: [{ b64_json: 'QUJD' }] });
+
+    // Envelope tolerance is universal: a passthrough host answering with the
+    // siliconflow-shaped images[] envelope ALSO normalizes → download path.
+    const tolerantSpy = vi
+      .fn()
+      .mockResolvedValueOnce(siliconflowImageResponse())
+      .mockResolvedValueOnce(bytesResponse(new Uint8Array([1, 2, 3])));
+    const tolerantResponse = await passthroughProvider(tolerantSpy).imageGeneration(
+      baseImageRequest('flux.local')
+    );
+    expect(tolerantSpy.mock.calls[1][0]).toBe(SILICONFLOW_CDN_URL);
+    expect(tolerantResponse).toEqual({
+      created: SYNTHESIZED_CREATED,
+      data: [{ b64_json: 'AQID' }]
+    });
+  });
+
+  it('surfaces a vLLM-style plain-text 404 verbatim with the endpoint id', async () => {
+    const fetchSpy = vi.fn(async () => new Response('404 page not found', { status: 404 }));
+    const provider = passthroughProvider(fetchSpy);
+
+    const error = await provider
+      .imageGeneration(baseImageRequest('flux.local'))
+      .catch((caught: unknown) => caught);
+
+    expect((error as Error).message).toBe(
+      'OpenAI-compatible image generation failed [openai-compatible:vllm] (404): 404 page not found'
+    );
+  });
+
+  it('rejects quality on the passthrough dialect too — no dialect maps it', async () => {
+    const fetchSpy = vi.fn();
+    const provider = passthroughProvider(fetchSpy);
+
+    const error = await provider
+      .imageGeneration({ ...baseImageRequest('flux.local'), quality: 'high' })
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(InvalidRequestError);
+    expect((error as InvalidRequestError).message).toBe(
+      'OpenAI-compatible image generation [openai-compatible:vllm] does not support the "quality" parameter — ' +
+        'OpenAI-compatible image hosts expose no quality knob (dialects translate size, n and ' +
+        'steps instead) — see docs/OPENAI-COMPATIBLE-GUIDE.md#image-generation.'
+    );
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('throws the missing-credential error before any fetch, naming the endpoint key env', async () => {
+    const fetchSpy = vi.fn();
+    const provider = togetherProvider(fetchSpy);
+
+    const error = await provider
+      .imageGeneration({
+        ...baseImageRequest('black-forest-labs/FLUX.1-schnell-Free'),
+        credential: undefined
+      })
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(ProviderCredentialMissingError);
+    expect((error as Error).message).toContain('TOGETHER_API_KEY');
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('surfaces a download network rejection instead of a silent partial 200', async () => {
+    const fetchSpy = vi
+      .fn()
+      .mockResolvedValueOnce(
+        togetherImageResponse({ data: [{ index: 0, url: TOGETHER_CDN_URL, type: 'url' }] })
+      )
+      .mockRejectedValueOnce(new Error('download network exploded'));
+    const provider = togetherProvider(fetchSpy);
+
+    // The upstream POST succeeded, but the download fetch REJECTING surfaces
+    // (the implementation propagates download rejections unwrapped) — never a
+    // silent 200 with the item missing.
+    await expect(provider.imageGeneration(
+      baseImageRequest('black-forest-labs/FLUX.1-schnell-Free')
+    )).rejects.toThrow('download network exploded');
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+  });
+
+  it('pins the dialect table keys and the supports-images predicate', () => {
+    expect(Object.keys(OPENAI_COMPATIBLE_IMAGE_DIALECTS)).toEqual([
+      'together',
+      'siliconflow',
+      'novita'
+    ]);
+    expect(openAICompatibleEndpointSupportsImages(undefined)).toBe(true);
+    for (const presetId of ['together', 'siliconflow', 'novita']) {
+      expect(openAICompatibleEndpointSupportsImages(presetId)).toBe(true);
+    }
+    for (const presetId of ['groq', 'cerebras', 'fireworks', 'deepinfra', 'chutes']) {
+      expect(openAICompatibleEndpointSupportsImages(presetId)).toBe(false);
+    }
+  });
+});
+
 describe('sanitizeProviderOptions', () => {
   it('copies options and strips the gateway-managed blocklist keys without mutating the input', () => {
     expect(PROVIDER_OPTION_BLOCKLIST).toEqual([
@@ -868,6 +1660,20 @@ describe('parseOpenAICompatibleEndpointsFile', () => {
       '"streamUsage" must be a boolean'
     );
   });
+
+  it('accepts curated imageModels and rejects non-string-array values naming the field', () => {
+    const [config] = parseOpenAICompatibleEndpointsFile({
+      'work-vllm': { baseUrl: 'http://10.0.0.5:8000/v1', imageModels: ['flux.local'] }
+    });
+    expect(config.imageModels).toEqual(['flux.local']);
+
+    expect(() => parseOpenAICompatibleEndpointsFile({ 'work-vllm': { imageModels: 'x' } })).toThrow(
+      '"imageModels" must be an array'
+    );
+    expect(() =>
+      parseOpenAICompatibleEndpointsFile({ 'work-vllm': { imageModels: ['a', 3] } })
+    ).toThrow('"imageModels" must be an array');
+  });
 });
 
 describe('resolveOpenAICompatibleEndpoints', () => {
@@ -987,6 +1793,41 @@ describe('resolveOpenAICompatibleEndpoints', () => {
         endpoints: parseOpenAICompatibleEndpointsFile({ 'my-host': {} })
       })
     ).toThrow('endpoint "my-host" has no baseUrl');
+  });
+
+  it('carries image statics: presets get theirs, custom curation passes through, env bases too', () => {
+    // (a) A preset-named endpoint carries the preset's curated image ids.
+    const [together] = resolveOpenAICompatibleEndpoints({
+      endpoints: parseOpenAICompatibleEndpointsFile({ together: {} })
+    });
+    expect(together.imageModels).toEqual([
+      'black-forest-labs/FLUX.1-schnell-Free',
+      'black-forest-labs/FLUX.2-dev'
+    ]);
+
+    // (b) An image-less preset resolves none — the key is omitted entirely
+    // (empty arrays don't land on the endpoint; read via `?? []`).
+    const [groq] = resolveOpenAICompatibleEndpoints({
+      endpoints: parseOpenAICompatibleEndpointsFile({ groq: {} })
+    });
+    expect(groq.imageModels ?? []).toEqual([]);
+    expect(groq).not.toHaveProperty('imageModels');
+
+    // (c) A custom host's config-file curation carries through.
+    const [custom] = resolveOpenAICompatibleEndpoints({
+      endpoints: parseOpenAICompatibleEndpointsFile({
+        'work-vllm': { baseUrl: 'http://10.0.0.5:8000/v1', imageModels: ['flux.local'] }
+      })
+    });
+    expect(custom.imageModels).toEqual(['flux.local']);
+
+    // (d) A bare env base matching a preset resolves its statics + presetId.
+    const [env] = resolveOpenAICompatibleEndpoints({ baseUrl: 'https://api.together.ai/v1' });
+    expect(env.presetId).toBe('together');
+    expect(env.imageModels).toEqual([
+      'black-forest-labs/FLUX.1-schnell-Free',
+      'black-forest-labs/FLUX.2-dev'
+    ]);
   });
 
   it('combines env single mode with config-file endpoints', () => {
