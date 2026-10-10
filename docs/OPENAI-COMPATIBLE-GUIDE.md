@@ -130,6 +130,110 @@ immediately via the `<provider>/<any-id>` prefix fallback.
 - `stream_options: { include_usage: true }` is sent on streams (most
   hosts omit the usage chunk otherwise); disable per-endpoint with
   `"streamUsage": false` if a host rejects the field.
+- Image ids never ride the live sync (the non-chat filter above) — they
+  enter only as curated statics, from a preset's image lane or your config
+  file's `"imageModels"` array; see [Image generation](#image-generation).
+
+## Image generation
+
+Three presets ship a hosted image lane next to chat. The surface stays
+`POST /v1/images/generations` (the OpenAI images shape); the provider
+passes your body through to `<endpoint base>/images/generations` with the
+endpoint's bearer key. It works wherever the host implements the route —
+a host without it answers with its own error, surfaced verbatim (honest,
+the chat-surface rule). Three presets carry curated image statics (kind
+`image`, so the playground classifies them correctly):
+
+| Preset | Curated image statics |
+| --- | --- |
+| `together` | `openai-compatible/black-forest-labs/FLUX.1-schnell-Free` (free tier) · `openai-compatible/black-forest-labs/FLUX.2-dev` |
+| `siliconflow` | `openai-compatible/black-forest-labs/FLUX.1-schnell` · `openai-compatible/black-forest-labs/FLUX.1-dev` |
+| `novita` | `openai-compatible/ming-image-0.1-design` |
+
+Named endpoints answer as
+`openai-compatible:together/black-forest-labs/FLUX.1-schnell-Free` and so
+on; the bare env endpoint gets the preset statics too when
+`OPENAI_COMPATIBLE_BASE_URL` matches a preset base. **No preset key exists
+in this repo's `.env` — the wiring is hermetic-verified only; live
+verification pending a user-supplied preset key** (everything below is
+doc-verified against the hosts' current docs, 2026-10-10).
+
+Per-host dialects (the gateway translates, never silently defaults):
+
+| Preset | Upstream images route | `size` | `n` | URL mode |
+| --- | --- | --- | --- | --- |
+| together | `POST api.together.ai/v1/images/generations` | `WxH` → `width`+`height` ints (omitted → 1024×1024 sent explicit) | native param, documented 1–4 | `url` honored (their CDN needs a non-empty `User-Agent` on download — the gateway's server-side download sends one); default `b64_json` translates to together's `response_format: "base64"` |
+| siliconflow | `POST api.siliconflow.com/v1/images/generations` | `WxH` → snapped to `image_size` preset ∈ {1024x1024, 512x1024, 768x512, 768x1024, 1024x576, 576x1024} (log-space nearest; omitted → `1024x1024` — the param is required upstream) | → `batch_size` (max 4) | upstream always returns URLs (`images[]` envelope, no `response_format` param) — **URLs expire ~1 hour**; the default b64 mode downloads server-side at once |
+| novita | `POST api.novita.ai/openai/v1/images/generations` (image lane differs from chat's `/v3/openai`) | `size` passes through verbatim (upstream default `auto`, ming requires ≥1k) | sequential calls capped 4 (no upstream `n` documented) | `response_format` is the standard enum; **URLs valid 24 hours** |
+| other presets / self-hosted | `<base>/images/generations` passthrough | `size` passed verbatim when present | forwarded verbatim (host governs) | `response_format` forwarded; b64 mode downloads URL responses server-side |
+
+Body rules that hold across every dialect:
+
+- **`quality` is an honest 400** on every dialect — no OpenAI-compatible
+  image host in the table has a quality knob, so the gateway refuses
+  rather than forward a dead parameter.
+- **`output_format`** forwards on together (`jpeg`/`png`) and novita
+  (`png`/`jpeg`), accepted-and-ignored elsewhere.
+- **Steps are provider constants per model, never client-set** — together
+  sends `steps` 4 for the schnell ids and 20 for FLUX.2-dev; siliconflow
+  sends `num_inference_steps` 20 for FLUX.1-dev.
+- **`created`** is kept when the host sends it (novita) and synthesized
+  otherwise (together/siliconflow).
+
+Errors keep the guide's honest-error culture: the upstream body surfaces
+verbatim in the
+`OpenAI-compatible image generation failed [<endpoint id>] (<status>): <body>`
+shape. A host without an images route answers its own 404 (vLLM's plain
+`404 page not found`) — that IS the honest signal, no gateway-invented
+fallback. The server-side download names itself on failure
+(`OpenAI-compatible image download failed …`).
+
+The passthrough row is what serves any vLLM / ollama / LM Studio-style
+host that implements the images route: curate your image model id in the
+config file's `"imageModels": ["…"]` array (same file,
+`.miaw/openai-compatible.json`) and it registers as a `kind:image`
+static. The server-side download + b64 default still apply.
+
+Try it through the gateway (the gateway default is `b64_json`; decode the
+returned base64 into a file) — **requires `TOGETHER_API_KEY` plus a
+`together` entry in `.miaw/openai-compatible.json`; unlike the repo's
+other image guides, this one has not been live-run:**
+
+```bash
+curl http://127.0.0.1:3000/v1/images/generations \
+  -H "Authorization: Bearer dev-local-key" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "openai-compatible:together/black-forest-labs/FLUX.1-schnell-Free",
+    "prompt": "a red cube on white background",
+    "size": "1024x1024"
+  }' | jq -r '.data[0].b64_json' | base64 --decode > image.jpg
+```
+
+Quirks (docs 2026-10-10, keyless round — every ⚠ waits for a preset key):
+
+- Together's images catalog moved to FLUX.2 (FLUX.1-dev retired); the
+  curated free lane is the explicit `FLUX.1-schnell-Free` id (docs
+  2026-10-10).
+- Together's request enum is `response_format: "base64"`, not
+  `"b64_json"` — translated provider-side.
+- Together's docs contain an internal contradiction (prose says schnell
+  uses `aspect_ratio`, the model-compatibility table says
+  `width`/`height`); the gateway follows the table — ⚠ verify live when a
+  preset key lands.
+- Siliconflow's readme API manual (stale ~2y) omits `batch_size` for
+  schnell; the current capabilities guide documents it (default 1, max 4)
+  — the gateway follows the current guide — ⚠ verify live when a preset
+  key lands.
+- Siliconflow URL expiry is ~1h (research-sourced; exact TTL undocumented).
+- Novita's image lane lives at `/openai/v1` while the chat preset uses
+  `/v3/openai` (docs note both paths answer for chat; images documented
+  only on `/openai/v1`).
+- Siliconflow's capability guide shows an OpenAI-SDK example with
+  `size`/`n`; the gateway pins the API-manual dialect
+  (`image_size`/`batch_size`) — ⚠ verify live when a preset key lands.
+- Image families stay filtered from the live `/models` sync (by design,
+  the grok/minimax/nim rule) — statics are the only catalog path.
 
 ## Local Integration Test
 

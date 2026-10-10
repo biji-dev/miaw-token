@@ -106,7 +106,7 @@ and its web/subscription connector together, ordered by usage share.
 | 7 | MiniMax | `minimax` ✅ shipped + live-verified 2026-10-02 + `minimax-web` ✅ shipped + live-verified 2026-10-05 + native `/anthropic` ✅ 2026-10-05 + `minimax-token-plan` ✅ shipped + live-verified 2026-10-06 | M3 open-weight; official Anthropic endpoint; Token Plan subscription matches zai-subscription pattern |
 | 8 | Mistral | `mistral` (API only) | Web reverse scene is dead; API + Vibe Pro $14.99/mo subscription |
 | **Tier 4 / backlog** | | | |
-| 9 | Generic custom endpoint | `openai-compatible` + host presets | One connector covers Groq/Cerebras/Together/Fireworks/DeepInfra/Novita/SiliconFlow |
+| 9 | Generic custom endpoint | `openai-compatible` + host presets — ✅ shipped 2026-10-06 · images passthrough + per-preset dialects ✅ shipped (hermetic-verified) 2026-10-10 | One connector covers Groq/Cerebras/Together/Fireworks/DeepInfra/Novita/SiliconFlow |
 | 10 | NVIDIA | `nim` ✅ shipped + live-verified 2026-10-04 | Free tier NIM API; Nemotron 3 Ultra top-10 on OpenRouter |
 | 11 | Perplexity | `perplexity` ✅ shipped 2026-10-08 | **SHIPPED 2026-10-08 on the Agent API** (OpenAI Responses protocol at `api.perplexity.ai/v1`): the Router API (OpenAI chat-completions + Responses + Anthropic-Messages protocols, same vendor-slug models) was **403 limited-preview** on our key, so the connector targets the generally-available Agent API; Router surfaces are a future add-on behind preview access (api@perplexity.ai). Curated quartet `perplexity/kimi-k3`, `glm-5.3`, `glm-5.3-flash`, `nemotron-3-ultra-550b-a55b` |
 | 12 | Chinese clouds | triage | Doubao (only with CN Volcengine account; flagship `doubao-seed-2-1-pro-260915` + `doubao-seed-evolving`, Coding Plan Anthropic-compatible since 2025-11), StepFun Step Plan (subscription pattern; `step-5-preview` spotted live on Tencent TokenHub 2026-10-07); skip Baidu/Spark/01.AI |
@@ -152,10 +152,14 @@ Summary of the queue (details + specs in the image roadmap):
 - **Phase 2 — medium API**: ✅ `hunyuan` **shipped + live-verified
   2026-10-10** (hy-image-v3 on the TokenHub `/wand/` endpoint; decision
   #7's capability-driven playground classification folded into the same
-  round — see the run log below). Next: `nim` (hosted FLUX genai
-  endpoints), `openai-compatible` images passthrough
-  (together/siliconflow/novita presets); optional new keys: `gemini`
-  direct (Interactions API, nano-banana family), Z.AI PAYG images.
+  round — see the run log below). ✅ `nim` **shipped + live-verified
+  2026-10-10** (hosted FLUX genai endpoints — see the run log below).
+  ✅ `openai-compatible` images passthrough **shipped 2026-10-10**
+  (hermetic-verified — preset keys absent from `.env`, live happy-path
+  verification pending; host-error/statics/keyless lanes live-proven —
+  see the run log below). Remaining: optional new keys — `gemini`
+  direct (Interactions API, nano-banana family), Z.AI PAYG images
+  (both keys in `.env` since 2026-10-09).
 - **Phase 3 — web protocols**: `gemini-web` (nano-banana capture),
   `grok-web` (Imagine extraction — flags already sent upstream),
   `qwen-web`/`qwencloud-web` (image-mode discovery); `chatgpt-web`
@@ -1201,6 +1205,68 @@ usage/billing fields. Follow-ups (out of scope v1): none structurally —
 no edit surface exists upstream for hosted FLUX; **re-check the schnell
 endpoint when NVIDIA reprovisions** (its wiring is live and its failure
 is honest today). Full write-up: NIM-GUIDE.md "Image generation".
+
+#### OpenAI-compatible images passthrough round (2026-10-10) — image campaign Phase 2 round 3 · campaign round 6 (spec #6)
+
+Trigger: `docs/IMAGE-GENERATION-ROADMAP.md` spec #6 — with a tier-gating
+step-0 key check first: **no preset key in `.env`** (TOGETHER/
+SILICONFLOW/NOVITA + the other five all absent) → the round ran at the
+**hermetic tier** (honest "live verification pending (preset keyless)"
+markers everywhere; no account signups). The architect doc sweep against
+the hosts' CURRENT pages (2026-10-10, JS-rendered docs read through a
+real browser) caught **three drifts vs the 2026-10-09 research** before
+any code: together retired FLUX.1-dev for the FLUX.2 family and ships an
+explicit `FLUX.1-schnell-Free` free id, its request enum is their own
+`response_format: "base64"|"url"` (not b64_json), and returned CDN urls
+REQUIRE a non-empty User-Agent to download (node fetch sends none — the
+provider's downloader sets one); siliconflow's params are `image_size`
+(required 6-value enum) + `batch_size` (≤4) with a URL-only
+`{images:[{url}]}` envelope (~1h expiry, no response_format param);
+novita's flux family is gone — the only documented image lane is
+OpenAI-shaped `ming-image-0.1-design` on a **split image base**
+(`api.novita.ai/openai/v1` vs the chat preset's `/v3/openai` — NIM's
+split-plane pattern). Built via `/delegate-tasks` (4 Flash builders on
+specs 153–156 — impl, hermetic tests, registry/catalog, guide; full-suite
+gate green first run, zero escalations). What shipped:
+
+- **`imageGeneration` on `OpenAICompatibleProvider`** for every surface
+  (bare env mode, named config-file endpoints, presets): generic
+  `POST {imageBase}/images/generations` with the endpoint's bearer key +
+  a per-preset dialect table (`OPENAI_COMPATIBLE_IMAGE_DIALECTS`) —
+  together: width/height + per-model `steps` constants (4/20) + native
+  `n` 1–4 + `output_format` + the base64-enum translation; siliconflow:
+  `image_size` log-space snap over the 6 documented presets + `batch_size`
+  + URL-only envelope mapping + `num_inference_steps` 20 on FLUX.1-dev;
+  novita: OpenAI-standard enums + the split-base override + sequential
+  `n` ≤4 (nim partials precedent); unknown/custom hosts: `size`/`n`/
+  `response_format` verbatim passthrough (controller-approved widening —
+  spec text said model/prompt/n only; silently dropping a requested size
+  violates the no-silent-default rule). `quality` → honest 400 on every
+  dialect; b64 default with server-side download (UA header required by
+  together's CDN); `created` kept when the host sends it, synthesized
+  otherwise; host errors verbatim with the endpoint id (chat precedent).
+- **Per-preset image statics** (`kind: image`, statics-not-loosening —
+  the sync filter stays): together `FLUX.1-schnell-Free` + `FLUX.2-dev`,
+  siliconflow `FLUX.1-schnell` + `FLUX.1-dev`, novita
+  `ming-image-0.1-design`; custom hosts curate via the config file's new
+  `"imageModels"` array. `openai-compatible` catalog entry +
+  named-endpoint descriptors gain `image-generation` (image presets and
+  custom hosts only — groq/cerebras/fireworks/deepinfra/chutes verified
+  image-less 2026-10-10 and don't claim it).
+
+Verification: suite **1546/106** on the round's tree (baseline 1506/106,
++40: ~30-case image dialect suite + registry/routing pair + catalog/
+descriptor trio). Live lanes proven without preset keys (2026-10-10,
+direct through the aggregator with the deepseek key): config
+`imageModels` statics register `kind:image`; the passthrough dialect
+against a REAL keyless-image host surfaced **DeepSeek's own verbatim
+404** with the endpoint id; the keyless together preset answers the
+credential-missing error naming `TOGETHER_API_KEY` before any network.
+**Open:** the dialect happy paths stay hermetic-only until a preset key
+lands (one probe round then closes the guide's three ⚠ items: together's
+aspect_ratio-vs-width/height docs contradiction, siliconflow's batch_size
+on FLUX, the OpenAI-SDK-vs-API-manual siliconflow example). Full
+write-up: OPENAI-COMPATIBLE-GUIDE.md "Image generation".
 
 ## Cross-cutting architecture decisions
 
