@@ -758,14 +758,16 @@ docs before any decision.
 1. ~~Gemini direct / Z.AI PAYG key decisions~~ — **RESOLVED 2026-10-09**:
    both confirmed by the user; `GEMINI_API_KEY` + `ZAI_API_KEY` are both
    in `.env` since 2026-10-09 — Phase 2 unblocked.
-2. **Hunyuan image service gate** — console binding state unknown; the
-   hy3 chat gate history (402 401006 saga) predicts drift risk.
+2. ~~Hunyuan image service gate~~ — **RESOLVED 2026-10-10**: gate OPEN,
+   bare probe answered 200 in ~10s (no 402 401006); drift risk stays real
+   given the hy3 chat history — covered by the M1 health-check cadence.
 3. **QwenCloud workspace host mapping** (#13) — blocker for the only
    Chinese-cloud API image path that lacks an alternative tier.
 4. **grok-web tier gating** — does our free grok.com session qualify for
    Imagine at all (grok2api says Basic tier minimum)?
-5. **Playground capability-driven image classification** (#cross-cutting
-   7) — fold into a Phase 2 round or its own small UI session.
+5. ~~Playground capability-driven image classification~~ — **RESOLVED
+   2026-10-10**: decision #7's model-kind classification shipped inside
+   the hunyuan round (91d7550, with model-kind test cases).
 
 ## Sources
 
