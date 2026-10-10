@@ -1,6 +1,6 @@
 # Image-generation roadmap (internal)
 
-Working notes for the image-generation campaign across all 28 connectors.
+Working notes for the image-generation campaign across all 29 connectors.
 Not part of the published site. Researched 2026-10-09 against live sources
 (official vendor docs, the vendored sidecar reference, OpenRouter's catalog,
 OSS gateway projects); sources per provider in Part B and the list at the
@@ -45,13 +45,14 @@ Nine connectors are wired today:
 | `hunyuan` | `hy-image-v3` static (+`image-fast-hy` alias); dynamic sync allowlist keeps hy-image ids out by design | generation (edit = follow-up: v3.5 `/v35-generation` + v3 `images` refs); TokenHub `/wand/` endpoint on the chat key/base; `size` WxH **validated + passed through verbatim** (512–2048/side, ≤1024×1024 total px — no snapping, live-proven exact at off-preset 1448×724); `quality`/`n>1`/`response_format:'url'` honest 400s (signed 12h COS URLs carry no ACAO — b64 server-side download only); moderation arrives **in-band on HTTP 200** (`error` envelope, code 1002 policy, ~1s unbilled — not the documented 422); flat 20,000 tokens = **$0.032/image** any size; ~8–11s/image; quirks in HUNYUAN-GUIDE.md "Image generation" (2026-10-10) |
 | `nim` | `flux.1-schnell` + `flux.1-dev` statics (both `kind: image`, no alias); dynamic sync allowlist keeps genai ids out by design | generation (no edit surface upstream); per-model **genai endpoints on a different host from chat** (`ai.api.nvidia.com`, same `NVIDIA_API_KEY`); `size` WxH snaps **per-side** to the 422 validator's 10-value ladder 768–1344 (ties round up; the docs' 7 fixed combos are a subset — 960×960 and 1344×1344 live-200); size omitted → explicit 1024×1024 (the size-less upstream lane returns the same image **5–60× slower**: 26s clean, 310s concurrent, vs ~4s); `quality`/`response_format:'url'`/`n>4` honest 400s; `n` sequential ≤4, partials never padded; output always JPEG (`output_format` ignored); envelope `artifacts[0].base64` b64-only, no usage fields (credits console-only); **schnell endpoint 504ing upstream 2026-10-10** (body-independent ×4; wiring ships, honest error — node's 300s undici timeout beats the ~302s server 504, so the named `request failed` error surfaces); quirks in NIM-GUIDE.md "Image generation" (2026-10-10) |
 | `openai-compatible` | together preset `black-forest-labs/FLUX.1-schnell-Free` + `FLUX.2-dev`, siliconflow `black-forest-labs/FLUX.1-schnell` + `FLUX.1-dev`, novita `ming-image-0.1-design` (all `kind: image` statics, per-endpoint ids `openai-compatible:<name>/<id>`; custom hosts curate via config-file `"imageModels"`); dynamic sync already strips image families — statics only | generation (no edit surface this round); generic `POST {base}/images/generations` passthrough + per-preset dialect table (together: width/height + per-model steps + OWN `response_format: "base64"\|"url"` enum + native `n` 1–4 + `output_format` jpeg/png, CDN downloads need a non-blank User-Agent; siliconflow: REQUIRED `image_size` 6-value enum snapped log-space, `batch_size` ≤4, URL-only `{images:[{url}]}` envelope ~1h expiry; novita: OpenAI-standard enums on the SPLIT image base `api.novita.ai/openai/v1` (chat preset is `/v3/openai`), `n` sequential ≤4, urls 24h; unknown/custom hosts: `size`/`n`/`response_format` verbatim passthrough, host errors verbatim); b64 default with server-side download; `quality` honest 400 on every dialect; **hermetic-verified only — no preset key in `.env`, live verification pending** (the config-`imageModels` statics lane, the verbatim host-error passthrough via the deepseek key — real 404 — and the keyless-preset credential gate were live-proven 2026-10-10); quirks in OPENAI-COMPATIBLE-GUIDE.md "Image generation" (2026-10-10) |
+| `gemini` | `gemini-nano-banana-2.1` + `gemini-3-pro-image` + `gemini-3.1-flash-lite-image` statics (+`image-fast-gm` alias); dynamic sync filters to exactly the curated trio by design | generation (edit = follow-up: reference-image input blocks / `previous_interaction_id` conversational editing; `tools` grounding also follow-up); Google Generative Language **Interactions API** `/v1beta/interactions` — image-first connector, no chat surface (`x-goog-api-key` header, not Bearer); strict schema — the adapter sends exactly `{model, input, response_format}` (any unknown param → upstream 400 "Unknown parameter 'n'."); `size` WxH → aspect_ratio log-space snap (14-value set) + image_size 1K/2K/4K from the long edge (4K live-green on our key); flash-lite 1K-only honest 400 — its upstream 2K/4K lane answers a misleading 404 "Requested entity was not found"; b64-only (url honest 400); jpeg-only (`output_format` non-jpeg honest 400 — upstream mime accepts exactly `'image/jpeg'`); quality honest 400; n sequential ≤4, partials never padded, multi-image interactions keep every image block; thinking billed by default (`total_thought_tokens`); SynthID watermark on every image; quirks in GEMINI-GUIDE.md "Image generation" (2026-10-11) |
 
 Carried open item from the 2026-10-09 OR round: **OpenRouter's `openai/*`
 image endpoints 401 upstream with OR's own `sk-proj-` credential** (hit on
 `gpt-5-image-mini` and `gpt-5.4-image-2`) — vendor-side, re-check before
 curating any `openai/*` image id on OR.
 
-## Capability matrix — all 28 connectors
+## Capability matrix — all 29 connectors
 
 Verdicts researched 2026-10-09. "Key in hand" = a credential in `.env` /
 sidecar today already works for the image path, no user action needed.
@@ -67,7 +68,7 @@ sidecar today already works for the image path, no user action needed.
 | `hunyuan` | API | `hy-image-v3` + `hy-image-v3.5-preview` (multi-turn edit, 4K); image families confirmed live in intl /models | `/v1/wand/hunyuan-image/v3-generation` + `/v35-generation` on TokenHub intl | ✅ `HUNYUAN_API_KEY` | ✅ **shipped + live-verified 2026-10-10** (generation; v3.5 edit + v3 `images` refs = follow-up) | **2** |
 | `nim` | API | FLUX.1-schnell/-dev hosted (genai endpoints, custom payload) | `POST ai.api.nvidia.com/v1/genai/black-forest-labs/flux.1-schnell` | ✅ `NVIDIA_API_KEY` | ✅ **shipped + live-verified 2026-10-10** (generation; schnell endpoint was 504ing upstream that day — wiring live + error honest, re-check when NVIDIA reprovisions; no edit surface upstream — N/A) | **2** |
 | `openai-compatible` | Generic | together (FLUX.1-schnell-**Free** + FLUX.2-dev, width/height/steps, own `base64` enum), siliconflow (FLUX.1-schnell/-dev, `image_size` presets, URL 1h expiry), novita (`ming-image-0.1-design`, OpenAI enums) | generic `POST {base}/v1/images/generations` passthrough | ✅ per-preset `keyEnv` (presets currently keyless in `.env`) | ✅ **shipped 2026-10-10, hermetic-verified** — live verification pending (preset keyless); host-error/statics/keyless lanes live-proven via the deepseek key | **2** |
-| `gemini` (direct) | API — **new connector** | Nano Banana family via the Interactions API (see spec) | `POST generativelanguage.googleapis.com/v1beta/interactions` | ✅ `GEMINI_API_KEY` in `.env` (2026-10-09) | **CONFIRMED** — native nano-banana/3-pro without OR markup | 2 |
+| `gemini` (direct) | API — **new connector** | Nano Banana family via the Interactions API (see spec) | `POST generativelanguage.googleapis.com/v1beta/interactions` | ✅ `GEMINI_API_KEY` in `.env` (2026-10-09) | ✅ **shipped + live-verified 2026-10-11** (generation; conversational edit = follow-up) — native nano-banana/3-pro without OR markup | 2 |
 | `zai` (PAYG, new credential path) | API | `glm-image`, `cogview-4-250304` | `POST api.z.ai/api/paas/v4/images/generations` | ✅ `ZAI_API_KEY` in `.env` (2026-10-09) | **CONFIRMED 2026-10-09** — ships alongside the free image.z.ai bridge | 2 |
 | `gemini-web` | Web (browser) | nano-banana image gen in gemini.google.com UI | browser transport — capture image parts in responses | ✅ `GEMINI_WEB_SESSION` | wire it — protocol capture needed | **3** |
 | `grok-web` | Web (WS) | grok.com Imagine (provider already sends `enable_image_generation: true` upstream) | WS imagine flags + image-attachment extraction | ✅ `GROK_WEB_SESSION` | wire it — response shape + asset fetch to capture live | **3** |
@@ -85,9 +86,10 @@ sidecar today already works for the image path, no user action needed.
 | `kimi` + `kimi-web` | API/Web | none — Moonshot has no text-to-image model (platform.kimi.ai is LLM/multimodal-input only) | — | — | N/A — re-check if Moonshot ships one | — |
 | `perplexity` | API | none — Agent API is search/chat only | — | — | N/A — permanent | — |
 
-Reading of the matrix: **14 of 28 connectors can serve images** (9
+Reading of the matrix: **15 of 29 connectors can serve images** (10
 shipped — Phase 1 complete 2026-10-10 + hunyuan, nim and the
-openai-compatible passthrough, Phase 2 rounds 1–3, 2026-10-10 — + 4 web
+openai-compatible passthrough, Phase 2 rounds 1–3, 2026-10-10, + gemini,
+Phase 2 round 4, 2026-10-11 — + 4 web
 tier + 1 flipped token-plan follow-up), 3 more are conditional (qwencloud,
 mistral, and the minimax-web discovery round), and the rest are honest 400s
 forever.
@@ -106,7 +108,7 @@ first, then live round through the gateway with our own key).
 | --- | --- | --- |
 | **0 — baseline** | already shipped (openai / openai-subscription / openrouter) + OR `openai/*` image 401 re-check | exists; the re-check is a 5-minute probe |
 | **1 — quick wins** | ✅ **COMPLETE 2026-10-10** — `grok` (2026-10-09), `minimax` (2026-10-10), `zai-web` (2026-10-10) all shipped + live-verified | existing keys, synchronous REST, no browser protocol work; three sessions or one batched session |
-| **2 — medium API** | ✅ `hunyuan` **shipped + live-verified 2026-10-10** (round 1 of the phase, with decision #7 folded in); ✅ `nim` **shipped + live-verified 2026-10-10** (round 2 — FLUX envelope captured, schnell 504-quirk pinned); ✅ `openai-compatible` passthrough **shipped 2026-10-10** (round 3 — hermetic-verified, preset keys absent so live happy-path verification pending); next: `gemini` direct + `zai` PAYG **confirmed by user 2026-10-09** (`GEMINI_API_KEY` + `ZAI_API_KEY` both in `.env` since 2026-10-09) | custom endpoint/payload shapes but still plain REST |
+| **2 — medium API** | ✅ `hunyuan` **shipped + live-verified 2026-10-10** (round 1 of the phase, with decision #7 folded in); ✅ `nim` **shipped + live-verified 2026-10-10** (round 2 — FLUX envelope captured, schnell 504-quirk pinned); ✅ `openai-compatible` passthrough **shipped 2026-10-10** (round 3 — hermetic-verified, preset keys absent so live happy-path verification pending); ✅ `gemini` direct **shipped + live-verified 2026-10-11** (round 4 — Interactions envelope captured, 4K green on our key, flash-lite 404-quirk pre-empted); next: `zai` PAYG **confirmed by user 2026-10-09** (`ZAI_API_KEY` in `.env` since 2026-10-09) | custom endpoint/payload shapes but still plain REST |
 | **3 — web protocols** | `gemini-web` (nano banana capture), `grok-web` (imagine extraction), `qwen-web`/`qwencloud-web` (image-mode discovery); `chatgpt-web` optional last | browser/WS protocol capture sessions — the M1 web-bridge discipline applies |
 | **4 — conditional/stretch** | `qwencloud` DashScope-native, `mistral` agent-tool, `minimax-web` triage, `minimax-token-plan` probe, `openrouter` statics expansion + OR 401 re-check if not done | each gated on an unknown (key acceptance, workspace host, UI availability) — cheap probes first, park on red |
 
@@ -620,7 +622,20 @@ together free-tier limits.
 **Sources:** docs.together.ai images overview + API reference;
 docs.siliconflow.com images API; novita docs.
 
-### 7. Gemini direct (NEW `gemini` connector) — CONFIRMED 2026-10-09
+### 7. Gemini direct (NEW `gemini` connector) — ✅ SHIPPED + LIVE-VERIFIED 2026-10-11 (generation)
+
+**Shipped** (image-campaign Phase 2 round 4; full write-up:
+GEMINI-GUIDE.md "Image generation") with these corrections to the
+research constants below: image bytes ride **`steps[].model_output`
+content blocks** (`{type:'image', data, mime_type}`) across MULTIPLE
+steps — the spec's `interaction.output_image.data` convenience was wrong
+for our responses; **4K is available on our key** (live: nb21
+5504×3072, pro 5632×3072 — the ⚠ below is resolved); **thinking bills by
+default** (`total_thought_tokens`: 284–889 tok/image on nb21, 104–131
+pro, 0 lite); **flash-lite 2K/4K upstream answers a misleading 404**
+"Requested entity was not found" — the adapter pre-empts it with an
+honest 400; pricing per the guide (doc-sourced token-count × rate,
+live-matched).
 
 **Decision (user, 2026-10-09): yes.** Build the connector image-first;
 `GEMINI_API_KEY` (Google AI Studio) is already in `.env` (2026-10-09).

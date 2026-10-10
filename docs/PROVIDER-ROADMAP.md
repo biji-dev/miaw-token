@@ -45,6 +45,7 @@ stubs):
 | `minimax-web` | Web HTTP — MiniMax Agent (agent.minimax.io) signed-fingerprint bridge (two rotating JWTs + MD5 `x-signature`/`yy` over an ordered query; renewal on 401) | `minimax-web` |
 | `mistral` | API key — Mistral La Plateforme (`api.mistral.ai/v1`), pay-per-token | `mistral` |
 | `nim` | API key — NVIDIA NIM (`integrate.api.nvidia.com/v1`), trial credits / PAYG migration | `nim` |
+| `gemini` | API key — Google AI direct (`generativelanguage.googleapis.com`, AI Studio key; `x-goog-api-key` header, not Bearer) — image-only connector, no chat surface; image ✅ `POST /v1/images/generations` via the Interactions API (`/v1beta/interactions`) | `gemini` |
 | `openai-compatible` (+ `openai-compatible:<name>` endpoints) | Bearer `/chat/completions` per endpoint; multi-endpoint via `.miaw/openai-compatible.json` | [OpenAI-compatible guide](/openai-compatible) |
 
 Covered vendors: OpenAI, Anthropic, Google, Z.ai (Zhipu), Qwen (Alibaba),
@@ -134,7 +135,7 @@ re-auth `npm run auth:chatgpt-web` and `npm run auth:openai-subscription`.
 Cross-cutting follow-on to the 2026-10-09 OpenRouter image round: bring
 image generation to every connector whose upstream offers it. **The
 requirement source is `docs/IMAGE-GENERATION-ROADMAP.md`** — capability
-matrix for all 28 connectors, phased queue, cross-cutting decisions, and
+matrix for all 29 connectors, phased queue, cross-cutting decisions, and
 a per-provider spec (this file keeps owning chat-side connector specs;
 each shipped image phase adds its run-log entry here as usual).
 
@@ -1267,6 +1268,73 @@ lands (one probe round then closes the guide's three ⚠ items: together's
 aspect_ratio-vs-width/height docs contradiction, siliconflow's batch_size
 on FLUX, the OpenAI-SDK-vs-API-manual siliconflow example). Full
 write-up: OPENAI-COMPATIBLE-GUIDE.md "Image generation".
+
+#### Gemini direct image generation round (2026-10-11) — image campaign Phase 2 round 4 · campaign round 7 (spec #7)
+
+Trigger: `docs/IMAGE-GENERATION-ROADMAP.md` spec #7 — Google's Nano
+Banana family on the direct Generative Language API (`GEMINI_API_KEY` in
+`.env` since 2026-10-09), a NEW image-first connector. The round opened
+with a live-probe gate on our key that pinned the whole undocumented
+envelope before any code (structure, the strict-schema refusal message,
+the 14-value aspect set read verbatim off an upstream 400, 4K green at
+5504×3072/5632×3072, flash-lite's misleading 404, per-image
+thought-token billing). Built via `/delegate-tasks` (4 Flash builders on
+specs 157-160 — provider, hermetic tests, registration, docs). What
+shipped:
+
+- **`imageGeneration` on `GeminiProvider`** (new `gemini` connector,
+  surface-scoped like the openai-subscription image alias:
+  `imageGeneration` + `listModels` only, NO chat methods) — upstream
+  `POST generativelanguage.googleapis.com/v1beta/interactions`, key in
+  the `x-goog-api-key` header (NOT Bearer). Strict schema — the adapter
+  sends exactly `{model, input, response_format}` (any unknown parameter
+  → upstream 400 `"Unknown parameter 'n'."`). Gateway `size` WxH →
+  `response_format.aspect_ratio` (log-space snap over the 14-value set
+  `1:1…4:1/8:1`) + `response_format.image_size` (1K/2K/4K from the long
+  edge — **4K live-green on our key**, the roadmap ⚠ resolved);
+  flash-lite 1K-only honest 400 (its upstream 2K/4K lane answers a
+  MISLEADING 404 "Requested entity was not found" — pre-empted);
+  `quality` / `response_format:'url'` (inline base64 only, no URL ever
+  produced) / `output_format`≠jpeg (upstream mime accepts exactly
+  `'image/jpeg'`) / `n`>4 / malformed size → honest 400s; `n` sequential
+  ≤4, partials never padded, an interaction interleaving multiple image
+  blocks returns all of them (paid bytes never dropped).
+- **Envelope normalization**: bytes ride `steps[].model_output` content
+  blocks (`{type:'image', data, mime_type:'image/jpeg'}`) across MULTIPLE
+  steps (thoughts arrive as signature-only steps) — the research spec's
+  `output_image.data` convenience was wrong for our responses; `created`
+  synthesized locally (upstream carries ISO strings); **thinking bills by
+  default** (`usage.total_thought_tokens`: nb21 284–889, pro 104–131,
+  lite 0 — per-image cost detail, no gateway field); output always JPEG
+  and **every image carries a Google SynthID watermark** (doc-sourced).
+- **Curated statics `gemini/gemini-nano-banana-2.1` +
+  `gemini/gemini-3-pro-image` + `gemini/gemini-3.1-flash-lite-image`**
+  (+ `image-fast-gm` alias → nb21), all `kind: 'image'`;
+  `listModels` filters the dynamic sync to EXACTLY the curated trio
+  (`nano-banana-pro-preview` — no "image" substring — would misclassify
+  under the playground's id-pattern fallback; statics-not-loosening,
+  decision #6/#7). `gemini` catalog entry: `image-generation` capability,
+  no chat methods.
+- **Registration footprint**: env credential `GEMINI_API_KEY`
+  (`ENABLE_GEMINI_PROVIDER` default-on via the `!== 'false'` convention,
+  `GEMINI_BASE_URL` override), AI catalog descriptor, playground card
+  (google/blue), CLI setup target (`npm run setup gemini`), `.env.example`
+  block.
+
+Live-verified 2026-10-11 (our key, direct probes + through the gateway):
+snap table end-to-end (1024x1024→1:1@1K, 2752x1536→16:9@2K, 5504x3072→
+16:9@4K, 768x1376→9:16@1K); latency pinned ("a red cube on white
+background") — lite ~9s @1K, nb21 ~16-20s @1K / ~25s @2K / ~39s @4K, pro
+~19-21s @1K / ~37s @2K / ~40s @4K; pricing doc-sourced
+(ai.google.dev/gemini-api/docs/pricing — no free tier on the image
+models) with live token counts matching the page exactly (nb21
+1120/1680/3780; pro 1120@2K and 2000@4K — pro bills 1120 for BOTH 1K and
+2K). Suite **1603 tests / 77 files** on the round's tree (baseline
+1546/106; +57 — the 54-case provider suite, aggregator routing/statics,
+catalog/completeness fixtures, CLI wizard count). Follow-ups (out of scope v1):
+`imageEdit` (reference-image input blocks / `previous_interaction_id`
+conversational editing), `tools` grounding, chat on the direct API. Full
+write-up: GEMINI-GUIDE.md "Image generation".
 
 ## Cross-cutting architecture decisions
 

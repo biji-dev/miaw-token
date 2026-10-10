@@ -146,14 +146,16 @@ Both images routes accept **any image-capable model id the catalog
 resolves**, not just `openai/*` (the gpt-image family — the default is
 `openai/gpt-image-1-mini`): `openrouter/*` image ids work too (e.g.
 `openrouter/google/gemini-nano-banana-2.1` — see the
-[OpenRouter guide](./OPENROUTER-GUIDE.md#image-generation)), as does the
+[OpenRouter guide](./OPENROUTER-GUIDE.md#image-generation)), as do the
+`gemini/*` Nano Banana statics (see the
+[Gemini guide](./GEMINI-GUIDE.md#image-generation)), as does the
 `chatgpt-image-subscription` alias (gated behind
 `ENABLE_OPENAI_SUBSCRIPTION_IMAGE_PROVIDER=true`).
 
 Every other connector currently answers these routes with an honest
 400 `unsupported_operation` — the per-provider image-generation
-campaign that changes this (grok / minimax / zai-web first, then
-hunyuan / nim / openai-compatible, then the web tiers) is speced in
+campaign that changes this (grok / minimax / zai-web, then
+hunyuan / nim / openai-compatible / gemini, then the web tiers) is speced in
 [IMAGE-GENERATION-ROADMAP.md](./IMAGE-GENERATION-ROADMAP.md), which
 also carries the definitive "who can serve images" matrix.
 
