@@ -1,9 +1,12 @@
 import { normalizeChatFinishReason, toProviderToolCalls } from './openai-chat-sse.js';
-import { ProviderCredentialMissingError } from './errors.js';
+import { InvalidRequestError, ProviderCredentialMissingError } from './errors.js';
 import type {
+  OpenAIImageData,
+  OpenAIImagesResponse,
   ProviderAdapter,
   ProviderChatCompletionRequest,
   ProviderCredential,
+  ProviderImageGenerationRequest,
   ProviderModelListRequest,
   ProviderStreamEvent,
   ProviderTextResult
@@ -21,6 +24,17 @@ export const HUNYUAN_DEFAULT_BASE_URL = 'https://tokenhub-intl.tencentcloudmaas.
 // is allowlisted to these so translation-only (hy-mt2-*) and roleplay
 // (hy-role / hunyuan-role-*) ids never route as chat models.
 export const HUNYUAN_CURATED_MODELS = ['hy4-preview', 'hy3', 'hy3-preview'];
+
+// hy-image-v3's documented size rules (intl docs product 1300/83708, fetched
+// 2026-10-10): each side 512–2048, total pixels capped at a 1024×1024 area.
+// The 37-pixel-preset menu is the MODEL's choice when no size is sent — the
+// gateway passes explicit legal sizes through verbatim (no snapping).
+export const HUNYUAN_IMAGE_SIZE_MIN = 512;
+export const HUNYUAN_IMAGE_SIZE_MAX = 2048;
+export const HUNYUAN_IMAGE_MAX_PIXELS = 1024 * 1024;
+// The /wand/ image path rides the same TokenHub base as chat (…/v1) — CN
+// HUNYUAN_BASE_URL overrides move both surfaces together.
+export const HUNYUAN_IMAGE_GENERATION_PATH = '/wand/hunyuan-image/v3-generation';
 
 type FetchLike = typeof fetch;
 
@@ -139,6 +153,112 @@ export class HunyuanProvider implements ProviderAdapter {
     return (data.data ?? [])
       .map((model) => model.id)
       .filter((id): id is string => typeof id === 'string' && id.length > 0);
+  }
+
+  /**
+   * Image generation on TokenHub's /wand/hunyuan-image/v3-generation endpoint
+   * (model hy-image-v3) — same Bearer key/base as chat. size WxH is validated
+   * against hy-image-v3's rules (512–2048 per side, ≤1024×1024 total pixels)
+   * and passed through verbatim; the response's 12-hour signed COS URLs are
+   * downloaded server-side (node fetch, no auth — the signature is
+   * self-contained) and inlined as b64, because the links are not reliably
+   * client-fetchable (no CORS headers; vendor docs warn browser access is
+   * rejected).
+   */
+  async imageGeneration(request: ProviderImageGenerationRequest): Promise<OpenAIImagesResponse> {
+    const credential = assertHunyuanCredential(request.credential);
+
+    if (request.quality !== undefined) {
+      throw new InvalidRequestError(
+        'Hunyuan image generation does not support the "quality" parameter — hy-image-v3 has no quality knob. ' +
+          'Express size as "WxH" with each side 512–2048 and total pixels at most 1048576 — see docs/HUNYUAN-GUIDE.md.'
+      );
+    }
+
+    if (request.n !== undefined && request.n !== 1) {
+      throw new InvalidRequestError(
+        'Hunyuan image generation does not support "n" — hy-image-v3 generates one image per call ' +
+          '(n is not an upstream parameter; a server-side loop is a possible follow-up) — see docs/HUNYUAN-GUIDE.md.'
+      );
+    }
+
+    if (request.responseFormat === 'url') {
+      throw new InvalidRequestError(
+        'Hunyuan image generation does not support response_format "url" — the upstream returns a 12-hour signed ' +
+          'Tencent COS URL that is not reliably client-fetchable (no Access-Control-Allow-Origin; the vendor docs ' +
+          'warn browser access is rejected). The gateway default b64_json downloads server-side — see docs/HUNYUAN-GUIDE.md.'
+      );
+    }
+
+    const size = request.size ? validateHunyuanImageSize(request.size) : undefined;
+
+    const response = await this.fetchFn(`${this.baseUrl}${HUNYUAN_IMAGE_GENERATION_PATH}`, {
+      method: 'POST',
+      headers: createHunyuanHeaders(credential),
+      body: JSON.stringify({
+        model: request.providerModel,
+        prompt: request.prompt,
+        ...(size ? { size } : {}),
+        ...(request.outputFormat ? { output_format: request.outputFormat } : {})
+      })
+    });
+
+    if (!response.ok) {
+      throw new Error(`Hunyuan image generation failed (${response.status}): ${await response.text()}`);
+    }
+
+    const text = await response.text();
+
+    let data: {
+      created?: number;
+      data?: Array<{ url?: unknown; revised_prompt?: unknown }>;
+      error?: unknown;
+    };
+    try {
+      data = JSON.parse(text) as typeof data;
+    } catch {
+      throw new Error(`Hunyuan image generation returned a non-JSON body: ${text.slice(0, 200)}`);
+    }
+
+    // In-band failure channel (live-found 2026-10-10): content-moderation
+    // rejections arrive as HTTP 200 with an error envelope and NO data[] —
+    // {"RequestId":…,"error":{"message":"type:business, code:1002, msg:Input
+    // Prompt violates policy",…}} — rejected in ~1s, unbilled. Surfaced
+    // verbatim so the policy message and trace id ride along.
+    if (data.error !== undefined) {
+      throw new Error(`Hunyuan image generation failed (200): ${text}`);
+    }
+
+    const items = Array.isArray(data.data) ? data.data : [];
+    if (items.length === 0) {
+      throw new Error('Hunyuan image generation response contained no images');
+    }
+
+    const images: OpenAIImageData[] = [];
+    for (const [index, item] of items.entries()) {
+      if (typeof item.url !== 'string' || item.url.length === 0) {
+        throw new Error(
+          `Hunyuan image generation response missing data[${index}].url: ${JSON.stringify(item).slice(0, 200)}`
+        );
+      }
+      // No auth headers on the download — the COS signature is self-contained
+      // in the query string (live-probed 2026-10-10: bare node fetch → 200).
+      const download = await this.fetchFn(item.url);
+      if (!download.ok) {
+        throw new Error(
+          `Hunyuan image download failed (${download.status}): ${(await download.text()).slice(0, 200)}`
+        );
+      }
+      images.push({
+        b64_json: Buffer.from(await download.arrayBuffer()).toString('base64'),
+        ...(typeof item.revised_prompt === 'string' ? { revised_prompt: item.revised_prompt } : {})
+      });
+    }
+
+    return {
+      created: typeof data.created === 'number' ? data.created : Math.floor(this.now() / 1000),
+      data: images
+    };
   }
 
   private async *parseHunyuanSse(
@@ -281,6 +401,33 @@ function createHunyuanChatBody(
     // explicitly; when requested it rides a trailing choices-empty chunk.
     ...(stream ? { stream_options: { include_usage: true } } : {})
   };
+}
+
+function validateHunyuanImageSize(size: string): string {
+  const match = /^(\d+)x(\d+)$/.exec(size.trim());
+  if (!match) {
+    throw invalidHunyuanImageSize(size);
+  }
+  const width = Number(match[1]);
+  const height = Number(match[2]);
+  if (
+    width < HUNYUAN_IMAGE_SIZE_MIN ||
+    width > HUNYUAN_IMAGE_SIZE_MAX ||
+    height < HUNYUAN_IMAGE_SIZE_MIN ||
+    height > HUNYUAN_IMAGE_SIZE_MAX ||
+    width * height > HUNYUAN_IMAGE_MAX_PIXELS
+  ) {
+    throw invalidHunyuanImageSize(size);
+  }
+  return `${width}x${height}`;
+}
+
+function invalidHunyuanImageSize(size: string): InvalidRequestError {
+  return new InvalidRequestError(
+    `Invalid size "${size}" for Hunyuan image generation — expected "WxH" (e.g. "1024x1024") ` +
+      'with each side 512–2048 and total pixels at most 1048576 (the 1024×1024 area cap — ' +
+      '2048x512 is legal, 2048x1024 is not) — see docs/HUNYUAN-GUIDE.md.'
+  );
 }
 
 function assertHunyuanCredential(credential: ProviderCredential | undefined): ProviderCredential {

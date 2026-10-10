@@ -50,6 +50,8 @@ export interface ModelInfo {
   providerModel: string;
   displayName?: string;
   aliases: string[];
+  /** Chat vs image generation — set on curated image statics; absent on dynamic-sync ids (fall back to id-pattern). */
+  kind?: 'chat' | 'image';
 }
 
 export interface ProviderInfo {

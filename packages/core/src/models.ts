@@ -84,25 +84,29 @@ export function createDefaultModelRegistry(
       provider: 'openai',
       providerModel: 'gpt-image-1-mini',
       target: 'openai/gpt-image-1-mini',
-      displayName: 'Image Fast'
+      displayName: 'Image Fast',
+      kind: 'image' as const
     },
     {
       id: 'openai/gpt-image-1-mini',
       provider: 'openai',
       providerModel: 'gpt-image-1-mini',
-      displayName: 'GPT Image 1 Mini'
+      displayName: 'GPT Image 1 Mini',
+      kind: 'image' as const
     },
     {
       id: 'openai/gpt-image-2.5-flare',
       provider: 'openai',
       providerModel: 'gpt-image-2.5-flare',
-      displayName: 'GPT Image 2.5 Flare'
+      displayName: 'GPT Image 2.5 Flare',
+      kind: 'image' as const
     },
     {
       id: 'openai/gpt-image-2.5-sunburst',
       provider: 'openai',
       providerModel: 'gpt-image-2.5-sunburst',
-      displayName: 'GPT Image 2.5 Sunburst'
+      displayName: 'GPT Image 2.5 Sunburst',
+      kind: 'image' as const
     },
     {
       id: 'anthropic/claude-fable-5-1',
@@ -172,7 +176,8 @@ export function createDefaultModelRegistry(
       provider: 'openai-subscription',
       providerModel: 'gpt-5.5',
       target: 'chatgpt/image-generation',
-      displayName: 'ChatGPT Image Subscription'
+      displayName: 'ChatGPT Image Subscription',
+      kind: 'image' as const
     });
   }
 
@@ -248,14 +253,16 @@ export function createDefaultModelRegistry(
         id: 'zai-web/z-image',
         provider: 'zai-web',
         providerModel: 'z-image',
-        displayName: 'Z-Image via image.z.ai (free)'
+        displayName: 'Z-Image via image.z.ai (free)',
+        kind: 'image' as const
       },
       {
         id: 'image-fast-free',
         provider: 'zai-web',
         providerModel: 'z-image',
         target: 'zai-web/z-image',
-        displayName: 'Image Fast (free)'
+        displayName: 'Image Fast (free)',
+        kind: 'image' as const
       }
     );
   }
@@ -510,14 +517,16 @@ export function createDefaultModelRegistry(
         id: 'grok/grok-imagine-image-2.0',
         provider: 'grok',
         providerModel: 'grok-imagine-image-2.0',
-        displayName: 'Grok Imagine Image 2.0 via xAI API'
+        displayName: 'Grok Imagine Image 2.0 via xAI API',
+        kind: 'image' as const
       },
       {
         id: 'imagine-fast',
         provider: 'grok',
         providerModel: 'grok-imagine-image-2.0',
         target: 'grok/grok-imagine-image-2.0',
-        displayName: 'Imagine Fast'
+        displayName: 'Imagine Fast',
+        kind: 'image' as const
       }
     );
   }
@@ -586,7 +595,10 @@ export function createDefaultModelRegistry(
     // intl surface). hy3-preview exists on CN surfaces and stays in the
     // dynamic-sync allowlist, so it routes only when the live catalog
     // actually lists it; translation-only hy-mt2-* and roleplay hy-role ids
-    // stay out either way.
+    // stay out either way. The hy-image-v3 image model enters as a curated
+    // static + `image-fast-hy` alias (2026-10-10 image round, roadmap spec
+    // #4); the dynamic-sync allowlist keeps hy-image ids out by design — the
+    // same statics-not-loosening rule as grok/minimax/zai-web.
     models.push(
       {
         id: 'hunyuan/hy4-preview',
@@ -599,6 +611,21 @@ export function createDefaultModelRegistry(
         provider: 'hunyuan',
         providerModel: 'hy3',
         displayName: 'Tencent Hy3 via Hunyuan API'
+      },
+      {
+        id: 'hunyuan/hy-image-v3',
+        provider: 'hunyuan',
+        providerModel: 'hy-image-v3',
+        displayName: 'Tencent Hy-Image 3.0 via Hunyuan API',
+        kind: 'image' as const
+      },
+      {
+        id: 'image-fast-hy',
+        provider: 'hunyuan',
+        providerModel: 'hy-image-v3',
+        target: 'hunyuan/hy-image-v3',
+        displayName: 'Image Fast HY',
+        kind: 'image' as const
       }
     );
   }
@@ -632,14 +659,16 @@ export function createDefaultModelRegistry(
         id: 'minimax/image-01',
         provider: 'minimax',
         providerModel: 'image-01',
-        displayName: 'MiniMax Image 01 via MiniMax API'
+        displayName: 'MiniMax Image 01 via MiniMax API',
+        kind: 'image' as const
       },
       {
         id: 'image-fast-mm',
         provider: 'minimax',
         providerModel: 'image-01',
         target: 'minimax/image-01',
-        displayName: 'Image Fast MM'
+        displayName: 'Image Fast MM',
+        kind: 'image' as const
       }
     );
   }
@@ -947,7 +976,8 @@ export function createDefaultModelRegistry(
         id: 'openrouter/google/gemini-nano-banana-2.1',
         provider: 'openrouter',
         providerModel: 'google/gemini-nano-banana-2.1',
-        displayName: 'Google Nano Banana 2.1 via OpenRouter'
+        displayName: 'Google Nano Banana 2.1 via OpenRouter',
+        kind: 'image' as const
       }
     );
   }

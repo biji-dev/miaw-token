@@ -397,6 +397,8 @@ export interface ModelDefinition {
   providerModel: string;
   target?: string;
   displayName?: string;
+  /** Chat vs image generation — set on image statics; dynamic-sync ids carry none (consumer falls back to id-pattern). */
+  kind?: 'chat' | 'image';
 }
 
 export interface ProviderCredential {

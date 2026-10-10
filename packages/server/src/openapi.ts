@@ -608,7 +608,8 @@ const modelInfoSchema: SharedSchema = {
     provider: { type: 'string' },
     providerModel: { type: 'string', description: 'Upstream model name at the provider.' },
     displayName: { type: 'string' },
-    aliases: { type: 'array', items: { type: 'string' } }
+    aliases: { type: 'array', items: { type: 'string' } },
+    kind: { type: 'string', enum: ['chat', 'image'], description: 'Chat vs image generation — present on curated statics only.' }
   }
 };
 

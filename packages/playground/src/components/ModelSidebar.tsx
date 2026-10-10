@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ModelInfo, ProviderInfo } from '@miaw-token/ai';
 import { humanizeModelName, modelFamily } from '../ui/humanize';
+import { modelKind } from '../ui/model-kind';
 import { CompanyIcon, ProviderLogo } from '../ui/brand-icons';
 import {
   providerBilling,
@@ -29,11 +30,6 @@ const COLLAPSED_STORAGE = 'miaw.playground.collapsedProviders';
 const FAVORITES_STORAGE = 'miaw.playground.favoriteModels';
 /** Above this many connected model-provider companies, first-run starts collapsed. */
 const AUTO_COLLAPSE_THRESHOLD = 4;
-
-/** Chat vs image generation — dynamic ids from upstream carry the same names. */
-function modelKind(modelId: string): 'chat' | 'image' {
-  return modelId.includes('image') ? 'image' : 'chat';
-}
 
 /**
  * Collapse-state key for a platform. Namespaced because single-platform
@@ -224,7 +220,7 @@ export function ModelSidebar({
   const connected = providers.filter((provider) => provider.credentialConfigured);
   const notConnected = providers.filter((provider) => !provider.credentialConfigured);
   const hasImageModels = providers.some((provider) =>
-    provider.models.some((model) => modelKind(model.id) === 'image')
+    provider.models.some((model) => modelKind(model) === 'image')
   );
 
   // Connected platforms grouped under their model-provider company, in
@@ -307,7 +303,7 @@ export function ModelSidebar({
     (billingFilter.size === 0 || billingFilter.has(providerBilling(provider.id)));
 
   const matchesKind = (model: ModelInfo) =>
-    kindFilter.size === 0 || kindFilter.has(modelKind(model.id));
+    kindFilter.size === 0 || kindFilter.has(modelKind(model));
 
   const matchesFamily = (model: ModelInfo) =>
     familyFilter === null || modelFamily(model.id) === familyFilter;

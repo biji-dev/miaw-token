@@ -311,7 +311,7 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
       preferred: 'api-key',
       envVars: ['OPENROUTER_API_KEY']
     },
-    capabilities: ['chat', 'stream'],
+    capabilities: ['chat', 'stream', 'image-generation'],
     defaultEnabled: false,
     enableEnvVar: 'ENABLE_OPENROUTER_PROVIDER'
   },
@@ -367,7 +367,7 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
       preferred: 'api-key',
       envVars: ['HUNYUAN_API_KEY']
     },
-    capabilities: ['chat', 'stream'],
+    capabilities: ['chat', 'stream', 'image-generation'],
     defaultEnabled: false,
     enableEnvVar: 'ENABLE_HUNYUAN_PROVIDER'
   },

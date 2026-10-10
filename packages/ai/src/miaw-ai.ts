@@ -346,7 +346,8 @@ export class MiawAI {
         provider: model.provider,
         providerModel: model.providerModel,
         displayName: model.displayName,
-        aliases: model.target ? [model.target] : []
+        aliases: model.target ? [model.target] : [],
+        ...(model.kind ? { kind: model.kind } : {})
       }));
   }
 

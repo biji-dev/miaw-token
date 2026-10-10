@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { CredentialInfo, ProviderId, ProviderInfo } from '@miaw-token/ai';
 import { GatewayClient, type CredentialsPersistence, type ProviderKeyStatus } from '../api/client';
 import { CompanyIcon } from '../ui/brand-icons';
+import { modelKind } from '../ui/model-kind';
 import { providerCompany, type Company } from '../ui/providers';
 import { ProviderCard, type TestState } from './ProviderCard';
 
@@ -174,7 +175,7 @@ function formatKeyStatus(status: ProviderKeyStatus): string {
 
 /** Runs a tiny real generation through the provider and reports the outcome. */
   const runTest = async (provider: ProviderInfo) => {
-    const model = provider.models.find((candidate) => !candidate.id.includes('image'));
+    const model = provider.models.find((candidate) => modelKind(candidate) === 'chat');
     if (!model) {
       setTests((current) => ({
         ...current,
