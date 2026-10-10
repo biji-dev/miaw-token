@@ -345,6 +345,8 @@ export type { NimProviderOptions } from './nim-provider.js';
 export {
   OPENAI_COMPATIBLE_DEFAULT_ENDPOINTS_FILE,
   OPENAI_COMPATIBLE_ENDPOINTS_FILE_ENV,
+  OPENAI_COMPATIBLE_IMAGE_DIALECTS,
+  OPENAI_COMPATIBLE_IMAGE_PASSTHROUGH_DIALECT,
   OPENAI_COMPATIBLE_KEY_ENV,
   OPENAI_COMPATIBLE_PRESETS,
   OPENAI_COMPATIBLE_PROVIDER_ID,
@@ -354,6 +356,7 @@ export {
   findOpenAICompatiblePresetById,
   isOpenAICompatibleProviderId,
   openAICompatibleEndpointProviderId,
+  openAICompatibleEndpointSupportsImages,
   openAICompatibleKeyBindings,
   parseOpenAICompatibleEndpointsFile,
   resolveOpenAICompatibleEndpoints
@@ -361,6 +364,7 @@ export {
 export type {
   OpenAICompatibleEndpoint,
   OpenAICompatibleEndpointConfig,
+  OpenAICompatibleImageDialect,
   OpenAICompatibleKeyBinding,
   OpenAICompatiblePreset,
   OpenAICompatibleProviderOptions

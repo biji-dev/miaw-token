@@ -761,7 +761,8 @@ export function createDefaultProviders(
         id: endpoint.providerId,
         baseUrl: endpoint.baseUrl,
         keyEnv: endpoint.keyEnv,
-        streamUsage: endpoint.streamUsage
+        streamUsage: endpoint.streamUsage,
+        presetId: endpoint.presetId
       });
     }
   }

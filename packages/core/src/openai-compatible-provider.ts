@@ -1,13 +1,16 @@
-import { ProviderCredentialMissingError } from './errors.js';
+import { InvalidRequestError, ProviderCredentialMissingError } from './errors.js';
 import {
   normalizeChatFinishReason,
   parseOpenAiChatSse,
   toProviderToolCalls
 } from './openai-chat-sse.js';
 import type {
+  OpenAIImageData,
+  OpenAIImagesResponse,
   ProviderAdapter,
   ProviderChatCompletionRequest,
   ProviderCredential,
+  ProviderImageGenerationRequest,
   ProviderModelListRequest,
   ProviderStreamEvent,
   ProviderTextResult
@@ -47,6 +50,8 @@ export interface OpenAICompatiblePreset {
   signupUrl: string;
   /** 2-3 verified chat ids so the sidebar works before the first live sync. */
   models: string[];
+  /** Curated image-generation ids (kind image statics; empty = no image surface known). */
+  imageModels?: string[];
   notes: string;
 }
 
@@ -76,6 +81,7 @@ export const OPENAI_COMPATIBLE_PRESETS: OpenAICompatiblePreset[] = [
     keyEnv: 'TOGETHER_API_KEY',
     signupUrl: 'https://api.together.ai',
     models: ['deepseek-ai/DeepSeek-V4.1-Flash', 'zai-org/GLM-5.3', 'moonshotai/Kimi-K3'],
+    imageModels: ['black-forest-labs/FLUX.1-schnell-Free', 'black-forest-labs/FLUX.2-dev'],
     notes: '$1 signup credit; large open-weight catalog.'
   },
   {
@@ -107,6 +113,7 @@ export const OPENAI_COMPATIBLE_PRESETS: OpenAICompatiblePreset[] = [
     keyEnv: 'NOVITA_API_KEY',
     signupUrl: 'https://novita.ai',
     models: ['deepseek/deepseek-v4.1-flash', 'zai-org/glm-5.3', 'moonshotai/kimi-k3'],
+    imageModels: ['ming-image-0.1-design'],
     notes: 'Public /models (121 ids live-fetched 2026-10-06); path drifts — /openai/v1 also answers.'
   },
   {
@@ -116,6 +123,7 @@ export const OPENAI_COMPATIBLE_PRESETS: OpenAICompatiblePreset[] = [
     keyEnv: 'SILICONFLOW_API_KEY',
     signupUrl: 'https://cloud.siliconflow.com',
     models: ['Qwen/Qwen3.8-2.4T-A95B', 'zai-org/GLM-5.3', 'deepseek-ai/DeepSeek-V4.1-Flash'],
+    imageModels: ['black-forest-labs/FLUX.1-schnell', 'black-forest-labs/FLUX.1-dev'],
     notes: 'Cheapest Qwen/GLM/DeepSeek serving; .cn twin at api.siliconflow.cn/v1.'
   },
   {
@@ -157,6 +165,8 @@ export interface OpenAICompatibleEndpointConfig {
   label?: string;
   /** Curated static model ids; defaults to the preset's list (custom hosts: live sync only). */
   models?: string[];
+  /** Curated static image-generation ids; defaults to the preset's list (custom hosts: none). */
+  imageModels?: string[];
   /** Whether to send stream_options.include_usage (default true). */
   streamUsage?: boolean;
 }
@@ -173,6 +183,8 @@ export interface OpenAICompatibleEndpoint {
   keyEnv: string;
   label: string;
   models: string[];
+  /** Resolved image statics (config curation else the preset's list); omitted when neither resolves — read via `?? []`. */
+  imageModels?: string[];
   streamUsage: boolean;
 }
 
@@ -185,7 +197,7 @@ const ENDPOINT_NAME_PATTERN = /^[a-z0-9][a-z0-9-]{0,63}$/;
 export function parseOpenAICompatibleEndpointsFile(raw: unknown): OpenAICompatibleEndpointConfig[] {
   if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) {
     throw new Error(
-      'openai-compatible endpoints file must be a JSON object mapping endpoint names to { baseUrl?, keyEnv?, label?, models?, streamUsage? } entries.'
+      'openai-compatible endpoints file must be a JSON object mapping endpoint names to { baseUrl?, keyEnv?, label?, models?, imageModels?, streamUsage? } entries.'
     );
   }
 
@@ -199,7 +211,7 @@ export function parseOpenAICompatibleEndpointsFile(raw: unknown): OpenAICompatib
 
     if (value === null || typeof value !== 'object' || Array.isArray(value)) {
       throw new Error(
-        `openai-compatible endpoint "${name}" must be an object with optional baseUrl, keyEnv, label, models and streamUsage fields.`
+        `openai-compatible endpoint "${name}" must be an object with optional baseUrl, keyEnv, label, models, imageModels and streamUsage fields.`
       );
     }
 
@@ -225,6 +237,19 @@ export function parseOpenAICompatibleEndpointsFile(raw: unknown): OpenAICompatib
       models = entry.models.map((id) => (id as string).trim());
     }
 
+    let imageModels: string[] | undefined;
+    if (entry.imageModels !== undefined) {
+      if (
+        !Array.isArray(entry.imageModels) ||
+        entry.imageModels.some((id) => typeof id !== 'string' || id.trim().length === 0)
+      ) {
+        throw new Error(
+          `openai-compatible endpoint "${name}": "imageModels" must be an array of non-empty model id strings.`
+        );
+      }
+      imageModels = entry.imageModels.map((id) => (id as string).trim());
+    }
+
     if (entry.streamUsage !== undefined && typeof entry.streamUsage !== 'boolean') {
       throw new Error(`openai-compatible endpoint "${name}": "streamUsage" must be a boolean.`);
     }
@@ -235,6 +260,7 @@ export function parseOpenAICompatibleEndpointsFile(raw: unknown): OpenAICompatib
       keyEnv: stringField('keyEnv'),
       label: stringField('label'),
       models,
+      imageModels,
       streamUsage: entry.streamUsage as boolean | undefined
     });
   }
@@ -273,6 +299,10 @@ export function resolveOpenAICompatibleEndpoints(
   const singleBaseUrl = resolution.baseUrl?.trim().replace(/\/+$/, '');
   if (singleBaseUrl) {
     const preset = findOpenAICompatiblePresetByBaseUrl(singleBaseUrl);
+    // Image statics follow the presetId convention: the key is omitted (not
+    // an empty array) when nothing resolves, matching the exact-shape
+    // contract the endpoint tests pin.
+    const imageModels = preset ? [...(preset.imageModels ?? [])] : [];
     endpoints.push({
       providerId: OPENAI_COMPATIBLE_PROVIDER_ID,
       name: '',
@@ -281,6 +311,7 @@ export function resolveOpenAICompatibleEndpoints(
       keyEnv: OPENAI_COMPATIBLE_KEY_ENV,
       label: preset?.label ?? hostLabel(singleBaseUrl),
       models: preset ? [...preset.models] : [],
+      ...(imageModels.length > 0 ? { imageModels } : {}),
       streamUsage: true
     });
   }
@@ -298,6 +329,7 @@ export function resolveOpenAICompatibleEndpoints(
     const preset = namePreset ?? urlPreset;
     const keyEnv =
       config.keyEnv?.trim() || preset?.keyEnv || defaultKeyEnvForName(config.name);
+    const imageModels = config.imageModels ?? (preset ? [...(preset.imageModels ?? [])] : []);
 
     endpoints.push({
       providerId: openAICompatibleEndpointProviderId(config.name),
@@ -307,6 +339,7 @@ export function resolveOpenAICompatibleEndpoints(
       keyEnv,
       label: config.label?.trim() || preset?.label || config.name,
       models: config.models ?? (preset ? [...preset.models] : []),
+      ...(imageModels.length > 0 ? { imageModels } : {}),
       streamUsage: config.streamUsage ?? true
     });
   }
@@ -343,6 +376,106 @@ export function filterOpenAICompatibleModelIds(ids: string[]): string[] {
     .filter((id) => !OPENAI_COMPATIBLE_NON_CHAT_MODEL_PATTERN.test(id));
 }
 
+/**
+ * Per-preset image-generation dialect (roadmap spec #6, doc-verified against
+ * each host's CURRENT docs 2026-10-10 — future rounds re-verify). One
+ * `/images/generations` POST per call surface, translated per host: the
+ * table carries only what a host's own docs actually document, and the
+ * passthrough below serves everything the table doesn't.
+ */
+export interface OpenAICompatibleImageDialect {
+  /** Image-route base override when the host splits chat/image planes (novita). */
+  imageBaseUrl?: string;
+  /** How gateway `size` translates. */
+  size:
+    | { kind: 'width-height' } // together → width + height ints; omitted → 1024×1024 explicit
+    | { kind: 'image-size-preset'; presets: readonly string[] } // siliconflow → image_size snap; omitted → '1024x1024'
+    | { kind: 'openai-size' }; // novita + passthrough → size string passes through verbatim when present
+  /** Name of the steps param the dialect sends (omitted = none). */
+  stepsParam?: 'steps' | 'num_inference_steps';
+  /** Per-model-id steps provider constants; models absent here send no steps. */
+  steps?: Record<string, number>;
+  /** n handling: native (forward), batch-size (translate), loop (sequential server-side), forward (passthrough verbatim). */
+  n: 'native' | 'batch-size' | 'loop' | 'forward';
+  /** Honest-400 ceiling for n when native/batch-size/loop (documented host max); forward has none. */
+  nMax?: number;
+  /** response_format handling: 'openai' forward verbatim | 'together' b64_json→base64 | 'never' omit (upstream URL-only). */
+  responseFormat: 'openai' | 'together' | 'never';
+  /** Whether output_format forwards (host documents the param). */
+  outputFormat: boolean;
+}
+
+/**
+ * Doc-verified 2026-10-10 host facts behind each entry:
+ *
+ * - together: `POST {base}/images/generations`; width/height ints (their
+ *   documented 1024×1024 default sent explicit); per-model steps constants
+ *   (FLUX.1-schnell 4, FLUX.2-dev 20); native `n` (compat table: 1–4);
+ *   response_format is Together's OWN enum — `"base64" | "url"`, NOT
+ *   b64_json; output_format (`jpeg | png`) documented. Returned CDN urls
+ *   REQUIRE a non-empty User-Agent to download (blank UA → 403; node fetch
+ *   sends none) — the gateway's b64 normalization sets one.
+ * - siliconflow: `image_size` is REQUIRED — a 6-value WxH enum, snapped by
+ *   minimal squared distance in (ln W, ln H) space; `batch_size` carries n
+ *   (max 4); NO response_format param documented (upstream is URL-only and
+ *   urls expire ~1h) — b64 answers are produced by downloading; their own
+ *   `{images:[{url}], timings, seed}` envelope is mapped onto OpenAI
+ *   `data[]`.
+ * - novita: the image lane lives on a DIFFERENT path base from chat
+ *   (`/openai/v1` vs the chat preset's `/v3/openai`), same Bearer key;
+ *   OpenAI-standard `size` + `response_format` (default b64_json, urls
+ *   valid 24h); single image per call → n served by sequential calls
+ *   (nim precedent: partial results kept in order, never padded).
+ */
+export const OPENAI_COMPATIBLE_IMAGE_DIALECTS: Record<string, OpenAICompatibleImageDialect> = {
+  together: {
+    size: { kind: 'width-height' },
+    stepsParam: 'steps',
+    steps: {
+      'black-forest-labs/FLUX.1-schnell-Free': 4,
+      'black-forest-labs/FLUX.1-schnell': 4,
+      'black-forest-labs/FLUX.2-dev': 20
+    },
+    n: 'native',
+    nMax: 4,
+    responseFormat: 'together',
+    outputFormat: true
+  },
+  siliconflow: {
+    size: {
+      kind: 'image-size-preset',
+      presets: ['1024x1024', '512x1024', '768x512', '768x1024', '1024x576', '576x1024']
+    },
+    stepsParam: 'num_inference_steps',
+    steps: { 'black-forest-labs/FLUX.1-dev': 20 },
+    n: 'batch-size',
+    nMax: 4,
+    responseFormat: 'never',
+    outputFormat: false
+  },
+  novita: {
+    imageBaseUrl: 'https://api.novita.ai/openai/v1',
+    size: { kind: 'openai-size' },
+    n: 'loop',
+    nMax: 4,
+    responseFormat: 'openai',
+    outputFormat: true
+  }
+};
+
+/** Dialect for endpoints without a table entry (custom/self-hosted hosts). */
+export const OPENAI_COMPATIBLE_IMAGE_PASSTHROUGH_DIALECT: OpenAICompatibleImageDialect = {
+  size: { kind: 'openai-size' },
+  n: 'forward',
+  responseFormat: 'openai',
+  outputFormat: false
+};
+
+/** Catalog/UI signal: does this endpoint claim the image surface? Custom hosts (presetId undefined) do — the passthrough serves any host that implements the route. */
+export function openAICompatibleEndpointSupportsImages(presetId: string | undefined): boolean {
+  return presetId === undefined || presetId in OPENAI_COMPATIBLE_IMAGE_DIALECTS;
+}
+
 type FetchLike = typeof fetch;
 
 export interface OpenAICompatibleProviderOptions {
@@ -356,6 +489,8 @@ export interface OpenAICompatibleProviderOptions {
   now?: () => number;
   /** Send stream_options.include_usage (default true; disable for hosts that reject it). */
   streamUsage?: boolean;
+  /** Preset id the endpoint resolved to (together/siliconflow/novita/...) — keys the image dialect table; absent (custom hosts) → the OpenAI passthrough dialect. */
+  presetId?: string;
 }
 
 export class OpenAICompatibleProvider implements ProviderAdapter {
@@ -364,6 +499,7 @@ export class OpenAICompatibleProvider implements ProviderAdapter {
   private readonly baseUrl: string;
   private readonly keyEnv: string;
   private readonly streamUsage: boolean;
+  private readonly presetId: string | undefined;
   private readonly fetchFn: FetchLike;
   private readonly now: () => number;
 
@@ -376,6 +512,7 @@ export class OpenAICompatibleProvider implements ProviderAdapter {
     this.baseUrl = baseUrl.replace(/\/+$/, '');
     this.keyEnv = options.keyEnv ?? OPENAI_COMPATIBLE_KEY_ENV;
     this.streamUsage = options.streamUsage ?? true;
+    this.presetId = options.presetId;
     this.fetchFn = options.fetch ?? fetch;
     this.now = options.now ?? Date.now;
   }
@@ -472,6 +609,288 @@ export class OpenAICompatibleProvider implements ProviderAdapter {
       .map((model) => model.id)
       .filter((id): id is string => typeof id === 'string' && id.length > 0);
   }
+
+  /**
+   * Image generation over the OpenAI-compatible `/images/generations` lane —
+   * ONE method, per-preset dialects (doc-verified 2026-10-10, roadmap spec
+   * #6; see the dialect table above for the per-host constants):
+   *
+   * - together / siliconflow / novita: the dialect table translates
+   *   size/n/steps/response_format into each host's own documented params —
+   *   including novita's split image-plane base URL and siliconflow's
+   *   non-OpenAI `{images:[{url}]}` envelope, which is mapped onto the
+   *   gateway's OpenAI-shaped `data[]`.
+   * - custom/self-hosted endpoints (no presetId): the passthrough dialect
+   *   forwards size/n/response_format verbatim, uncapped; a host without the
+   *   route answers its own 404/error, surfaced verbatim (the chat-surface
+   *   precedent) — honest, no gateway-invented fallback.
+   *
+   * `quality` is rejected everywhere (no OpenAI-compatible image host
+   * exposes a quality knob). A client asking b64_json (the gateway default)
+   * gets upstream urls DOWNLOADED inline — with an explicit User-Agent,
+   * which together's CDN requires (node fetch sends none) — so every
+   * dialect can answer the OpenAI shape. Every upstream error keeps the
+   * endpoint id + verbatim body.
+   */
+  async imageGeneration(request: ProviderImageGenerationRequest): Promise<OpenAIImagesResponse> {
+    const credential = assertOpenAICompatibleCredential(request.credential, this.id, this.keyEnv);
+    const dialect = this.presetId
+      ? (OPENAI_COMPATIBLE_IMAGE_DIALECTS[this.presetId] ?? OPENAI_COMPATIBLE_IMAGE_PASSTHROUGH_DIALECT)
+      : OPENAI_COMPATIBLE_IMAGE_PASSTHROUGH_DIALECT;
+
+    if (request.quality !== undefined) {
+      throw new InvalidRequestError(
+        `OpenAI-compatible image generation [${this.id}] does not support the "quality" parameter — ` +
+          'OpenAI-compatible image hosts expose no quality knob (dialects translate size, n and ' +
+          'steps instead) — see docs/OPENAI-COMPATIBLE-GUIDE.md#image-generation.'
+      );
+    }
+
+    const count = request.n ?? 1;
+    if (dialect.n !== 'forward') {
+      const cap = dialect.nMax;
+      const serving =
+        dialect.n === 'native'
+          ? 'n is forwarded as the native `n` parameter'
+          : dialect.n === 'batch-size'
+            ? 'n maps to `batch_size`'
+            : 'n is served by sequential calls';
+      if (cap === undefined || !Number.isInteger(count) || count < 1 || count > cap) {
+        throw new InvalidRequestError(
+          `Invalid n ${request.n} for OpenAI-compatible image generation [${this.id}] — ` +
+            `${serving}, capped at ${cap} — see docs/OPENAI-COMPATIBLE-GUIDE.md#image-generation.`
+        );
+      }
+    }
+
+    const sizeKeys = this.translateOpenAICompatibleImageSize(dialect, request.size);
+
+    // Steps are per-model provider constants (never client-set): only ids the
+    // dialect table pins send a steps param, keyed by the host's own name.
+    const steps = dialect.steps?.[request.providerModel];
+    // b64_json is the gateway default; 'together' dialects map it to THEIR
+    // enum value "base64" (b64_json is not a together spelling).
+    const wantsB64 = (request.responseFormat ?? 'b64_json') === 'b64_json';
+
+    let responseFormatKeys: Record<string, unknown>;
+    if (dialect.responseFormat === 'openai') {
+      responseFormatKeys = { response_format: request.responseFormat ?? 'b64_json' };
+    } else if (dialect.responseFormat === 'together') {
+      responseFormatKeys = { response_format: wantsB64 ? 'base64' : 'url' };
+    } else {
+      // 'never' — siliconflow documents no response_format param; the
+      // upstream is URL-only and the gateway downloads for b64 clients.
+      responseFormatKeys = {};
+    }
+
+    // n per dialect: native `n` (together), `batch_size` (siliconflow), or
+    // verbatim ONLY when the client set it (passthrough — the host governs
+    // its own caps). 'loop' (novita, one image per call) never carries n.
+    let nKeys: Record<string, unknown>;
+    if (dialect.n === 'native') {
+      nKeys = { n: count };
+    } else if (dialect.n === 'batch-size') {
+      nKeys = { batch_size: count };
+    } else if (dialect.n === 'forward') {
+      nKeys = request.n !== undefined ? { n: request.n } : {};
+    } else {
+      nKeys = {};
+    }
+
+    const body: Record<string, unknown> = {
+      model: request.providerModel,
+      prompt: request.prompt,
+      ...sizeKeys,
+      ...(steps !== undefined && dialect.stepsParam ? { [dialect.stepsParam]: steps } : {}),
+      ...nKeys,
+      ...responseFormatKeys,
+      ...(dialect.outputFormat && request.outputFormat ? { output_format: request.outputFormat } : {})
+    };
+
+    const imageBase = dialect.imageBaseUrl ?? this.baseUrl;
+    const images: OpenAIImageData[] = [];
+    let lastError: Error | undefined;
+    let created: number | undefined;
+
+    // 'loop' dialects serve n by SEQUENTIAL single-image calls (nim
+    // precedent: keep successes in order, never pad; a per-call failure
+    // records lastError and the loop continues). Every other dialect carries
+    // n upstream in ONE call.
+    const calls = dialect.n === 'loop' ? count : 1;
+    for (let i = 0; i < calls; i++) {
+      try {
+        const result = await this.requestOpenAICompatibleImages(credential, imageBase, body);
+        images.push(...result.items);
+        created = result.created;
+      } catch (error) {
+        lastError = error instanceof Error ? error : new Error(String(error));
+      }
+    }
+
+    // Partial-result precedent: keep earlier successes, never pad; nothing
+    // succeeded → surface the LAST recorded error (single-call dialects
+    // rethrow the original error verbatim).
+    if (images.length === 0 && lastError) {
+      throw lastError;
+    }
+
+    // URL normalization across ALL collected items: a client asking b64_json
+    // gets upstream urls DOWNLOADED inline — with an explicit User-Agent,
+    // REQUIRED for together's CDN (blank UA → 403; node fetch sends none)
+    // and harmless elsewhere; siliconflow urls expire ~1h and novita's 24h,
+    // so inline bytes are the durable answer. The reverse (client asked url,
+    // upstream shipped b64) keeps b64 — no URL can be invented.
+    if (wantsB64) {
+      for (const item of images) {
+        if (!item.url) {
+          continue;
+        }
+        const download = await this.fetchFn(item.url, {
+          headers: { 'user-agent': 'miaw-token-gateway' }
+        });
+        if (!download.ok) {
+          throw new Error(
+            `OpenAI-compatible image download failed [${this.id}] (${download.status}) for ${imageUrlTarget(item.url)}`
+          );
+        }
+        item.b64_json = Buffer.from(await download.arrayBuffer()).toString('base64');
+        delete item.url;
+      }
+    }
+
+    // Upstream `created` epoch when the host ships one (novita does,
+    // together doesn't document it) — synthesized locally otherwise.
+    return {
+      created: created ?? Math.floor(this.now() / 1000),
+      data: images
+    };
+  }
+
+  /** Per-dialect `size` translation into upstream body keys (see the dialect table). */
+  private translateOpenAICompatibleImageSize(
+    dialect: OpenAICompatibleImageDialect,
+    requestSize: string | undefined
+  ): Record<string, unknown> {
+    if (dialect.size.kind === 'width-height') {
+      // together: width/height ints; omitted → their documented 1024×1024
+      // default, sent explicit.
+      const { width, height } = requestSize
+        ? parseOpenAICompatibleImageSize(requestSize, '"WxH" — two integer pixel dimensions, e.g. "1024x1024"')
+        : { width: 1024, height: 1024 };
+      return { width, height };
+    }
+
+    if (dialect.size.kind === 'image-size-preset') {
+      // siliconflow: image_size is REQUIRED upstream — an omitted gateway
+      // size sends their own 1024x1024 default explicitly; anything else
+      // snaps to the nearest documented preset.
+      const size = requestSize
+        ? snapOpenAICompatibleImageSize(
+            parseOpenAICompatibleImageSize(
+              requestSize,
+              `"WxH" — it snaps to the nearest of: ${dialect.size.presets.join(', ')}`
+            ),
+            dialect.size.presets
+          )
+        : '1024x1024';
+      return { image_size: size };
+    }
+
+    // openai-size: any non-empty string passes verbatim ('auto' included);
+    // an omitted size leaves the key absent (the host's default applies).
+    if (requestSize !== undefined && requestSize.trim().length === 0) {
+      throw new InvalidRequestError(
+        `Invalid size "${requestSize}" for OpenAI-compatible image generation [${this.id}] — ` +
+          'size must be a non-empty string (e.g. "1024x1024" or "auto") — see ' +
+          'docs/OPENAI-COMPATIBLE-GUIDE.md#image-generation.'
+      );
+    }
+    return requestSize !== undefined ? { size: requestSize } : {};
+  }
+
+  /**
+   * ONE POST to `{imageBase}/images/generations`, response mapped onto the
+   * OpenAI `data[]` shape. Errors throw (the 'loop' caller records them as
+   * per-call lastErrors); bodies surface verbatim with the endpoint id —
+   * exactly the chat-surface precedent.
+   */
+  private async requestOpenAICompatibleImages(
+    credential: ProviderCredential,
+    imageBase: string,
+    body: Record<string, unknown>
+  ): Promise<{ items: OpenAIImageData[]; created: number | undefined }> {
+    let response: Response;
+    try {
+      response = await this.fetchFn(`${imageBase}/images/generations`, {
+        method: 'POST',
+        headers: createOpenAICompatibleHeaders(credential),
+        body: JSON.stringify(body)
+      });
+    } catch (error) {
+      // Node's undici surfaces network failure as a bare "fetch failed" —
+      // unwrap the cause (e.g. HeadersTimeoutError), the nim precedent.
+      const cause = error instanceof Error && error.cause instanceof Error ? ` (${error.cause.message})` : '';
+      const detail = error instanceof Error ? error.message : String(error);
+      throw new Error(
+        `OpenAI-compatible image generation request failed [${this.id}]: ${detail}${cause}`
+      );
+    }
+
+    if (!response.ok) {
+      // Error envelopes are host-specific, so the body surfaces verbatim.
+      throw new Error(
+        `OpenAI-compatible image generation failed [${this.id}] (${response.status}): ${await response.text()}`
+      );
+    }
+
+    const text = await response.text();
+    let data: Record<string, unknown>;
+    try {
+      data = JSON.parse(text) as Record<string, unknown>;
+    } catch {
+      throw new Error(
+        `OpenAI-compatible image generation returned a non-JSON body [${this.id}]: ${text.slice(0, 200)}`
+      );
+    }
+
+    // OpenAI shape `data[]`, or siliconflow's own `images[]` envelope —
+    // anything else is an honest "missing images" error.
+    let rawItems: unknown[];
+    if (Array.isArray(data.data)) {
+      rawItems = data.data;
+    } else if (Array.isArray(data.images)) {
+      rawItems = data.images;
+    } else {
+      throw new Error(
+        `OpenAI-compatible image generation response missing images [${this.id}]: ${text.slice(0, 200)}`
+      );
+    }
+
+    const items: OpenAIImageData[] = [];
+    for (const raw of rawItems) {
+      const item = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : undefined;
+      const b64 = item?.b64_json;
+      const url = item?.url;
+      const aliasB64 = item?.image_base64;
+      if (typeof b64 === 'string' && b64.length > 0) {
+        items.push({ b64_json: b64 });
+      } else if (typeof url === 'string' && url.length > 0) {
+        items.push({ url });
+      } else if (typeof aliasB64 === 'string' && aliasB64.length > 0) {
+        // Tolerate the `image_base64` alias some hosts ship.
+        items.push({ b64_json: aliasB64 });
+      } else {
+        throw new Error(
+          `OpenAI-compatible image generation item missing b64_json/url payload [${this.id}]: ${text.slice(0, 200)}`
+        );
+      }
+    }
+
+    return {
+      items,
+      created: typeof data.created === 'number' ? data.created : undefined
+    };
+  }
 }
 
 export function createOpenAICompatibleHeaders(
@@ -551,4 +970,57 @@ function assertOpenAICompatibleCredential(
       'Connect drawer) before using this provider ' +
       '(see docs/OPENAI-COMPATIBLE-GUIDE.md).'
   );
+}
+
+/** Parses a gateway `size` of the form "WxH" (zero sides rejected, the nim precedent). */
+function parseOpenAICompatibleImageSize(
+  size: string,
+  expected: string
+): { width: number; height: number } {
+  const match = /^(\d+)x(\d+)$/.exec(size.trim());
+  if (!match || Number(match[1]) === 0 || Number(match[2]) === 0) {
+    throw new InvalidRequestError(
+      `Invalid size "${size}" for OpenAI-compatible image generation — expected ${expected} — ` +
+        'see docs/OPENAI-COMPATIBLE-GUIDE.md#image-generation.'
+    );
+  }
+  return { width: Number(match[1]), height: Number(match[2]) };
+}
+
+/**
+ * Snaps parsed dimensions to the nearest size-preset string, minimizing
+ * squared distance in (ln W, ln H) space — log space weighs aspect ratio
+ * and absolute scale evenly, so 1024x1024 stays nearer 768x1024 than
+ * 1024x576 is. Strict `<` keeps the EARLIER preset on exact ties
+ * (deterministic).
+ */
+function snapOpenAICompatibleImageSize(
+  size: { width: number; height: number },
+  presets: readonly string[]
+): string {
+  let best = presets[0];
+  let bestDistance = Number.POSITIVE_INFINITY;
+  for (const preset of presets) {
+    const separator = preset.indexOf('x');
+    const presetWidth = Number(preset.slice(0, separator));
+    const presetHeight = Number(preset.slice(separator + 1));
+    const distance =
+      (Math.log(presetWidth) - Math.log(size.width)) ** 2 +
+      (Math.log(presetHeight) - Math.log(size.height)) ** 2;
+    if (distance < bestDistance) {
+      bestDistance = distance;
+      best = preset;
+    }
+  }
+  return best;
+}
+
+/** `host + path` of a download URL for error messages (raw string as fallback). */
+function imageUrlTarget(url: string): string {
+  try {
+    const parsed = new URL(url);
+    return `${parsed.host}${parsed.pathname}`;
+  } catch {
+    return url;
+  }
 }

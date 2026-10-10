@@ -859,7 +859,13 @@ export function createDefaultModelRegistry(
     // first live /models sync; custom self-hosted endpoints have no statics
     // and rely on live sync + the <providerId>/<any-id> prefix fallback.
     // Upstream ids are already vendor-namespaced and host-cased, so they are
-    // surfaced verbatim as display names.
+    // surfaced verbatim as display names. Image statics are curated
+    // per-preset doc-verified ids (together FLUX.1-schnell-Free + FLUX.2-dev,
+    // siliconflow FLUX.1-schnell + FLUX.1-dev, novita ming-image-0.1-design —
+    // verified 2026-10-10, roadmap spec #6); custom config-file endpoints
+    // curate their own via "imageModels"; the dynamic sync's non-chat filter
+    // keeps image families out of live sync by design — statics are the only
+    // catalog path (grok/minimax/nim precedent).
     for (const endpoint of resolveOpenAICompatibleEndpoints({
       baseUrl: options.openaiCompatibleBaseUrl,
       endpoints: options.openaiCompatibleEndpoints
@@ -870,6 +876,15 @@ export function createDefaultModelRegistry(
           provider: endpoint.providerId,
           providerModel,
           displayName: providerModel
+        });
+      }
+      for (const providerModel of endpoint.imageModels ?? []) {
+        models.push({
+          id: `${endpoint.providerId}/${providerModel}`,
+          provider: endpoint.providerId,
+          providerModel,
+          displayName: providerModel,
+          kind: 'image' as const
         });
       }
     }

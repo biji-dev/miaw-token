@@ -1,5 +1,6 @@
 import {
   findOpenAICompatiblePresetById,
+  openAICompatibleEndpointSupportsImages,
   resolveOpenAICompatibleEndpoints,
   type OpenAICompatibleEndpointConfig
 } from '@miaw-token/core';
@@ -38,7 +39,18 @@ export function openAICompatibleEndpointDescriptors(options: {
           preferred: 'api-key',
           envVars: [endpoint.keyEnv]
         },
-        capabilities: ['chat', 'stream'] as ProviderDescriptor['capabilities'],
+        // Doc-verified 2026-10-10: together/siliconflow/novita presets claim
+        // the image surface; groq/cerebras/fireworks/deepinfra/chutes list no
+        // image endpoints so don't claim; custom/self-hosted endpoints (no
+        // presetId) claim — the passthrough serves any host implementing the
+        // route.
+        capabilities: [
+          'chat',
+          'stream',
+          ...(openAICompatibleEndpointSupportsImages(endpoint.presetId)
+            ? (['image-generation'] as const)
+            : [])
+        ] as ProviderDescriptor['capabilities'],
         defaultEnabled: true
       };
     });
