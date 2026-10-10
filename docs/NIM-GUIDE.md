@@ -65,7 +65,62 @@ The curated static set keeps the sidebar usable before the first live sync:
 
 **Live-verified 2026-10-04:** the `/models` listing carries the flagship **with its size suffix — `nvidia/nemotron-3-ultra-550b-a55b`** (a literal `nvidia/nemotron-3-ultra` id does **not** exist; the spelling matches OpenRouter's gateway id minus the `:free` variant). The second curated id is the newer-generation fast companion `nvidia/nemotron-3.5-lightning-30b-a3b`, chat-verified the same day. Chat **echoes the requested id exactly**, so the curated spellings are stable. The dynamic sync is allowlisted to `NVIDIA_CURATED_MODELS` in `packages/core/src/nim-provider.ts`; the map is swappable in `packages/core/src/models.ts` when NVIDIA ships new ids.
 
+The curated set also carries two image statics — `nim/flux.1-schnell` + `nim/flux.1-dev` (kind `image`, served on the images surface only, never on chat `/models`): see [Image generation](#image-generation) below.
+
 **Reasoning is ON by default.** The flagship streams `reasoning_content` deltas before the answer (non-stream responses carry a `message.reasoning_content` field alongside `content`, live-verified). The parser forwards reasoning deltas as `reasoning_content` chunks — the same surface Kimi's K3 uses. To disable thinking upstream, NIM accepts a chat-template toggle (`chat_template_kwargs: {"thinking": false}` — live-verified: output drops to plain content and latency falls ~2.5×). **Plumbed since 2026-10-06:** a request with `reasoning_effort: "minimal"` (or `reasoningEffort` on `/v1/ai/generate`, the library, or the playground's Effort select) sends exactly that toggle — verified live: the raw stream carries **no `reasoning_content` deltas at all** and still answers; every other level and an absent hint omit the key, keeping default thinking-on.
+
+## Image generation
+
+NVIDIA serves hosted FLUX image generation on **per-model genai endpoints on a different host from chat**: `POST https://ai.api.nvidia.com/v1/genai/black-forest-labs/flux.1-schnell` and `…/flux.1-dev` (chat: `integrate.api.nvidia.com/v1`) — the same `NVIDIA_API_KEY` Bearer key, headers `Accept: application/json` + `Content-Type: application/json`. On Miaw Token the surface stays `POST /v1/images/generations` (the OpenAI images shape), and its `model` field takes the curated statics `nim/flux.1-schnell` and `nim/flux.1-dev`.
+
+The adapter validates and forwards the OpenAI-shaped body (an unsupportable value is an honest 400 `invalid_request`, never a silent default):
+
+| Gateway param | Upstream | Rule |
+| --- | --- | --- |
+| `model` | (per-model endpoint) | `flux.1-schnell` / `flux.1-dev` statics — the model id selects the endpoint, no `model` key rides the body |
+| `prompt` | `prompt` | verbatim |
+| `size` `"WxH"` | `width` + `height` | each side SNAPS independently to the nearest of the ladder 768, 832, 896, 960, 1024, 1088, 1152, 1216, 1280, 1344 (ties round up). Omitted → the upstream's own default **1024×1024 sent explicitly** (live-pinned 2026-10-10: the size-less upstream lane returns the same 1024×1024 but 5–60× slower — 26s clean, 310s under concurrency, vs ~4s with dimensions present). Malformed → honest 400 `invalid_request` naming the ladder |
+| `response_format` | — | `b64_json` only; `url` is an honest 400 — the upstream returns inline base64 and never produces a URL |
+| `quality` | — | honest 400 `invalid_request` — hosted FLUX has no quality knob |
+| `n` | — | sequential calls capped at 4 (one image per upstream call); partial results never padded |
+| `output_format` | — | accepted-and-ignored — upstream has no format knob, output is always JPEG (grok/minimax tolerance precedent) |
+| (`steps`, `seed`) | `steps`, `seed` | provider constants v1, never client-set: schnell 4 (its documented 1–4 range), dev 20 (inside 1–50); `seed: 0` always — 0 means server-random |
+
+The reply arrives synchronously; the upstream envelope (live-captured 2026-10-10; undocumented on the model page) is `{"artifacts":[{"base64":"<raw base64 JPEG, no data-uri prefix>","finishReason":"SUCCESS","seed":<uint32>}]}` — one artifact per call, always JPEG. The gateway maps `artifacts[0].base64` → `data[].b64_json` and synthesizes `created`; `finishReason` ≠ `SUCCESS` (e.g. content-filtered) and missing-base64 artifacts are per-item failures. `finishReason`/`seed` have no gateway fields — documented only here.
+
+Errors surface verbatim in the `Nim image generation failed (<status>): <body>` shape:
+
+| Code | Meaning |
+| --- | --- |
+| `422` | dimension validator — FastAPI `{"detail":[{"type":"literal_error","loc":["body","width"\|"height"],"msg":"Input should be 768, 832, 896, 960, 1024, 1088, 1152, 1216, 1280 or 1344",…}]}` — one entry per off-ladder side — in ~0.5s; live-observed 2026-10-10, surfaced verbatim. (This is the third-party-forum "dev 422 quirk" — the resolution validator, nothing about the response body.) |
+| `504` | **flux.1-schnell live status 2026-10-10: gateway timeout, empty body, ~302s, 4/4 probes including a prompt-only body** — body-independent, while flux.1-dev answered green on the same key/host, so the schnell backend was unprovisioned upstream that day. The wiring ships anyway; the error surfaces verbatim. **Node behavior live-confirmed through the gateway the same day:** the gateway's fetch aborts at node's 300s undici headers timeout just before the server's ~302s 504, so clients see a 500 `Nim image generation request failed: fetch failed (Headers Timeout Error)` after exactly ~300s — the provider names the surface and unwraps the undici cause |
+| `403` | a bad key on the chat plane answers problem+json `{"status":403,"title":"Forbidden",…}` (the chat section documents it); image-plane auth failures surface the same verbatim-body style |
+
+Billing: the response envelope carries **no usage/billing fields** (live 2026-10-10) — credit spend is visible only in the build.nvidia.com console; re-verify the per-image credit cost on the model pages (schnell is presented as the free/fast variant, dev consumes credits).
+
+Try it through the gateway (the gateway default is `b64_json`; decode the returned base64 into a file — note the `.jpg` extension, the output is always JPEG, and `"size": "1000x1000"` demonstrates the snap → upstream 1024×1024):
+
+```bash
+curl http://127.0.0.1:3000/v1/images/generations \
+  -H "Authorization: Bearer dev-local-key" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "nim/flux.1-dev",
+    "prompt": "a red cube on white background",
+    "size": "1000x1000"
+  }' | jq -r '.data[0].b64_json' | base64 --decode > image.jpg
+```
+
+Notes and quirks (live-probed 2026-10-10 unless stated):
+
+- **The 7 fixed resolution combos on the model page are a SUBSET** — the validator accepts any ladder cross-product (live-proof: 960×960 and 1344×1344 both returned 200); the gateway snap therefore works per-side.
+- **Determinism: identical bodies (fixed non-zero seed) return byte-identical images** — live-proven with seed 42 twice (same sha256). The gateway always sends `seed: 0` = server-random, so repeat calls (and each item of an n>1 request) differ.
+- **`seed: 0` makes the server pick the seed** — the chosen value is echoed in `artifacts[0].seed` (observed 3280846386 on a seed-0 request).
+- **The size-less upstream lane is a trap** — live 2026-10-10: a size-omitted request returned the same 1024×1024 as an explicit one but took **26s clean and 310s under concurrency** vs ~4s with dimensions present. The provider therefore always sends `width`/`height` (an absent gateway size becomes an explicit 1024×1024, the upstream's own default).
+- **Latency:** flux.1-dev at steps 20 measured ~3.4–6.8s across 7 direct capture calls (1024×1024 → 1344×1344); gateway round-trips (auth + normalization) landed at 4.8s (1 image) and 10.7s (n=2).
+- **Image edit is out of scope** (no upstream image-to-image for hosted FLUX); `guidance`/`cfg` and the sdxl-style `mode` knobs stay unexposed in v1.
+
+Chat completions cannot serve the flux ids — they are never on `/models` and the dynamic sync allowlists `NVIDIA_CURATED_MODELS` — so the images endpoint is their only surface on Miaw Token.
 
 ## Local Integration Test
 

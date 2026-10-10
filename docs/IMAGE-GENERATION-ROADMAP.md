@@ -32,7 +32,7 @@ The gateway surface is already provider-agnostic and shipped:
   `image-generation` / `image-edit` flags exist there, currently set only
   for `openai` and `openai-subscription`.
 
-Four connectors are wired today:
+Eight connectors are wired today:
 
 | Provider | Models | Notes |
 | --- | --- | --- |
@@ -43,6 +43,7 @@ Four connectors are wired today:
 | `minimax` | `image-01` static (+`image-fast-mm` alias); dynamic-sync allowlist keeps image-01 out by design | generation (edit = follow-up); `size` WxH → `aspect_ratio` snap over MiniMax's 8-value set; `b64_json`→`base64` enum translation; both response modes native (OSS URLs publicly fetchable); `n` native 1–9; errors ride in-band `base_resp` (200 + status_code≠0); $0.0035/image list; quirks in MINIMAX-GUIDE.md "Image generation" (2026-10-10) |
 | `zai-web` | `z-image` static (+`image-fast-free` alias); no dynamic image sync by design | generation (no edit surface upstream); TS-side OAuth bridge reusing `ZAI_TOKEN` (env > `.zai-web-token.env`); `size` WxH → 7-value `ratio` snap + 1K/2K from long edge; `n` sequential ≤4; b64 via the `_next/image` passthrough proxy (raw OSS URLs 403 publicly); url mode returns the proxy URL (≤7-day TTL); ~50s @1K / ~168s @2K per image; quirks in ZAI-WEB-GUIDE.md "Image generation" (2026-10-10) |
 | `hunyuan` | `hy-image-v3` static (+`image-fast-hy` alias); dynamic sync allowlist keeps hy-image ids out by design | generation (edit = follow-up: v3.5 `/v35-generation` + v3 `images` refs); TokenHub `/wand/` endpoint on the chat key/base; `size` WxH **validated + passed through verbatim** (512–2048/side, ≤1024×1024 total px — no snapping, live-proven exact at off-preset 1448×724); `quality`/`n>1`/`response_format:'url'` honest 400s (signed 12h COS URLs carry no ACAO — b64 server-side download only); moderation arrives **in-band on HTTP 200** (`error` envelope, code 1002 policy, ~1s unbilled — not the documented 422); flat 20,000 tokens = **$0.032/image** any size; ~8–11s/image; quirks in HUNYUAN-GUIDE.md "Image generation" (2026-10-10) |
+| `nim` | `flux.1-schnell` + `flux.1-dev` statics (both `kind: image`, no alias); dynamic sync allowlist keeps genai ids out by design | generation (no edit surface upstream); per-model **genai endpoints on a different host from chat** (`ai.api.nvidia.com`, same `NVIDIA_API_KEY`); `size` WxH snaps **per-side** to the 422 validator's 10-value ladder 768–1344 (ties round up; the docs' 7 fixed combos are a subset — 960×960 and 1344×1344 live-200); size omitted → explicit 1024×1024 (the size-less upstream lane returns the same image **5–60× slower**: 26s clean, 310s concurrent, vs ~4s); `quality`/`response_format:'url'`/`n>4` honest 400s; `n` sequential ≤4, partials never padded; output always JPEG (`output_format` ignored); envelope `artifacts[0].base64` b64-only, no usage fields (credits console-only); **schnell endpoint 504ing upstream 2026-10-10** (body-independent ×4; wiring ships, honest error — node's 300s undici timeout beats the ~302s server 504, so the named `request failed` error surfaces); quirks in NIM-GUIDE.md "Image generation" (2026-10-10) |
 
 Carried open item from the 2026-10-09 OR round: **OpenRouter's `openai/*`
 image endpoints 401 upstream with OR's own `sk-proj-` credential** (hit on
@@ -63,7 +64,7 @@ sidecar today already works for the image path, no user action needed.
 | `minimax` | API | `image-01` t2i + i2i subject-reference | `POST /v1/image_generation` on api.minimax.io | ✅ `MINIMAX_API_KEY` | ✅ **shipped + live-verified 2026-10-10** (generation; `subject_reference` i2i probe-confirmed → edit follow-up) | **1** |
 | `zai-web` | Web (sidecar) | image.z.ai "Z-Image" product — free with chat.z.ai account | OAuth `ZAI_TOKEN` → session → `POST image.z.ai/api/proxy/images/generate` | ✅ `ZAI_TOKEN` (sidecar env) | ✅ **shipped + live-verified 2026-10-10** (generation; no edit surface upstream — N/A) | **1** |
 | `hunyuan` | API | `hy-image-v3` + `hy-image-v3.5-preview` (multi-turn edit, 4K); image families confirmed live in intl /models | `/v1/wand/hunyuan-image/v3-generation` + `/v35-generation` on TokenHub intl | ✅ `HUNYUAN_API_KEY` | ✅ **shipped + live-verified 2026-10-10** (generation; v3.5 edit + v3 `images` refs = follow-up) | **2** |
-| `nim` | API | FLUX.1-schnell/-dev hosted (genai endpoints, custom payload) | `POST ai.api.nvidia.com/v1/genai/black-forest-labs/flux.1-schnell` | ✅ `NVIDIA_API_KEY` | wire it — response shape underdocumented, capture live | **2** |
+| `nim` | API | FLUX.1-schnell/-dev hosted (genai endpoints, custom payload) | `POST ai.api.nvidia.com/v1/genai/black-forest-labs/flux.1-schnell` | ✅ `NVIDIA_API_KEY` | ✅ **shipped + live-verified 2026-10-10** (generation; schnell endpoint was 504ing upstream that day — wiring live + error honest, re-check when NVIDIA reprovisions; no edit surface upstream — N/A) | **2** |
 | `openai-compatible` | Generic | together (FLUX.1-schnell **free**, width/height/steps), siliconflow (FLUX/Kwai, URL 1h expiry), novita (flux family) | generic `POST {base}/v1/images/generations` passthrough | ✅ per-preset `keyEnv` (presets currently keyless in `.env`) | wire passthrough + per-preset image statics | **2** |
 | `gemini` (direct) | API — **new connector** | Nano Banana family via the Interactions API (see spec) | `POST generativelanguage.googleapis.com/v1beta/interactions` | ✅ `GEMINI_API_KEY` in `.env` (2026-10-09) | **CONFIRMED** — native nano-banana/3-pro without OR markup | 2 |
 | `zai` (PAYG, new credential path) | API | `glm-image`, `cogview-4-250304` | `POST api.z.ai/api/paas/v4/images/generations` | ✅ `ZAI_API_KEY` in `.env` (2026-10-09) | **CONFIRMED 2026-10-09** — ships alongside the free image.z.ai bridge | 2 |
@@ -83,9 +84,9 @@ sidecar today already works for the image path, no user action needed.
 | `kimi` + `kimi-web` | API/Web | none — Moonshot has no text-to-image model (platform.kimi.ai is LLM/multimodal-input only) | — | — | N/A — re-check if Moonshot ships one | — |
 | `perplexity` | API | none — Agent API is search/chat only | — | — | N/A — permanent | — |
 
-Reading of the matrix: **14 of 28 connectors can serve images** (7
-shipped — Phase 1 complete 2026-10-10 + hunyuan, first Phase 2 round,
-2026-10-10 — + 2 medium API + 4 web tier + 1
+Reading of the matrix: **14 of 28 connectors can serve images** (8
+shipped — Phase 1 complete 2026-10-10 + hunyuan and nim, Phase 2 rounds
+1–2, 2026-10-10 — + 1 medium API + 4 web tier + 1
 flipped token-plan follow-up), 3 more are conditional (qwencloud, mistral,
 and the minimax-web discovery round), and the rest are honest 400s
 forever.
@@ -104,7 +105,7 @@ first, then live round through the gateway with our own key).
 | --- | --- | --- |
 | **0 — baseline** | already shipped (openai / openai-subscription / openrouter) + OR `openai/*` image 401 re-check | exists; the re-check is a 5-minute probe |
 | **1 — quick wins** | ✅ **COMPLETE 2026-10-10** — `grok` (2026-10-09), `minimax` (2026-10-10), `zai-web` (2026-10-10) all shipped + live-verified | existing keys, synchronous REST, no browser protocol work; three sessions or one batched session |
-| **2 — medium API** | ✅ `hunyuan` **shipped + live-verified 2026-10-10** (round 1 of the phase, with decision #7 folded in); next: `nim` (FLUX), `openai-compatible` passthrough; `gemini` direct + `zai` PAYG **confirmed by user 2026-10-09** (`GEMINI_API_KEY` + `ZAI_API_KEY` both in `.env` since 2026-10-09) | custom endpoint/payload shapes but still plain REST |
+| **2 — medium API** | ✅ `hunyuan` **shipped + live-verified 2026-10-10** (round 1 of the phase, with decision #7 folded in); ✅ `nim` **shipped + live-verified 2026-10-10** (round 2 — FLUX envelope captured, schnell 504-quirk pinned); next: `openai-compatible` passthrough; `gemini` direct + `zai` PAYG **confirmed by user 2026-10-09** (`GEMINI_API_KEY` + `ZAI_API_KEY` both in `.env` since 2026-10-09) | custom endpoint/payload shapes but still plain REST |
 | **3 — web protocols** | `gemini-web` (nano banana capture), `grok-web` (imagine extraction), `qwen-web`/`qwencloud-web` (image-mode discovery); `chatgpt-web` optional last | browser/WS protocol capture sessions — the M1 web-bridge discipline applies |
 | **4 — conditional/stretch** | `qwencloud` DashScope-native, `mistral` agent-tool, `minimax-web` triage, `minimax-token-plan` probe, `openrouter` statics expansion + OR 401 re-check if not done | each gated on an unknown (key acceptance, workspace host, UI availability) — cheap probes first, park on red |
 
@@ -502,39 +503,56 @@ path decode, size preset probe, moderation envelope.
 **Sources:** intl.cloud.tencent.com/document/product/1300/83708 (v3
 guide) + 83707 (image overview) + 83716 (video — non-goal reference).
 
-### 5. NVIDIA NIM (`nim`) — hosted FLUX
+### 5. NVIDIA NIM (`nim`) — hosted FLUX — ✅ SHIPPED + LIVE-VERIFIED 2026-10-10 (generation)
 
-**Upstream contract** (official model pages on build.nvidia.com):
+`NimProvider.imageGeneration` (+ curated statics `nim/flux.1-schnell` +
+`nim/flux.1-dev`, both `kind: image`; catalog capability
+`image-generation`) shipped via specs 149–152, delegate-tasks Flash
+builders. Full write-up: **NIM-GUIDE.md "Image generation"**.
 
-- `POST https://ai.api.nvidia.com/v1/genai/black-forest-labs/flux.1-schnell`
-  (also `flux.1-dev`) — **different host from chat**
-  (`integrate.api.nvidia.com/v1`), same `NVIDIA_API_KEY` Bearer.
-- Body: `{prompt, width, height, seed, steps}` — resolutions 1024×1024,
-  768×1344, 1344×768, 896×1152, 1152×896, 832×1216, 1218×832; schnell
-  steps 1–4. Headers `Accept: application/json`.
-- Response: **undocumented on the model page** — ⚠ capture live
-  (third-party reports mention an `artifacts`/b64 shape and 422 quirks
-  on the dev variant; treat as unknown until probed).
+**Round-eve capture (2026-10-10, our key) pinned the undocumented
+envelope and corrected the model-page contract:**
 
-**Gateway mapping:**
+- Response: `{"artifacts":[{"base64":"<raw b64 JPEG, no data-uri
+  prefix>","finishReason":"SUCCESS","seed":<uint32>}]}` — `artifacts`
+  the only top-level key, one artifact per call, always JPEG, **no
+  created/usage/billing fields** (credits console-only).
+- The documented 7 fixed resolution combos are a SUBSET: the 422
+  validator accepts any cross-product of the per-side ladder **768, 832,
+  896, 960, 1024, 1088, 1152, 1216, 1280, 1344** (960×960 and 1344×1344
+  both live-200). The gateway snaps per-side, ties round up. The forum's
+  "dev 422" = this validator (FastAPI `detail[]`, ~0.5s), nothing about
+  the response body.
+- Determinism live-proven (identical seed-42 bodies → byte-identical
+  images); `seed: 0` = server-random (provider always sends 0, so n-loop
+  items differ). Steps constants: schnell 4, dev 20.
+- **Size-less upstream lane is a trap**: same 1024×1024 output but 26s
+  clean / 310s under concurrency vs ~4s with dimensions — the provider
+  sends the pinned 1024×1024 default explicitly when `size` is omitted
+  (live fix, verified 4.6s after).
+- **`flux.1-schnell` hard-down that day**: 504 gateway timeout, empty
+  body, ~302s, 4/4 probes incl. prompt-only — body-independent while dev
+  answered green on the same key/host (NOT a key/trial-credit problem).
+  Wiring ships; node's 300s undici headers timeout beats the ~302s 504,
+  so clients see the provider's named `request failed` error after
+  ~300s. Re-check when NVIDIA reprovisions.
+- Honest 400s (live-verified through the gateway): `quality`,
+  `response_format:'url'` (upstream never produces URLs), `n>4`, malformed
+  size. `n` 1–4 sequential, partials never padded. `output_format`
+  accepted-and-ignored (always JPEG).
 
-- Statics: `nim/flux.1-schnell` (default) + `nim/flux.1-dev`; per-model
-  endpoint map in provider constants (genai path per model).
-- Param translation: `size` WxH → `width`/`height` snap to the supported
-  table; `quality` → honest 400; `n` → sequential calls; `steps`/`seed`
-  provider constants v1.
-- Response: whatever the live capture shows → b64 normalization.
-
-**Risks / verify live:** response shape (the round starts with a capture
-probe); trial-credit billing for image endpoints; whether `-dev` 422s
-affect the `image` field (forum report).
-
-**Tests:** hermetic after capture (envelope fixture); live — capture
-probe, happy path decode, resolution snap, both models.
+**Original spec (requirement record):** POST per-model genai endpoints
+(`…/black-forest-labs/flux.1-schnell` and `flux.1-dev`), Bearer
+`NVIDIA_API_KEY`, `Accept: application/json`, body
+`{prompt, width, height, seed, steps}`; statics `nim/flux.1-schnell`
+(default) + `nim/flux.1-dev`; per-model endpoint map in provider
+constants. Tests: hermetic (envelope fixture from the capture, snap
+matrix incl. tie-rounds-up, 422/504/fetch-reject mapping, partials) +
+live (happy decode, snap, n=2, honest 400s, both models — schnell via
+its honest failure).
 
 **Sources:** build.nvidia.com/black-forest-labs/flux_1-schnell (+ dev);
-build.nvidia.com/models?label=image for the wider catalog (curate only
-the two).
+live captures 2026-10-10 (dev 9/9 green, schnell 0/4).
 
 ### 6. Generic OpenAI-compatible (`openai-compatible`) — images passthrough
 

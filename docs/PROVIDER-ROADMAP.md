@@ -1132,6 +1132,76 @@ hy-image-v3.5-preview chat-protocol editor on `/v35-generation`),
 `seed`/`footnote`/`revise` as gateway params if ever asked for.
 Full write-up: HUNYUAN-GUIDE.md "Image generation".
 
+#### NVIDIA NIM image generation round (2026-10-10) — image campaign Phase 2 round 2 · campaign round 5 (spec #5)
+
+Trigger: `docs/IMAGE-GENERATION-ROADMAP.md` spec #5 "NVIDIA NIM (nim) —
+hosted FLUX" — the round whose whole design hung on an undocumented
+response envelope, so it opened with a capture-probe gate on our key
+before any architecture. Gate verdict: **flux.1-dev GREEN 7/7;
+flux.1-schnell hard-down 4/4** (504 gateway timeout, empty body, ~302s
+each, including a prompt-only body — body-independent while dev
+answered green on the same key/host/headers, so the schnell backend was
+unprovisioned upstream that day; NOT a key/trial-credit problem — the
+round proceeded). Built via `/delegate-tasks` (4 Flash builders on specs
+149-152 — impl, hermetic tests, registry/catalog, guide; typecheck +
+full-suite gate first run, zero escalations). What shipped:
+
+- **`imageGeneration` on `NimProvider`** — per-model **genai endpoints
+  on a different host from chat** (`https://ai.api.nvidia.com/v1/genai/
+  black-forest-labs/flux.1-schnell|flux.1-dev`, chat stays on
+  `integrate.api.nvidia.com`; same `NVIDIA_API_KEY` Bearer; image base
+  is a constant, not `NIM_BASE_URL`-overridable). Gateway `size` WxH
+  **snaps per-side** to the 422 validator's own 10-value ladder (768,
+  832, 896, 960, 1024, 1088, 1152, 1216, 1280, 1344 — ties round up,
+  never undersizing); `quality` / `response_format:'url'` (upstream
+  returns inline b64 only, never a URL) / `n>4` / malformed size →
+  honest 400s `invalid_request`; `n` 1–4 sequential server-side
+  (record-and-continue, partials never padded); `output_format`
+  accepted-and-ignored (always JPEG); steps/seed provider constants
+  (schnell 4, dev 20; `seed: 0` always = server-random, so n-loop items
+  differ — determinism live-proven with fixed seeds).
+- **Curated statics `nim/flux.1-schnell` + `nim/flux.1-dev`** (both
+  `kind: 'image'`, no alias — the image-fast family is taken; genai ids
+  never enter dynamic sync, statics-not-loosening). `nim` catalog entry
+  gains `image-generation`.
+
+Live verification (our key, 2026-10-10, direct captures + through the
+gateway on the integrated tree): capture pinned the envelope —
+`{"artifacts":[{"base64":<raw b64 JPEG>,"finishReason":"SUCCESS",
+"seed":<uint32>}]}`, no created/usage/billing fields (credits
+console-only). Gateway round: statics + `kind` on `/v1/ai/models`;
+happy b64 = real **1024×1024 JPEG in 4.8s from a `1000x1000` request**
+(snap end-to-end); `832x1216` n=2 → two images, distinct hashes, exact
+ladder passthrough, 10.7s; all four honest-400 envelopes exact
+(quality / url / malformed size / n=5); size-omitted → 1024×1024.
+Suite **1506/106** on the round's tree (baseline 1476/106, +30: 19-case
+image suite + registry pair + catalog).
+
+Live-found and fixed mid-round (the round's two amendments): (1) **the
+size-less upstream lane is a trap** — omitting width/height returns the
+same 1024×1024 but took **26.2s clean and 309.6s under concurrency vs
+4.75s** with dimensions present, so the provider now sends the pinned
+default 1024×1024 explicitly (re-verified live: 4.6s); (2) on the
+504ing schnell endpoint, node's 300s undici headers timeout aborts just
+before the server's ~302s 504 — the gateway surfaced a bare
+`500 "fetch failed"` at exactly 300.3s, so fetch rejections are now
+named and unwrapped (`Nim image generation request failed: fetch failed
+(Headers Timeout Error)`), record-and-continue like any per-item
+failure.
+
+Quirks pinned: **the docs' 7 fixed resolution combos are a subset** —
+the validator accepts any per-side ladder cross-product (960×960 and
+1344×1344 both live-200), and the third-party-forum "dev 422 quirk" is
+exactly this validator (FastAPI `detail[]` in ~0.5s), nothing about the
+response body; **determinism per fixed seed** (identical bodies →
+byte-identical images, sha-verified); `seed: 0` = server-random with the
+chosen value echoed in `artifacts[0].seed`; dev latency at steps 20
+~3.4–6.8s direct / 4.8–10.7s through the gateway; envelope carries no
+usage/billing fields. Follow-ups (out of scope v1): none structurally —
+no edit surface exists upstream for hosted FLUX; **re-check the schnell
+endpoint when NVIDIA reprovisions** (its wiring is live and its failure
+is honest today). Full write-up: NIM-GUIDE.md "Image generation".
+
 ## Cross-cutting architecture decisions
 
 Apply these to every connector below; they are the reuse map.
