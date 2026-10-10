@@ -40,6 +40,7 @@ Four connectors are wired today:
 | `openai-subscription` | `chatgpt-image-subscription` alias → `chatgpt/image-generation` | generation + edit via the Responses API `image_generation` tool, `ENABLE_OPENAI_SUBSCRIPTION_IMAGE_PROVIDER`-gated |
 | `openrouter` | `google/gemini-nano-banana-2.1` static + all dynamic-sync image ids (59 on 2026-10-09) | dedicated upstream `POST /api/v1/images`, b64-only (`response_format:'url'` → honest 400); quirks in OPENROUTER-GUIDE.md "Image generation" |
 | `grok` | `grok-imagine-image-2.0` static (+`imagine-fast` alias); dynamic sync keeps filtering imagine ids by design | generation (edit = follow-up); `size` WxH translates provider-side to `aspect_ratio` + `resolution` (log-space snap over the 15-value set; ≥2048→2k, ≥1500→1.5k, else 1k); both response modes native; ticks pricing 1k/1.5k/2k = $0.04/$0.05/$0.06 per image; quirks in GROK-GUIDE.md "Image generation" (2026-10-09) |
+| `minimax` | `image-01` static (+`image-fast-mm` alias); dynamic-sync allowlist keeps image-01 out by design | generation (edit = follow-up); `size` WxH → `aspect_ratio` snap over MiniMax's 8-value set; `b64_json`→`base64` enum translation; both response modes native (OSS URLs publicly fetchable); `n` native 1–9; errors ride in-band `base_resp` (200 + status_code≠0); $0.0035/image list; quirks in MINIMAX-GUIDE.md "Image generation" (2026-10-10) |
 
 Carried open item from the 2026-10-09 OR round: **OpenRouter's `openai/*`
 image endpoints 401 upstream with OR's own `sk-proj-` credential** (hit on
@@ -57,7 +58,7 @@ sidecar today already works for the image path, no user action needed.
 | `openai-subscription` | OAuth sub | ChatGPT image gen via Responses tool, gen + edit | wired | ✅ | ✅ **shipped** | 0 |
 | `openrouter` | API | 59 image ids incl. nano-banana-2.1 | wired | ✅ | ✅ **shipped**; expansion = more statics + `openai/*` 401 re-check | 0/4 |
 | `grok` (xAI) | API | `grok-imagine-image-2.0` live upstream (seen in /models 2026-10-07, filtered by design); gen + edit + deferred-async | `POST /v1/images/generations` + `/edits` on api.x.ai | ✅ `XAI_API_KEY` | ✅ **shipped + live-verified 2026-10-09** (generation; edit = follow-up round) | **1** |
-| `minimax` | API | `image-01` t2i + i2i subject-reference | `POST /v1/image_generation` on api.minimax.io | ✅ `MINIMAX_API_KEY` | wire it — own envelope, minimax-style quirks expected | **1** |
+| `minimax` | API | `image-01` t2i + i2i subject-reference | `POST /v1/image_generation` on api.minimax.io | ✅ `MINIMAX_API_KEY` | ✅ **shipped + live-verified 2026-10-10** (generation; `subject_reference` i2i probe-confirmed → edit follow-up) | **1** |
 | `zai-web` | Web (sidecar) | image.z.ai "Z-Image" product — free with chat.z.ai account | OAuth `ZAI_TOKEN` → session → `POST image.z.ai/api/proxy/images/generate` | ✅ `ZAI_TOKEN` (sidecar env) | wire it — full reference implementation already vendored | **1** |
 | `hunyuan` | API | `hy-image-v3` + `hy-image-v3.5-preview` (multi-turn edit, 4K); image families confirmed live in intl /models | `/v1/wand/hunyuan-image/v3-generation` + `/v35-generation` on TokenHub intl | ✅ `HUNYUAN_API_KEY` | wire it — custom endpoint/params; service-gate risk | **2** |
 | `nim` | API | FLUX.1-schnell/-dev hosted (genai endpoints, custom payload) | `POST ai.api.nvidia.com/v1/genai/black-forest-labs/flux.1-schnell` | ✅ `NVIDIA_API_KEY` | wire it — response shape underdocumented, capture live | **2** |
@@ -70,8 +71,8 @@ sidecar today already works for the image path, no user action needed.
 | `chatgpt-web` | Web (browser) | chatgpt.com image tool | image-tool asset extraction | ✅ (session needs re-login) | low priority — ChatGPT images already served by `openai-subscription` | 3-opt |
 | `qwencloud` | API | Qwen-Image family — DashScope-**native** protocol only (NOT compatible-mode); `wan2.7-image` seen live on token-plan /models | sync `multimodal-generation` endpoint (+ async tasks for `qwen-image-plus`) | ✅ `QWENCLOUD_API_KEY` | conditional — workspace-host discovery + key-type acceptance unknown | 4 |
 | `mistral` | API | no standalone images endpoint; image gen only as an **Agents API tool** (FLUX-backed, Studio) | agent create + conversations API | ✅ `MISTRAL_API_KEY` | stretch — heavyweight path for one capability | 4 |
-| `minimax-web` | Web | MiniMax Agent web image creation — ⚠ *verify live* whether the UI exposes it | unknown | ✅ `MINIMAX_WEB_TOKEN` | triage during Phase 1 minimax round | 4 |
-| `minimax-token-plan` | Sub-key | image gen bills per image, not tokens — ⚠ *verify live* whether the plan key works on `/v1/image_generation` | same endpoint as PAYG | ✅ | likely N/A | 4 |
+| `minimax-web` | Web | MiniMax Agent web image creation — **UI exposes an "Image Generation" mode (live-checked 2026-10-10)** | agent.minimax.io composer mode → agent-API payload discovery | ✅ `MINIMAX_WEB_TOKEN` | wireable — discovery round (capture the image-mode payload shape) | 4 |
+| `minimax-token-plan` | Sub-key | **Subscription Key ACCEPTED on `/v1/image_generation` (live 2026-10-10: HTTP 200 + image)** — expected-no flipped; billing attribution (PAYG balance vs plan quota) console-only | same endpoint as PAYG | ✅ | wireable — cheap follow-up (static + capability; `MinimaxTokenPlanProvider` already inherits `imageGeneration`) | 4 |
 | `anthropic` | API/OAuth | **none** — Claude produces no images (vision input only) | — | — | N/A — permanent | — |
 | `codex` | CLI sub | none (coding CLI) | — | — | N/A — permanent | — |
 | `zai-subscription` | Sub-key | GLM Coding Plan is chat-only — image gen is not part of the plan | — | — | N/A — permanent (re-check only if Z.AI bundles images into the plan) | — |
@@ -80,13 +81,14 @@ sidecar today already works for the image path, no user action needed.
 | `kimi` + `kimi-web` | API/Web | none — Moonshot has no text-to-image model (platform.kimi.ai is LLM/multimodal-input only) | — | — | N/A — re-check if Moonshot ships one | — |
 | `perplexity` | API | none — Agent API is search/chat only | — | — | N/A — permanent | — |
 
-Reading of the matrix: **13 of 28 connectors can serve images** (4
-shipped + 2 quick wins + 3 medium API + 4 web tier), 4 more are
-conditional (qwencloud, mistral, minimax-web, minimax-token-plan), and
-the rest are honest 400s forever. "ChatGPT" from the original ask is
-already served (`openai` gpt-image + `openai-subscription` ChatGPT
-tool); "nano banana" is already served through OpenRouter and gains a
-native path (direct API / gemini-web) in this campaign.
+Reading of the matrix: **14 of 28 connectors can serve images** (5
+shipped + 1 quick win + 3 medium API + 4 web tier + 1 flipped token-plan
+follow-up), 3 more are conditional (qwencloud, mistral, and the
+minimax-web discovery round), and the rest are honest 400s forever.
+"ChatGPT" from the original ask is already served (`openai` gpt-image +
+`openai-subscription` ChatGPT tool); "nano banana" is already served
+through OpenRouter and gains a native path (direct API / gemini-web) in
+this campaign.
 
 ## Delivery phases
 
@@ -163,7 +165,9 @@ update this file first).
    currently classifies image models from the id (OPENROUTER-GUIDE.md
    "Models" section). Once ≥5 providers serve images, switch to the
    catalog capability/model-kind instead of id-pattern matching — fold
-   into whichever Phase 2 round is in flight.
+   into whichever Phase 2 round is in flight. (Trigger met 2026-10-10:
+   openai, openai-subscription, openrouter, grok, minimax all serve
+   images.)
 8. **Standard image-round footprint** (per provider, checklist):
    [ ] provider `imageGeneration` (+ `imageEdit` if in scope) with
    normalization + honest param errors · [ ] curated statics/alias in
@@ -253,33 +257,72 @@ happy path decode, param matrix, honest 400s, ticks pricing note.
 capability page, Imagine overview; grok2api (OSS, web tier) for product
 mapping only.
 
-### 2. MiniMax PAYG (`minimax`) — image generation
+### 2. MiniMax PAYG (`minimax`) — image generation — ✅ SHIPPED + LIVE-VERIFIED 2026-10-10 (generation)
 
-**Upstream contract** (official platform.minimax.io guide):
+Shipped as image-campaign Phase 1 round 2: `imageGeneration` on
+`MinimaxProvider` (+ curated static `minimax/image-01` + `image-fast-mm`
+alias + `image-generation` catalog capability). Live round corrected the
+research constants — all ⚠ items resolved: the official API reference
+**documents `n` (integer, default 1, range 1–9)** — the "undocumented"
+premise was stale docs; forwarded verbatim and **live-confirmed (`n:2` →
+full 2-image set)**. **`response_format` upstream default is `url`**
+(gateway always sends explicit; `url` mode live-confirmed with a
+**publicly-fetchable OSS URL** — plain curl 200, documented 24h expiry);
+enum is MiniMax's own (`base64`/`url`), gateway `b64_json`→`base64`
+translated provider-side. Aspect set confirmed exactly as documented (8
+values, fixed pixel sizes — 1920x1080→1280×720, 720x1280→720×1280,
+1152x864 exact). **The error channel is in-band**: HTTP 200 +
+`base_resp.status_code ≠ 0` carries auth failures (bad key = **1004 on
+HTTP 200**, unlike chat's 401), bogus models (2013 "unsupported model"),
+and the **live-confirmed 1500-char prompt ceiling** (2013 "prompt length
+must be less than 1500"). `output_format` **accepted-and-ignored**
+(requested png → JPEG). Moderation lenient on the probe classes tried
+(mild-nude, celebrity-likeness — both generated; 1026 unobserved live).
+Pricing: **$0.0035/image list** — attribution console-only
+(`GET /v1/account/balance` exists but rejects ordinary keys with an
+admin-key `permission_error`); latency ~19–23s. Bonus probes: **`image-01-live`
+works** on our key (stays un-curated) and **`subject_reference` i2i
+works** with a public URL reference (edit follow-up evidence). Triage
+findings: the **Token Plan Subscription Key is ACCEPTED** on
+`/v1/image_generation` (expected-no flipped — matrix row now wireable),
+and agent.minimax.io's UI **exposes an "Image Generation" mode**
+(minimax-web row now a discovery-round candidate). Full write-up:
+MINIMAX-GUIDE.md "Image generation".
+
+**Upstream contract** (official platform.minimax.io guide, corrected by
+the live round):
 
 - `POST https://api.minimax.io/v1/image_generation`, Bearer
   `MINIMAX_API_KEY` — same base/key family as chat (chat lives at
   `/v1/chat/completions` on the same host).
-- Model: `image-01`. Body: `model`, `prompt` (~1500-char ceiling reported
-  by third parties), `aspect_ratio` (default 1:1), `response_format`
-  (`base64` shown in official examples; ⚠ url variant verify live),
-  `subject_reference` [{type:'character', image_file: url}] for i2i
-  (single reference only).
-- Response: own envelope — `data.image_base64` (list) in the official
-  examples; ⚠ exact key casing + `base_resp` error shape verify live
-  (MiniMax envelopes are idiosyncratic: string `http_code`, `base_resp`
-  status codes — the chat connector's error mapping is the precedent).
+- Model: `image-01` (enum also carries `image-01-live`, live-confirmed
+  working, un-curated). Body: `model`, `prompt` (**1500-char ceiling,
+  live-confirmed**), `aspect_ratio` (8-value set, default 1:1), `response_format`
+  (`url` default / `base64`; url expiry 24h, URLs publicly fetchable),
+  `n` (1–9, **documented + live-confirmed**), `subject_reference`
+  [{type:'character', image_file: url}] for i2i (single reference,
+  live-probed working) — plus undocumented-in-guide knobs `width`/
+  `height`/`seed`/`prompt_optimizer` (never gateway params).
+- Response: own envelope — `data.image_base64` / `data.image_urls`
+  (lists), `metadata.success_count`/`failed_count` (may be strings),
+  `id` trace, `base_resp {status_code, status_msg}`; errors arrive
+  **in-band (HTTP 200 + status_code ≠ 0)** as often as on HTTP statuses
+  (live: bad key 1004-on-200; 2013 for bogus model + prompt length).
 
 **Gateway mapping:**
 
-- Statics: `minimax/image-01` (+ alias proposal `image-fast-mm`).
-- Param translation: `size` WxH → `aspect_ratio` (snap to MiniMax's
-  supported set); `quality` → honest 400; `n` — undocumented upstream →
-  v1 single call, ⚠ verify whether looping is needed.
-- b64 normalization from `data.image_base64` into `data[].b64_json`.
+- Statics: `minimax/image-01` (+ alias `image-fast-mm`).
+- Param translation: `size` WxH → `aspect_ratio` (log-space snap over
+  the 8-value set); `quality` → honest 400; `n` forwarded verbatim
+  (docs 1–9, live-confirmed); `output_format` forwarded verbatim
+  (live-confirmed accepted-and-ignored).
+- b64 normalization from `data.image_base64` into `data[].b64_json`
+  (`data.image_urls` → `data[].url` in url mode); `created` synthesized.
 
-**Risks / verify live:** whether the PAYG key bills per image and what a
-happy path costs; error envelope for bad prompt/moderation; `n`.
+**Risks / verify live:** all resolved 2026-10-10 (see the shipped summary
+above — per-image billing rides the PAYG balance at $0.0035 list,
+attribution console-only; moderation envelope 1026 documented but
+unobserved on lenient probes; in-band error channel live-proven).
 
 **Tests:** hermetic — envelope mapping incl. `base_resp` error paths,
 aspect snap; live — happy path decode, aspect probe, i2i probe, error
@@ -597,11 +640,20 @@ docs before any decision.
 
 ### 15. Triage probes (cheap, run during earlier rounds)
 
-- `minimax-web`: does agent.minimax.io expose image creation? If yes →
-  discovery round spec here; if no → N/A row.
-- `minimax-token-plan`: does the Token Plan key work on
-  `/v1/image_generation`? (Image gen bills per image, not chat tokens —
-  expected no.)
+- `minimax-web`: ~~does agent.minimax.io expose image creation?~~
+  **RESOLVED 2026-10-10: YES** — the composer exposes an "Image
+  Generation" mode button (alongside Video/Document/Website; model picker
+  defaults to M3.1-Flash-Preview). Row is now a discovery-round candidate
+  (capture the image-mode agent-API payload).
+- `minimax-token-plan`: ~~does the Token Plan key work on
+  `/v1/image_generation`?~~ **RESOLVED 2026-10-10: YES, unexpectedly** —
+  the Subscription Key returned HTTP 200 + a real image on the identical
+  request. Billing attribution (PAYG balance vs plan quota) is
+  console-only. Row flipped to wireable — cheap follow-up: a
+  `minimax-token-plan/image-01` static + catalog capability
+  (`MinimaxTokenPlanProvider` already inherits `imageGeneration`; today
+  no model id routes image traffic to it, so the inherited method is
+  dormant).
 - `openrouter` statics expansion: add 1–2 more curated image statics
   (candidates from the 59-id pool: a seedream/flux.2 id) + re-check the
   `openai/*` image 401 (Phase 0 item) — one probe round.

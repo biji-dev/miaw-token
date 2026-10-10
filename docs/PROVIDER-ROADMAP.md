@@ -912,6 +912,67 @@ linear in `n`. Follow-ups noted (out of scope v1): `imageEdit`
 (multi-ref `<IMAGE_n>`), deferred-async mode. Full write-up:
 GROK-GUIDE.md "Image generation".
 
+#### MiniMax image generation round (2026-10-10) — image campaign Phase 1 round 2
+
+Trigger: the image-generation campaign's second quick win
+(`docs/IMAGE-GENERATION-ROADMAP.md` spec #2 "MiniMax PAYG (minimax)") —
+MiniMax's own `/v1/image_generation` endpoint on the chat key we
+already hold. Built via `/delegate-tasks` (3 Flash builders on specs
+130-132, typecheck + full-suite gate, first run green — round-1's
+exact footprint). What shipped:
+
+- **`imageGeneration` on `MinimaxProvider`** — upstream `POST
+  /v1/image_generation` (MiniMax's singular path, NOT OpenAI's
+  `/v1/images/generations`; same Bearer key/base as chat), model
+  `image-01`. Gateway `size` `"WxH"` translates provider-side to
+  `aspect_ratio` (log-space snap over MiniMax's 8-value set — 1:1,
+  16:9, 4:3, 3:2, 2:3, 3:4, 9:16, 21:9); `quality` → honest 400
+  `invalid_request`; `response_format` enum translated (`b64_json` →
+  MiniMax's `base64`, `url` → `url`); `n` forwarded (docs 1–9);
+  response envelope MiniMax's own (`data.image_base64`/`image_urls`
+  lists → `data[].b64_json`/`url`; `id`/`metadata`/`base_resp` dropped,
+  guide-documented; `created` always synthesized).
+- **Curated static `minimax/image-01` + `image-fast-mm` alias** in
+  `models.ts` (collision-free; dynamic-sync allowlist untouched —
+  statics-not-loosening, decision #6). `minimax` catalog entry gains
+  `image-generation`. NOTE: `MinimaxTokenPlanProvider` inherits the
+  method (dormant — no static routes image traffic to it; see triage
+  below).
+
+Live verification (our key, 2026-10-10, gateway + direct probes): the
+architect phase found the official API reference had outgrown the
+roadmap's research — **`n` is documented (1–9)**, so it ships native
+and live-confirmed (`n:2` → full 2-image set, both exactly 1152×864);
+happy path 19s → real JPEG 1024×1024 on the size-omitted default;
+aspect snaps exact at every probe (1920x1080→1280×720, 720x1280→
+720×1280); url mode → publicly-fetchable Alibaba-OSS URL (plain curl
+200, 24h expiry documented); prompt ceiling live-confirmed (1700 chars
+→ 2013 "prompt length must be less than 1500"); honest-400 envelopes
+exact; alias routes end-to-end; minimax chat regression healthy.
+Suite 1389/106 on the round's tree (baseline 1358/106, +31 image
+cases).
+
+Quirks pinned: **the error channel is in-band** — HTTP 200 +
+`base_resp.status_code ≠ 0` carries auth failures (**bad key = 1004 on
+HTTP 200**, unlike the chat endpoint's 401), bogus models (2013
+"unsupported model"), and prompt-length violations; `output_format`
+**accepted-and-ignored** (requested png → JPEG); **moderation lenient**
+on the probe classes tried (mild-nude + celebrity-likeness both
+generated; 1026 documented but unobserved); pricing **$0.0035/image
+list** — attribution console-only (`GET /v1/account/balance` exists but
+demands an admin key); latency ~19–23s; `image-01-live` works on our
+key (un-curated); `subject_reference` i2i works with a public-URL
+reference (edit follow-up evidence). Triage probes flipped two matrix
+rows: the **Token Plan Subscription Key is ACCEPTED** on
+`/v1/image_generation` (expected-no was wrong — cheap static follow-up
+now possible), and agent.minimax.io's UI **exposes an "Image
+Generation" mode** (minimax-web → discovery-round candidate). With 5
+providers serving images, cross-cutting decision #7's
+capability-driven playground-classification trigger is met. Follow-ups
+noted (out of scope v1): `imageEdit` (`subject_reference`), the
+token-plan image static. Full write-up: MINIMAX-GUIDE.md "Image
+generation".
+
 ## Cross-cutting architecture decisions
 
 Apply these to every connector below; they are the reuse map.

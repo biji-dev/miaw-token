@@ -13,6 +13,7 @@ Miaw Token only reads the API key you put in `MINIMAX_API_KEY`. It does not read
 Requests are forwarded to the official endpoint:
 
 - OpenAI protocol: `POST https://api.minimax.io/v1/chat/completions` (default)
+- Images: `POST https://api.minimax.io/v1/image_generation` (MiniMax's own path — see [Image generation](#image-generation))
 
 They authenticate with your MiniMax key as a Bearer token. Nothing else is attached — the request body is plain OpenAI chat completions (`model`, `messages`, `temperature`, `max_tokens`, `stream`, plus `stream_options: { include_usage: true }` on streams). No `GroupId` parameter is attached; the international OpenAI-compatible surface takes the bare key (verify against your account if the console shows a group id).
 
@@ -145,14 +146,79 @@ The curated static set keeps the sidebar usable before the first live sync:
 | --- | --- |
 | MiniMax M3 | `minimax/MiniMax-M3` |
 | MiniMax M2.7 | `minimax/MiniMax-M2.7` |
+| MiniMax Image 01 (image generation) | `minimax/image-01` (alias `image-fast-mm`) |
 
-**Live-verified 2026-10-02:** the PAYG `/models` listing carries 8 ids and the canonical casing is **capitalized** — `MiniMax-M2`, `MiniMax-M2.1`, `MiniMax-M2.1-highspeed`, `MiniMax-M2.5`, `MiniMax-M2.5-highspeed`, `MiniMax-M2.7`, `MiniMax-M2.7-highspeed`, `MiniMax-M3`. The chat endpoint accepts ids case-insensitively (a lowercase `minimax-m3` works) but echoes canonical casing, so the dynamic sync is allowlisted to the exact-cased curated pair — the still-listed M2/M2.1/M2.5 generations and the highspeed variants never route (widen the allowlist in `packages/core/src/minimax-provider.ts` to serve them). The curated map is swappable in `packages/core/src/models.ts` when MiniMax ships new ids.
+**Live-verified 2026-10-02:** the PAYG `/models` listing carries 8 ids and the canonical casing is **capitalized** — `MiniMax-M2`, `MiniMax-M2.1`, `MiniMax-M2.1-highspeed`, `MiniMax-M2.5`, `MiniMax-M2.5-highspeed`, `MiniMax-M2.7`, `MiniMax-M2.7-highspeed`, `MiniMax-M3`. The chat endpoint accepts ids case-insensitively (a lowercase `minimax-m3` works) but echoes canonical casing, so the dynamic sync is allowlisted to the exact-cased curated pair — the still-listed M2/M2.1/M2.5 generations and the highspeed variants never route (widen the allowlist in `packages/core/src/minimax-provider.ts` to serve them). The curated map is swappable in `packages/core/src/models.ts` when MiniMax ships new ids. The image model `image-01` is **not part of that chat `/models` listing** and never enters the dynamic sync — it is served as a **curated static** through `POST /v1/images/generations` (see [Image generation](#image-generation)); chat completions cannot serve it.
 
 M3 is a **thinking model with a twist**: MiniMax sends **no `reasoning_content` field** — the reasoning arrives INLINE in the content, wrapped in a leading `<think>…</think>` block. The adapter splits it back out: streaming reasoning rides `reasoning_content` deltas (the kimi/hunyuan convention; tags split across chunk boundaries are handled) and non-stream content is stripped to the answer-only text. Reasoning tokens bill as output and are broken out in `usage.completion_tokens_details.reasoning_tokens` (with `prompt_tokens_details.cached_tokens` on the input side). **Reasoning shares the `max_tokens` budget** — live: a 64-token cap came back `finish_reason: "length"` with all 64 tokens spent on reasoning and an empty answer, so budget ≥4096 for anything real (the integration cases use 4096 and 16384).
 
+## Image generation
+
+MiniMax serves image generation over its dedicated endpoint, `POST https://api.minimax.io/v1/image_generation` — model `image-01` — with the same `MINIMAX_API_KEY` Bearer key and `api.minimax.io` base as chat completions. Note the endpoint difference vs chat: MiniMax did **not** adopt OpenAI's `/v1/images/generations` path — `/v1/image_generation` (singular) is MiniMax's own. On Miaw Token the surface is still `POST /v1/images/generations` (the OpenAI images shape), and its `model` field takes the curated static `minimax/image-01` or the `image-fast-mm` alias.
+
+The adapter translates the OpenAI-shaped body onto MiniMax's params (an unsupportable value is an honest 400 `invalid_request`, never a silent default — live-verified 2026-10-10 through the gateway + direct probes on our key):
+
+| Gateway param | Upstream | Rule |
+| --- | --- | --- |
+| `model` | `model` | `image-01` (static + alias) |
+| `prompt` | `prompt` | verbatim; ceiling 1500 characters (live: a 1700-char prompt → in-band `2013` "prompt length must be less than 1500") |
+| `n` | `n` | verbatim when set (documented 1–9; live: `n:2` returned the full 2-image set); the data list may come back shorter — mapped verbatim, never padded |
+| `size` `"WxH"` | `aspect_ratio` | nearest ratio of the 8-value set (1:1, 16:9, 4:3, 3:2, 2:3, 3:4, 9:16, 21:9 — documented pixel sizes 1024×1024, 1280×720, 1152×864, 1248×832, 832×1248, 864×1152, 720×1280, 1344×576); omitted → upstream default 1:1; malformed → honest 400 `invalid_request` naming the set |
+| `response_format` | `response_format` | gateway `b64_json` → upstream `base64`; gateway `url` → upstream `url` (documented 24-hour expiry); upstream default when omitted is `url` — the gateway always sends an explicit value, so that default never leaks through |
+| `quality` | — | honest 400 `invalid_request` (image-01 has no quality knob) |
+| `output_format` | `output_format` | forwarded verbatim; live-verified **accepted-and-ignored** (requested `png`, got JPEG — same tolerance as xAI at 1k and OpenRouter's nano-banana) |
+
+Worked snaps: `1024x1024`→`1:1` (1024×1024) · `1920x1080`→`16:9` (1280×720) · `1152x864`→`4:3` · `1248x832`→`3:2` · `720x1280`→`9:16` · `2560x1080`→`21:9` (1344×576).
+
+The reply arrives in MiniMax's own envelope and the gateway maps it onto the OpenAI images shape: the `data.image_base64` (base64 mode) / `data.image_urls` (url mode) lists become `data[].b64_json` / `data[].url`, and `created` is always synthesized locally (MiniMax never sends one). The envelope's `id` trace, `metadata.success_count`/`failed_count` (counts may arrive as strings; `failed_count` counts content-safety-blocked images), and `base_resp` have no gateway fields — documented only here.
+
+Errors follow the chat connector's verbatim rule: a non-OK HTTP body is surfaced verbatim, and MiniMax's in-band failures — HTTP 200 with `base_resp.status_code ≠ 0` — throw the same way, in the `Minimax image generation failed (<code>): …` shape. Live 2026-10-10: the image endpoint leans heavily on the in-band channel — a **bad key arrives as HTTP 200 + `base_resp 1004`** (not the chat endpoint's 401), and bogus model ids and over-ceiling prompts both report as `2013`. The documented codes:
+
+| Code | Meaning |
+| --- | --- |
+| `0` | success |
+| `1002` | rate limit |
+| `1004` | auth failed |
+| `1008` | insufficient balance |
+| `1026` | sensitive content in prompt |
+| `2013` | invalid parameters |
+| `2049` | invalid key |
+
+Billing: **$0.0035 per image** per MiniMax's pricing page — image generation bills per image, not per token, against the **PAYG balance** (the Token Plan Subscription Key is also *accepted* by the endpoint — live 2026-10-10 — but billing attribution between PAYG balance and any plan quota is console-only: the `GET /v1/account/balance` API exists and rejects ordinary API keys with an admin-key `permission_error`). Latency runs ~19–23s per request (1- and 2-image probes alike).
+
+Try it through the gateway (the gateway default is `b64_json`; decode the returned base64 into a file):
+
+```bash
+curl http://127.0.0.1:3000/v1/images/generations \
+  -H "Authorization: Bearer dev-local-key" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "minimax/image-01",
+    "prompt": "a watercolor cat napping in a sunlit window",
+    "size": "1920x1080"
+  }' | jq -r '.data[0].b64_json' | base64 --decode > image.jpg
+```
+
+Notes and quirks (live-verified 2026-10-10 unless stated):
+
+- **`quality` is an honest 400** `invalid_request` — image-01 has no quality knob, so the gateway refuses rather than forward a dead parameter.
+- **Malformed `size` is an honest 400** `invalid_request` naming the supported aspect-ratio set — never a silent default.
+- **Short-data mapping is verbatim** — if upstream returns fewer images than `n`, `data[]` carries what arrived; never padded, never an error.
+- **Prompt ceiling 1500 characters** — live: 1700 chars → in-band `2013` "prompt length must be less than 1500".
+- **url-mode URLs are publicly fetchable** — live: the returned `hailuo-image-algeng-data-us.oss-us-east-1.aliyuncs.com` (Alibaba OSS) URL answered plain curl 200 with no auth; documented expiry 24 hours.
+- **Upstream default response mode is `url`** when `response_format` is omitted — the gateway always sends an explicit format, so this only matters on direct API calls.
+- **Auth failures arrive in-band** — a bad key on `/v1/image_generation` is HTTP 200 + `base_resp 1004` "login fail…", NOT the chat endpoint's 401; the in-band mapping handles it the same either way.
+- **Bogus model ids arrive in-band too** — `2013` "invalid params, unsupported model: `<id>`" on HTTP 200.
+- **Moderation is lenient on the probe classes tried** — mild-nude and celebrity-likeness prompts both generated without a `1026`; the code exists in the docs but was not observed live. Do not rely on upstream moderation.
+- **`id`, `metadata`, and `base_resp` are dropped** — no gateway fields; documented only here.
+- Image **edit** (upstream `subject_reference` character-consistent i2i) is a follow-up round, not shipped here — live-probed working (a public URL reference produced a consistent character image on a direct API call).
+- **`image-01-live`** exists in MiniMax's upstream model enum, live-confirmed working on our key, and stays un-curated — `image-01` is the curated production id.
+
+Chat completions cannot serve `image-01` — the id never enters the dynamic sync — so this images endpoint is its only surface on Miaw Token.
+
 ## Local Integration Test
 
-**All MiniMax surfaces below were crosschecked live with a funded key on 2026-10-02:** `GET /v1/models` (the 8-id capitalized catalog; the allowlist carves out exactly the curated pair), `/v1/chat/completions` non-stream on MiniMax-M3 (model echo, `<think>` block inside the message content, usage with `completion_tokens_details.reasoning_tokens` + `prompt_tokens_details.cached_tokens`, `service_tier`, and MiniMax's legacy `base_resp: {status_code: 0}` envelope), SSE on MiniMax-M3 (role frame → content deltas carrying the `<think>` block → trailing **choices-empty usage chunk** with `usage: null` on the content chunks → **stream ends without `data: [DONE]`**; chunking is coarse — the whole think block and answer arrive in a few large deltas), the bad-key 401 body, the `MIAW_INTEGRATION=1` cases (generate 2.3s + stream + the identity crosscheck: echo `MiniMax-M3`, self-report "created by MiniMax, MiniMax-M3 model family"), the playground Test action ("✓ works · 3.3 s"), and a real streamed chat round-trip through the web UI (2.3s, clean answer — the `<think>` splitter keeps reasoning out of the answer text) plus the gateway's non-stream and `/v1/messages` (Anthropic translation) paths. If a page here 404s after editing guides, rebuild the site (`npm run docs:site`) — the gateway serves the built dist.
+**All MiniMax surfaces below were crosschecked live with a funded key on 2026-10-02:** `GET /v1/models` (the 8-id capitalized catalog; the allowlist carves out exactly the curated pair), `/v1/chat/completions` non-stream on MiniMax-M3 (model echo, `<think>` block inside the message content, usage with `completion_tokens_details.reasoning_tokens` + `prompt_tokens_details.cached_tokens`, `service_tier`, and MiniMax's legacy `base_resp: {status_code: 0}` envelope), SSE on MiniMax-M3 (role frame → content deltas carrying the `<think>` block → trailing **choices-empty usage chunk** with `usage: null` on the content chunks → **stream ends without `data: [DONE]`**; chunking is coarse — the whole think block and answer arrive in a few large deltas), the bad-key 401 body, the `MIAW_INTEGRATION=1` cases (generate 2.3s + stream + the identity crosscheck: echo `MiniMax-M3`, self-report "created by MiniMax, MiniMax-M3 model family"), the playground Test action ("✓ works · 3.3 s"), and a real streamed chat round-trip through the web UI (2.3s, clean answer — the `<think>` splitter keeps reasoning out of the answer text) plus the gateway's non-stream and `/v1/messages` (Anthropic translation) paths. The image surface was live-verified 2026-10-10 (see [Image generation](#image-generation)): happy-path b64 decode at the 1:1 default and every probed aspect snap (1280×720, 720×1280, 1152×864), url mode + anonymous public fetch, `n:2` full set, alias routing, both honest-400 envelopes, the in-band `2013`/`1004` error paths, and the 1500-char prompt ceiling. If a page here 404s after editing guides, rebuild the site (`npm run docs:site`) — the gateway serves the built dist.
 
 The integration suite carries a generate + stream case on `minimax/MiniMax-M3` plus an identity crosscheck; both run only with `MIAW_INTEGRATION=1` and a funded key in `.env`:
 
@@ -215,6 +281,13 @@ claude -p "hello" --model minimax/MiniMax-M3
 | 402 / insufficient balance | Account balance spent. | Top up on the MiniMax billing page. |
 | `Minimax request failed (4xx): <body>` | Upstream rejected the request — the body is surfaced verbatim. | Read the body; it names the failing field (usually model id or key). |
 | 200 but empty/truncated content | `max_tokens` smaller than the thinking need — reasoning ate the whole budget (live: a 64 cap returns `finish_reason: "length"` with an empty answer). | Raise `max_tokens` (the integration cases use 4096–16384). |
+| 400 `invalid_request` "Minimax image generation does not support the "quality" parameter" | image-01 has no quality knob. | Drop `quality`; express size as `WxH` (translated to aspect_ratio). |
+| 400 `invalid_request` "Invalid size "…" — expected "WxH"" | Malformed `size` on `/v1/images/generations`. | Use `WxH` e.g. `1024x1024`, `1920x1080`. |
+| `Minimax image generation failed (1026): Sensitive content…` | Prompt tripped content moderation (in-band `base_resp` code). | Rephrase the prompt. |
+| `Minimax image generation failed (1008)` | PAYG balance insufficient — image generation bills per image, not tokens. | Top up the PAYG balance (Token Plan seats do not cover images). |
+| `Minimax image generation failed (2013)` | Upstream rejected a parameter (e.g. prompt over the 1500-char ceiling). | Read the status_msg; shorten the prompt / fix the field. |
+| `Minimax image generation failed (4xx): <body>` | Upstream rejected the request — body surfaced verbatim. | Read the body; it names the failing field. |
+| Fewer images than `n` in `data[]` | Upstream may return fewer than requested (content-safety blocks count as `metadata.failed_count`). | Known quirk — `data[]` is what was returned; retry or lower `n`. |
 
 ## Automated Coverage
 
