@@ -71,7 +71,7 @@ sidecar today already works for the image path, no user action needed.
 | `openai-compatible` | Generic | together (FLUX.1-schnell-**Free** + FLUX.2-dev, width/height/steps, own `base64` enum), siliconflow (FLUX.1-schnell/-dev, `image_size` presets, URL 1h expiry), novita (`ming-image-0.1-design`, OpenAI enums) | generic `POST {base}/v1/images/generations` passthrough | ✅ per-preset `keyEnv` (presets currently keyless in `.env`) | ✅ **shipped 2026-10-10, hermetic-verified** — live verification pending (preset keyless); host-error/statics/keyless lanes live-proven via the deepseek key | **2** |
 | `gemini` (direct) | API — **new connector** | Nano Banana family via the Interactions API (see spec) | `POST generativelanguage.googleapis.com/v1beta/interactions` | ✅ `GEMINI_API_KEY` in `.env` (2026-10-09) | ✅ **shipped + live-verified 2026-10-11** (generation; conversational edit = follow-up) — native nano-banana/3-pro without OR markup | 2 |
 | `zai` (PAYG, new credential path) | API | `glm-image`, `cogview-4-250304` | `POST api.z.ai/api/paas/v4/images/generations` | ✅ `ZAI_API_KEY` in `.env` (2026-10-09) | ✅ **shipped + live-verified 2026-10-11** (generation; no edit surface upstream — N/A) | 2 |
-| `gemini-web` | Web (browser) | nano-banana image gen in gemini.google.com UI | browser transport — capture image parts in responses | ✅ `GEMINI_WEB_SESSION` | wire it — protocol capture needed | **3** |
+| `gemini-web` | Web (browser) | nano-banana image gen in gemini.google.com UI | browser transport — 3-hop manifest byte walk in the resident page | ✅ `GEMINI_WEB_SESSION` (browser transport makes it optional) | ✅ **shipped + live-verified 2026-10-11** (generation; conversational edit = follow-up — needs conversation-continuation design) — the campaign's first web-tier image connector | **3** |
 | `grok-web` | Web (WS) | grok.com Imagine (provider already sends `enable_image_generation: true` upstream) | WS imagine flags + image-attachment extraction | ✅ `GROK_WEB_SESSION` | wire it — response shape + asset fetch to capture live | **3** |
 | `qwen-web` + `qwencloud-web` | Web | chat.qwen.ai "Image Generation" mode (Qwen-Image family) | image-mode protocol discovery behind Baxia | ✅ `QWEN_WEB_TOKEN` / `QWENCLOUD_WEB_SESSION` | wire it — discovery round first, heaviest of the web tier | **3** |
 | `chatgpt-web` | Web (browser) | chatgpt.com image tool | image-tool asset extraction | ✅ (session needs re-login) | low priority — ChatGPT images already served by `openai-subscription` | 3-opt |
@@ -87,11 +87,12 @@ sidecar today already works for the image path, no user action needed.
 | `kimi` + `kimi-web` | API/Web | none — Moonshot has no text-to-image model (platform.kimi.ai is LLM/multimodal-input only) | — | — | N/A — re-check if Moonshot ships one | — |
 | `perplexity` | API | none — Agent API is search/chat only | — | — | N/A — permanent | — |
 
-Reading of the matrix: **16 of 30 connectors can serve images** (11
+Reading of the matrix: **17 of 30 connectors can serve images** (12
 shipped — Phase 1 complete 2026-10-10 + hunyuan, nim and the
 openai-compatible passthrough, Phase 2 rounds 1–3, 2026-10-10, + gemini,
-Phase 2 round 4, 2026-10-11, + zai, Phase 2 round 5 — + 4 web
-tier + 1 flipped token-plan follow-up), 3 more are conditional (qwencloud,
+Phase 2 round 4, 2026-10-11, + zai, Phase 2 round 5, + gemini-web, Phase 3
+round 1, 2026-10-11 — + 3 web tier + 1 flipped token-plan follow-up), 3
+more are conditional (qwencloud,
 mistral, and the minimax-web discovery round), and the rest are honest 400s
 forever.
 "ChatGPT" from the original ask is already served (`openai` gpt-image +
@@ -110,7 +111,7 @@ first, then live round through the gateway with our own key).
 | **0 — baseline** | already shipped (openai / openai-subscription / openrouter) + OR `openai/*` image 401 re-check | exists; the re-check is a 5-minute probe |
 | **1 — quick wins** | ✅ **COMPLETE 2026-10-10** — `grok` (2026-10-09), `minimax` (2026-10-10), `zai-web` (2026-10-10) all shipped + live-verified | existing keys, synchronous REST, no browser protocol work; three sessions or one batched session |
 | **2 — medium API** | ✅ `hunyuan` **shipped + live-verified 2026-10-10** (round 1 of the phase, with decision #7 folded in); ✅ `nim` **shipped + live-verified 2026-10-10** (round 2 — FLUX envelope captured, schnell 504-quirk pinned); ✅ `openai-compatible` passthrough **shipped 2026-10-10** (round 3 — hermetic-verified, preset keys absent so live happy-path verification pending); ✅ `gemini` direct **shipped + live-verified 2026-10-11** (round 4 — Interactions envelope captured, 4K green on our key, flash-lite 404-quirk pre-empted); ✅ `zai` PAYG **shipped + live-verified 2026-10-11** (round 5 — the campaign's final Phase 2 round). **Phase 2 COMPLETE** — 5 of 5 rounds shipped + live-verified (hunyuan R1 / nim R2 / compat R3 / gemini R4 / zai R5); remaining open items: compat preset-key live verification + Phase 3 web tiers | custom endpoint/payload shapes but still plain REST |
-| **3 — web protocols** | `gemini-web` (nano banana capture), `grok-web` (imagine extraction), `qwen-web`/`qwencloud-web` (image-mode discovery); `chatgpt-web` optional last | browser/WS protocol capture sessions — the M1 web-bridge discipline applies |
+| **3 — web protocols** | ✅ `gemini-web` **shipped + live-verified 2026-10-11** (round 1 — protocol captured first, binary-clean transport fix landed with it); next: `grok-web` (imagine extraction), `qwen-web`/`qwencloud-web` (image-mode discovery); `chatgpt-web` optional last | browser/WS protocol capture sessions — the M1 web-bridge discipline applies |
 | **4 — conditional/stretch** | `qwencloud` DashScope-native, `mistral` agent-tool, `minimax-web` triage, `minimax-token-plan` probe, `openrouter` statics expansion + OR 401 re-check if not done | each gated on an unknown (key acceptance, workspace host, UI availability) — cheap probes first, park on red |
 
 **Image editing** rides as a follow-up per provider wherever upstream
@@ -730,7 +731,30 @@ guides/image/cogview-4.
 
 ## Phase 3 — web protocols
 
-### 9. Gemini Web (`gemini-web`) — nano banana capture
+### 9. Gemini Web (`gemini-web`) — nano banana capture — ✅ SHIPPED + LIVE-VERIFIED 2026-10-11
+
+**Shipped as `gemini-web/nano-banana`** (single static, `kind: 'image'`,
+catalog capability `image-generation`): `imageGeneration` on the existing
+provider, b64-only via the pinned 3-hop manifest walk, `output_format`
+jpeg/png/webp mapped to the byte-verified rendition codecs, size/quality/
+`response_format:'url'`/un-curated model ids honest-400, `n` sequential
+cap 4, partials-never-padded. Offline suite 1701/106 on the round's tree.
+Gateway live pass (2026-10-11): happy path 20.6 s → 186,814 B JPEG
+1024×572; n=2 31.3 s → two distinct JPEGs; `output_format:'png'` 15.3 s →
+626,313 B PNG 1024×572; all six honest-400 envelopes pre-network; chat
+regression green (3.3 s); no rate limit hit across 5 generations + 1 edit
+probe on the Plus account. **LIVE-FIXED ×2 during the gateway pass**: (1)
+the resident-browser transport text-mangled binary bodies (every non-UTF-8
+byte → U+FFFD, 360 KB of replacement chars instead of the JPEG) — the
+agent's in-page fetch now emits **base64 chunks for non-text content
+types** and the chunk handler decodes them byte-exact (`gemini-web-agent.ts`;
+text streams unchanged, chat regression green); (2) the aggregator's
+prefix fallback resolved un-curated `gemini-web/*` ids onto the image path,
+which ignored `providerModel` and would have generated under a bogus id —
+`imageGeneration` now rejects any providerModel ≠ `nano-banana` pre-network
+(silent-aliasing guard). Session-expired honesty is hermetic-covered (the
+image turn rides the same classify/retry paths as chat), not live-proven
+(breaking the live session on purpose is not cheap).
 
 The gemini.google.com UI generates images (nano banana models). Our
 resident-Chrome provider (browser transport, `GEMINI_WEB_SESSION`)
@@ -740,10 +764,81 @@ the response stream (inline blob vs URL), how to download it (browser
 context fetch), and which model selector maps to which nano-banana tier;
 then implement `imageGeneration` on the provider (statics proposal:
 `gemini-web/nano-banana`, model-kind flagged). Effort: medium — browser
-automation + asset extraction, no new auth. ⚠ Everything verify-live by
-definition; no external source is authoritative for the internal shape.
-OSS cross-reference: gemini web automation projects on GitHub for the
-image-part shape.
+automation + asset extraction, no new auth.
+
+**PINNED PROTOCOL (captured live 2026-10-11, spec evidence in
+`/tmp/miaw-gw-cap/` — screenshots 01–09, wire payloads, lane-proof.json;
+the ⚠ research lines above are now superseded):**
+
+- **No image mode / no nano-banana selector.** The composer's model
+  dropdown lists only the text tiers (3.5 Flash-Lite / 3.6 Flash /
+  3.1 Pro + a Thinking Low/Medium/High section); image generation is
+  default-on — a plain "Generate an image of …" prompt on the account
+  default produced images every time. Statics: ONE image model
+  (`gemini-web/nano-banana`, kind image); no tier split.
+- **Image part shape (StreamGenerate response).** Same
+  `assistant.lamda.BardFrontendService/StreamGenerate` chunked frames as
+  text; per candidate, images live at `candidate[12][7][0]` (list, one
+  entry per image — 1 observed per generation): each entry's
+  `[n][0][3][3]` = hosted `lh3.googleusercontent.com/gg-dl/<opaque>`
+  URL, `[n][0][3][2]` = filename (always
+  `watermarked_img_<digits>.jpg` — **JPEG, SynthID/visible watermark,
+  mime image/jpeg**), `[n][1][0]` = internal id
+  (`googleusercontent.com/image_generation_content/…`), and
+  `[n][3][22][7][1]` = a `contribution.usercontent.google.com/download`
+  URL that serves a `thought_signature_*.pb` protobuf (edit-round
+  material, NOT the image). Entries appear on cumulative intermediate
+  frames — parse the LAST frame carrying `[12][7][0]`.
+- **Byte path = 3-hop text-manifest walk, in-page fetch (the resident
+  browser's own transport — no new transport capability).**
+  `fetch(ggUrl + '=s1024-rj?alr=yes')` → 200 `text/plain`, body is the
+  next URL on `work.fife.usercontent.google.com/rd-gg-dl/…` → 200
+  `text/plain`, body is the final `lh3.googleusercontent.com/rd-gg-dl/…`
+  URL → 200 `image/jpeg` bytes (212,413 B / JFIF `ff d8 ff e0` /
+  b64 283,220 chars in the proof run). Every hop answers
+  `access-control-allow-origin: https://gemini.google.com`.
+  **The bare `gg-dl` URL (no rendition suffix) 302s and the fetch dies
+  ("Failed to fetch") — the `=s…-rj?alr=yes` suffix is mandatory.**
+- **Bytes are browser-only.** Node fetch of the `gg-dl` URL 403s
+  (Google edge fingerprints non-Chrome TLS) and the final URLs carry no
+  public CORS for other origins → `response_format: url` would be
+  useless to API clients → **b64_json only; honest 400 on
+  `response_format: url`** (hunyuan precedent). The `contribution`
+  download URL 302s to ServiceLogin without the session.
+- **Rendition params = real format + rescale control at download time**
+  (server-side re-encode/rescale of the stored rendition, NOT
+  generation-side aspect): `=s1024-rj` → `image/jpeg` (212,413 B, JFIF
+  magic — byte-verified), `=s1024-rp` → `image/png` (1,207,546 B, PNG
+  magic — byte-verified), `=s1024-rw` → `image/webp` (146,164 B,
+  RIFF/WEBP magic — byte-verified), `=w512-h512-rp` → 512×512 PNG
+  (byte-verified). Native generation was 1024×572 (~16:9) for a
+  landscape-ish prompt; the bare URL's default rendition is 512-wide.
+  Aspect at generation time is prompt-driven (no composer control
+  observed; the response toolbar has like/regenerate/share/edit — no
+  aspect chips in v1 capture).
+- **Param mapping decision.** `output_format` → `-rj`/`-rp`/`-rw`
+  (clean semantics — same pixels re-encoded, byte-verified for all
+  three); `size` → honest 400 (the rendition suffix rescales/crops but
+  cannot change the generation canvas — aspect/dimensions belong in the
+  prompt, live-pinned); `quality` → honest 400 (no quality control
+  upstream); `n` → sequential generations, cap 4, partials-never-padded
+  (each turn returns its own 1 image); `response_format: url` → honest
+  400 (bytes are browser-only, see above).
+- **Edit-adjacent (recorded for the future edit round, NOT wired):** a
+  follow-up "modify this image" turn in the SAME UI conversation
+  produced the edited image in 13.5 s; the request carried
+  `inner[71] = ["c_<conv-id>", …, "<candidate-ref>"]` — pure
+  server-side conversation state, no image re-upload. Our stateless
+  bridge flattens conversations, so edits need a conversation-
+  continuation design (separate round).
+- **Latency / limits.** Submit→image: 12.5–17.9 s (+ ~1–3 s for the
+  3-hop byte walk). 4 generations + 1 edit inside ~15 min hit no limit
+  on the Plus account; quota failures already classify via the
+  provider's `GeminiWebRateLimitError`/`SessionExpired`/`Blocked`
+  errors (image path rides the same transport).
+- **Session check.** Resident-browser session healthy at round start
+  (`gemini-web/flash-lite` text round-trip 4.9 s through the gateway);
+  account is Google AI **Plus** tier (badge in the avatar menu).
 
 ### 10. Grok Web (`grok-web`) — Imagine extraction
 

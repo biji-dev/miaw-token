@@ -7,7 +7,9 @@ logged-in Google browser session, exactly like the
 serves the account's Gemini models (including Pro-tier models on AI
 Pro/Ultimate subscriptions) through `/v1/chat/completions`,
 `/v1/messages`, and the unified `/v1/ai` API with streaming and thinking
-output.
+output. Image generation (nano banana) rides the same StreamGenerate path;
+model `gemini-web/nano-banana` serves the images surface (see
+[Image generation](#image-generation)).
 
 ```
 client ─► /v1/chat/completions ─► gateway
@@ -64,6 +66,74 @@ capture again on the fresh profile.
 
 The model list differs by account tier (free vs AI Pro vs Ultimate) and
 region; `GET /v1/models` shows exactly what your account can select.
+
+## Image generation
+
+Image generation is **default-on** across the web tiers (captured live
+2026-10-11: the composer's model dropdown lists only Flash-Lite / Flash /
+Pro + thinking levels — no image entry — and the account-default tier
+generated images on a plain prompt), so ONE curated static serves it:
+`gemini-web/nano-banana` on
+`POST /v1/images/generations` (the OpenAI images shape), gateway-key auth
+like every other provider. `nano-banana` is not a registry name — the
+dynamic `otAQ7b` listing carries only the chat tiers and the image path
+never resolves through it — so chat completions cannot serve it; the images
+endpoint is its only surface. In the playground the static carries
+`kind: 'image'`: image models classify via model-kind, so the sidebar groups
+it with the image models even though the id has no "image" substring.
+
+Try it through the gateway (the gateway default is `b64_json`; decode the
+returned base64 into a file):
+
+```bash
+curl http://127.0.0.1:3000/v1/images/generations \
+  -H "Authorization: Bearer dev-local-key" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "gemini-web/nano-banana",
+    "prompt": "a red cube on white background"
+  }' | jq -r '.data[0].b64_json' | base64 --decode > image.jpg
+```
+
+How the image surfaces (captured live 2026-10-11): each turn's
+StreamGenerate response carries the generated image at `candidate[12][7][0]`
+as a hosted `lh3.googleusercontent.com/gg-dl/…` URL. The bridge walks a
+3-hop text-manifest chain **in the resident browser** — `gg-dl` →
+`work.fife.usercontent.google.com` → `lh3 …/rd-gg-dl` — and returns
+`b64_json`. Every hop is CORS-scoped to `gemini.google.com` and the image
+hosts 403 non-Chrome fetches, which is why the bytes can only come from the
+resident-browser transport — `GEMINI_WEB_TRANSPORT=node` serves chat but
+cannot download image bytes. The first hop's rendition suffix is mandatory:
+the bare `gg-dl` URL 302s and the fetch dies.
+
+Param contract (an unsupportable value is an honest 400 `invalid_request`,
+never a silent default):
+
+| Param | Rule |
+| --- | --- |
+| `n` | sequential turns, 1–4; outside the range (or non-integer) 400s — one image per turn upstream, ~12–21 s per image (live: 15–21 s single, 31 s for n=2) + a ~1–3 s download walk; partials are returned, never padded |
+| `response_format` | `b64_json` only; `url` 400s (the URLs are browser-session-scoped and useless to API clients) |
+| `output_format` | `jpeg` (default, native) / `png` / `webp` (byte-verified rendition re-encodes — `=s1024-rj` / `-rp` / `-rw`, same pixels re-encoded); anything else 400s |
+| `size` | 400s always: the generation canvas is prompt-driven (there is no size control in the UI); put aspect/dimensions IN the prompt (e.g. "a 16:9 wide shot of …") — native output observed 1024×572 (~16:9) for a landscape prompt |
+| `quality` | 400s always (no quality knob upstream) |
+| `model` | `gemini-web/nano-banana` is the only image id — any other id under the `gemini-web/` prefix 400s (the prefix fallback must not silently alias a bogus model onto the default tier) |
+
+In-band failures classify exactly like chat: usage-limit surfaces as
+`GeminiWebRateLimitError`, a session-expired turn refreshes the bootstrap
+once and retries (see Troubleshooting), and the "answered without generating
+an image" case is an honest error asking you to rephrase.
+
+Outputs are ALWAYS watermarked — the upstream filenames say so
+(`watermarked_img_*.jpg`) and the bytes carry Gemini's visible AI mark +
+SynthID; the bytes are returned as generated, the gateway never strips it.
+The native format is JPEG regardless of the rendition codec requested —
+`png`/`webp` re-encode the JPEG-native rendition.
+
+Conversational editing ("modify this image") works in the UI through
+server-side conversation state — the follow-up request carries a
+conversation/candidate reference at `inner[71]`, no image re-upload. This
+bridge is stateless (multi-turn flattening, see Caveats), so it cannot
+resume conversations; image editing is a separate future round.
 
 ## Transport
 
@@ -130,6 +200,10 @@ profile that logged in natively serves the signed-in app.
 | `usage limit reached` | the account quota; wait for the window or switch models |
 | login lands in a loop | delete `.gemini-web-profile/`, retry on the fresh profile |
 | resident window needed (solve a check by hand) | `GEMINI_WEB_HEADLESS=false` |
+| `Gemini web answered without generating an image` | the turn came back text-only; rephrase to explicitly request an image (e.g. start with "Generate an image of …") and avoid follow-up-style phrasing |
+| `Gemini web image download failed at hop …` | the byte walk cannot run on `GEMINI_WEB_TRANSPORT=node` — Google's edge 403s non-Chrome fetches on the image hosts; use the resident browser (default when the login profile exists) |
+| 400 `invalid_request` naming `response_format` / `size` / `quality` / `output_format` on an image call | by design — see the [Image generation](#image-generation) param table (`b64_json` only; aspect goes in the prompt; no quality/format knobs beyond jpeg/png/webp) |
+| 400 `Unknown model … for Gemini web image generation` | the only image id is `gemini-web/nano-banana` — un-curated ids under the prefix are rejected instead of silently generating on the default tier |
 
 Implementation: `packages/core/src/gemini-web-provider.ts` (protocol),
 `packages/server/src/gemini-web-agent.ts` (resident browser),

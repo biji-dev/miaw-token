@@ -166,10 +166,12 @@ Summary of the queue (details + specs in the image roadmap):
   generations` — see the run log below). **Phase 2 COMPLETE** — 5 of 5
   rounds shipped + live-verified; compat's preset-key live verification
   remains the sole open follow-up, Phase 3 (web tiers) next.
-- **Phase 3 — web protocols**: `gemini-web` (nano-banana capture),
-  `grok-web` (Imagine extraction — flags already sent upstream),
-  `qwen-web`/`qwencloud-web` (image-mode discovery); `chatgpt-web`
-  optional last (subscription path already ships).
+- **Phase 3 — web protocols**: ✅ `gemini-web` **shipped + live-verified
+  2026-10-11** (round 1 — `gemini-web/nano-banana` through the resident
+  browser's 3-hop manifest byte walk, protocol captured first; see the
+  run log below). Next: `grok-web` (Imagine extraction — flags already
+  sent upstream), `qwen-web`/`qwencloud-web` (image-mode discovery);
+  `chatgpt-web` optional last (subscription path already ships).
 - **Phase 4 — conditional**: `qwencloud` DashScope-native image API,
   `mistral` Agents-tool path, minimax-web/token-plan triage probes,
   OpenRouter statics expansion.
@@ -1428,6 +1430,74 @@ the docs' "hd ~20s / standard 5-10s" is stale; a standard run measured
 (cogview-4-250304) per image. Follow-ups (out of scope v1): none
 structurally — no edit surface exists upstream. Full write-up:
 ZAI-API-GUIDE.md "Image generation".
+
+#### Gemini Web image generation round (2026-10-11) — image campaign Phase 3 round 1 · campaign round 9 (spec #9) — first web-tier image connector
+
+Trigger: `docs/IMAGE-GENERATION-ROADMAP.md` spec #9 — nano-banana image
+generation through the gemini.google.com resident-browser bridge; the
+campaign's first BROWSER-PROTOCOL round (capture first, build second).
+The protocol capture (headful drive of the real `.gemini-web-profile`)
+pinned everything before any builder ran: image generation is
+DEFAULT-ON across the UI's tiers (the model dropdown lists only
+Flash-Lite/Flash/Pro + thinking levels — no image entry), so ONE static
+`gemini-web/nano-banana` rides the account-default StreamGenerate turn;
+images ride the same cumulative batchexecute frames at
+`candidate[12][7][0]` (`[n][0][3][3]` = hosted
+`lh3.googleusercontent.com/gg-dl/…` URL, `[n][0][3][2]` =
+`watermarked_img_*.jpg` filename — outputs are watermarked, JPEG-native);
+and the bytes come from a **3-hop text-manifest walk through the resident
+page's own fetch** (`gg-dl+=s1024-rj?alr=yes` → work.fife manifest → lh3
+`rd-gg-dl` bytes), with the rendition suffix byte-verified for all three
+codecs (rj JPEG 212,413 B / rp PNG 1,207,546 B / rw WebP 146,164 B).
+Built via `/delegate-tasks` (4 Flash builders on specs 165-168 —
+provider, hermetic tests, registry, guide; the run's first submission
+died on a `files.glob` character-class quirk — `[5-8]` matches nothing,
+star pattern fixed it; one builder escalation surfaced a real defect in
+the landed code, fixed by the integrator: in-band payload verdicts
+(quota/blocked/dead-session) were being swallowed into the per-turn
+partials lane and masked by the rephrase fallback — they now escape as
+their typed errors). What shipped:
+
+- **`imageGeneration` on the existing `GeminiWebProvider`** — single
+  static, `kind: 'image'`, catalog capability `image-generation`; param
+  contract: `output_format` jpeg/png/webp → rendition codecs (byte-
+  verified), `size`/`quality`/`response_format:'url'`/un-curated model
+  ids honest-400 (canvas is prompt-driven; bytes are browser-only — node
+  fetch 403s the image hosts), `n` sequential cap 4
+  partials-never-padded, b64_json only, synthesized `created`. Image
+  turns send temporary-chat like chat turns (account history stays
+  clean — confirmed live).
+- **Binary-clean resident-browser transport** (`gemini-web-agent.ts`,
+  LIVE-FIXED during the gateway pass): the agent's in-page fetch had
+  only a TextDecoder path — binary bodies arrived as U+FFFD replacement
+  chars (360 KB of them instead of the 186 KB JPEG). Non-text
+  content-types now stream as base64 chunks and the chunk handler
+  decodes them byte-exact; text streams unchanged, chat regression
+  green. This is standing infrastructure for every future web-tier
+  image round (grok-web, qwen-web).
+- **Bogus-model guard** (LIVE-FIXED): the aggregator's prefix fallback
+  resolves any `gemini-web/*` id onto the provider, and the image path
+  ignored `providerModel` — a bogus id would have silently generated on
+  the default tier; `imageGeneration` now rejects providerModel ≠
+  `nano-banana` pre-network (silent-aliasing guard, the chat path's
+  honest-unknown-model parity).
+
+Live-verified 2026-10-11 (through the gateway on :3000): happy path
+20.6 s → 186,814 B JPEG 1024×572 (native watermarked); n=2 sequential
+31.3 s → two distinct JPEGs; `output_format:'png'` 15.3 s → 626,313 B
+PNG 1024×572; all six honest-400 envelopes pre-network (quality / size /
+url / output_format gif / n=5 / bogus model); chat regression 3.3 s
+exact-answer; no rate limit across 5 generations + 1 edit probe on the
+Plus account; latency 15–21 s per image + ~1–3 s byte walk. Hermetic
+suite: 64 gemini-web tests (20 new image cases + the two live-fix
+regressions); full suite **1701 passed / 106 skipped** on the round's
+tree (zai-round baseline 1670/106). Edit round NOT wired by design: the
+UI's conversational edit works on server-side conversation state
+(`inner[71]` carries the conversation/candidate reference, no image
+re-upload — captured), which the stateless bridge cannot resume;
+recorded as the follow-up design constraint. Session-expired honesty
+hermetic-covered, not live-proven (breaking the live session on purpose
+is not cheap). Full write-up: GEMINI-WEB-GUIDE.md "Image generation".
 
 ## Cross-cutting architecture decisions
 
