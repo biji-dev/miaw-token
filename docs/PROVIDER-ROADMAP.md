@@ -1499,6 +1499,68 @@ recorded as the follow-up design constraint. Session-expired honesty
 hermetic-covered, not live-proven (breaking the live session on purpose
 is not cheap). Full write-up: GEMINI-WEB-GUIDE.md "Image generation".
 
+
+#### Grok Web image generation round (2026-10-11) — image campaign Phase 3 round 2 · campaign round 10 (spec #10)
+
+Trigger: `docs/IMAGE-GENERATION-ROADMAP.md` spec #10 — grok.com Imagine
+extraction on the existing grok-web resident bridge; the round's OPEN
+QUESTION #4 (does the free session generate at all? grok2api claims a
+"Basic" tier minimum) resolved YES by capture: grok2api's "Basic" is the
+tier ladder's LOWEST rung — exactly the free account. The capture (WS
+wire dumps + a UI-driven sniff with screenshots, evidence
+`/tmp/grok-web-img-cap/`) found TWO viable lanes and picked the better
+one: the mgw chat lane the provider already flags
+(`enable_image_generation:true` + `image_generation_count:2`) yields ONE
+prompt-oriented image with no controls and a dead-end final URL
+(`assets.grok.com/users/…` 403s for node fetch, in-page fetch, AND the
+page's own `<img>` — the UI renders from the in-band preview), while the
+DEDICATED `wss://grok.com/ws/imagine/listen` socket gives real controls:
+`aspect_ratio`, `num_generations` (n NATIVE — 2 requested → 2 image
+slots), `enable_pro` (imagine-2.0 — ABOVE the free tier; the picker
+shows a SuperGrok upsell only, so no `-2.0` static). Finals arrive
+IN-BAND as raw-base64 `blob` frames at `percentage_complete:100` (EXIF
+JPEG ~960 long side) with a PUBLIC
+`imagine-public.x.ai/imagine-public/images/<uuid>.jpg` URL (node fetch
+200, byte-identical to the blob) — so BOTH response formats are real and,
+unlike gemini-web, NO resident-browser byte walk is needed. Built via
+`/delegate-tasks` (4 Flash builders on specs 169-172 — provider+agent
+imagine dance, hermetic tests, registry, guide; one builder escalation
+was a genuine spec conflict — server tsc needs the core dist rebuild the
+no-dist rule defers to the integrator — answered with a deferral, then
+verified post-rebuild). What shipped:
+
+- **`imageGeneration` on the existing `GrokWebProvider`** riding a new
+  imagine-listener branch in `grok-web-agent.ts` (raw-string page script:
+  reset + request frames, completion counted per
+  `current_status:"completed"` json frame, in-band error envelope on
+  close/timeout). Param contract: `n` native 1–4, `size` snaps to 7
+  aspect presets (`1024x1024`→`1:1` … `720x1280`→`9:16`, omitted →
+  `auto`), `quality`/`output_format`/un-curated ids honest-400,
+  `response_format` b64_json AND url both real.
+- **LIVE-FOUND + FIXED — flat rate-limit refusal frames**: after ~3
+  images in ~30 s the listener answers flat
+  `{"type":"error","err_code":"rate_limit_exceeded",…}` frames that the
+  parser originally ignored — the turn hung 60 s on the socket close and
+  surfaced a generic 500. The parser now classifies flat `type:"error"`
+  frames through the shared gateway classifier: the same throttled turn
+  fails in 3.0 s with the named `GrokWebRateLimitError`. The image
+  window is separate from and tighter than the chat query window
+  (outlasted a 25+ minute pause; cadence unmeasured); 429-shaped HTTP
+  mapping for that error class is a pre-existing aggregator-wide choice,
+  noted for a future decision.
+- Registry: `grok-web/grok-imagine-image` static (`kind:'image'`), ai
+  catalog capability `image-generation`, 5 grok-web ids total; guide
+  "Image generation" section + coverage report row.
+- Live evidence: b64 200/10.3 s (189 KB EXIF JPEG, auto-aspect
+  768×1152), n=2+1024×1024 → 200/6.1 s with two 960×960 finals,
+  honest-400/404 envelopes, chat regression clean; url mode
+  protocol-proven (byte-identical public fetch at capture) +
+  hermetic-tested, end-to-end re-check pending the image window's reset.
+- Suite: 1730 passed / 106 skipped on the round's HEAD (+29 over
+  1701/106). Follow-ups: url-mode end-to-end when the window resets,
+  image-window cadence measurement, imagine-2.0 only if the account ever
+  upgrades, `enable_nsfw`/lite-REST lanes out of scope by design.
+
 ## Cross-cutting architecture decisions
 
 Apply these to every connector below; they are the reuse map.

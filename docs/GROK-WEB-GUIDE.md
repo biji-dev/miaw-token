@@ -1,6 +1,6 @@
 # Grok Web Bridge Guide (`grok-web` provider)
 
-This guide explains how to route OpenAI-compatible requests through [grok.com](https://grok.com) — the **free** consumer web chat — using a signed-in browser session the gateway keeps alive for you. No API key, no billing: the web chat is officially free and this connector drives it natively.
+This guide explains how to route OpenAI-compatible requests through [grok.com](https://grok.com) — the **free** consumer web chat — using a signed-in browser session the gateway keeps alive for you. No API key, no billing: the web chat is officially free and this connector drives it natively. Image generation (Imagine) rides a dedicated `wss://grok.com/ws/imagine/listen` socket on the same resident session; model `grok-web/grok-imagine-image` serves the images surface (see [Image generation](#image-generation)).
 
 The metered API is a separate connector — see the [Grok API guide](GROK-GUIDE.md) for that path.
 
@@ -86,6 +86,7 @@ When `ENABLE_GROK_WEB_PROVIDER=true`, Miaw Token adds these model IDs. The web s
 | `grok-web/grok-chat-fast-thinking` | `fast` | Same mode, with the live thinking summary streamed as `reasoning_content`. |
 | `grok-web/grok-chat-auto` | `auto` | The auto mode — also free-reachable (live-verified 2026-10-04). |
 | `grok-web/grok-chat-auto-thinking` | `auto` | Auto with thinking surfaced. |
+| `grok-web/grok-imagine-image` | image | The Imagine image model (upstream `imagine-x-1`), kind image — served only by `POST /v1/images/generations`, not chat completions; see [Image generation](#image-generation). |
 
 The `expert` and `heavy` modes need SuperGrok / SuperGrok Heavy subscriptions; on a free account they answer status `incomplete` and are deliberately not listed. If the account tier changes, re-check what it reaches and adjust the registry — the connector never pretends a gated mode is servable.
 
@@ -102,6 +103,38 @@ curl http://127.0.0.1:3000/v1/chat/completions \
 ```
 
 Every gateway turn is a fresh **temporary, memory-less** conversation (`is_temporary: true`, `disable_memory: true` on the wire), so bridged requests never pollute your grok.com history. The whole conversation is flattened into one prompt with role labels, so multi-turn context is preserved across requests. The surface reports no token usage; responses carry no usage block rather than an invented one.
+
+## Image generation
+
+Image generation rides grok.com's **Imagine** product on the same signed-in resident session — each image turn opens a dedicated `wss://grok.com/ws/imagine/listen` socket from the resident page. The curated static is `grok-web/grok-imagine-image` (upstream `model_name: imagine-x-1`) on `POST /v1/images/generations` (the OpenAI images shape), gateway-key auth like every other provider. Chat completions cannot serve it — the id is not a chat mode — so the images endpoint is its only surface. In the playground the static carries `kind: 'image'`: image models classify via model-kind, so the sidebar groups it with the image models.
+
+Try it through the gateway (the gateway default is `b64_json`; decode the returned base64 into a file):
+
+```bash
+curl http://127.0.0.1:3000/v1/images/generations \
+  -H "Authorization: Bearer dev-local-key" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "grok-web/grok-imagine-image",
+    "prompt": "a red cube on white background"
+  }' | jq -r '.data[0].b64_json' | base64 --decode > image.jpg
+```
+
+The tier story — this round's resolved open question (live-verified 2026-10-11): the **free tier generates**. grok2api's "Basic tier minimum" is the tier ladder's *lowest* rung — exactly our free account — so the curated static needs no subscription. The Imagine-2.0 product (`enable_pro`) is NOT served on the free tier (the model picker shows a SuperGrok upsell only), so there is exactly one image model and no per-tier image ids; no `-2.0` variant is curated.
+
+How images surface (captured protocol, live 2026-10-11): an image turn opens the imagine listener from the resident page — **no `uid` query, no castle token** — and sends a reset frame plus a `conversation.item.create` whose `input_text.properties` carry `aspect_ratio`, `enable_pro: false`, and `num_generations`. Finals arrive **in-band** as raw-base64 `blob` frames at `percentage_complete: 100` (EXIF JPEG, ~960 long side) with a **public** `https://imagine-public.x.ai/imagine-public/images/<uuid>.jpg` URL. The CDN is publicly fetchable (plain node fetch answers 200, byte-identical to the blob), which is why BOTH `response_format`s work and — unlike gemini-web — no resident-browser byte walk is needed: the base64 bytes ride as JSON text through the existing NDJSON relay. Previews at `percentage_complete: 50` are internal; the gateway surfaces pct-100 finals only.
+
+Param contract (an unsupportable value is an honest 400 `invalid_request`, never a silent default):
+
+| Param | Rule |
+| --- | --- |
+| `n` | native `num_generations`, 1–4 (2 verified live → two distinct image slots; ~6–25 s per image once the resident page is warm — live: n=1 in 10.3 s, n=2 in 6.1 s) |
+| `response_format` | `b64_json` (default) or `url` — both real: `b64_json` from the in-band pct-100 blob, `url` from the frame's public `imagine-public.x.ai` URL |
+| `size` | snaps to the listener's aspect ratio: `1024x1024`→`1:1`, `1536x1024`/`1792x1024`→`3:2`, `1024x1536`/`1024x1792`→`2:3`, `1280x720`→`16:9`, `720x1280`→`9:16`; omitted → `auto` (upstream infers the orientation from the prompt); anything else 400s. Resolution itself is upstream-fixed (~960 long side; `1:1` verified → 960×960) — pixel-exact sizes are not requestable |
+| `quality` | 400s always (no quality knob upstream) |
+| `output_format` | 400s when set — upstream always serves EXIF JPEG |
+
+Rate limiting rides a flat refusal frame (live-found 2026-10-11): when the free tier's image cap trips, the listener answers `{"type":"error","err_code":"rate_limit_exceeded","err_msg":"Image rate limit exceeded"}` instead of starting jobs — the bridge classifies that to the connector's `GrokWebRateLimitError` immediately rather than waiting out the socket's 60 s close, so clients see the named 429-family error fast. Moderation rides the frame flags: finals flagged `moderated` are dropped, and when every image in the turn is moderated the request 400s honestly — a content-policy refusal, never a silent empty answer. Transport failures classify exactly like chat: a session-expired, Cloudflare-blocked, or rate-limited imagine turn surfaces the connector's existing `GrokWeb*` errors (same re-run `npm run auth:grok-web` guidance), and an empty imagine turn — a transient free-tier window — is an honest error; wait briefly and retry.
 
 ## Session Expiry & Anti-Bot Behavior
 
@@ -128,6 +161,9 @@ Every gateway turn is a fresh **temporary, memory-less** conversation (`is_tempo
 | `grok.com web query limit reached` | Free-tier window exhausted. | Wait for the window to reset. |
 | `grok.com returned an empty turn` | Free-tier query window under back-to-back chats — the turn completes with no text. | Wait briefly and retry; re-run the login capture if it persists. |
 | `does not include the "expert" mode` | The mode is gated above the account's tier. | Use SuperGrok, or stick to the curated modes. |
+| Image request 400s on content policy | Every generated image in the turn was flagged `moderated` upstream. | Rephrase the prompt; the refusal is honest, not a gateway failure. |
+| Image turn completes with no image | Transient free-tier window on the imagine listener (same pacing family as the empty chat turn). | Wait briefly and retry; re-run the login capture if it persists. |
+| `Image rate limit exceeded` (named rate-limit error) | The free tier's per-window **image** cap tripped — the listener refuses with a flat `err_code: rate_limit_exceeded` frame (live-found 2026-10-11; separate from, and tighter than, the chat query window — it tripped after ~3 images in half a minute and outlasted a 4-minute pause). | Wait for the window to reset (minutes-to-hours, exact cadence not yet measured) and retry; the error is honest and fast-fails instead of hanging on the socket's 60 s close. |
 | Resident Chrome did not open | No Chromium binary found. | Set `GROK_BROWSER_PATH` or install Chrome. |
 | Model not found | `ENABLE_GROK_WEB_PROVIDER=false`. | Remove the opt-out and restart. |
 

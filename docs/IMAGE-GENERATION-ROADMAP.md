@@ -72,7 +72,7 @@ sidecar today already works for the image path, no user action needed.
 | `gemini` (direct) | API — **new connector** | Nano Banana family via the Interactions API (see spec) | `POST generativelanguage.googleapis.com/v1beta/interactions` | ✅ `GEMINI_API_KEY` in `.env` (2026-10-09) | ✅ **shipped + live-verified 2026-10-11** (generation; conversational edit = follow-up) — native nano-banana/3-pro without OR markup | 2 |
 | `zai` (PAYG, new credential path) | API | `glm-image`, `cogview-4-250304` | `POST api.z.ai/api/paas/v4/images/generations` | ✅ `ZAI_API_KEY` in `.env` (2026-10-09) | ✅ **shipped + live-verified 2026-10-11** (generation; no edit surface upstream — N/A) | 2 |
 | `gemini-web` | Web (browser) | nano-banana image gen in gemini.google.com UI | browser transport — 3-hop manifest byte walk in the resident page | ✅ `GEMINI_WEB_SESSION` (browser transport makes it optional) | ✅ **shipped + live-verified 2026-10-11** (generation; conversational edit = follow-up — needs conversation-continuation design) — the campaign's first web-tier image connector | **3** |
-| `grok-web` | Web (WS) | grok.com Imagine (provider already sends `enable_image_generation: true` upstream) | WS imagine flags + image-attachment extraction | ✅ `GROK_WEB_SESSION` | wire it — response shape + asset fetch to capture live | **3** |
+| `grok-web` | Web (WS) | grok.com Imagine via the dedicated `/ws/imagine/listen` socket (mgw flags exist but give 1 uncontrolled image — see spec #10) | WS imagine listener: aspect_ratio + num_generations native, in-band b64 finals + public imagine-public.x.ai URLs | ✅ `GROK_WEB_SESSION` (browser transport makes it optional) | ✅ **shipped + live-verified 2026-10-11** (generation: b64 + native n=2 + aspect snap proven end-to-end; url mode protocol-proven + hermetic, end-to-end re-check when the image window resets — see the pinned rate window below; no edit surface this round) | **3** |
 | `qwen-web` + `qwencloud-web` | Web | chat.qwen.ai "Image Generation" mode (Qwen-Image family) | image-mode protocol discovery behind Baxia | ✅ `QWEN_WEB_TOKEN` / `QWENCLOUD_WEB_SESSION` | wire it — discovery round first, heaviest of the web tier | **3** |
 | `chatgpt-web` | Web (browser) | chatgpt.com image tool | image-tool asset extraction | ✅ (session needs re-login) | low priority — ChatGPT images already served by `openai-subscription` | 3-opt |
 | `qwencloud` | API | Qwen-Image family — DashScope-**native** protocol only (NOT compatible-mode); `wan2.7-image` seen live on token-plan /models | sync `multimodal-generation` endpoint (+ async tasks for `qwen-image-plus`) | ✅ `QWENCLOUD_API_KEY` | conditional — workspace-host discovery + key-type acceptance unknown | 4 |
@@ -111,7 +111,7 @@ first, then live round through the gateway with our own key).
 | **0 — baseline** | already shipped (openai / openai-subscription / openrouter) + OR `openai/*` image 401 re-check | exists; the re-check is a 5-minute probe |
 | **1 — quick wins** | ✅ **COMPLETE 2026-10-10** — `grok` (2026-10-09), `minimax` (2026-10-10), `zai-web` (2026-10-10) all shipped + live-verified | existing keys, synchronous REST, no browser protocol work; three sessions or one batched session |
 | **2 — medium API** | ✅ `hunyuan` **shipped + live-verified 2026-10-10** (round 1 of the phase, with decision #7 folded in); ✅ `nim` **shipped + live-verified 2026-10-10** (round 2 — FLUX envelope captured, schnell 504-quirk pinned); ✅ `openai-compatible` passthrough **shipped 2026-10-10** (round 3 — hermetic-verified, preset keys absent so live happy-path verification pending); ✅ `gemini` direct **shipped + live-verified 2026-10-11** (round 4 — Interactions envelope captured, 4K green on our key, flash-lite 404-quirk pre-empted); ✅ `zai` PAYG **shipped + live-verified 2026-10-11** (round 5 — the campaign's final Phase 2 round). **Phase 2 COMPLETE** — 5 of 5 rounds shipped + live-verified (hunyuan R1 / nim R2 / compat R3 / gemini R4 / zai R5); remaining open items: compat preset-key live verification + Phase 3 web tiers | custom endpoint/payload shapes but still plain REST |
-| **3 — web protocols** | ✅ `gemini-web` **shipped + live-verified 2026-10-11** (round 1 — protocol captured first, binary-clean transport fix landed with it); next: `grok-web` (imagine extraction), `qwen-web`/`qwencloud-web` (image-mode discovery); `chatgpt-web` optional last | browser/WS protocol capture sessions — the M1 web-bridge discipline applies |
+| **3 — web protocols** | ✅ `gemini-web` **shipped + live-verified 2026-10-11** (round 1) · ✅ `grok-web` **shipped + live-verified 2026-10-11** (round 2 — imagine listener, native n + aspect, in-band b64 + public urls, flat rate-limit refusal fast-fail fixed live); next: `qwen-web`/`qwencloud-web` (image-mode discovery); `chatgpt-web` optional last | browser/WS protocol capture sessions — the M1 web-bridge discipline applies |
 | **4 — conditional/stretch** | `qwencloud` DashScope-native, `mistral` agent-tool, `minimax-web` triage, `minimax-token-plan` probe, `openrouter` statics expansion + OR 401 re-check if not done | each gated on an unknown (key acceptance, workspace host, UI availability) — cheap probes first, park on red |
 
 **Image editing** rides as a follow-up per provider wherever upstream
@@ -840,24 +840,105 @@ the ⚠ research lines above are now superseded):**
   (`gemini-web/flash-lite` text round-trip 4.9 s through the gateway);
   account is Google AI **Plus** tier (badge in the avatar menu).
 
-### 10. Grok Web (`grok-web`) — Imagine extraction
+### 10. Grok Web (`grok-web`) — Imagine extraction — ✅ shipped + live-verified 2026-10-11 (image campaign Phase 3 round 2)
 
-The provider **already sends** `enable_image_generation: true` +
-`image_generation_count: 2` in the grok.com WS payload
-(`grok-web-provider.ts:299-300` — upstream toggle, currently discarded).
-Round shape: capture a live imagine exchange on our session; extract the
-image-attachment shape (URLs on grok's asset CDN, Cloudflare-protected —
-the authenticated browser context fetches them; chenyme/grok2api routes
-asset traffic through dedicated egress for the same reason); map model
-ids per grok2api's convention (`grok-imagine-image-lite` /
-`grok-imagine-image` / `grok-imagine-image-2.0` ↔ upstream product tier,
-2.0 = `enable_pro`) — ⚠ grok2api reports image models need at least the
-"Basic" account tier; verify our free session qualifies. Statics:
-`grok-web/grok-imagine-image` (+ `-2.0` if the tier allows). b64 via
-browser-context download.
+**Tier gate RESOLVED (open question #4): the free session generates
+images.** Live captures on both lanes (evidence
+`/tmp/grok-web-img-cap/`): grok2api's "Basic tier minimum" is the tier
+ladder's *lowest* rung — exactly our free account. The imagine-2.0 /
+`enable_pro` product is NOT reachable on our tier (the free model picker
+shows only a SuperGrok upsell), so the curated static is
+`grok-web/grok-imagine-image` (upstream `model_name: imagine-x-1`), kind
+image; no `-2.0` (tier-gated), no `-lite` (grok2api's REST media lane,
+out of scope).
 
-**Sources:** chenyme/grok2api (OSS reference for model mapping + asset
-handling); our own WS transport.
+**Two lanes captured; the build rides the dedicated imagine listener**:
+
+- *mgw chat lane* (what the provider already flags,
+  `grok-web-provider.ts:299-300`): images stream as
+  `chunk.render_generated_image.image_chunk` — `seq 0 / progress 50`
+  carries an in-band `data:image/jpeg;base64,…` preview (~52 KB,
+  784×1168) and `seq 1 / progress 100` a relative path
+  `users/<uid>/generated/<uuid>/image.jpg` on `assets.grok.com` that
+  403s for node fetch, in-page fetch, AND the page's own `<img>` (the
+  web UI renders from the in-band preview). One image per turn, no
+  aspect/count controls — the real UI's mgw frames carry none (wire
+  sniff pinned). Orientation is prompt-inferred (`render_start.
+  generated_image.orientation`). Dead end for final bytes.
+- *imagine listener* (chosen): `wss://grok.com/ws/imagine/listen` from
+  the resident page — no `uid` query, no castle token. Dance: send
+  `{type:"conversation.item.create", item:{type:"message", content:[{type:"reset"}]}}`,
+  then a `conversation.item.create` whose `content[0]` is
+  `{requestId, text: prompt, type: "input_text", properties:
+  {section_count:0, is_kids_mode:false, enable_nsfw:false,
+  skip_upsampler:false, enable_side_by_side:true, is_initial:false,
+  aspect_ratio, enable_pro, num_generations}}`. Received frames (flat,
+  `type`-tagged): `session` (`conversation_id`), `json`
+  (`current_status: start_stage|completed`, `percentage_complete`),
+  `image` — the payload frame: `blob` = **raw base64, no data: prefix**
+  (pct-50 JFIF preview ~27 KB; pct-100 EXIF JPEG ~260-340 KB),
+  `url = https://imagine-public.x.ai/imagine-public/images/<uuid>.jpg`
+  (+ `.png` for previews), `order` (image slot), `model_name:
+  imagine-x-1`, `moderated`, `r_rated`. Completion = one
+  `current_status: completed` `json` frame per image.
+
+**Param mapping (capture-pinned):** `n` → `num_generations` NATIVE
+(2 verified → 2 distinct `order` slots; cap 4, grok2api caps 10);
+`size` → `aspect_ratio` snap (`1024x1024`→`1:1`, `1536x1024`/`1792x1024`→`3:2`,
+`1024x1536`/`1024x1792`→`2:3`, `1280x720`→`16:9`, `720x1280`→`9:16`;
+default `auto`; unmappable size → honest 400). `1:1` verified → 960×960
+finals (resolution is upstream-fixed, not requestable). `quality` →
+honest 400 (no control). `response_format`: BOTH real — `b64_json` from
+the in-band pct-100 blob; `url` from the frame URL (imagine-public.x.ai
+is PUBLICLY fetchable: node fetch 200, byte-identical to the blob —
+unlike gemini-web, no resident-browser byte walk needed; bytes ride as
+base64 inside JSON text frames through the existing NDJSON relay).
+
+**Errors/moderation:** skip `moderated:true` finals; all-moderated →
+honest 400. Session-expired/blocked/rate-limit reuse the provider's
+existing `GrokWeb*` error classes (handshake failures classify through
+the same transport classifier). Latency ≈ 25 s/image (2 images < 60 s);
+5 generations inside ~40 min hit no free-tier throttle.
+
+**Sources:** chenyme/grok2api (model mapping + listener frame fields —
+`/tmp/grok2api-ref`); our own live captures (wire dumps, decoded JPEGs,
+UI screenshots in `/tmp/grok-web-img-cap/`).
+
+**Live-verified 2026-10-11 through the gateway** (built via specs 169-172,
+4 Flash builders; suite 1730/106 on the round's HEAD):
+
+- `grok-web/grok-imagine-image` b64 happy path: 200 in 10.3 s, valid EXIF
+  JPEG 189 KB; `size` omitted → `auto` aspect → 768×1152 portrait
+  (upstream infers orientation from the prompt).
+- **n=2 + `1024x1024` both honored end-to-end**: 200 in 6.1 s, TWO finals,
+  both exactly 960×960 — native `num_generations` and the aspect snap
+  work through the whole stack.
+- Honest-400s: `quality`, unmappable size, `n:5` → 400; bogus
+  `grok-web/grok-imagine-image-2.0` → 404 model_not_found. Chat
+  regression clean (`grok-chat-fast` 200 with the imagine branch present).
+- Latency is BETTER than the capture estimate: 6–10 s/image once the
+  resident page is warm (the ~25 s figure included cold-path captures).
+- **LIVE-FOUND + FIXED — flat rate-limit refusal frames**: after ~3 images
+  in ~30 s the listener stops starting jobs and answers flat
+  `{"type":"error","err_code":"rate_limit_exceeded","err_msg":"Image rate
+  limit exceeded"}` frames instead. Neither the agent script nor the
+  parser handled that shape, so the refusal streamed past silently and
+  the turn hung on the socket's 60 s close before a generic 500. The
+  parser now classifies flat `type:"error"` frames through the shared
+  gateway classifier — the same turn fails in 3.0 s with the named
+  `GrokWebRateLimitError` ("grok.com web query limit reached: Image rate
+  limit exceeded"). Two hermetic regression cases pin it (verbatim
+  captured frames). The image window is SEPARATE from and TIGHTER than
+  the chat query window: it tripped after ~3 images in half a minute and
+  outlasted a 25+ minute pause (exact cadence unmeasured — re-check on
+  the next round); 429-shaped HTTP mapping for `GrokWebRateLimitError`
+  is a pre-existing aggregator-wide choice shared with chat (currently
+  500 internal_error) — noted for a future decision, unchanged here.
+- url mode: the imagine-public.x.ai URL was byte-verified publicly
+  fetchable at capture time (node fetch 200, identical bytes) and the
+  mapping is hermetic-tested; the end-to-end 200-with-url re-check is
+  pending the image window's reset (every attempt inside the window
+  fast-fails with the honest rate-limit error above).
 
 ### 11. Qwen Web (`qwen-web` + `qwencloud-web`) — image-mode discovery
 
@@ -959,8 +1040,11 @@ docs before any decision.
    given the hy3 chat history — covered by the M1 health-check cadence.
 3. **QwenCloud workspace host mapping** (#13) — blocker for the only
    Chinese-cloud API image path that lacks an alternative tier.
-4. **grok-web tier gating** — does our free grok.com session qualify for
-   Imagine at all (grok2api says Basic tier minimum)?
+4. ~~grok-web tier gating~~ — **RESOLVED 2026-10-11**: the free session
+   generates on both the mgw chat lane and the dedicated
+   `/ws/imagine/listen` listener (live captures; grok2api's "Basic" is
+   the ladder's lowest = free tier). `enable_pro` / imagine-2.0 stays
+   above our tier (picker shows upsell only) — see spec #10.
 5. ~~Playground capability-driven image classification~~ — **RESOLVED
    2026-10-10**: decision #7's model-kind classification shipped inside
    the hunyuan round (91d7550, with model-kind test cases).
