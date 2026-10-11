@@ -4191,4 +4191,123 @@ describe('Aggregator service_tier + provider_options plumbing', () => {
     expect(sent.providerOptions).toBeUndefined();
     expect(response.choices[0]?.message.content).toBe('ok');
   });
+
+  it('adds the grok-web grok-imagine-image static to the static registry when enabled', () => {
+    // Grok-web image static (2026-10-11 image round, roadmap spec #10):
+    // image generation rides the dedicated /ws/imagine/listen socket on the
+    // same resident session and the free tier generates (open question #4
+    // resolved), so ONE static serves imagine-x-1 — no `-2.0` (tier-gated),
+    // no alias (the image-fast-* family is API-tier only and `imagine-fast`
+    // already targets the grok API id).
+    const aggregator = new Aggregator({
+      registry: createDefaultModelRegistry({ enableGrokWebProvider: true }),
+      providers: {
+        'grok-web': {
+          id: 'grok-web',
+          imageGeneration: async () => ({ created: 1, data: [] })
+        } as never
+      }
+    });
+
+    expect(aggregator.listModels()).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: 'grok-web/grok-imagine-image',
+          provider: 'grok-web',
+          providerModel: 'grok-imagine-image'
+        })
+      ])
+    );
+    expect(aggregator.findModel('grok-web/grok-imagine-image')).toMatchObject({
+      id: 'grok-web/grok-imagine-image',
+      provider: 'grok-web',
+      providerModel: 'grok-imagine-image',
+      kind: 'image'
+    });
+  });
+
+  it('keeps the four grok-web chat statics resolving unchanged alongside the image static (5 total)', () => {
+    // The image static pushes AFTER the four chat statics in the registry
+    // block; the chat ids must resolve exactly as before — same provider,
+    // same providerModel, no kind marker — and the grok-web block lists
+    // exactly five ids (grok-web rides no dynamic sync).
+    const aggregator = new Aggregator({
+      registry: createDefaultModelRegistry({ enableGrokWebProvider: true }),
+      providers: {
+        'grok-web': {
+          id: 'grok-web',
+          imageGeneration: async () => ({ created: 1, data: [] })
+        } as never
+      }
+    });
+
+    expect(
+      aggregator
+        .listModels()
+        .filter((model) => model.provider === 'grok-web')
+        .map((model) => model.id)
+    ).toEqual([
+      'grok-web/grok-chat-fast',
+      'grok-web/grok-chat-fast-thinking',
+      'grok-web/grok-chat-auto',
+      'grok-web/grok-chat-auto-thinking',
+      'grok-web/grok-imagine-image'
+    ]);
+
+    const chatStatics = [
+      ['grok-web/grok-chat-fast', 'fast'],
+      ['grok-web/grok-chat-fast-thinking', 'fast:thinking'],
+      ['grok-web/grok-chat-auto', 'auto'],
+      ['grok-web/grok-chat-auto-thinking', 'auto:thinking']
+    ] as const;
+    for (const [id, providerModel] of chatStatics) {
+      expect(aggregator.findModel(id)).toMatchObject({
+        id,
+        provider: 'grok-web',
+        providerModel
+      });
+      expect(aggregator.findModel(id)).not.toHaveProperty('kind');
+    }
+  });
+
+  it('routes image generations for the grok-web grok-imagine-image static to the provider imageGeneration', async () => {
+    // The mock supplies imageGeneration: the aggregator routes on the
+    // registry entry regardless of whether the real GrokWebProvider method
+    // exists yet (task 169), so the provider is not imported here.
+    const imageGeneration = vi.fn(async () => ({ created: 1, data: [{ b64_json: 'x' }] }));
+    const aggregator = new Aggregator({
+      registry: createDefaultModelRegistry({ enableGrokWebProvider: true }),
+      gatewayApiKeys: ['local-key'],
+      providers: {
+        'grok-web': { id: 'grok-web', imageGeneration } as never
+      }
+    });
+
+    const response = await aggregator.createImageGeneration({
+      authToken: 'local-key',
+      body: {
+        model: 'grok-web/grok-imagine-image',
+        prompt: 'a watercolor cat astronaut',
+        n: 2,
+        size: '1536x1024'
+      }
+    });
+
+    // The spy call also carries `credential` (undefined without a
+    // credentialStore) plus the optional quality/outputFormat keys, hence
+    // objectContaining rather than exact equality. n and size ride through
+    // verbatim — the provider maps them to native num_generations and the
+    // aspect_ratio snap (roadmap spec #10).
+    expect(imageGeneration).toHaveBeenCalledWith(
+      expect.objectContaining({
+        model: 'grok-imagine-image',
+        providerModel: 'grok-imagine-image',
+        prompt: 'a watercolor cat astronaut',
+        n: 2,
+        size: '1536x1024',
+        responseFormat: 'b64_json'
+      })
+    );
+    expect(response).toEqual({ created: 1, data: [{ b64_json: 'x' }] });
+  });
 });
