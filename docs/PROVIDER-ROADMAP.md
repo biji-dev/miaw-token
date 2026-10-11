@@ -46,6 +46,7 @@ stubs):
 | `mistral` | API key — Mistral La Plateforme (`api.mistral.ai/v1`), pay-per-token | `mistral` |
 | `nim` | API key — NVIDIA NIM (`integrate.api.nvidia.com/v1`), trial credits / PAYG migration | `nim` |
 | `gemini` | API key — Google AI direct (`generativelanguage.googleapis.com`, AI Studio key; `x-goog-api-key` header, not Bearer) — image-only connector, no chat surface; image ✅ `POST /v1/images/generations` via the Interactions API (`/v1beta/interactions`) | `gemini` |
+| `zai` | API key — Z.AI PAYG open platform (`api.z.ai/api/paas/v4`, console key, Bearer) — image-only connector (PAYG images); image ✅ `/v1/images/generations` via `api.z.ai/api/paas/v4` | `zai-api` |
 | `openai-compatible` (+ `openai-compatible:<name>` endpoints) | Bearer `/chat/completions` per endpoint; multi-endpoint via `.miaw/openai-compatible.json` | [OpenAI-compatible guide](/openai-compatible) |
 
 Covered vendors: OpenAI, Anthropic, Google, Z.ai (Zhipu), Qwen (Alibaba),
@@ -135,7 +136,7 @@ re-auth `npm run auth:chatgpt-web` and `npm run auth:openai-subscription`.
 Cross-cutting follow-on to the 2026-10-09 OpenRouter image round: bring
 image generation to every connector whose upstream offers it. **The
 requirement source is `docs/IMAGE-GENERATION-ROADMAP.md`** — capability
-matrix for all 29 connectors, phased queue, cross-cutting decisions, and
+matrix for all 30 connectors, phased queue, cross-cutting decisions, and
 a per-provider spec (this file keeps owning chat-side connector specs;
 each shipped image phase adds its run-log entry here as usual).
 
@@ -158,9 +159,13 @@ Summary of the queue (details + specs in the image roadmap):
   ✅ `openai-compatible` images passthrough **shipped 2026-10-10**
   (hermetic-verified — preset keys absent from `.env`, live happy-path
   verification pending; host-error/statics/keyless lanes live-proven —
-  see the run log below). Remaining: optional new keys — `gemini`
-  direct (Interactions API, nano-banana family), Z.AI PAYG images
-  (both keys in `.env` since 2026-10-09).
+  see the run log below). ✅ `gemini` direct **shipped + live-verified
+  2026-10-11** (Interactions API, nano-banana family — see the run log
+  below). ✅ `zai` PAYG images **shipped + live-verified 2026-10-11**
+  (`glm-image` + `cogview-4-250304` on `api.z.ai/api/paas/v4/images/
+  generations` — see the run log below). **Phase 2 COMPLETE** — 5 of 5
+  rounds shipped + live-verified; compat's preset-key live verification
+  remains the sole open follow-up, Phase 3 (web tiers) next.
 - **Phase 3 — web protocols**: `gemini-web` (nano-banana capture),
   `grok-web` (Imagine extraction — flags already sent upstream),
   `qwen-web`/`qwencloud-web` (image-mode discovery); `chatgpt-web`
@@ -1335,6 +1340,94 @@ catalog/completeness fixtures, CLI wizard count). Follow-ups (out of scope v1):
 `imageEdit` (reference-image input blocks / `previous_interaction_id`
 conversational editing), `tools` grounding, chat on the direct API. Full
 write-up: GEMINI-GUIDE.md "Image generation".
+
+#### Z.AI PAYG image generation round (2026-10-11) — image campaign Phase 2 round 5 · campaign round 8 (spec #8) · PHASE 2 COMPLETE
+
+Trigger: `docs/IMAGE-GENERATION-ROADMAP.md` spec #8 — Z.AI's paid image
+models on the PAYG open platform (`ZAI_API_KEY` in `.env` since
+2026-10-09), the campaign's final Phase 2 round. The round opened at
+Step-0 with the account unfunded — every generation 429ed with code 1113
+("Insufficient balance or no resource package. Please recharge.") before
+any generation work — and was PARKED on it until the Z.AI console top-up
+un-parked it the same day; the probe still pinned the whole error family,
+the size validator, and the auth/balance distinction before any code.
+Built via `/delegate-tasks` (4 Flash builders on specs 161-164 —
+provider, hermetic tests, registration, docs). What shipped:
+
+- **`imageGeneration` on `ZaiProvider`** (new image-only `zai` connector
+  — no chat methods, no `listModels`: upstream `/api/paas/v4/models`
+  lists only the chat fleet glm-4.5…glm-5.3, so the curated statics are
+  the catalog and `zai` stays out of `dynamicModelProviders`) — upstream
+  `POST api.z.ai/api/paas/v4/images/generations`, Bearer `ZAI_API_KEY`
+  (a THIRD Z.AI credential, distinct from the Coding-Plan and sidecar
+  keys). The body is exactly `{model, prompt, size?, quality?}` — `n`
+  and `response_format` are NEVER sent (both silently ignored upstream:
+  live `n:2` → one image, and the b64 request still answers a URL).
+  Gateway `size` WxH snaps per-model to the two 7-value preset tables
+  (glm-image 1280x1280/1568x1056/1056x1568/1472x1088/1088x1472/1728x960/
+  960x1728, default 1280x1280; cogview-4-250304 1024x1024/768x1344/
+  864x1152/1344x768/1152x864/1440x720/720x1440, default 1024x1024 —
+  exact matches win, log-space nearest otherwise; live spot-verified
+  exact) even though the upstream validator accepts any legal size
+  (per-side 512–2880px, multiple of 32, ≤2²² px — the docs' 512–2048 is
+  stale; 1472x1472 delivered exactly live; the gateway deliberately
+  snaps — decision stands); `quality` is the FIRST real gateway quality:
+  hd|standard forward verbatim on glm-image (upstream 400s code 1214
+  "The current quality value is not supported" otherwise), cogview
+  honest-400s always (upstream silently accepts it there — live 200);
+  `output_format` jpeg-only honest 400 (no upstream param, bytes always
+  JPEG); `n` sequential ≤4, partial failures return what succeeded,
+  never padded (upstream IGNORES n — even n:0 bills one image — the
+  adapter guards the count itself).
+- **Envelope normalization**: `{created, data:[{url}], id, request_id}`
+  — epoch `created` passthrough (synthesized locally if absent);
+  `id`/`request_id` (identical strings) dropped; `content_filter` may
+  ride (doc-sourced) — not surfaced; no usage/pricing fields (billing
+  console-side). `response_format:'url'` returns the 30-day
+  (doc-sourced) PUBLIC `mfile.z.ai` URL as-is (bare curl → 200, no
+  auth); the b64 default downloads server-side — and the bytes are
+  ALWAYS JPEG behind the `.png` URLs and `image/png` content-type (live:
+  every model/size), with `_watermark` in every filename (Z.AI
+  watermarks every output).
+- **Curated statics `zai/glm-image` + `zai/cogview-4-250304` (+ the
+  `image-fast-zai` alias → glm-image)**, all `kind: 'image'`; the
+  `zai/` id prefix is shared with zai-subscription's chat statics
+  (prefix ≠ provider — exact-id statics resolution unaffected). `zai`
+  catalog entry: `image-generation` capability, no chat methods.
+- **Registration footprint**: env credential `ZAI_API_KEY`
+  (`ENABLE_ZAI_PROVIDER` default-on via the `!== 'false'` convention,
+  `ZAI_API_BASE_URL` override), AI catalog descriptor, playground card,
+  CLI setup target `npm run setup zai-api` (plain `zai` is taken by the
+  zai-subscription flow), `.env.example` block.
+
+Live-verified 2026-10-11 (our key, direct probes + through the gateway):
+both models round-trip the gateway (glm-image b64 111s / url-mode 81s,
+cogview b64 9.6s — real JPEG decodes at the 1280x1280 / 1024x1024
+defaults); quality hd AND standard forwarded (no latency split — 81s vs
+100s); size 1024x1024 AND the custom 1472x1472 both snapped to
+1280x1280 (snap proven end-to-end); n=2 → two distinct images in 179s;
+the `image-fast-zai` alias routes; all six honest-400 envelopes verbatim
+(quality / cogview-quality / size / n / output_format + the gateway's
+404 model_not_found for unknown ids). LIVE-FIXED mid-verification: the
+mfile.z.ai store is EVENTUALLY CONSISTENT — a t+0 download 404s
+`{"RetCode":-148654,"ErrMsg":"file not exist"}` and settles by ~4s
+(t+0 404 / t+4 200, live-measured; curl-vs-node differences were
+timing, not fingerprint) — the b64 lane now retries that 404 (4
+attempts × 1.5s backoff, other statuses fail at once) and url-mode
+clients are told to retry the window in the guide's Common Failures.
+Suite 1670 passed / 106 skipped on the round's tree (gemini-round
+baseline 1603/106). Errors pinned live
+(all tiers share `{"error":{code: <string>, message}}` — the code is a
+STRING, never surfaced separately): 429 code "1113" unfunded account
+(the park), 401 code "401" "token expired or incorrect", 400 code "1211"
+"Unknown Model, please check the model code.", 400 code "1214" for the
+size validator (512–2880/multiple-of-32/2²² verbatim) and the quality
+refusal. Latency 7.5–90s per image (glm-image 37–90s, cogview 7.5–26s —
+the docs' "hd ~20s / standard 5-10s" is stale; a standard run measured
+54s); pricing doc-sourced $0.015 (glm-image, flat) / $0.01
+(cogview-4-250304) per image. Follow-ups (out of scope v1): none
+structurally — no edit surface exists upstream. Full write-up:
+ZAI-API-GUIDE.md "Image generation".
 
 ## Cross-cutting architecture decisions
 

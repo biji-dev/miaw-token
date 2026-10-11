@@ -41,6 +41,7 @@ Optional providers are **enabled by default** — set a flag to `false` to turn 
 | --- | --- | --- |
 | `ENABLE_OPENAI_SUBSCRIPTION_PROVIDER` | `ENABLE_OPENAI_SUBSCRIPTION_IMAGE_PROVIDER` (experimental images; still opt-in) | Routes requests through your ChatGPT/Codex subscription using local OAuth credentials. See the [ChatGPT subscription guide](/openai-chatgpt-subscription). |
 | `ENABLE_CODEX_PROVIDER` | — | Fallback routing through the locally installed Codex CLI, which owns auth and request execution. See the [Codex CLI guide](/codex-subscription). |
+| `ENABLE_ZAI_PROVIDER` | `ZAI_API_KEY`, `ZAI_API_BASE_URL` | Z.AI PAYG open-platform connector (console API key) — image generation on api.z.ai: glm-image + cogview-4, quality-real, 30-day URLs. See the [Z.AI API guide](/zai-api). |
 | `ENABLE_ZAI_SUBSCRIPTION_PROVIDER` | `ZAI_SUBSCRIPTION_API_KEY` | Z.AI GLM Coding Plan usage on both OpenAI- and Anthropic-compatible endpoints. See the [Z.AI subscription guide](/zai-subscription). |
 | `ENABLE_ZAI_WEB_PROVIDER` | `ZAI_WEB_BASE_URL`, `ZAI_WEB_API_KEY` | Bridges the Z.AI web chat through a local GLM-Free-API sidecar holding your logged-in chat.z.ai session; models auto-sync from the sidecar catalog. `ZAI_WEB_API_KEY` is the sidecar's `AUTH_TOKEN`, not a Z.AI key. See the [Z.AI web guide](/zai-web). |
 | `ENABLE_QWEN_WEB_PROVIDER` | `QWEN_WEB_TOKEN`, `QWEN_WEB_BASE_URL` | Bridges chat.qwen.ai natively (no sidecar); anti-bot clearance is harvested from a local Chromium. See the [Qwen web guide](/qwen-web). |

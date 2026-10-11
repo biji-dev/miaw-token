@@ -150,6 +150,7 @@ ENABLE_MINIMAX_TOKEN_PLAN_PROVIDER=true   # MiniMax Token Plan subscription (MIN
 ENABLE_MISTRAL_PROVIDER=true             # Mistral La Plateforme official API (MISTRAL_API_KEY)
 ENABLE_NVIDIA_PROVIDER=true              # NVIDIA NIM official API (NVIDIA_API_KEY)
 ENABLE_GEMINI_PROVIDER=true              # Gemini direct API — Nano Banana image generation (GEMINI_API_KEY)
+ENABLE_ZAI_PROVIDER=true                 # Z.AI PAYG API — image generation (ZAI_API_KEY)
 ENABLE_PERPLEXITY_PROVIDER=true          # Perplexity Agent API, Responses protocol (PERPLEXITY_API_KEY)
 ENABLE_OPENAI_COMPATIBLE_PROVIDER=true   # generic OpenAI-compatible endpoints (OPENAI_COMPATIBLE_BASE_URL + OPENAI_COMPATIBLE_API_KEY, or .miaw/openai-compatible.json)
 QWENCLOUD_API_KEY=                       # sk-… pay-as-you-go or sk-sp-… Token Plan; routed by prefix
