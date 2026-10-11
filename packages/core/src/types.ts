@@ -536,6 +536,8 @@ export interface AggregatorOptions {
   nvidiaBaseUrl?: string;
   enableGeminiProvider?: boolean;
   geminiBaseUrl?: string;
+  enableZaiProvider?: boolean;
+  zaiBaseUrl?: string;
   enableOpenaiCompatibleProvider?: boolean;
   /** Env single mode: OPENAI_COMPATIBLE_BASE_URL. */
   openaiCompatibleBaseUrl?: string;

@@ -42,6 +42,7 @@ import {
   setupQwencloudApiKey,
   setupQwencloudWeb,
   setupZaiApiKey,
+  setupZaiPaygApiKey,
   setupZaiWeb
 } from './flows.js';
 import { collectStatus, renderStatusReport } from './status.js';
@@ -102,6 +103,7 @@ const FLOW_ORDER: Array<{ target: Exclude<SetupTarget, 'all'>; title: string; ru
   { target: 'mistral', title: 'Mistral API key (La Plateforme, pay-as-you-go)', run: setupMistralApiKey },
   { target: 'nim', title: 'NVIDIA NIM API key (Nemotron family)', run: setupNvidiaApiKey },
   { target: 'gemini', title: 'Gemini API key (Google AI Studio, Nano Banana images)', run: setupGeminiApiKey },
+  { target: 'zai-api', title: 'Z.AI API key (PAYG, image generation)', run: setupZaiPaygApiKey },
   { target: 'openai-compatible', title: 'OpenAI-compatible endpoint (host preset or self-hosted)', run: setupOpenAICompatible },
   { target: 'perplexity', title: 'Perplexity Agent API key (pay-as-you-go)', run: setupPerplexityApiKey },
   { target: 'openai', title: 'OpenAI API key', run: setupOpenAiKey },
@@ -135,6 +137,7 @@ const TARGET_TO_PROVIDER: Record<Exclude<SetupTarget, 'all'>, string> = {
   mistral: 'mistral',
   nim: 'nim',
   gemini: 'gemini',
+  'zai-api': 'zai',
   'openai-compatible': 'openai-compatible',
   perplexity: 'perplexity',
   openai: 'openai',

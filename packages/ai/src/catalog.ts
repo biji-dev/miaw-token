@@ -515,6 +515,28 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
     enableEnvVar: 'ENABLE_GEMINI_PROVIDER'
   },
   {
+    id: 'zai',
+    displayName: 'Z.AI API (PAYG Images)',
+    description:
+      'Z.AI pay-as-you-go open platform at api.z.ai — an image-only connector over ' +
+      '/api/paas/v4/images/generations serving glm-image (quality hd/standard forwarded ' +
+      'natively — the first connector where the gateway quality parameter is real) and ' +
+      'cogview-4-250304. size WxH snaps to each model 7-value preset table; upstream ' +
+      'returns 30-day public mfile.z.ai URLs (response_format url honored, b64 via ' +
+      'server-side download — bytes are always JPEG behind a .png URL, Z.AI-watermarked); ' +
+      'n is sequential capped at 4 (upstream ignores it). GLM chat does NOT route here — ' +
+      'that stays on zai-subscription/zai-web. Set ZAI_API_KEY to a PAYG key from the ' +
+      'Z.AI console and keep the account balance topped up. See docs/ZAI-API-GUIDE.md.',
+    auth: {
+      methods: ['api-key'],
+      preferred: 'api-key',
+      envVars: ['ZAI_API_KEY']
+    },
+    capabilities: ['image-generation'],
+    defaultEnabled: false,
+    enableEnvVar: 'ENABLE_ZAI_PROVIDER'
+  },
+  {
     id: 'openai-compatible',
     displayName: 'OpenAI-compatible Endpoint',
     description:
@@ -571,6 +593,7 @@ export function isProviderEnabled(
     enablePerplexityProvider?: boolean;
     enableNvidiaProvider?: boolean;
     enableGeminiProvider?: boolean;
+    enableZaiProvider?: boolean;
     enableOpenaiCompatibleProvider?: boolean;
   } = {}
 ): boolean {
@@ -634,6 +657,8 @@ export function isProviderEnabled(
       return options.enableNvidiaProvider === true;
     case 'gemini':
       return options.enableGeminiProvider === true;
+    case 'zai':
+      return options.enableZaiProvider === true;
     case 'openai-compatible':
       return options.enableOpenaiCompatibleProvider === true;
     default:

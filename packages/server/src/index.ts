@@ -980,6 +980,8 @@ export function readServerOptionsFromEnv(
     nvidiaBaseUrl: env.NVIDIA_BASE_URL,
     enableGeminiProvider: env.ENABLE_GEMINI_PROVIDER !== 'false',
     geminiBaseUrl: env.GEMINI_BASE_URL,
+    enableZaiProvider: env.ENABLE_ZAI_PROVIDER !== 'false',
+    zaiBaseUrl: env.ZAI_API_BASE_URL,
     // Enabled unless opted out; unconfigured means simply nothing registered.
     enableOpenaiCompatibleProvider: env.ENABLE_OPENAI_COMPATIBLE_PROVIDER !== 'false',
     openaiCompatibleBaseUrl: env.OPENAI_COMPATIBLE_BASE_URL,

@@ -1132,6 +1132,42 @@ export async function setupGeminiApiKey(deps: FlowDeps): Promise<void> {
   deps.log('gemini/gemini-3.1-flash-lite-image.');
 }
 
+export async function setupZaiPaygApiKey(deps: FlowDeps): Promise<void> {
+  const env = await readMergedEnv(deps);
+
+  if (env.ZAI_API_KEY) {
+    deps.log(`A Z.AI API key is already set (${maskKey(env.ZAI_API_KEY)}).`);
+    if (!(await deps.prompts.confirm('Replace it?', { default: false }))) {
+      return;
+    }
+  }
+
+  deps.log('How to get a Z.AI API key (PAYG open platform):');
+  deps.log(`  1. Sign in at z.ai and open the API-key console (${ZAI_API_KEYS_URL}).`);
+  deps.log('  2. Create an API key — this is the PAYG open-platform key, NOT a');
+  deps.log('     Coding Plan key (that one configures the zai target).');
+  deps.log('  3. Image generation bills per image — glm-image $0.015, cogview-4');
+  deps.log('     $0.01 — and the account balance must be positive or every call');
+  deps.log('     429s with code 1113 "Insufficient balance or no resource package.');
+  deps.log('     Please recharge."');
+  deps.log('  4. The connector is image-only — GLM chat stays on the coding-plan/');
+  deps.log('     web bridges.');
+
+  if (await deps.prompts.confirm('Open the Z.AI API keys page in your browser now?', { default: true })) {
+    deps.openBrowser(ZAI_API_KEYS_URL);
+    deps.log(`If nothing opens, visit ${ZAI_API_KEYS_URL} manually.`);
+  }
+
+  const key = await deps.prompts.password('Paste your Z.AI API key');
+  await updateEnvFile(deps.envFilePath, {
+    ZAI_API_KEY: key,
+    ENABLE_ZAI_PROVIDER: 'true'
+  });
+  deps.log(`Saved ZAI_API_KEY and ENABLE_ZAI_PROVIDER=true to ${deps.envFilePath}.`);
+  deps.log('Requests bill per image against your Z.AI account balance. Curated models:');
+  deps.log('zai/glm-image, zai/cogview-4-250304.');
+}
+
 export const PERPLEXITY_CONSOLE_URL = 'https://console.perplexity.ai';
 
 export async function setupPerplexityApiKey(deps: FlowDeps): Promise<void> {

@@ -91,6 +91,7 @@ type EnableOptions = Pick<
   | 'enablePerplexityProvider'
   | 'enableNvidiaProvider'
   | 'enableGeminiProvider'
+  | 'enableZaiProvider'
   | 'enableOpenaiCompatibleProvider'
 >;
 
@@ -144,6 +145,7 @@ export class MiawAI {
       enablePerplexityProvider: options.enablePerplexityProvider,
       enableNvidiaProvider: options.enableNvidiaProvider,
       enableGeminiProvider: options.enableGeminiProvider,
+      enableZaiProvider: options.enableZaiProvider,
       enableOpenaiCompatibleProvider: options.enableOpenaiCompatibleProvider
     };
 

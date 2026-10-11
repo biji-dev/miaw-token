@@ -69,6 +69,7 @@ const META: Record<string, PlatformMeta> = {
   anthropic: { displayName: 'Claude', company: 'anthropic', billing: 'subs', monogram: 'CL' },
   'zai-subscription': { displayName: 'Z.AI Plan', company: 'zai', billing: 'subs', monogram: 'ZP' },
   'zai-web': { displayName: 'Z.AI Web', company: 'zai', billing: 'subs', monogram: 'ZW' },
+  zai: { displayName: 'Z.AI API', company: 'zai', billing: 'metered', monogram: 'ZA' },
   'qwen-web': { displayName: 'Qwen Web', company: 'qwen', billing: 'subs', monogram: 'QW' },
   qwencloud: { displayName: 'QwenCloud', company: 'qwen', billing: 'metered', monogram: 'QC' },
   'qwencloud-web': { displayName: 'QwenCloud Web', company: 'qwen', billing: 'subs', monogram: 'QN' },
@@ -245,6 +246,8 @@ export function providerEnableVar(provider: ProviderId | string): string {
       return 'ENABLE_ZAI_SUBSCRIPTION_PROVIDER';
     case 'zai-web':
       return 'ENABLE_ZAI_WEB_PROVIDER';
+    case 'zai':
+      return 'ENABLE_ZAI_PROVIDER';
     case 'qwen-web':
       return 'ENABLE_QWEN_WEB_PROVIDER';
     case 'chatgpt-web':
@@ -387,6 +390,11 @@ const LINKS: Record<string, ProviderLinks> = {
     docs: '/docs/zai-web',
     cli: 'npm run setup zai-web',
     setup: { label: 'GLM-Free-API sidecar', url: 'https://github.com/izaart95-jpg/GLM-Free-API' }
+  },
+  zai: {
+    docs: '/docs/zai-api',
+    cli: 'npm run setup zai-api',
+    setup: { label: 'Create a Z.AI API key (PAYG)', url: 'https://z.ai/manage-apikey/apikey-list' }
   },
   'qwen-web': {
     docs: '/docs/qwen-web',

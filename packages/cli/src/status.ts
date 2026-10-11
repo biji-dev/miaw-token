@@ -471,6 +471,14 @@ export async function collectStatus(options: StatusOptions = {}): Promise<Status
       hint: env.ZAI_SUBSCRIPTION_API_KEY ? maskCredentialValue(env.ZAI_SUBSCRIPTION_API_KEY) : undefined
     },
     {
+      id: 'zai-api',
+      displayName: 'Z.AI PAYG API (image generation)',
+      configured: Boolean(env.ZAI_API_KEY),
+      enabled: env.ENABLE_ZAI_PROVIDER !== 'false',
+      source: env.ZAI_API_KEY ? 'env ZAI_API_KEY' : undefined,
+      hint: env.ZAI_API_KEY ? maskCredentialValue(env.ZAI_API_KEY) : undefined
+    },
+    {
       id: 'zai-web',
       displayName: 'Z.AI Web Chat (sidecar)',
       configured: Boolean(env.ZAI_WEB_API_KEY),

@@ -55,6 +55,7 @@ export function createDefaultModelRegistry(
     enablePerplexityProvider?: boolean;
     enableNvidiaProvider?: boolean;
     enableGeminiProvider?: boolean;
+    enableZaiProvider?: boolean;
     enableOpenaiCompatibleProvider?: boolean;
     openaiCompatibleBaseUrl?: string;
     openaiCompatibleEndpoints?: OpenAICompatibleEndpointConfig[];
@@ -894,6 +895,43 @@ export function createDefaultModelRegistry(
         providerModel: 'gemini-nano-banana-2.1',
         target: 'gemini/gemini-nano-banana-2.1',
         displayName: 'Image Fast GM',
+        kind: 'image' as const
+      }
+    );
+  }
+
+  if (options.enableZaiProvider) {
+    // Z.AI PAYG image statics (2026-10-11 image round, roadmap spec #8 — the
+    // final Phase 2 round): an image-only connector on api.z.ai
+    // /api/paas/v4/images/generations — no chat methods and NO dynamic sync
+    // (the upstream /api/paas/v4/models lists only the chat fleet, so the
+    // statics are the whole catalog). The `zai/` id prefix is shared with
+    // zai-subscription's chat statics (prefix ≠ provider is an in-tree
+    // pattern — exact-id resolution is unaffected). The `image-fast-zai`
+    // alias is verified collision-free (existing: image-fast, imagine-fast,
+    // image-fast-mm, image-fast-free, image-fast-hy, image-fast-gm);
+    // `kind: 'image'` is decision #7.
+    models.push(
+      {
+        id: 'zai/glm-image',
+        provider: 'zai',
+        providerModel: 'glm-image',
+        displayName: 'GLM Image via Z.AI API',
+        kind: 'image' as const
+      },
+      {
+        id: 'zai/cogview-4-250304',
+        provider: 'zai',
+        providerModel: 'cogview-4-250304',
+        displayName: 'CogView 4 via Z.AI API',
+        kind: 'image' as const
+      },
+      {
+        id: 'image-fast-zai',
+        provider: 'zai',
+        providerModel: 'glm-image',
+        target: 'zai/glm-image',
+        displayName: 'Image Fast ZAI',
         kind: 'image' as const
       }
     );

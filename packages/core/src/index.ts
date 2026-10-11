@@ -352,6 +352,19 @@ export {
 } from './gemini-provider.js';
 export type { GeminiProviderOptions } from './gemini-provider.js';
 export {
+  ZaiProvider,
+  ZAI_COGVIEW_IMAGE_MODEL,
+  ZAI_COGVIEW_IMAGE_SIZES,
+  ZAI_DEFAULT_BASE_URL,
+  ZAI_GLM_IMAGE_SIZES,
+  ZAI_IMAGE_MAX_N,
+  ZAI_IMAGE_QUALITY_VALUES,
+  ZAI_PROVIDER_ID,
+  createZaiHeaders,
+  snapZaiImageSize
+} from './zai-provider.js';
+export type { ZaiProviderOptions } from './zai-provider.js';
+export {
   OPENAI_COMPATIBLE_DEFAULT_ENDPOINTS_FILE,
   OPENAI_COMPATIBLE_ENDPOINTS_FILE_ENV,
   OPENAI_COMPATIBLE_IMAGE_DIALECTS,

@@ -59,6 +59,7 @@ import {
 } from './openai-compatible-provider.js';
 import { GeminiWebProvider, GEMINI_WEB_PROVIDER_ID } from './gemini-web-provider.js';
 import { GeminiProvider, GEMINI_PROVIDER_ID } from './gemini-provider.js';
+import { ZaiProvider, ZAI_PROVIDER_ID } from './zai-provider.js';
 import { OpenAIChatGPTSubscriptionProvider } from './openai-subscription-provider.js';
 import { QwenWebProvider, QWEN_WEB_PROVIDER_ID } from './qwen-web-provider.js';
 import { QwencloudProvider, QWENCLOUD_PROVIDER_ID } from './qwencloud-provider.js';
@@ -576,6 +577,8 @@ export function createDefaultProviders(
     nvidiaBaseUrl?: string;
     enableGeminiProvider?: boolean;
     geminiBaseUrl?: string;
+    enableZaiProvider?: boolean;
+    zaiBaseUrl?: string;
     enableOpenaiCompatibleProvider?: boolean;
     openaiCompatibleBaseUrl?: string;
     openaiCompatibleEndpoints?: OpenAICompatibleEndpointConfig[];
@@ -755,6 +758,12 @@ export function createDefaultProviders(
   if (options.enableGeminiProvider) {
     providers[GEMINI_PROVIDER_ID] = new GeminiProvider({
       baseUrl: options.geminiBaseUrl
+    });
+  }
+
+  if (options.enableZaiProvider) {
+    providers[ZAI_PROVIDER_ID] = new ZaiProvider({
+      baseUrl: options.zaiBaseUrl
     });
   }
 

@@ -16,6 +16,7 @@ import {
 } from './openai-subscription-provider.js';
 import { CLAUDE_OAUTH_CLIENT_ID, CLAUDE_OAUTH_TOKEN_URL } from './claude-oauth.js';
 import { ZAI_SUBSCRIPTION_PROVIDER_ID } from './zai-subscription-provider.js';
+import { ZAI_PROVIDER_ID } from './zai-provider.js';
 import { ZAI_WEB_PROVIDER_ID } from './providers.js';
 import { QWEN_WEB_PROVIDER_ID } from './qwen-web-provider.js';
 import { QWENCLOUD_PROVIDER_ID } from './qwencloud-provider.js';
@@ -162,6 +163,22 @@ export class EnvCredentialStore implements CredentialStore {
           provider,
           type: 'api-key',
           value: this.env.ZAI_SUBSCRIPTION_API_KEY
+        };
+      }
+
+      return undefined;
+    }
+
+    if (provider === ZAI_PROVIDER_ID) {
+      // PAYG open-platform key (z.ai console manage-apikey) for image
+      // generation on api.z.ai — a THIRD Z.AI credential, distinct from
+      // ZAI_SUBSCRIPTION_API_KEY (Coding Plan chat) and ZAI_WEB_API_KEY
+      // (sidecar password).
+      if (this.env.ZAI_API_KEY) {
+        return {
+          provider,
+          type: 'api-key',
+          value: this.env.ZAI_API_KEY
         };
       }
 

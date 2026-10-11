@@ -42,6 +42,7 @@ import {
 import { CHATGPT_WEB_PROVIDER_ID } from './chatgpt-web-provider.js';
 import { GEMINI_WEB_PROVIDER_ID } from './gemini-web-provider.js';
 import { GeminiProvider, GEMINI_PROVIDER_ID } from './gemini-provider.js';
+import { ZaiProvider, ZAI_PROVIDER_ID } from './zai-provider.js';
 import type {
   AggregatorOptions,
   AnthropicMessageRequest,
@@ -144,6 +145,7 @@ export class Aggregator {
           enablePerplexityProvider: options.enablePerplexityProvider,
           enableNvidiaProvider: options.enableNvidiaProvider,
           enableGeminiProvider: options.enableGeminiProvider,
+          enableZaiProvider: options.enableZaiProvider,
           enableOpenaiCompatibleProvider: options.enableOpenaiCompatibleProvider,
           openaiCompatibleBaseUrl: options.openaiCompatibleBaseUrl,
           openaiCompatibleEndpoints: options.openaiCompatibleEndpoints
@@ -231,6 +233,8 @@ export class Aggregator {
         nvidiaBaseUrl: options.nvidiaBaseUrl,
         enableGeminiProvider: options.enableGeminiProvider,
         geminiBaseUrl: options.geminiBaseUrl,
+        enableZaiProvider: options.enableZaiProvider,
+        zaiBaseUrl: options.zaiBaseUrl,
         enableOpenaiCompatibleProvider: options.enableOpenaiCompatibleProvider,
         openaiCompatibleBaseUrl: options.openaiCompatibleBaseUrl,
         openaiCompatibleEndpoints: options.openaiCompatibleEndpoints
@@ -258,6 +262,7 @@ export class Aggregator {
       PERPLEXITY_PROVIDER_ID,
       NIM_PROVIDER_ID,
       GEMINI_PROVIDER_ID,
+      // No ZAI_PROVIDER_ID here on purpose: the zai connector has no listModels (the upstream /api/paas/v4/models lists only the chat fleet — statics are the catalog), so a dynamic sync has nothing to fetch.
       ...(options.enableOpenaiCompatibleProvider
         ? resolveOpenAICompatibleEndpoints({
             baseUrl: options.openaiCompatibleBaseUrl,
