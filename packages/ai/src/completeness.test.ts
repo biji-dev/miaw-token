@@ -33,6 +33,7 @@ const ALL_FLAGS_ON = {
   enablePerplexityProvider: true,
   enableNvidiaProvider: true,
   enableGeminiProvider: true,
+  enableZaiProvider: true,
   enableOpenaiCompatibleProvider: true,
   // Env single mode pointed at the groq preset so the bare provider
   // registers (and parity/models fixtures hold); config-file endpoints
@@ -336,6 +337,21 @@ describe('library provider/model completeness', () => {
     expect(ids).toContain('gemini/gemini-3-pro-image');
     expect(ids).toContain('gemini/gemini-3.1-flash-lite-image');
     expect(ids).toContain('image-fast-gm');
+  });
+
+  it('lights the image-only zai connector up through its enable flag', async () => {
+    // No chat routing here on purpose: PAYG images only — PROVIDER_CASES'
+    // generate/stream each() must never include it.
+    const ai = offlineAi({ enableZaiProvider: true });
+    await ai.setCredential('zai', { type: 'api-key', value: 'sk-zai' });
+
+    const provider = (await ai.listProviders()).find((entry) => entry.id === 'zai');
+    expect(provider?.enabled).toBe(true);
+    expect(provider?.credentialConfigured).toBe(true);
+    const ids = ai.listModels({ provider: 'zai' }).map((model) => model.id);
+    expect(ids).toContain('zai/glm-image');
+    expect(ids).toContain('zai/cogview-4-250304');
+    expect(ids).toContain('image-fast-zai');
   });
 });
 

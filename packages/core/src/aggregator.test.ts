@@ -871,6 +871,109 @@ describe('Aggregator', () => {
     );
   });
 
+  it('adds the zai image statics and alias to the static registry when enabled', () => {
+    // Z.AI PAYG image statics (2026-10-11 image round, roadmap spec #8 — the
+    // final Phase 2 round): the connector is image-only and has NO dynamic
+    // sync (the upstream /api/paas/v4/models lists only the chat fleet), so
+    // the statics are the whole catalog. The `zai/` id prefix is shared with
+    // zai-subscription's chat statics — exact-id resolution is unaffected.
+    // The image-fast-zai alias rides the workhorse (verified collision-free —
+    // existing aliases: image-fast, imagine-fast, image-fast-mm,
+    // image-fast-free, image-fast-hy, image-fast-gm).
+    const aggregator = new Aggregator({
+      registry: createDefaultModelRegistry({ enableZaiProvider: true })
+    });
+
+    expect(aggregator.listModels()).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: 'zai/glm-image',
+          provider: 'zai',
+          providerModel: 'glm-image',
+          kind: 'image'
+        }),
+        expect.objectContaining({
+          id: 'zai/cogview-4-250304',
+          provider: 'zai',
+          providerModel: 'cogview-4-250304',
+          kind: 'image'
+        })
+      ])
+    );
+    // The alias resolves to the workhorse: providerModel is what routes,
+    // target is the registry id it points at.
+    expect(aggregator.findModel('image-fast-zai')).toMatchObject({
+      providerModel: 'glm-image',
+      target: 'zai/glm-image'
+    });
+  });
+
+  it('routes image generations for the zai image static to the provider imageGeneration', async () => {
+    // The mock supplies imageGeneration: the aggregator routes on the
+    // registry entry regardless of whether the real ZaiProvider method
+    // exists (task 161), so ZaiProvider is not imported here.
+    const imageGeneration = vi.fn(async () => ({ created: 1, data: [{ b64_json: 'x' }] }));
+    const aggregator = new Aggregator({
+      registry: createDefaultModelRegistry({ enableZaiProvider: true }),
+      gatewayApiKeys: ['local-key'],
+      providers: {
+        zai: { id: 'zai', imageGeneration } as never
+      }
+    });
+
+    const response = await aggregator.createImageGeneration({
+      authToken: 'local-key',
+      body: {
+        model: 'zai/glm-image',
+        prompt: 'a red cube on white background',
+        size: '1024x1024',
+        quality: 'hd',
+        n: 2
+      }
+    });
+
+    // The aggregator passes gateway params through UNTRANSLATED (translation
+    // is provider-side, decision #3): size stays 1024x1024 (a size glm's
+    // preset table would snap, but the snap happens inside the real provider,
+    // task 161's territory) and quality rides verbatim — this is the first
+    // image routing case asserting `quality`, the zai connector is where it
+    // becomes real (glm-image validates hd/standard upstream). No
+    // response_format key was sent, so responseFormat carries the gateway
+    // default b64_json. The spy call also carries `credential` (undefined
+    // without a credentialStore), hence objectContaining rather than exact
+    // equality.
+    expect(imageGeneration).toHaveBeenCalledWith(
+      expect.objectContaining({
+        model: 'glm-image',
+        providerModel: 'glm-image',
+        prompt: 'a red cube on white background',
+        n: 2,
+        size: '1024x1024',
+        quality: 'hd',
+        responseFormat: 'b64_json'
+      })
+    );
+    expect(response).toEqual({ created: 1, data: [{ b64_json: 'x' }] });
+
+    // Routing through the alias reaches the same providerModel.
+    await aggregator.createImageGeneration({
+      authToken: 'local-key',
+      body: {
+        model: 'image-fast-zai',
+        prompt: 'a red cube on white background',
+        size: '1024x1024',
+        quality: 'hd',
+        n: 2
+      }
+    });
+    expect(imageGeneration).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        model: 'glm-image',
+        providerModel: 'glm-image'
+      })
+    );
+  });
+
   it('routes image generations for a compat preset static through the OpenAICompatibleProvider dialect', async () => {
     // Together statics ride the bare env endpoint because the base URL
     // matches the preset (spec #6 + together dialect): width/height ints,
