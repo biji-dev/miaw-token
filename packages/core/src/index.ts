@@ -82,9 +82,16 @@ export {
   QwenWebRiskControlError,
   QWEN_WEB_DEFAULT_BASE_URL,
   QWEN_WEB_PROVIDER_ID,
+  QWEN_WEB_IMAGE_MODEL,
+  QWEN_WEB_IMAGE_CHAT_MODEL,
+  QWEN_WEB_IMAGE_MAX_N,
+  QWEN_WEB_IMAGE_ASPECTS,
+  createQwenT2iChatBody,
+  createQwenT2iCompletionsBody,
+  parseQwenT2iStream,
   flattenQwenMessages
 } from './qwen-web-provider.js';
-export type { QwenWebProviderOptions } from './qwen-web-provider.js';
+export type { QwenWebProviderOptions, QwenT2iResultEvent } from './qwen-web-provider.js';
 export {
   QwencloudProvider,
   QWENCLOUD_ANTHROPIC_BASE_URL,
@@ -412,7 +419,14 @@ export {
   QwencloudWebWorkspaceError,
   QWENCLOUD_WEB_DEFAULT_BASE_URL,
   QWENCLOUD_WEB_PROVIDER_ID,
+  QWENCLOUD_WEB_IMAGE_MODEL,
+  QWENCLOUD_WEB_IMAGE_MAX_N,
+  QWENCLOUD_WEB_IMAGE_SIZES,
+  QWENCLOUD_WEB_IMAGE_POLL_INTERVAL_MS,
+  QWENCLOUD_WEB_IMAGE_TIMEOUT_MS,
+  createQwencloudImagePredictRequest,
   extractQwencloudAccumulated,
+  extractQwencloudImageUrls,
   flattenQwencloudMessages,
   parseQwencloudWebSession
 } from './qwencloud-web-provider.js';

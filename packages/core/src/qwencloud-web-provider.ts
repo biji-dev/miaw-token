@@ -1,8 +1,11 @@
-import { ProviderCredentialMissingError } from './errors.js';
+import { InvalidRequestError, ProviderCredentialMissingError } from './errors.js';
 import type {
+  OpenAIImageData,
+  OpenAIImagesResponse,
   ProviderAdapter,
   ProviderChatCompletionRequest,
   ProviderCredential,
+  ProviderImageGenerationRequest,
   ProviderStreamEvent,
   ProviderTextResult,
   QwenBaxiaTokenSource
@@ -21,6 +24,36 @@ const PREDICT_API = 'zeldaEasy.bmp.agentPredictRpcService.predict';
 const ACCESS_TOKEN_TTL_MS = 25 * 60 * 1000;
 const DEFAULT_USER_AGENT =
   'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.0.0 Safari/537.36';
+
+/* ==========================================================================
+ * Image generation — the /try-ai "Image Generation" scene (live capture
+ * 2026-10-11, roadmap spec #11): a zelda async task + poll on the SAME
+ * form-encoded console gateway the provider already uses for its
+ * generateAccessToken handshake. NO cs-stream access token is involved.
+ * ========================================================================== */
+
+/** The single qwencloud-web image static's providerModel (the /try-ai image scene's default). */
+export const QWENCLOUD_WEB_IMAGE_MODEL = 'qwen-image-3.0-pro';
+/** createAsyncPredictTask's n is NATIVE 1-6 (capture-pinned buttonRadio). */
+export const QWENCLOUD_WEB_IMAGE_MAX_N = 6;
+/** OpenAI size → the scene's W*H value strings (asterisk separator, capture-pinned). */
+export const QWENCLOUD_WEB_IMAGE_SIZES: Record<string, string> = {
+  '2688x1536': '2688*1536',
+  '2368x1728': '2368*1728',
+  '2048x2048': '2048*2048',
+  '1728x2368': '1728*2368',
+  '1536x2688': '1536*2688'
+};
+/** Poll cadence + budget (capture: ~5 s cadence, textToImageMaxWaitTime 120 s). */
+export const QWENCLOUD_WEB_IMAGE_POLL_INTERVAL_MS = 5000;
+export const QWENCLOUD_WEB_IMAGE_TIMEOUT_MS = 120000;
+/** First getAsyncPredictTask poll — the task is never instant live. */
+const IMAGE_FIRST_POLL_DELAY_MS = 3000;
+
+const IMAGE_SESSION_API = 'zeldaEasy.bmp.agentSessionRpcService.createApi';
+const IMAGE_SESSION_TAB_API = 'zeldaEasy.bmp.agentSessionTabRpcService.create';
+const IMAGE_CREATE_ASYNC_TASK_API = 'zeldaEasy.bmp.modelPredictRpcService.createAsyncPredictTask';
+const IMAGE_GET_ASYNC_TASK_API = 'zeldaEasy.bmp.modelPredictRpcService.getAsyncPredictTask';
 
 export interface QwencloudWebProviderOptions {
   baseUrl?: string;
@@ -242,6 +275,199 @@ export class QwencloudWebProvider implements ProviderAdapter {
   }
 
   /**
+   * Image generation on the /try-ai "Image Generation" scene (captured live
+   * 2026-10-11, roadmap spec #11): a zelda async task + poll on the SAME
+   * form-encoded console gateway the chat path uses for its
+   * generateAccessToken handshake (cs-data.qwencloud.com/data/api.json) — NO
+   * cs-stream access token is needed. Flow: agentSessionRpcService.createApi
+   * → agentSessionTabRpcService.create → modelPredictRpcService.
+   * createAsyncPredictTask (chatType stays "t2t" — image-ness rides
+   * modelTypeIds:["IG"] + the image model id) → getAsyncPredictTask polled
+   * every QWENCLOUD_WEB_IMAGE_POLL_INTERVAL_MS (first poll ~3 s) until
+   * SUCCEEDED/FAILED or the 120 s textToImageMaxWaitTime budget. The final
+   * responseCard embeds the upstream DashScope envelope in
+   * debugInfo.response (a JSON string — double-parsed); every
+   * {type:"image"} entry's URL rides the PUBLIC dashscope oss-accelerate
+   * host (plain node fetch 200, 24 h signed), so BOTH response formats are
+   * real — the console's STS mirror 403s and is never used. n is the
+   * scene's NATIVE 1-6; size maps W×H to the exact asterisk grids (or
+   * 'auto'); quality and output_format have no upstream knob and are
+   * refused honestly.
+   */
+  async imageGeneration(request: ProviderImageGenerationRequest): Promise<OpenAIImagesResponse> {
+    // Session parse exactly like the chat path.
+    const credential = assertQwencloudWebCredential(request.credential);
+    const session = parseQwencloudWebSession(credential.value);
+
+    if (!session.cookie) {
+      throw new QwencloudWebSessionExpiredError('the stored session has no cookie');
+    }
+
+    // The aggregator's prefix fallback resolves any qwencloud-web/<id> to
+    // this provider, so an un-curated id must die here — silently generating
+    // on a bogus id would alias the model (the gemini-web precedent).
+    if (request.providerModel !== QWENCLOUD_WEB_IMAGE_MODEL) {
+      throw new InvalidRequestError(
+        `Unknown model "${request.providerModel}" for QwenCloud web image generation — the only ` +
+          'image model is qwencloud-web/qwen-image-3.0-pro (the /try-ai image scene\'s default; ' +
+          'the fleet also exposes qwen-image-2.0 / wan2.6-t2i / qwen-image-edit, none curated) — ' +
+          'see docs/QWENCLOUD-WEB-GUIDE.md.'
+      );
+    }
+
+    // quality: ANY value is refused — the scene exposes no quality knob.
+    if (request.quality !== undefined) {
+      throw new InvalidRequestError(
+        `Invalid quality "${request.quality}" for QwenCloud web image generation — upstream has ` +
+          'no quality knob — see docs/QWENCLOUD-WEB-GUIDE.md.'
+      );
+    }
+
+    // size: maps to the scene's exact W*H grids; omitted → 'auto' (the
+    // capture-pinned default, upstream-chosen resolution).
+    let sizeValue = 'auto';
+    if (request.size !== undefined) {
+      const mapped = QWENCLOUD_WEB_IMAGE_SIZES[request.size];
+      if (typeof mapped !== 'string') {
+        throw new InvalidRequestError(
+          `Invalid size "${request.size}" for QwenCloud web image generation — mappable sizes are ` +
+            `${Object.keys(QWENCLOUD_WEB_IMAGE_SIZES).join(', ')}, or omit size for "auto" ` +
+            '(the upstream default; resolution is upstream-chosen) — see docs/QWENCLOUD-WEB-GUIDE.md.'
+        );
+      }
+      sizeValue = mapped;
+    }
+
+    // n is the scene's NATIVE 1-6 (capture-pinned buttonRadio).
+    const count = request.n ?? 1;
+    if (!Number.isInteger(count) || count < 1 || count > QWENCLOUD_WEB_IMAGE_MAX_N) {
+      throw new InvalidRequestError(
+        `Invalid n ${request.n} for QwenCloud web image generation — n is the async predict ` +
+          `task's native count (1-${QWENCLOUD_WEB_IMAGE_MAX_N}) — see docs/QWENCLOUD-WEB-GUIDE.md.`
+      );
+    }
+
+    // response_format "url" is REAL here (the dashscope oss-accelerate URL
+    // is publicly fetchable). output_format is refused: upstream always
+    // serves PNG and there is no re-encode lane.
+    if (request.outputFormat !== undefined) {
+      throw new InvalidRequestError(
+        `Invalid output_format "${request.outputFormat}" for QwenCloud web image generation — ` +
+          'upstream always serves PNG and there is no re-encode lane — see ' +
+          'docs/QWENCLOUD-WEB-GUIDE.md.'
+      );
+    }
+
+    const secToken = await this.getSecToken(session);
+    const baxia = await this.resolveBaxia(session, false);
+
+    // Step 1: the image session.
+    const sessionPayload = (await this.consoleRpc(
+      IMAGE_SESSION_API,
+      { session: { bizId: '', label: request.prompt, bizType: 'TextGeneration' } },
+      session,
+      secToken,
+      baxia
+    )) as { sessionId?: unknown } | null;
+    const sessionId = sessionPayload?.sessionId;
+    if (typeof sessionId !== 'string' || !sessionId) {
+      throw new QwencloudWebUpstreamError('the console gateway returned no image session id');
+    }
+
+    // Step 2: the session's image tab.
+    const tabPayload = (await this.consoleRpc(
+      IMAGE_SESSION_TAB_API,
+      { sessionTabDTO: { sessionId, modelId: QWENCLOUD_WEB_IMAGE_MODEL } },
+      session,
+      secToken,
+      baxia
+    )) as { code?: unknown } | null;
+    const tabCode = tabPayload?.code;
+    if (typeof tabCode !== 'string' || !tabCode) {
+      throw new QwencloudWebUpstreamError('the console gateway returned no image tab code');
+    }
+
+    // Step 3: the async predict task (chatType stays "t2t"; image-ness rides
+    // modelTypeIds:["IG"] + the image model id).
+    const predictRequest = createQwencloudImagePredictRequest({
+      prompt: request.prompt,
+      sizeValue,
+      n: count,
+      sessionId,
+      tabCode,
+      chatLogCode: crypto.randomUUID()
+    });
+
+    const createPayload = (await this.consoleRpc(
+      IMAGE_CREATE_ASYNC_TASK_API,
+      { predictRequest },
+      session,
+      secToken,
+      baxia
+    )) as { responseCard?: unknown; msgId?: unknown } | null;
+    const createCard = createPayload?.responseCard as
+      | { taskId?: unknown; status?: unknown }
+      | undefined;
+    const msgId = createPayload?.msgId;
+    const taskId = createCard?.taskId;
+    if (typeof msgId !== 'string' || !msgId || typeof taskId !== 'string' || !taskId) {
+      throw new QwencloudWebUpstreamError('the console gateway returned no image task id');
+    }
+
+    // Step 4: poll getAsyncPredictTask — first poll after ~3 s, then every
+    // POLL_INTERVAL_MS, until SUCCEEDED/FAILED or the timeout budget elapses.
+    const deadline = this.now() + QWENCLOUD_WEB_IMAGE_TIMEOUT_MS;
+    await delay(IMAGE_FIRST_POLL_DELAY_MS);
+
+    let finalCard: unknown;
+    for (;;) {
+      if (this.now() >= deadline) {
+        throw new Error('qwencloud.com image task did not finish within 120 s');
+      }
+
+      const pollPayload = (await this.consoleRpc(
+        IMAGE_GET_ASYNC_TASK_API,
+        { predictRequest: { ...predictRequest, msgId, taskId } },
+        session,
+        secToken,
+        baxia
+      )) as { responseCard?: unknown } | null;
+      const card = pollPayload?.responseCard as
+        | { status?: unknown; errorMsg?: unknown; message?: unknown; msg?: unknown }
+        | undefined;
+      const status = typeof card?.status === 'string' ? card.status : undefined;
+
+      if (status === 'SUCCEEDED') {
+        finalCard = card;
+        break;
+      }
+      if (status === 'FAILED') {
+        const detail = [card?.errorMsg, card?.message, card?.msg].find(
+          (value): value is string => typeof value === 'string' && value.length > 0
+        );
+        throw new QwencloudWebUpstreamError(`image task failed${detail ? `: ${detail}` : ''}`);
+      }
+
+      await delay(QWENCLOUD_WEB_IMAGE_POLL_INTERVAL_MS);
+    }
+
+    // Step 5: the SUCCEEDED responseCard's debugInfo.response JSON string is
+    // the upstream DashScope envelope; every {type:"image"} entry in order.
+    const { urls } = extractQwencloudImageUrls(finalCard);
+
+    const data: OpenAIImageData[] = [];
+    for (const url of urls) {
+      data.push(
+        request.responseFormat === 'url'
+          ? { url }
+          : { b64_json: await this.downloadImageBase64(url) }
+      );
+    }
+
+    return { created: Math.floor(this.now() / 1000), data };
+  }
+
+  /**
    * One honest retry: an access token rejected mid-flight or a stale Baxia
    * clearance usually recovers with a forced refresh. A cookie that the user
    * info endpoint itself rejects is reported immediately — retrying cannot
@@ -424,6 +650,108 @@ export class QwencloudWebProvider implements ProviderAdapter {
 
     const token = envelope?.DataV2?.data?.data?.accessToken;
     return typeof token === 'string' && token ? token : null;
+  }
+
+  /**
+   * One zelda console-gateway RPC (form-encoded POST, the SAME transport
+   * shape as requestAccessToken) — the image scene's createApi / tab create /
+   * createAsyncPredictTask / getAsyncPredictTask all ride this. Returns the
+   * unwrapped `.data.DataV2.data.data` payload — the RPC's own fields ride it
+   * directly (sessionId / code / responseCard+msgId; capture-verified, same
+   * flat shape as requestAccessToken's accessToken). Failure classification
+   * mirrors requestAccessToken:
+   * NotAuthorised is a workspace rejection (never recovers on retry), other
+   * success-false envelopes split on login-expiry markers between the typed
+   * session error and the generic upstream error.
+   */
+  private async consoleRpc(
+    api: string,
+    data: Record<string, unknown>,
+    session: QwencloudWebSession,
+    secToken: string,
+    baxia?: { bxUa: string; bxUmidToken: string }
+  ): Promise<unknown> {
+    const params = JSON.stringify({
+      Api: api,
+      Data: {
+        ...data,
+        cornerstoneParam: createCornerstoneParam(session, new URL(this.baseUrl).host)
+      },
+      V: '1.0'
+    });
+
+    const response = await this.fetchFn(
+      `${TOKEN_API_URL}?product=sfm_bailian&action=IntlBroadScopeAspnGateway&api=${api}`,
+      {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/x-www-form-urlencoded',
+          cookie: session.cookie,
+          'user-agent': session.userAgent ?? DEFAULT_USER_AGENT,
+          origin: this.baseUrl,
+          referer: `${this.baseUrl}/`,
+          accept: 'application/json, text/plain, */*',
+          ...(baxia ? { 'bx-ua': baxia.bxUa, 'bx-umidtoken': baxia.bxUmidToken } : {})
+        },
+        body: new URLSearchParams({
+          product: 'sfm_bailian',
+          action: 'IntlBroadScopeAspnGateway',
+          sec_token: secToken,
+          region: 'ap-southeast-1',
+          params
+        }).toString()
+      }
+    );
+
+    if (!response.ok) {
+      throw new Error(
+        `QwenCloud console gateway failed (${response.status}): ${(await response.text()).slice(0, 200)}`
+      );
+    }
+
+    const parsed = (await response.json().catch(() => null)) as {
+      data?: {
+        success?: boolean;
+        errorCode?: unknown;
+        errorMsg?: unknown;
+        DataV2?: { data?: { data?: unknown } };
+      };
+    } | null;
+    const envelope = parsed?.data;
+
+    if (envelope && envelope.success === false) {
+      const errorCode = typeof envelope.errorCode === 'string' ? envelope.errorCode : '';
+      if (errorCode.includes('NotAuthorised')) {
+        // A workspace rejection never recovers on retry — the identity in
+        // the request (switchAgent) is wrong for this account.
+        throw new QwencloudWebWorkspaceError(errorCode);
+      }
+      const errorMsg = String(envelope.errorMsg ?? '');
+      const detail = `${errorCode || 'success=false'}: ${errorMsg.slice(0, 120)}`;
+      if (/login|ticket|unauthor|session|sign.?in/i.test(`${errorCode} ${errorMsg}`)) {
+        // Login-expired shapes: the cookie no longer authenticates even
+        // though the user-info sec-token call still passed.
+        throw new QwencloudWebSessionExpiredError(detail);
+      }
+      throw new QwencloudWebUpstreamError(detail);
+    }
+
+    return envelope?.DataV2?.data?.data;
+  }
+
+  /**
+   * The dashscope oss-accelerate URL is PUBLIC (24 h signed) — a plain fetch
+   * with NO cookie header downloads the original PNG; the console's
+   * bailian-bmp-intl-prod STS mirror 403s and is never used.
+   */
+  private async downloadImageBase64(url: string): Promise<string> {
+    const response = await this.fetchFn(url);
+    if (!response.ok) {
+      throw new Error(
+        `qwencloud.com image download failed (${response.status}): ${(await response.text()).slice(0, 200)}`
+      );
+    }
+    return Buffer.from(await response.arrayBuffer()).toString('base64');
   }
 
   /** Step 3: the predict RPC over the SSE gateway, translated to chat.completion.chunk events. */
@@ -696,6 +1024,104 @@ export function flattenQwencloudMessages(
     .filter((message) => message.content.trim().length > 0)
     .map((message) => `[${roleLabel[message.role] ?? 'User'}]: ${message.content.trim()}`)
     .join('\n');
+}
+
+/**
+ * The capture-verbatim predictRequest for the image scene (2026-10-11):
+ * `chatType` stays "t2t" — image-ness rides modelTypeIds:["IG"] plus the
+ * image model id — with the scene's W*H size string, the native n, and
+ * prompt_extend on (the scene's switch default).
+ */
+export function createQwencloudImagePredictRequest(input: {
+  prompt: string;
+  sizeValue: string;
+  n: number;
+  sessionId: string;
+  tabCode: string;
+  chatLogCode: string;
+}): Record<string, unknown> {
+  return {
+    modelId: QWENCLOUD_WEB_IMAGE_MODEL,
+    sessionId: input.sessionId,
+    tabCode: input.tabCode,
+    contentList: [{ type: 'text', content: input.prompt }],
+    predictConfig: {
+      modelParam: {
+        size: input.sizeValue,
+        n: input.n,
+        prompt_extend: true
+      },
+      chatType: 't2t'
+    },
+    reGenerate: false,
+    chatLogCode: input.chatLogCode,
+    modelTypeIds: ['IG'],
+    isAiCenterRequest: false,
+    source: 'CHAT'
+  };
+}
+
+/**
+ * Walks the SUCCEEDED responseCard's `debugInfo.response` — a JSON STRING
+ * (double-parsed) holding the upstream DashScope envelope — and collects
+ * every `{type:"image"}` entry's `image` URL in order (n entries for n>1);
+ * width/height come from `usage.output_width/output_height`. A missing or
+ * unusable debugInfo is an honest failure — never fabricate a URL.
+ */
+export function extractQwencloudImageUrls(
+  finalPollResponseCard: unknown
+): { urls: string[]; width?: number; height?: number } {
+  const card = finalPollResponseCard as
+    | { debugInfo?: { response?: unknown } | undefined }
+    | null
+    | undefined;
+  const rawResponse = card?.debugInfo?.response;
+
+  if (typeof rawResponse !== 'string' || rawResponse.length === 0) {
+    throw new Error('qwencloud.com image task finished without an image payload');
+  }
+
+  let envelope: {
+    output?: {
+      choices?: Array<{ message?: { content?: Array<{ type?: unknown; image?: unknown }> } }>;
+    };
+    usage?: { output_width?: unknown; output_height?: unknown };
+  };
+  try {
+    envelope = JSON.parse(rawResponse);
+  } catch {
+    throw new Error('qwencloud.com image task finished without an image payload');
+  }
+
+  const content = envelope?.output?.choices?.[0]?.message?.content;
+  const urls = Array.isArray(content)
+    ? content
+        .filter(
+          (part): part is { type: 'image'; image: string } =>
+            part?.type === 'image' && typeof part.image === 'string' && part.image.length > 0
+        )
+        .map((part) => part.image)
+    : [];
+
+  if (urls.length === 0) {
+    throw new Error('qwencloud.com image task finished without an image payload');
+  }
+
+  const width =
+    typeof envelope?.usage?.output_width === 'number' ? envelope.usage.output_width : undefined;
+  const height =
+    typeof envelope?.usage?.output_height === 'number' ? envelope.usage.output_height : undefined;
+
+  return {
+    urls,
+    ...(width !== undefined ? { width } : {}),
+    ...(height !== undefined ? { height } : {})
+  };
+}
+
+/** Poll sleep — deliberately fetch-independent so faked clocks stay in charge. */
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 function assertQwencloudWebCredential(credential: ProviderCredential | undefined): ProviderCredential {

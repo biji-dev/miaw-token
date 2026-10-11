@@ -290,6 +290,17 @@ export function createDefaultModelRegistry(
         displayName: 'Qwen3.7 Plus via Qwen Web Chat'
       }
     );
+    // Image generation rides the same chat.qwen.ai session in its t2i mode
+    // (2026-10-11 image round, roadmap spec #11): size maps to the mode's
+    // aspect ratios, sequential n up to 4. No alias — the image-fast-* family
+    // is API-tier only and `image-fast-zai` already exists.
+    models.push({
+      id: 'qwen-web/qwen-image',
+      provider: 'qwen-web',
+      providerModel: 'qwen-image-2.0-pro',
+      displayName: 'Qwen Image via Qwen Web Chat',
+      kind: 'image' as const
+    });
   }
 
   if (options.enableChatgptWebProvider) {
@@ -1151,6 +1162,16 @@ export function createDefaultModelRegistry(
         displayName: 'Qwen3.7 Plus via QwenCloud Web'
       }
     );
+    // Image generation rides the /try-ai Image Generation scene as a zelda
+    // async task (2026-10-11 image round, roadmap spec #11): size maps to the
+    // scene's W*H grids (auto default), native n up to 6.
+    models.push({
+      id: 'qwencloud-web/qwen-image-3.0-pro',
+      provider: 'qwencloud-web',
+      providerModel: 'qwen-image-3.0-pro',
+      displayName: 'Qwen Image 3.0 Pro via QwenCloud Try AI',
+      kind: 'image' as const
+    });
   }
 
   return new StaticModelRegistry(models);

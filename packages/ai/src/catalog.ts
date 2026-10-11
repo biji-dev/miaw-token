@@ -106,13 +106,16 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
       'Qwen models through the chat.qwen.ai web session, natively bridged by the gateway ' +
       '(no sidecar). Set QWEN_WEB_TOKEN to the session token from a logged-in browser; ' +
       'anti-bot clearance is harvested automatically from a local headless Chromium. ' +
+      'Image generation rides the same chat.qwen.ai session in its t2i mode — model ' +
+      'qwen-web/qwen-image, size maps to the mode\u2019s aspect ratios, sequential n up ' +
+      'to 4, both b64_json and public cdn.qwenlm.ai URLs are returned. ' +
       'See docs/QWEN-WEB-GUIDE.md.',
     auth: {
       methods: ['api-key'],
       preferred: 'api-key',
       envVars: ['QWEN_WEB_TOKEN']
     },
-    capabilities: ['chat', 'stream', 'messages'],
+    capabilities: ['chat', 'stream', 'messages', 'image-generation'],
     defaultEnabled: false,
     enableEnvVar: 'ENABLE_QWEN_WEB_PROVIDER'
   },
@@ -175,13 +178,16 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
       'QwenCloud models through the qwencloud.com /try-ai web session, natively bridged by ' +
       'the gateway (no sidecar). Set QWENCLOUD_WEB_SESSION to the session JSON captured by ' +
       'npm run auth:qwencloud-web; Baxia anti-bot clearance is harvested automatically. ' +
-      'See docs/QWENCLOUD-WEB-GUIDE.md.',
+      'Image generation rides the /try-ai Image Generation scene as a zelda async task — ' +
+      'model qwencloud-web/qwen-image-3.0-pro, size maps to the scene\u2019s W*H grids ' +
+      '(auto default), native n up to 6, both b64_json and public dashscope OSS URLs are ' +
+      'returned. See docs/QWENCLOUD-WEB-GUIDE.md.',
     auth: {
       methods: ['api-key'],
       preferred: 'api-key',
       envVars: ['QWENCLOUD_WEB_SESSION']
     },
-    capabilities: ['chat', 'stream', 'messages'],
+    capabilities: ['chat', 'stream', 'messages', 'image-generation'],
     defaultEnabled: false,
     enableEnvVar: 'ENABLE_QWENCLOUD_WEB_PROVIDER'
   },
