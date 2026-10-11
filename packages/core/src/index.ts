@@ -184,10 +184,16 @@ export {
   createGrokHeaders
 } from './grok-provider.js';
 export type { GrokProviderOptions } from './grok-provider.js';
+// grok-web: chat modes plus the imagine-listener image surface (imagine
+// frames/builders live in grok-web-provider.ts).
 export {
   GrokWebProvider,
   GROK_WEB_DEFAULT_BASE_URL,
   GROK_WEB_GATEWAY_PATH,
+  GROK_WEB_IMAGINE_GATEWAY_PATH,
+  GROK_WEB_IMAGE_ASPECTS,
+  GROK_WEB_IMAGE_MAX_N,
+  GROK_WEB_IMAGE_MODEL,
   GROK_WEB_MODE_TIERS,
   GROK_WEB_PROVIDER_ID,
   GROK_WEB_THINKING_SUFFIX,
@@ -196,13 +202,20 @@ export {
   GrokWebRateLimitError,
   GrokWebSessionExpiredError,
   GrokWebTierError,
+  createImagineRequestEvent,
+  createImagineResetEvent,
   createResponseCreateEvent,
   createSessionCreateEvent,
   flattenGrokMessages,
+  parseGrokImagineStream,
   parseGrokWebStream,
   splitGrokWebModel
 } from './grok-web-provider.js';
-export type { GrokWebProviderOptions, GrokWebSession } from './grok-web-provider.js';
+export type {
+  GrokImagineImageEvent,
+  GrokWebProviderOptions,
+  GrokWebSession
+} from './grok-web-provider.js';
 export {
   KimiProvider,
   KIMI_ANTHROPIC_BASE_URL,

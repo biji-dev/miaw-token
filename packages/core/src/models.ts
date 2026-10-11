@@ -467,6 +467,19 @@ export function createDefaultModelRegistry(
         displayName: 'Grok Chat Auto Thinking via Grok Web'
       }
     );
+    // Image generation rides the dedicated /ws/imagine/listen socket, not the
+    // chat mgw gateway (captured 2026-10-11): the free "Basic" tier generates
+    // (roadmap open question #4 resolved), imagine-2.0/enable_pro stays above
+    // the tier (the free model picker shows a SuperGrok upsell only), so this
+    // ONE static serves imagine-x-1 with native n (num_generations) and
+    // size→aspect_ratio snapping.
+    models.push({
+      id: 'grok-web/grok-imagine-image',
+      provider: 'grok-web',
+      providerModel: 'grok-imagine-image',
+      displayName: 'Grok Imagine Image via Grok Web',
+      kind: 'image' as const
+    });
   }
 
   if (options.enableMimoProvider) {

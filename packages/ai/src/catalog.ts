@@ -227,14 +227,18 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
       'session (npm run auth:grok-web) serves the account tier\u2019s modes over the live ' +
       'WebSocket gateway, with the notetaker thinking summary surfaced as reasoning. ' +
       'Models are tier-honest, live-verified per account: a free tier completes grok-chat-fast ' +
-      'and grok-chat-auto turns (expert/heavy stay subscription-gated). Set GROK_WEB_SESSION ' +
-      'or run the login capture. See docs/GROK-WEB-GUIDE.md.',
+      'and grok-chat-auto turns (expert/heavy stay subscription-gated). Image generation ' +
+      '(imagine) rides the dedicated imagine listener on the same resident session — free ' +
+      'tier included, grok-web/grok-imagine-image, native n up to 4, size maps to aspect ' +
+      'ratio, and both b64_json and public imagine-public.x.ai URLs are returned. ' +
+      'Set GROK_WEB_SESSION or run the login capture. See docs/GROK-WEB-GUIDE.md ' +
+      '("Image generation" section).',
     auth: {
       methods: ['api-key'],
       preferred: 'api-key',
       envVars: ['GROK_WEB_SESSION']
     },
-    capabilities: ['chat', 'stream', 'messages'],
+    capabilities: ['chat', 'stream', 'messages', 'image-generation'],
     defaultEnabled: false,
     enableEnvVar: 'ENABLE_GROK_WEB_PROVIDER'
   },

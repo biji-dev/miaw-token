@@ -1,8 +1,10 @@
-import { ProviderCredentialMissingError } from './errors.js';
+import { InvalidRequestError, ProviderCredentialMissingError } from './errors.js';
 import type {
+  OpenAIImagesResponse,
   ProviderAdapter,
   ProviderChatCompletionRequest,
   ProviderCredential,
+  ProviderImageGenerationRequest,
   ProviderModelListRequest,
   ProviderStreamEvent,
   ProviderTextResult
@@ -35,6 +37,27 @@ export const GROK_WEB_MODE_TIERS: Record<string, 'basic' | 'super' | 'heavy'> = 
  * reasoning_content. The suffix is stripped before the mode reaches the wire.
  */
 export const GROK_WEB_THINKING_SUFFIX = ':thinking';
+
+/** Dedicated imagine listener — image turns do NOT ride the chat mgw socket
+ *  (live-pinned 2026-10-11: the mgw lane returns 1 prompt-oriented image with
+ *  no aspect/n controls; the listener gives both). */
+export const GROK_WEB_IMAGINE_GATEWAY_PATH = '/ws/imagine/listen';
+/** The single image static's providerModel (upstream model_name imagine-x-1). */
+export const GROK_WEB_IMAGE_MODEL = 'grok-imagine-image';
+/** num_generations cap — 2 verified live; 4 keeps the campaign's sequential-cap
+ *  convention (grok2api allows 10, unverified by us). */
+export const GROK_WEB_IMAGE_MAX_N = 4;
+/** OpenAI size → listener aspect_ratio (snap, live-verified for 1:1 → 960×960).
+ *  Resolution is upstream-fixed; only the ratio is requestable. */
+export const GROK_WEB_IMAGE_ASPECTS: Record<string, string> = {
+  '1024x1024': '1:1',
+  '1536x1024': '3:2',
+  '1792x1024': '3:2',
+  '1024x1536': '2:3',
+  '1024x1792': '2:3',
+  '1280x720': '16:9',
+  '720x1280': '9:16'
+};
 
 /** Channels observed on response.chunk text frames (live 2026-10-04). */
 const CHANNEL_RESPONSE = 'CHANNEL_ASSISTANT_RESPONSE';
@@ -233,6 +256,122 @@ export class GrokWebProvider implements ProviderAdapter {
     });
   }
 
+  /**
+   * Image generation on the DEDICATED imagine listener (captured live
+   * 2026-10-11 — roadmap spec #10): the provider POSTs to the gateway with
+   * the two flat conversation.item.create frames (reset, then the prompt
+   * request), and the resident agent's page script opens
+   * wss://grok.com/ws/imagine/listen — NO uid query, NO castle token, NO
+   * session.create — relaying every received frame back as NDJSON. n is the
+   * listener's NATIVE num_generations; size snaps to aspect_ratio (resolution
+   * is upstream-fixed, ~960 long side); imagine-public.x.ai is publicly
+   * fetchable, so BOTH response formats are real — b64_json from the in-band
+   * pct-100 blob, url from the frame URL. quality and output_format have no
+   * upstream lane and are refused honestly. ~25 s per image; partial results
+   * are never padded.
+   */
+  async imageGeneration(request: ProviderImageGenerationRequest): Promise<OpenAIImagesResponse> {
+    // Same guard order as GeminiWebProvider.imageGeneration.
+    if (!this.browserTransport) {
+      assertGrokWebCredential(request.credential);
+    }
+
+    // The aggregator's prefix fallback resolves any grok-web/<id> to this
+    // provider, so an un-curated id must die here — silently generating on a
+    // bogus id would alias the model (the gemini-web precedent).
+    if (request.providerModel !== GROK_WEB_IMAGE_MODEL) {
+      throw new InvalidRequestError(
+        `Unknown model "${request.providerModel}" for Grok web image generation — the only image ` +
+          'model is grok-web/grok-imagine-image (the imagine listener\'s upstream model_name is ' +
+          'imagine-x-1; the -2.0 product sits above the free tier) — see docs/GROK-WEB-GUIDE.md.'
+      );
+    }
+
+    // quality: ANY value is refused — the imagine listener exposes no
+    // quality knob.
+    if (request.quality !== undefined) {
+      throw new InvalidRequestError(
+        `Invalid quality "${request.quality}" for Grok web image generation — upstream has no ` +
+          'quality knob — see docs/GROK-WEB-GUIDE.md.'
+      );
+    }
+
+    // size: snaps to the listener's aspect_ratio; resolution is upstream-fixed,
+    // so only the ratio is requestable. Omitted → 'auto'.
+    let aspect = 'auto';
+    if (request.size !== undefined) {
+      const mapped = GROK_WEB_IMAGE_ASPECTS[request.size];
+      if (typeof mapped !== 'string') {
+        throw new InvalidRequestError(
+          `Invalid size "${request.size}" for Grok web image generation — mappable sizes are ` +
+            `${Object.keys(GROK_WEB_IMAGE_ASPECTS).join(', ')} (each snaps to an upstream ` +
+            'aspect_ratio; resolution is upstream-fixed, so only the ratio is requestable) — see ' +
+            'docs/GROK-WEB-GUIDE.md.'
+        );
+      }
+      aspect = mapped;
+    }
+
+    // n is the listener's NATIVE num_generations (2 verified live: distinct
+    // order slots, both completing).
+    const count = request.n ?? 1;
+    if (!Number.isInteger(count) || count < 1 || count > GROK_WEB_IMAGE_MAX_N) {
+      throw new InvalidRequestError(
+        `Invalid n ${request.n} for Grok web image generation — n is the imagine listener's ` +
+          `native num_generations (1-${GROK_WEB_IMAGE_MAX_N}) — see docs/GROK-WEB-GUIDE.md.`
+      );
+    }
+
+    // response_format "url" is REAL here (imagine-public.x.ai is publicly
+    // fetchable — node fetch 200, byte-identical to the pct-100 blob), so no
+    // refusal. output_format is validated in ONE place — here: upstream
+    // always serves EXIF JPEG, no re-encode lane exists.
+    if (request.outputFormat !== undefined) {
+      throw new InvalidRequestError(
+        `Invalid output_format "${request.outputFormat}" for Grok web image generation — upstream ` +
+          'always serves EXIF JPEG and the imagine listener has no re-encode lane — see ' +
+          'docs/GROK-WEB-GUIDE.md.'
+      );
+    }
+
+    let response: Response;
+    try {
+      response = await this.fetchFn(`${this.baseUrl}${GROK_WEB_IMAGINE_GATEWAY_PATH}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', accept: 'application/x-ndjson' },
+        body: JSON.stringify({
+          reset: createImagineResetEvent(this.now()),
+          request: createImagineRequestEvent(request.prompt, aspect, count, this.now()),
+          // The resident agent reads this to know when the listener turn is done.
+          expectedCount: count
+        })
+      });
+    } catch (error) {
+      throw classifyTransportError(error);
+    }
+
+    if (!response.ok) {
+      await classifyHttpFailure(response);
+    }
+
+    const body = response.body as ReadableStream<Uint8Array> | null;
+    if (!body) {
+      throw new Error('grok.com web imagine listener returned no stream body');
+    }
+
+    const events: GrokImagineImageEvent[] = [];
+    for await (const event of parseGrokImagineStream(body, { expectedCount: count })) {
+      events.push(event);
+    }
+    events.sort((a, b) => a.order - b.order);
+    return {
+      created: Math.floor(this.now() / 1000),
+      data: events.map((event) =>
+        request.responseFormat === 'url' ? { url: event.url } : { b64_json: event.blobBase64 }
+      )
+    };
+  }
+
   async listModels(request: ProviderModelListRequest): Promise<string[]> {
     // Never spawn the resident browser just to count models — curated static
     // entries remain available until a real generation launches it.
@@ -330,6 +469,236 @@ export function createResponseCreateEvent(prompt: string, now: number): {
       }
     }
   };
+}
+
+/* ==========================================================================
+ * Imagine listener (image generation) — wss://grok.com/ws/imagine/listen
+ * Flat, `type`-tagged JSON frames (live capture 2026-10-11, roadmap spec
+ * #10). Two flat frames go OUT back-to-back (250 ms cadence, the proven
+ * capture's); received frames relay through the existing NDJSON text relay —
+ * the pct-100 image bytes ride in-band as raw base64, and the frame's
+ * imagine-public.x.ai URL is publicly fetchable, so no byte walk is needed.
+ * ========================================================================== */
+
+/** One pct-100 final image from the imagine listener. */
+export interface GrokImagineImageEvent {
+  /** The image slot (0..n-1) — `order` on the wire. */
+  order: number;
+  /** pct-100 imagine-public.x.ai URL. */
+  url: string;
+  /** Raw base64, no data: prefix (pct-100 EXIF JPEG). */
+  blobBase64: string;
+}
+
+/** The imagine listener's reset frame — flat envelope, verbatim live shape. */
+export function createImagineResetEvent(now: number): Record<string, unknown> {
+  return {
+    type: 'conversation.item.create',
+    timestamp: now,
+    item: {
+      type: 'message',
+      content: [{ type: 'reset' }]
+    }
+  };
+}
+
+/**
+ * The imagine listener's request frame — same envelope, content[0] carries
+ * the prompt and the capture-pinned properties (aspect_ratio and
+ * num_generations are the only requestable knobs; enable_pro stays false —
+ * that product is above the free tier).
+ */
+export function createImagineRequestEvent(
+  prompt: string,
+  aspectRatio: string,
+  n: number,
+  now: number
+): Record<string, unknown> {
+  return {
+    type: 'conversation.item.create',
+    timestamp: now,
+    item: {
+      type: 'message',
+      content: [
+        {
+          requestId: crypto.randomUUID(),
+          text: prompt,
+          type: 'input_text',
+          properties: {
+            section_count: 0,
+            is_kids_mode: false,
+            enable_nsfw: false,
+            skip_upsampler: false,
+            enable_side_by_side: true,
+            is_initial: false,
+            aspect_ratio: aspectRatio,
+            enable_pro: false,
+            num_generations: n
+          }
+        }
+      ]
+    }
+  };
+}
+
+/**
+ * Parses the imagine listener's received-frame stream (relayed by the
+ * resident agent as NDJSON — one flat JSON frame per line) into final image
+ * events.
+ *
+ * Frames observed live (2026-10-11):
+ *
+ * - `{"type":"session","conversation_id":"…"}` — ignored
+ * - `{"type":"json","current_status":"start_stage"|"completed",
+ *   "percentage_complete":0|100,"job_id":…}` — per-image lifecycle; ONE
+ *   `current_status:"completed"` per image is the completion signal, and
+ *   once `expectedCount` completions arrived the stream stops being read
+ * - `{"type":"image","blob":"<RAW base64, no data: prefix>","url":"https://
+ *   imagine-public.x.ai/imagine-public/images/<uuid>.jpg","order":0,
+ *   "percentage_complete":50|100,"model_name":"imagine-x-1","moderated":
+ *   false,…}` — pct-50 frames are the ~27 KB JFIF previews (ignored);
+ *   pct-100 frames are the final ~260-340 KB EXIF JPEGs
+ * - `{"event":{"type":"error","error":…}}` — the agent script's in-band
+ *   transport-failure envelope, classified through the shared gateway
+ *   classifier
+ *
+ * Body end before `expectedCount` completions: zero unmoderated images with
+ * ≥1 moderated final is a content-policy refusal (honest 400); zero images
+ * at all is an empty turn; otherwise whatever arrived is returned — partials
+ * are never padded.
+ */
+export async function* parseGrokImagineStream(
+  body: ReadableStream<Uint8Array>,
+  options: { expectedCount: number; now?: () => number }
+): AsyncIterable<GrokImagineImageEvent> {
+  const reader = body.getReader();
+  const decoder = new TextDecoder();
+
+  let buffer = '';
+  let completions = 0;
+  let images = 0;
+  let moderatedFinals = 0;
+  let finished = false;
+
+  while (!finished) {
+    const { done, value } = await reader.read();
+    if (done) {
+      break;
+    }
+
+    buffer += decoder.decode(value, { stream: true });
+    const lines = buffer.split('\n');
+    buffer = lines.pop() ?? '';
+
+    for (const line of lines) {
+      const trimmed = line.trim();
+      if (!trimmed) {
+        continue;
+      }
+      let frame: unknown;
+      try {
+        frame = JSON.parse(trimmed);
+      } catch {
+        continue;
+      }
+      if (frame === null || typeof frame !== 'object') {
+        continue;
+      }
+
+      const event = (frame as { event?: { type?: unknown } }).event;
+      if (event && typeof event === 'object' && (event as { type?: unknown }).type === 'error') {
+        throw classifyGatewayError(event as { error?: unknown });
+      }
+
+      const type = (frame as { type?: unknown }).type;
+
+      // Flat listener refusals (live 2026-10-11): the imagine listener
+      // rejects a turn with {"type":"error","err_code":"rate_limit_exceeded",
+      // "err_msg":"Image rate limit exceeded",…} — a different shape from the
+      // agent's in-band envelope. Left unhandled the refusal streams past
+      // silently and the turn surfaces as a generic 500 after the socket's
+      // 60 s close; classified here it fails fast with the honest tier.
+      if (type === 'error') {
+        const errorFrame = frame as {
+          err_code?: unknown;
+          err_msg?: unknown;
+          code?: unknown;
+          message?: unknown;
+        };
+        const code = [errorFrame.err_code, errorFrame.code].find(
+          (value) => typeof value === 'string' && value.length > 0
+        );
+        const message = [errorFrame.err_msg, errorFrame.message].find(
+          (value) => typeof value === 'string' && value.length > 0
+        );
+        throw classifyGatewayError({
+          error: {
+            code: code ?? 'imagine_listener_error',
+            message: message ?? 'grok.com imagine listener rejected the turn'
+          }
+        });
+      }
+
+      if (type === 'image') {
+        const imageFrame = frame as {
+          order?: unknown;
+          url?: unknown;
+          blob?: unknown;
+          percentage_complete?: unknown;
+          moderated?: unknown;
+        };
+        // pct-50 frames carry the small JFIF preview — ignored.
+        if (imageFrame.percentage_complete !== 100) {
+          continue;
+        }
+        // Moderated finals count toward the refusal verdict, never the data.
+        if (imageFrame.moderated === true) {
+          moderatedFinals++;
+          continue;
+        }
+        if (
+          typeof imageFrame.order !== 'number' ||
+          typeof imageFrame.url !== 'string' ||
+          typeof imageFrame.blob !== 'string'
+        ) {
+          // A final without its coordinates is unusable — never fabricate.
+          continue;
+        }
+        images++;
+        yield {
+          order: imageFrame.order,
+          url: imageFrame.url,
+          blobBase64: imageFrame.blob
+        };
+        continue;
+      }
+
+      if (type === 'json') {
+        // One current_status:"completed" json frame per image.
+        if ((frame as { current_status?: unknown }).current_status === 'completed') {
+          completions++;
+          if (completions >= options.expectedCount) {
+            finished = true;
+            break;
+          }
+        }
+        continue;
+      }
+      // session / housekeeping frames — ignored.
+    }
+  }
+
+  if (images === 0) {
+    if (moderatedFinals > 0) {
+      throw new InvalidRequestError(
+        'The grok.com imagine listener refused the prompt: every generated image was ' +
+          `moderated (${moderatedFinals} moderated final${moderatedFinals === 1 ? '' : 's'}, no ` +
+          'usable image) — rephrase the prompt; this is the content policy, not a rate limit.'
+      );
+    }
+    throw new GrokWebEmptyTurnError('imagine listener ended without any image');
+  }
+  // Otherwise return what arrived — partials are never padded.
 }
 
 /**
