@@ -4310,4 +4310,232 @@ describe('Aggregator service_tier + provider_options plumbing', () => {
     );
     expect(response).toEqual({ created: 1, data: [{ b64_json: 'x' }] });
   });
+
+  it('adds the qwen-web qwen-image static to the static registry when enabled', () => {
+    // Qwen-web image static (2026-10-11 image round, roadmap spec #11):
+    // image generation rides the same chat.qwen.ai session in its t2i mode,
+    // so ONE static serves qwen-image-2.0-pro — no alias (the image-fast-*
+    // family is API-tier only and `image-fast-zai` already exists).
+    const aggregator = new Aggregator({
+      registry: createDefaultModelRegistry({ enableQwenWebProvider: true }),
+      providers: {
+        'qwen-web': {
+          id: 'qwen-web',
+          imageGeneration: async () => ({ created: 1, data: [] })
+        } as never
+      }
+    });
+
+    expect(aggregator.listModels()).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: 'qwen-web/qwen-image',
+          provider: 'qwen-web',
+          providerModel: 'qwen-image-2.0-pro'
+        })
+      ])
+    );
+    expect(aggregator.findModel('qwen-web/qwen-image')).toMatchObject({
+      id: 'qwen-web/qwen-image',
+      provider: 'qwen-web',
+      providerModel: 'qwen-image-2.0-pro',
+      kind: 'image'
+    });
+  });
+
+  it('keeps the three qwen-web chat statics resolving unchanged alongside the image static (4 total)', () => {
+    // The image static pushes AFTER the three chat statics in the registry
+    // block; the chat ids must resolve exactly as before — same provider,
+    // same providerModel, no kind marker — and the qwen-web block lists
+    // exactly four ids (the mock carries no listModels, so the dynamic sync
+    // adds nothing beyond the statics).
+    const aggregator = new Aggregator({
+      registry: createDefaultModelRegistry({ enableQwenWebProvider: true }),
+      providers: {
+        'qwen-web': {
+          id: 'qwen-web',
+          imageGeneration: async () => ({ created: 1, data: [] })
+        } as never
+      }
+    });
+
+    expect(
+      aggregator
+        .listModels()
+        .filter((model) => model.provider === 'qwen-web')
+        .map((model) => model.id)
+    ).toEqual([
+      'qwen-web/qwen3.8-max',
+      'qwen-web/qwen3.7-max',
+      'qwen-web/qwen3.7-plus',
+      'qwen-web/qwen-image'
+    ]);
+
+    const chatStatics = [
+      ['qwen-web/qwen3.8-max', 'qwen3.8-max'],
+      ['qwen-web/qwen3.7-max', 'qwen3.7-max'],
+      ['qwen-web/qwen3.7-plus', 'qwen3.7-plus']
+    ] as const;
+    for (const [id, providerModel] of chatStatics) {
+      expect(aggregator.findModel(id)).toMatchObject({
+        id,
+        provider: 'qwen-web',
+        providerModel
+      });
+      expect(aggregator.findModel(id)).not.toHaveProperty('kind');
+    }
+  });
+
+  it('routes image generations for the qwen-web qwen-image static to the provider imageGeneration', async () => {
+    // The mock supplies imageGeneration: the aggregator routes on the
+    // registry entry regardless of whether the real QwenWebProvider method
+    // exists yet (task 173), so the provider is not imported here.
+    const imageGeneration = vi.fn(async () => ({ created: 1, data: [{ b64_json: 'x' }] }));
+    const aggregator = new Aggregator({
+      registry: createDefaultModelRegistry({ enableQwenWebProvider: true }),
+      gatewayApiKeys: ['local-key'],
+      providers: {
+        'qwen-web': { id: 'qwen-web', imageGeneration } as never
+      }
+    });
+
+    const response = await aggregator.createImageGeneration({
+      authToken: 'local-key',
+      body: {
+        model: 'qwen-web/qwen-image',
+        prompt: 'a watercolor cat astronaut',
+        n: 2,
+        size: '1280x720'
+      }
+    });
+
+    // The spy call also carries `credential` (undefined without a
+    // credentialStore) plus the optional quality/outputFormat keys, hence
+    // objectContaining rather than exact equality. n and size ride through
+    // verbatim — the provider maps them to the t2i mode's aspect ratios
+    // (roadmap spec #11).
+    expect(imageGeneration).toHaveBeenCalledWith(
+      expect.objectContaining({
+        model: 'qwen-image-2.0-pro',
+        providerModel: 'qwen-image-2.0-pro',
+        prompt: 'a watercolor cat astronaut',
+        n: 2,
+        size: '1280x720',
+        responseFormat: 'b64_json'
+      })
+    );
+    expect(response).toEqual({ created: 1, data: [{ b64_json: 'x' }] });
+  });
+
+  it('adds the qwencloud-web qwen-image-3.0-pro static to the static registry when enabled', () => {
+    // Qwencloud-web image static (2026-10-11 image round, roadmap spec #11):
+    // image generation rides the /try-ai Image Generation scene as a zelda
+    // async task, so ONE static serves qwen-image-3.0-pro.
+    const aggregator = new Aggregator({
+      registry: createDefaultModelRegistry({ enableQwencloudWebProvider: true }),
+      providers: {
+        'qwencloud-web': {
+          id: 'qwencloud-web',
+          imageGeneration: async () => ({ created: 1, data: [] })
+        } as never
+      }
+    });
+
+    expect(aggregator.listModels()).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: 'qwencloud-web/qwen-image-3.0-pro',
+          provider: 'qwencloud-web',
+          providerModel: 'qwen-image-3.0-pro'
+        })
+      ])
+    );
+    expect(aggregator.findModel('qwencloud-web/qwen-image-3.0-pro')).toMatchObject({
+      id: 'qwencloud-web/qwen-image-3.0-pro',
+      provider: 'qwencloud-web',
+      providerModel: 'qwen-image-3.0-pro',
+      kind: 'image'
+    });
+  });
+
+  it('keeps the three qwencloud-web chat statics resolving unchanged alongside the image static (4 total)', () => {
+    // The image static pushes AFTER the three chat statics in the registry
+    // block; the chat ids must resolve exactly as before — same provider,
+    // same providerModel, no kind marker — and the qwencloud-web block lists
+    // exactly four ids (qwencloud-web rides no dynamic sync).
+    const aggregator = new Aggregator({
+      registry: createDefaultModelRegistry({ enableQwencloudWebProvider: true }),
+      providers: {
+        'qwencloud-web': {
+          id: 'qwencloud-web',
+          imageGeneration: async () => ({ created: 1, data: [] })
+        } as never
+      }
+    });
+
+    expect(
+      aggregator
+        .listModels()
+        .filter((model) => model.provider === 'qwencloud-web')
+        .map((model) => model.id)
+    ).toEqual([
+      'qwencloud-web/qwen3.8-max',
+      'qwencloud-web/qwen3.8-flash',
+      'qwencloud-web/qwen3.7-plus',
+      'qwencloud-web/qwen-image-3.0-pro'
+    ]);
+
+    const chatStatics = [
+      ['qwencloud-web/qwen3.8-max', 'qwen3.8-max'],
+      ['qwencloud-web/qwen3.8-flash', 'qwen3.8-flash'],
+      ['qwencloud-web/qwen3.7-plus', 'qwen3.7-plus']
+    ] as const;
+    for (const [id, providerModel] of chatStatics) {
+      expect(aggregator.findModel(id)).toMatchObject({
+        id,
+        provider: 'qwencloud-web',
+        providerModel
+      });
+      expect(aggregator.findModel(id)).not.toHaveProperty('kind');
+    }
+  });
+
+  it('routes image generations for the qwencloud-web qwen-image-3.0-pro static to the provider imageGeneration', async () => {
+    // The mock supplies imageGeneration: the aggregator routes on the
+    // registry entry regardless of whether the real QwencloudWebProvider
+    // method exists yet (task 173), so the provider is not imported here.
+    const imageGeneration = vi.fn(async () => ({ created: 1, data: [{ b64_json: 'x' }] }));
+    const aggregator = new Aggregator({
+      registry: createDefaultModelRegistry({ enableQwencloudWebProvider: true }),
+      gatewayApiKeys: ['local-key'],
+      providers: {
+        'qwencloud-web': { id: 'qwencloud-web', imageGeneration } as never
+      }
+    });
+
+    const response = await aggregator.createImageGeneration({
+      authToken: 'local-key',
+      body: {
+        model: 'qwencloud-web/qwen-image-3.0-pro',
+        prompt: 'a robot painting a wall',
+        size: '2048x2048'
+      }
+    });
+
+    // The spy call also carries `credential` (undefined without a
+    // credentialStore) plus the optional quality/outputFormat keys, hence
+    // objectContaining rather than exact equality. size rides through
+    // verbatim — the provider snaps it to the scene's W*H grids (roadmap
+    // spec #11).
+    expect(imageGeneration).toHaveBeenCalledWith(
+      expect.objectContaining({
+        model: 'qwen-image-3.0-pro',
+        providerModel: 'qwen-image-3.0-pro',
+        prompt: 'a robot painting a wall',
+        size: '2048x2048',
+        responseFormat: 'b64_json'
+      })
+    );
+    expect(response).toEqual({ created: 1, data: [{ b64_json: 'x' }] });
+  });
 });
