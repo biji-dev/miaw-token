@@ -2,7 +2,11 @@ import { execSync } from 'node:child_process';
 import { existsSync, mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { chromium, type Page } from 'playwright-core';
-import { GROK_WEB_GATEWAY_PATH, type GrokWebSession } from '@miaw-token/core';
+import {
+  GROK_WEB_GATEWAY_PATH,
+  GROK_WEB_IMAGINE_GATEWAY_PATH,
+  type GrokWebSession
+} from '@miaw-token/core';
 import { findChromiumExecutable } from './qwen-baxia-harvester.js';
 
 /**
@@ -244,6 +248,34 @@ export function createGrokWebAgent(options: GrokWebAgentOptions = {}) {
         releasePending(streamId, `in-page gateway dance failed: ${String(error)}`);
         throw new TypeError(`grok-web browser transport failed: ${String(error)}`);
       }
+    } else if (url.includes(GROK_WEB_IMAGINE_GATEWAY_PATH)) {
+      // The imagine listener needs NO ?uid= and NO session.create — the two
+      // flat conversation.item.create frames ride as pre-stringified JSON and
+      // the page's cookie jar alone authenticates. expectedCount (the
+      // provider puts it alongside reset/request) tells the page script when
+      // the turn is done — one "completed" json frame per image.
+      const frames = body
+        ? (JSON.parse(body) as { reset?: unknown; request?: unknown; expectedCount?: number })
+        : {};
+      const wssUrl = `${siteUrl.replace(/^http/, 'ws')}${GROK_WEB_IMAGINE_GATEWAY_PATH}`;
+      try {
+        // Raw-string page script (same esbuild keepNames constraint as the
+        // gateway dance).
+        await withNavigationRetry(() =>
+          page.evaluate(pageImagineFunction, {
+            url: wssUrl,
+            resetFrame: JSON.stringify(frames.reset ?? {}),
+            requestFrame: JSON.stringify(frames.request ?? {}),
+            streamId,
+            binding: CHUNK_BINDING,
+            timeoutMs: DEFAULT_TURN_TIMEOUT_MS,
+            expectedCount: frames.expectedCount ?? 1
+          })
+        );
+      } catch (error) {
+        releasePending(streamId, `in-page imagine dance failed: ${String(error)}`);
+        throw new TypeError(`grok-web browser transport failed: ${String(error)}`);
+      }
     } else {
       try {
         await withNavigationRetry(() =>
@@ -371,6 +403,84 @@ const PAGE_GATEWAY_SCRIPT = `async ({ url, sessionFrame, responseFrame, streamId
   ws.send(sessionFrame);
 }`;
 
+/**
+ * The in-page imagine-listener dance, executed by page.evaluate (raw string
+ * on purpose, same serialization constraint as the gateway dance). Opens
+ * wss://grok.com/ws/imagine/listen — no uid query, no castle token, no
+ * session.create — sends the reset frame on open and the request frame 250 ms
+ * later (the proven capture's cadence), then relays every received flat frame
+ * outward as NDJSON until one "completed" json frame per image has arrived
+ * (expectedCount of them). A close/error/timeout before the images finish
+ * emits the gateway's in-band error envelope so the provider's parser
+ * classifies it.
+ */
+const PAGE_IMAGINE_SCRIPT = `async ({ url, resetFrame, requestFrame, streamId, binding, timeoutMs, expectedCount }) => {
+  const emit = window[binding];
+  emit(streamId, { type: 'start', status: 200, headers: [['content-type', 'application/x-ndjson']] });
+
+  let ws;
+  try {
+    ws = new WebSocket(url);
+  } catch (error) {
+    emit(streamId, { type: 'error', message: 'grok-web: imagine listener websocket rejected: ' + String(error) });
+    return;
+  }
+
+  let finished = false;
+  let completions = 0;
+  const guard = setTimeout(() => {
+    if (!finished) {
+      finished = true;
+      try { ws.close(); } catch (e) {}
+      emit(streamId, { type: 'chunk', text: JSON.stringify({ event: { type: 'error', error: { message: 'grok-web: imagine listener turn timed out' } } }) + '\\n' });
+      emit(streamId, { type: 'end' });
+    }
+  }, timeoutMs);
+
+  const finish = () => {
+    if (finished) return;
+    finished = true;
+    clearTimeout(guard);
+    // A close before the images finished means the turn dropped mid-flight —
+    // say so as an in-band error frame instead of faking a clean finish.
+    emit(streamId, { type: 'chunk', text: JSON.stringify({ event: { type: 'error', error: { message: 'grok-web: imagine listener closed before the images finished' } } }) + '\\n' });
+    emit(streamId, { type: 'end' });
+  };
+
+  await new Promise((resolve, reject) => {
+    ws.onopen = () => resolve();
+    ws.onerror = () => reject(new Error('grok-web: imagine listener failed to open (Cloudflare or session rejection)'));
+  });
+
+  ws.onmessage = (event) => {
+    if (finished) return;
+    const data = String(event.data);
+    emit(streamId, { type: 'chunk', text: data + '\\n' });
+
+    let frame;
+    try { frame = JSON.parse(data); } catch (e) { return; }
+    const type = frame && frame.type;
+
+    if (type === 'json' && frame.current_status === 'completed') {
+      completions++;
+      if (completions >= expectedCount) {
+        finished = true;
+        clearTimeout(guard);
+        try { ws.close(); } catch (e) {}
+        ws.onclose = null;
+        emit(streamId, { type: 'end' });
+      }
+    }
+  };
+  ws.onclose = () => finish();
+  ws.onerror = () => finish();
+
+  ws.send(resetFrame);
+  setTimeout(() => {
+    if (!finished) ws.send(requestFrame);
+  }, 250);
+}`;
+
 const PAGE_FETCH_SCRIPT = `async ({ url, method, headers, body, streamId, binding }) => {
   const response = await fetch(url, { method, headers, body, credentials: 'include' });
   const emit = window[binding];
@@ -406,6 +516,16 @@ const pageGatewayFunction = new Function(`return (${PAGE_GATEWAY_SCRIPT});`)() a
   streamId: string;
   binding: string;
   timeoutMs: number;
+}) => Promise<void>;
+
+const pageImagineFunction = new Function(`return (${PAGE_IMAGINE_SCRIPT});`)() as (arg: {
+  url: string;
+  resetFrame: string;
+  requestFrame: string;
+  streamId: string;
+  binding: string;
+  timeoutMs: number;
+  expectedCount: number;
 }) => Promise<void>;
 
 const pageFetchFunction = new Function(`return (${PAGE_FETCH_SCRIPT});`)() as (arg: {
