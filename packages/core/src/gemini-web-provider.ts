@@ -1,10 +1,13 @@
 import { randomUUID } from 'node:crypto';
-import { ProviderCredentialMissingError } from './errors.js';
+import { InvalidRequestError, ProviderCredentialMissingError } from './errors.js';
 import type {
   ChatMessage,
+  OpenAIImageData,
+  OpenAIImagesResponse,
   ProviderAdapter,
   ProviderChatCompletionRequest,
   ProviderCredential,
+  ProviderImageGenerationRequest,
   ProviderModelListRequest,
   ProviderStreamEvent,
   ProviderTextResult
@@ -12,6 +15,20 @@ import type {
 
 export const GEMINI_WEB_PROVIDER_ID = 'gemini-web';
 export const GEMINI_WEB_DEFAULT_BASE_URL = 'https://gemini.google.com';
+
+/** The single image static — image gen is default-on across tiers (capture
+ * 2026-10-11: the model dropdown has no image entry), so there is no tier
+ * split; the id routes the account-default tier. */
+export const GEMINI_WEB_IMAGE_MODEL = 'nano-banana';
+/** Sequential per-turn cap (one image per turn upstream — live-pinned). */
+export const GEMINI_WEB_IMAGE_MAX_N = 4;
+/** Rendition long side — the native generation width (1024, live-pinned). */
+export const GEMINI_WEB_IMAGE_RENDITION_SIZE = 's1024';
+/** output_format (OpenAI enum) → lh3 rendition codec suffix (byte-verified
+ *  2026-10-11: rj=JPEG 212,413 B / rp=PNG 1,207,546 B / rw=WEBP 146,164 B). */
+export const GEMINI_WEB_IMAGE_CODECS = { jpeg: 'rj', png: 'rp', webp: 'rw' } as const;
+/** Mandatory hop-1 query — the bare gg-dl URL 302s and the fetch dies. */
+export const GEMINI_WEB_IMAGE_RENDITION_QUERY = '?alr=yes';
 
 /**
  * A logged-in gemini.google.com browser session, as harvested by the login
@@ -95,6 +112,23 @@ export class GeminiWebRateLimitError extends Error {
 }
 
 /**
+ * The image byte walk failed at a manifest hop. Bytes are browser-only, so
+ * the message carries the standing guidance: the resident-browser transport
+ * is the only one Google's image hosts serve.
+ */
+export class GeminiWebImageAssetError extends Error {
+  constructor(hop: number, status: number | string, detail: string) {
+    super(
+      `Gemini web image download failed at hop ${hop} (HTTP ${status}): ${detail}. ` +
+        'Image bytes are only fetchable through the resident-browser transport — Google\'s edge 403s ' +
+        'non-Chrome fetches on the image hosts, so node transport (GEMINI_WEB_TRANSPORT=node) cannot ' +
+        'download them — see docs/GEMINI-WEB-GUIDE.md.'
+    );
+    this.name = 'GeminiWebImageAssetError';
+  }
+}
+
+/**
  * Tokens scraped from the gemini.google.com/app page (`WIZ_global_data`):
  * `SNlM0e` is the `at` access token, `cfb2h` the frontend build label (`bl`
  * query param), and `FdrFJe` the session id (`f.sid` query param).
@@ -117,6 +151,17 @@ export interface GeminiWebModelEntry {
   /** Tier/capacity pair from the account status flags; drives the header shape. */
   capacity?: number;
   capacityField?: number;
+}
+
+/** One generated image as it rides the StreamGenerate payload. */
+export interface GeminiWebImageEntry {
+  /** Hosted lh3.googleusercontent.com/gg-dl/… URL (rendition-suffixed at
+   * fetch time, never stored suffixed). */
+  ggUrl: string;
+  /** "watermarked_img_<digits>.jpg" style filename, when present. */
+  filename?: string;
+  /** googleusercontent.com/image_generation_content/… internal id. */
+  internalId?: string;
 }
 
 const GENERATE_PATH = '/_/BardChatUi/data/assistant.lamda.BardFrontendService/StreamGenerate';
@@ -246,6 +291,182 @@ export class GeminiWebProvider implements ProviderAdapter {
     return this.discoverModels(request.credential);
   }
 
+  /**
+   * Image generation on the gemini.google.com UI path (captured live
+   * 2026-10-11): the composer has NO image model selector — image generation
+   * is default-on across tiers — so the single static (`nano-banana`, never a
+   * registry name) rides the normal StreamGenerate path on the account-default
+   * tier: the same POST as chat minus the model-routing header, sent as a
+   * temporary chat (TEMPORARY_CHAT_FLAG_INDEX) so the account history stays
+   * clean. One image per turn (~12.5–17.9 s each): n is served by sequential
+   * generations capped at GEMINI_WEB_IMAGE_MAX_N, partials never padded.
+   *
+   * Images ride the same cumulative batchexecute frames as text at
+   * candidate[12][7][0] (the last carrier wins); the hosted gg-dl URL then
+   * needs the 3-hop text-manifest walk of resolveGeminiImageBytes through the
+   * resident browser's in-page fetch — the ONLY transport Google's image
+   * hosts serve (node fetch 403s them), so response_format "url" is refused
+   * and bytes ride b64_json. The rendition suffix re-encodes the SAME pixels
+   * (jpeg native / png / webp — byte-verified) at the native s1024 long side;
+   * quality and size have no upstream knob and are refused honestly (the
+   * canvas is prompt-driven). Every output is watermarked
+   * (`watermarked_img_*.jpg`).
+   */
+  async imageGeneration(request: ProviderImageGenerationRequest): Promise<OpenAIImagesResponse> {
+    // The aggregator's prefix fallback resolves any gemini-web/<id> to this
+    // provider, so an un-curated id must die here — the image path has no
+    // registry to consult (nano-banana is a static, never a registry name),
+    // and silently generating on a bogus id would alias the model.
+    if (request.providerModel !== GEMINI_WEB_IMAGE_MODEL) {
+      throw new InvalidRequestError(
+        `Unknown model "${request.providerModel}" for Gemini web image generation — the only image ` +
+          'model is gemini-web/nano-banana (image generation is default-on across the account\'s ' +
+          'tiers, so there are no per-tier image ids) — see docs/GEMINI-WEB-GUIDE.md.'
+      );
+    }
+
+    const session = this.resolveSession(request.credential);
+
+    // quality: ANY value is refused — upstream has no quality knob (no
+    // quality control exists in the gemini.google.com UI — captured
+    // 2026-10-11); the watermark and jpeg-native facts ride along.
+    if (request.quality !== undefined) {
+      throw new InvalidRequestError(
+        `Invalid quality "${request.quality}" for Gemini web image generation — upstream has no ` +
+          'quality knob and every image is generated watermarked with jpeg as the native format — ' +
+          'see docs/GEMINI-WEB-GUIDE.md.'
+      );
+    }
+
+    // size: the generation canvas is prompt-driven (no composer control
+    // exists — captured 2026-10-11); aspect/dimensions belong in the prompt,
+    // and the rendition suffix can only rescale AFTER generation.
+    if (request.size !== undefined) {
+      throw new InvalidRequestError(
+        `Invalid size "${request.size}" for Gemini web image generation — the generation canvas is ` +
+          'prompt-driven; aspect and dimensions belong in the prompt, and the rendition suffix can ' +
+          'only rescale AFTER generation — see docs/GEMINI-WEB-GUIDE.md.'
+      );
+    }
+
+    // response_format url: bytes are browser-only (node fetch 403s on the
+    // image hosts — live-pinned) so a URL would be useless to API clients.
+    if (request.responseFormat === 'url') {
+      throw new InvalidRequestError(
+        'Gemini web image generation does not support response_format "url" — the image bytes are ' +
+          "browser-only (node fetch 403s on the image hosts — live-pinned 2026-10-11), so a URL would " +
+          'be useless to API clients; the gateway default b64_json carries the bytes through — see ' +
+          'docs/GEMINI-WEB-GUIDE.md.'
+      );
+    }
+
+    // output_format is validated in ONE place — buildGeminiImageRenditionUrl —
+    // so a placeholder call here fails fast before any network.
+    buildGeminiImageRenditionUrl('', request.outputFormat);
+
+    const count = request.n ?? 1;
+    if (!Number.isInteger(count) || count < 1 || count > GEMINI_WEB_IMAGE_MAX_N) {
+      throw new InvalidRequestError(
+        `Invalid n ${request.n} for Gemini web image generation — n is served by sequential ` +
+          'generations, ~12–18 s each — one image per turn upstream — see docs/GEMINI-WEB-GUIDE.md.'
+      );
+    }
+
+    let bootstrap = await this.getBootstrap(session, false);
+
+    const images: OpenAIImageData[] = [];
+    let lastError: Error | undefined;
+
+    for (let turn = 0; turn < count; turn++) {
+      let payloads: unknown[][] | undefined;
+      // In-band payload verdicts (quota / blocked / dead session) are
+      // account-state decisions, not per-turn bad luck: they must escape as
+      // their typed errors instead of joining the partials lane where the
+      // rephrase fallback would mask them.
+      let fromClassification = false;
+      // One honest retry per turn, same as chat: a mid-turn auth failure
+      // usually means the at token or PSIDTS rotated server-side; the retry
+      // drops the cached bootstrap and re-scrapes with force.
+      for (let attempt = 0; ; attempt++) {
+        try {
+          if (attempt > 0) {
+            this.bootstrap = undefined;
+            bootstrap = await this.getBootstrap(session, true);
+          }
+          const response = await this.postStreamGenerateTurn(
+            request.prompt,
+            session,
+            bootstrap,
+            undefined
+          );
+
+          // Image turns ride the same chunked batchexecute frames as chat;
+          // entries repeat on cumulative intermediate frames, so the payload
+          // list keeps arrival order and extractGeminiImageEntries takes the
+          // last carrier.
+          const { frames } = scanGeminiFrames(await response.text());
+          payloads = frames.flatMap((frame) => generationPayloads(frame));
+          for (const payload of payloads) {
+            // In-band failures (usage limit / blocked / session) map to the
+            // typed errors the gateway already handles for chat.
+            const payloadError = classifyGeminiPayloadError(payload);
+            if (payloadError) {
+              fromClassification = true;
+              throw payloadError;
+            }
+          }
+          break;
+        } catch (error) {
+          if (error instanceof GeminiWebSessionExpiredError && attempt === 0) {
+            continue;
+          }
+          if (fromClassification) {
+            throw error;
+          }
+          lastError = error instanceof Error ? error : new Error(String(error));
+          break;
+        }
+      }
+      if (!payloads) {
+        continue;
+      }
+
+      const entries = extractGeminiImageEntries(payloads);
+      if (entries.length === 0) {
+        lastError = new Error(
+          'Gemini web answered without generating an image — rephrase the prompt to explicitly ' +
+            'request an image (e.g. start with "Generate an image of …") and avoid ' +
+            'follow-up-style phrasing.'
+        );
+        continue;
+      }
+
+      // Multiple entries per turn were never observed live — take the first.
+      try {
+        const { bytes } = await resolveGeminiImageBytes(
+          this.fetchFn,
+          entries[0].ggUrl,
+          request.outputFormat
+        );
+        images.push({ b64_json: Buffer.from(bytes).toString('base64') });
+      } catch (error) {
+        if (error instanceof GeminiWebImageAssetError) {
+          lastError = error;
+          continue;
+        }
+        throw error;
+      }
+    }
+
+    // Partial-result precedent: keep earlier successes, never pad; nothing
+    // succeeded → surface the LAST recorded error.
+    if (images.length === 0 && lastError) {
+      throw lastError;
+    }
+
+    return { created: Math.floor(this.now() / 1000), data: images };
+  }
+
   private async discoverModels(
     credential: ProviderCredential | undefined
   ): Promise<string[]> {
@@ -294,17 +515,21 @@ export class GeminiWebProvider implements ProviderAdapter {
     return entries.map((entry) => entry.name);
   }
 
-  private async *runGeneration(
-    request: ProviderChatCompletionRequest,
+  /**
+   * POSTs one StreamGenerate turn — the transport shape chat and image
+   * generation share: same endpoint, query, and header set; a call without a
+   * registry entry omits the model-routing header and rides the account
+   * default. HTTP failures classify to the typed errors here.
+   */
+  private async postStreamGenerateTurn(
+    prompt: string,
     session: GeminiWebSession,
-    modelEntry: GeminiWebModelEntry | undefined,
-    forceRefresh: boolean
-  ): AsyncIterable<ProviderStreamEvent> {
-    const bootstrap = await this.getBootstrap(session, forceRefresh);
-
+    bootstrap: GeminiWebBootstrap,
+    modelEntry: GeminiWebModelEntry | undefined
+  ): Promise<Response> {
     const requestId = UUID_UPPER();
     const inner = buildGeminiInnerRequest({
-      prompt: flattenGeminiMessages(request.messages),
+      prompt,
       requestId,
       modelNumber: modelEntry?.modelNumber
     });
@@ -337,6 +562,24 @@ export class GeminiWebProvider implements ProviderAdapter {
     if (!response.ok) {
       throw classifyGeminiHttpFailure(response.status, await response.text());
     }
+    return response;
+  }
+
+  private async *runGeneration(
+    request: ProviderChatCompletionRequest,
+    session: GeminiWebSession,
+    modelEntry: GeminiWebModelEntry | undefined,
+    forceRefresh: boolean
+  ): AsyncIterable<ProviderStreamEvent> {
+    const bootstrap = await this.getBootstrap(session, forceRefresh);
+
+    const response = await this.postStreamGenerateTurn(
+      flattenGeminiMessages(request.messages),
+      session,
+      bootstrap,
+      modelEntry
+    );
+
     if (!response.body) {
       throw new Error('Gemini web stream returned no body.');
     }
@@ -945,6 +1188,118 @@ export function generationPayloads(frame: unknown[]): unknown[][] {
     }
   }
   return payloads;
+}
+
+/**
+ * Pulls the generated-image entries out of one response's payload list:
+ * images sit at candidate[12][7][0], one entry per image (1 observed per
+ * live turn 2026-10-11). Frames are cumulative, so a non-empty list on a
+ * later payload REPLACES the accumulator — the last carrier wins. Entries
+ * without a hosted gg-dl URL string are skipped; the
+ * `[n][3][22][7][1]` contribution download URL (a thought_signature
+ * protobuf, edit-round material) is deliberately ignored.
+ */
+export function extractGeminiImageEntries(payloads: unknown[][]): GeminiWebImageEntry[] {
+  let entries: GeminiWebImageEntry[] = [];
+  for (const payload of payloads) {
+    const candidate = Array.isArray(payload[4]) ? payload[4][0] : undefined;
+    if (!Array.isArray(candidate)) {
+      continue;
+    }
+    const list = readSlot(candidate, [12, 7, 0]);
+    if (!Array.isArray(list) || list.length === 0) {
+      continue;
+    }
+    entries = [];
+    for (const raw of list) {
+      const ggUrl = readString(raw, [0, 3, 3]);
+      if (ggUrl === undefined) {
+        continue;
+      }
+      const filename = readString(raw, [0, 3, 2]);
+      const internalId = readString(raw, [1, 0]);
+      entries.push({
+        ggUrl,
+        ...(filename !== undefined ? { filename } : {}),
+        ...(internalId !== undefined ? { internalId } : {})
+      });
+    }
+  }
+  return entries;
+}
+
+/**
+ * Suffixes the hosted gg-dl URL with its rendition spec: the native long
+ * side (s1024, live-pinned generation width), the codec suffix from
+ * output_format (rj default — jpeg is the native format; rp/rw are
+ * byte-verified re-encodes of the SAME pixels), and the mandatory
+ * `?alr=yes` query — the bare gg-dl URL 302s and the in-page fetch dies
+ * ("Failed to fetch").
+ */
+export function buildGeminiImageRenditionUrl(ggUrl: string, outputFormat?: string): string {
+  if (
+    outputFormat !== undefined &&
+    outputFormat !== 'jpeg' &&
+    outputFormat !== 'png' &&
+    outputFormat !== 'webp'
+  ) {
+    throw new InvalidRequestError(
+      `Invalid output_format "${outputFormat}" for Gemini web image generation — accepted values are ` +
+        '"jpeg", "png", and "webp" (images are generated watermarked; jpeg is the native format — ' +
+        'png/webp are byte-verified rendition re-encodes) — see docs/GEMINI-WEB-GUIDE.md.'
+    );
+  }
+  const codec = GEMINI_WEB_IMAGE_CODECS[outputFormat ?? 'jpeg'];
+  return `${ggUrl}=${GEMINI_WEB_IMAGE_RENDITION_SIZE}-${codec}${GEMINI_WEB_IMAGE_RENDITION_QUERY}`;
+}
+
+/**
+ * Walks the lh3 text-manifest chain to the image bytes (live-pinned
+ * 2026-10-11: rendition URL → work.fife.usercontent.google.com manifest →
+ * lh3.googleusercontent.com bytes, image/jpeg ~212 KB). Every hop goes
+ * through the caller's fetchFn — the resident browser's in-page fetch, the
+ * only transport Google's image hosts serve — and answers text/plain with
+ * the next URL until a content-type image/* ends the walk. A chain may be
+ * shorter than the pinned three hops, so hop-1 image/* is valid.
+ */
+export async function resolveGeminiImageBytes(
+  fetchFn: typeof fetch,
+  ggUrl: string,
+  outputFormat?: string
+): Promise<{ bytes: Uint8Array; contentType: string }> {
+  let url = buildGeminiImageRenditionUrl(ggUrl, outputFormat);
+  let lastStatus = 0;
+  // The live walk is 3 hops; the cap leaves one slack hop before giving up.
+  for (let hop = 1; hop <= 4; hop++) {
+    const response = await fetchFn(url);
+    lastStatus = response.status;
+    if (!response.ok) {
+      throw new GeminiWebImageAssetError(hop, response.status, (await response.text()).slice(0, 200));
+    }
+
+    const contentType = response.headers.get('content-type') ?? '';
+    if (contentType.startsWith('image/')) {
+      return { bytes: new Uint8Array(await response.arrayBuffer()), contentType };
+    }
+    if (contentType.startsWith('text/')) {
+      const next = (await response.text()).trim();
+      if (!next.startsWith('http')) {
+        throw new GeminiWebImageAssetError(hop, response.status, `manifest hop ${hop} returned no URL`);
+      }
+      url = next;
+      continue;
+    }
+    throw new GeminiWebImageAssetError(
+      hop,
+      response.status,
+      `unexpected content type "${contentType || 'none'}"`
+    );
+  }
+  throw new GeminiWebImageAssetError(
+    4,
+    lastStatus,
+    'the manifest walk exhausted 4 hops without image bytes'
+  );
 }
 
 /** Maps in-payload failure markers to the typed errors. */

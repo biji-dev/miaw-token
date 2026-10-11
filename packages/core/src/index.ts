@@ -423,20 +423,30 @@ export type {
 export {
   GeminiWebProvider,
   GeminiWebBlockedError,
+  GeminiWebImageAssetError,
   GeminiWebRateLimitError,
   GeminiWebSessionExpiredError,
   GEMINI_WEB_DEFAULT_BASE_URL,
+  GEMINI_WEB_IMAGE_CODECS,
+  GEMINI_WEB_IMAGE_MAX_N,
+  GEMINI_WEB_IMAGE_MODEL,
+  GEMINI_WEB_IMAGE_RENDITION_QUERY,
+  GEMINI_WEB_IMAGE_RENDITION_SIZE,
   GEMINI_WEB_PROVIDER_ID,
+  buildGeminiImageRenditionUrl,
   buildGeminiInnerRequest,
   buildModelHeader,
+  extractGeminiImageEntries,
   extractGeminiModelEntries,
   flattenGeminiMessages,
   generationPayloads,
   parseGeminiBootstrapPage,
   parseGeminiWebSession,
+  resolveGeminiImageBytes,
   scanGeminiFrames
 } from './gemini-web-provider.js';
 export type {
+  GeminiWebImageEntry,
   GeminiWebModelEntry,
   GeminiWebProviderOptions,
   GeminiWebSession

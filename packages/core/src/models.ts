@@ -343,6 +343,21 @@ export function createDefaultModelRegistry(
         displayName: 'Gemini Flash-Lite via Gemini Web'
       }
     );
+    // Image generation is DEFAULT-ON across the UI's tiers (captured
+    // 2026-10-11 — the model dropdown lists only Flash-Lite/Flash/Pro plus
+    // thinking levels, no image entry), so this is ONE static routing the
+    // account-default tier. `nano-banana` never resolves through the account
+    // registry (the image path bypasses resolveModelEntry — see the
+    // provider) and the dynamic otAQ7b sync lists only chat names, so the
+    // static is its only path. No alias: the image-fast-* family is
+    // API-tier only and nothing collides.
+    models.push({
+      id: 'gemini-web/nano-banana',
+      provider: 'gemini-web',
+      providerModel: 'nano-banana',
+      displayName: 'Nano Banana via Gemini Web',
+      kind: 'image' as const
+    });
   }
 
   if (options.enableQwencloudProvider) {

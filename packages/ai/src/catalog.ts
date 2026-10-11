@@ -164,7 +164,7 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
       preferred: 'api-key',
       envVars: ['GEMINI_WEB_SESSION']
     },
-    capabilities: ['chat', 'stream', 'messages'],
+    capabilities: ['chat', 'stream', 'messages', 'image-generation'],
     defaultEnabled: false,
     enableEnvVar: 'ENABLE_GEMINI_WEB_PROVIDER'
   },

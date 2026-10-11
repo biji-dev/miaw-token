@@ -582,12 +582,14 @@ describe('Aggregator', () => {
 
   it('adds the hunyuan image static and alias to the static registry when enabled', () => {
     // Covers the hunyuan image pair plus the pre-existing openrouter image
-    // static's kind marker (both this round's marking pass); the dynamic-sync
+    // static's kind marker (both this round's marking pass) and the
+    // gemini-web nano-banana static's (spec #9); the dynamic-sync
     // allowlist keeps hy-image ids out, so the statics are the catalog path.
     const aggregator = new Aggregator({
       registry: createDefaultModelRegistry({
         enableHunyuanProvider: true,
-        enableOpenrouterProvider: true
+        enableOpenrouterProvider: true,
+        enableGeminiWebProvider: true
       })
     });
 
@@ -615,7 +617,8 @@ describe('Aggregator', () => {
       expect.arrayContaining([
         expect.objectContaining({ id: 'hunyuan/hy-image-v3', kind: 'image' }),
         expect.objectContaining({ id: 'image-fast-hy', kind: 'image' }),
-        expect.objectContaining({ id: 'openrouter/google/gemini-nano-banana-2.1', kind: 'image' })
+        expect.objectContaining({ id: 'openrouter/google/gemini-nano-banana-2.1', kind: 'image' }),
+        expect.objectContaining({ id: 'gemini-web/nano-banana', kind: 'image' })
       ])
     );
     expect(
@@ -972,6 +975,96 @@ describe('Aggregator', () => {
         providerModel: 'glm-image'
       })
     );
+  });
+
+  it('adds the gemini-web nano-banana image static to the static registry when enabled', () => {
+    // Gemini-web image static (2026-10-11 image round, roadmap spec #9):
+    // image generation is default-on across the gemini.google.com UI's
+    // tiers (the model dropdown lists only the chat tiers), so ONE static
+    // routes the account-default tier. The dynamic otAQ7b sync lists only
+    // chat names, so the static is the id's only path into the catalog —
+    // and no alias rides it (the image-fast-* family is API-tier only).
+    const aggregator = new Aggregator({
+      registry: createDefaultModelRegistry({ enableGeminiWebProvider: true }),
+      providers: {
+        'gemini-web': {
+          id: 'gemini-web',
+          imageGeneration: async () => ({ created: 1, data: [] })
+        } as never
+      }
+    });
+
+    expect(aggregator.listModels()).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: 'gemini-web/nano-banana',
+          provider: 'gemini-web',
+          providerModel: 'nano-banana'
+        })
+      ])
+    );
+    expect(aggregator.findModel('gemini-web/nano-banana')).toMatchObject({
+      id: 'gemini-web/nano-banana',
+      provider: 'gemini-web',
+      providerModel: 'nano-banana',
+      kind: 'image'
+    });
+  });
+
+  it('routes image generations for the gemini-web nano-banana static to the provider imageGeneration', async () => {
+    // The mock supplies imageGeneration: the aggregator routes on the
+    // registry entry regardless of whether the real gemini-web provider
+    // method exists yet (task 165), so the provider is not imported here.
+    const imageGeneration = vi.fn(async () => ({ created: 1, data: [{ b64_json: 'x' }] }));
+    const aggregator = new Aggregator({
+      registry: createDefaultModelRegistry({ enableGeminiWebProvider: true }),
+      gatewayApiKeys: ['local-key'],
+      providers: {
+        'gemini-web': { id: 'gemini-web', imageGeneration } as never
+      }
+    });
+
+    const response = await aggregator.createImageGeneration({
+      authToken: 'local-key',
+      body: {
+        model: 'gemini-web/nano-banana',
+        prompt: 'a watercolor cat astronaut'
+      }
+    });
+
+    // The spy call also carries `credential` (undefined without a
+    // credentialStore) plus the optional n/size/quality/outputFormat keys,
+    // hence objectContaining rather than exact equality.
+    expect(imageGeneration).toHaveBeenCalledWith(
+      expect.objectContaining({
+        model: 'nano-banana',
+        providerModel: 'nano-banana',
+        prompt: 'a watercolor cat astronaut',
+        responseFormat: 'b64_json'
+      })
+    );
+    expect(response).toEqual({ created: 1, data: [{ b64_json: 'x' }] });
+  });
+
+  it('rejects image generations for the gemini-web chat statics when the provider has no imageGeneration', async () => {
+    // The chat tiers stay chat-only on the image surface: with a provider
+    // lacking imageGeneration (the real registration until task 165 ships
+    // the method), the aggregator's honest gate fires before any provider
+    // call.
+    const aggregator = new Aggregator({
+      registry: createDefaultModelRegistry({ enableGeminiWebProvider: true }),
+      gatewayApiKeys: ['local-key'],
+      providers: {
+        'gemini-web': { id: 'gemini-web' } as never
+      }
+    });
+
+    const rejection = aggregator.createImageGeneration({
+      authToken: 'local-key',
+      body: { model: 'gemini-web/flash', prompt: 'a watercolor cat astronaut' }
+    });
+    await expect(rejection).rejects.toBeInstanceOf(UnsupportedOperationError);
+    await expect(rejection).rejects.toThrow('Unsupported operation: images.generations');
   });
 
   it('routes image generations for a compat preset static through the OpenAICompatibleProvider dialect', async () => {
