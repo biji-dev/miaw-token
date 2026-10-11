@@ -4,7 +4,10 @@ How to route miaw-token requests through **Qwen web chat
 ([chat.qwen.ai](https://chat.qwen.ai)) using your logged-in account** — no
 API key, no DashScope key. Unlike `zai-web`, this bridge is **native**: the
 gateway speaks the web protocol itself, with no sidecar and no extra
-dependencies.
+dependencies. Image generation rides the same chat.qwen.ai session in its
+"Create Image" (t2i) mode; model `qwen-web/qwen-image` (upstream
+`qwen-image-2.0-pro`) serves the images surface (see
+[Image generation](#image-generation)).
 
 > **Scope & caveats**
 >
@@ -96,6 +99,69 @@ Thinking (reasoning) is enabled by default, matching the web UI's "Auto"
 mode; reasoning streams as `reasoning_content` deltas. Web search is left
 off for deterministic API behavior.
 
+Image generation adds one static outside the chat catalog: `qwen-web/qwen-image`
+(upstream `qwen-image-2.0-pro`), kind image — served only by
+`POST /v1/images/generations`, not chat completions (see
+[Image generation](#image-generation)).
+
+## Image generation
+
+Image generation rides chat.qwen.ai's **"Create Image" mode on the SAME
+`/api/v2` chat bridge** the connector already speaks — no new transport, no
+sidecar. Each image is a fresh `chat_type:"t2i"` chat turn through the same
+Baxia + `acw_tc` clearance dance as every chat turn, and the chat is deleted
+afterwards like any other. The curated static is `qwen-web/qwen-image`
+(upstream `qwen-image-2.0-pro`) on `POST /v1/images/generations` (the OpenAI
+images shape), gateway-key auth like every other provider. Chat completions
+cannot serve it, so the images endpoint is its only surface. In the
+playground the static carries `kind: 'image'`: image models classify via
+model-kind, so the sidebar groups it with the image models.
+
+Try it through the gateway (the gateway default is `b64_json`; decode the
+returned base64 into a file):
+
+```bash
+curl http://127.0.0.1:3000/v1/images/generations \
+  -H "Authorization: Bearer dev-local-key" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "qwen-web/qwen-image",
+    "prompt": "a red cube on white background"
+  }' | jq -r '.data[0].b64_json' | base64 --decode > image.png
+```
+
+How the mode works (captured protocol, live 2026-10-11): the image model
+rides the turn's `extra.meta.model = "qwen-image-2.0-pro"` while the turn's
+`model` stays a chat model (`qwen3.7-plus`) — there is no dedicated image
+chat-model id upstream. The image comes back as a **URL directly in the SSE
+delta** (`phase:"image_gen"`, dimensions in the frame's usage) on the same
+stream chat turns use. The URL host is `cdn.qwenlm.ai` and is **publicly
+fetchable** (plain node fetch answers 200, no cookies) — which is why BOTH
+`response_format`s work with no browser byte-walk: `b64_json` downloads the
+CDN PNG server-side, `url` hands the client the CDN URL.
+
+Guests can generate — login only adds credits (the post-generation dialog
+nudges sign-in for more); our connector uses the logged-in `QWEN_WEB_TOKEN`
+session. Latency ≈ 25-30 s per image.
+
+Param contract (an unsupportable value is an honest 400 `invalid_request`,
+never a silent default):
+
+| Param | Rule |
+| --- | --- |
+| `n` | sequential fresh turns, 1–4 (no native count upstream; ~25-30 s each) |
+| `response_format` | `b64_json` (default) or `url` — both real (public CDN) |
+| `size` | snaps to the mode's aspect ratio: `1024x1024`/`2048x2048`→`1:1`, `1536x1024`→`3:2`, `1024x1536`→`2:3`, `1792x1024`/`1280x720`/`2688x1536`→`16:9`, `1024x1792`/`720x1280`/`1536x2688`→`9:16`, `2368x1728`→`4:3`, `1728x2368`→`3:4`; omitted → `1:1`; anything else 400s. Resolution is upstream-chosen per ratio (16:9 → 2688×1536, 1:1 → 2048×2048 captured) — pixel-exact sizes are not requestable |
+| `quality` | 400s always (no quality knob) |
+| `output_format` | 400s when set (upstream always serves PNG) |
+
+Failure behavior matches chat and is covered in [Troubleshooting](#troubleshooting):
+a Baxia punish is auto re-harvested and retried once (`QwenWebRiskControlError`
+if it persists), an expired session is the same ~30-day JWT lifecycle (re-run
+the token extraction from step 1), and free-tier generation credits can run
+low — the web UI nudges login for more after generating; if upstream refuses
+generation, retry later.
+
 ## 3. Verify
 
 ```bash
@@ -123,13 +189,18 @@ curl -N http://127.0.0.1:3000/v1/chat/completions \
 | `needs a Chromium/Chrome binary … none was found` | Install Chrome or set `QWEN_BROWSER_PATH`; the Playwright cache (`~/Library/Caches/ms-playwright`, `~/.cache/ms-playwright`) is picked up automatically. |
 | 401 / `token expired` | The ~30-day JWT expired or the session was logged out. Re-extract. |
 | `Node >= 22 (native WebSocket)` | The harvester needs Node's built-in WebSocket; run the gateway on Node 22+. |
+| Image request hits `risk control (Baxia WAF) blocked the request` | Image turns ride the same WAF as chat; the gateway auto re-harvests clearance and retries once, then surfaces `QwenWebRiskControlError`. Wait a few minutes and retry. |
+| Image request 401s / session expired | The `QWEN_WEB_TOKEN` JWT expired or was logged out — the same ~30-day lifecycle as chat. Re-run the token extraction (step 1). |
+| Upstream refuses to generate an image | Free-tier generation credits can run low (the web UI nudges login for more credits after generating). Retry later; log in on chat.qwen.ai for more credits if it persists. |
 
 ## Trade-offs
 
 - **One message per request**: chat.qwen.ai's completions endpoint accepts a
   single user message, so conversations are flattened into a
   `[User]:`/`[Assistant]:` transcript (validated to preserve multi-turn
-  accuracy). File/multimodal inputs and image generation are not bridged.
+  accuracy). File/multimodal inputs are not bridged (image generation rides
+  the same bridge as a separate images surface — see
+  [Image generation](#image-generation)).
 - **Unofficial protocol**: endpoints can change with any site deploy; errors
   are surfaced honestly rather than retried into silence.
 - **Session, not key**: like the z.ai web bridge, this is your personal

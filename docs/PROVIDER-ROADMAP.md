@@ -1561,6 +1561,92 @@ verified post-rebuild). What shipped:
   image-window cadence measurement, imagine-2.0 only if the account ever
   upgrades, `enable_nsfw`/lite-REST lanes out of scope by design.
 
+#### Qwen Web image generation round (2026-10-11) — image campaign Phase 3 round 3 · campaign round 11 (spec #11) · PHASE 3 MANDATORY WORK COMPLETE
+
+Trigger: `docs/IMAGE-GENERATION-ROADMAP.md` spec #11 — the final
+mandatory web round, and the only one that shipped TWO connectors in one
+round because the capture proved both tiers expose image mode with
+DIFFERENT protocols. Session health first: `QWEN_WEB_TOKEN` alive
+(gateway chat round-trip 11.6 s, Baxia harvest passing). The capture
+(evidence `.capture-qwen-img/` — guest-UI wire dumps + screenshots, a
+provider-lane replication script run with our own token + harvested
+Baxia, and a logged-in Playwright XHR hook on qwencloud.com):
+
+- **chat.qwen.ai**: "Create Image" mode = `chat_type:"t2i"` on the SAME
+  `/api/v2` chats/new + chat/completions SSE bridge the provider already
+  speaks — the image model `qwen-image-2.0-pro` rides
+  `messages[0].extra.meta.model` while the turn's `model` stays the chat
+  model `qwen3.7-plus` (no 3.0 id exists on chat.qwen.ai — the badge is
+  marketing), and the aspect ratio rides BOTH `extra.meta.size` and the
+  top-level `size`. The image returns as a URL DIRECTLY in the SSE delta
+  (`phase:"image_gen"`, dims in that frame's usage); host
+  `cdn.qwenlm.ai` with a signed-JWT query is PUBLIC (node fetch 200,
+  ~4-5 MB PNG). Controls: 7 aspect ratios (1:1/2:3/3:2/3:4/4:3/16:9/9:16;
+  16:9 → 2688×1536, 1:1 → 2048×2048 captured), NO count/quality.
+  **Guests generate** (no account gate — post-gen login nudges only
+  promise "more credits"); the logged-in `chat_mode:"normal"` + Bearer
+  lane was proven end-to-end by the replication script BEFORE any build
+  (29.5 s, 2048×2048, chat deleted clean).
+- **qwencloud.com /try-ai**: the playground's "Image Generation" scene
+  EXISTS (guests get text-only + "trials used up" — login required). It
+  is a zelda **async task + poll** on the SAME form-encoded cs-data
+  console gateway the provider already uses for its
+  generateAccessToken handshake (NO cs-stream SSE token):
+  `agentSessionRpcService.createApi` → `agentSessionTabRpcService.create`
+  → `modelPredictRpcService.createAsyncPredictTask` (`chatType` stays
+  `"t2t"` — image-ness rides `modelTypeIds:["IG"]` + the image model id)
+  → `getAsyncPredictTask` polled ~5 s to SUCCEEDED (~40 s live;
+  `textToImageMaxWaitTime` 120). Default model `qwen-image-3.0-pro`
+  (fleet also exposes qwen-image-2.0 / wan2.6-t2i / qwen-image-edit —
+  not curated). Size values are `W*H` ASTERISK strings (2688*1536 …
+  1536*2688 + `auto` default); **n is NATIVE 1-6**; `prompt_extend`
+  (default on) and `negative_prompt` exist upstream (negative_prompt is
+  outside our images contract — documented, not mapped v1). The finished
+  task embeds the upstream DashScope envelope in
+  `debugInfo.response` (a JSON STRING — double-parse) with per-image
+  URLs on `dashscope-463f.oss-accelerate.aliyuncs.com` — PUBLIC (24 h
+  signed); the console's own `bailian-bmp-intl-prod` STS mirror 403s
+  (dead-signed, never surfaced).
+
+Built via `/delegate-tasks` (4 Flash builders on the start plan, specs
+173-176 — both providers' image modules + barrel, hermetic suites,
+registry/catalog, guides + coverage; no escalations, full-suite gate
+green first try). What shipped:
+
+- **`imageGeneration` on the existing `QwenWebProvider`** (t2i turns on
+  the existing bridge, one fresh chat per image, ONE punish retry with
+  forced re-harvest + new chat mirroring the chat lane's retry shape,
+  best-effort chat delete): `n` sequential 1-4 (~25-30 s each, any
+  failed turn fails the request — no partial padding), `size` snaps to
+  the 7 ratios (omitted → `1:1`), `quality`/`output_format`/un-curated
+  ids honest-400, `response_format` b64_json AND url both real (public
+  CDN). Static `qwen-web/qwen-image` (providerModel
+  `qwen-image-2.0-pro`, kind image).
+- **`imageGeneration` on the existing `QwencloudWebProvider`** via a new
+  private `consoleRpc` form-gateway helper (reusing getSecToken +
+  resolveBaxia + requestAccessToken's envelope classification):
+  session/tab/task/poll flow per the capture, `n` NATIVE 1-6, `size` →
+  the five exact grids or `auto`, honest-400s as above, b64 downloads
+  the dashscope original with NO cookie; url mode passes it through.
+  Static `qwencloud-web/qwen-image-3.0-pro` (kind image).
+- Registry: both statics + ai catalog `image-generation` capabilities +
+  descriptions; "Image generation" sections in both guides + coverage
+  report rows (§3c).
+- Live evidence (all through the gateway): qwen-web b64 200/51 s (5.26
+  MB PNG, visually verified), qwen-web n=2 + 1280x720→16:9 → TWO PNGs
+  in 64 s; qwencloud-web b64 200/69 s (2.11 MB), native n=2 +
+  2048x2048 → two PNGs in 43 s (one task); url mode on both (cdn +
+  dashscope hosts); honest-400 matrix 7/7; chat regression clean on
+  BOTH connectors (4.0 s / 2.0 s exact-text). 8 generations in ~6 min
+  hit no throttle and no Baxia punish.
+- Suite: 1769 passed / 106 skipped on the round's HEAD (+39 over
+  1730/106). Follow-ups: image EDIT is a separate surface on both tiers
+  (chat.qwen.ai `image_edit` chat_type; qwencloud `qwen-image-edit`
+  model) — unwired by design this round; qwencloud's qwen-image-2.0 /
+  wan2.6-t2i could be curated as additional statics if ever wanted;
+  negative_prompt has no images-contract field (documented in the
+  guide).
+
 ## Cross-cutting architecture decisions
 
 Apply these to every connector below; they are the reuse map.

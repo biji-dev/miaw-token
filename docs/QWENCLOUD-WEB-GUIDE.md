@@ -1,6 +1,6 @@
 # QwenCloud Web Guide (`qwencloud-web` provider)
 
-This guide explains how to route miaw-token requests through the **qwencloud.com web chat** (the "Try AI" playground) using your logged-in browser session — no sidecar, no API key, no metered billing. The gateway performs the console handshake (session cookie → sec token → SSE access token), solves nothing manually, and translates the site's zelda-RPC event stream into OpenAI-style chat completions.
+This guide explains how to route miaw-token requests through the **qwencloud.com web chat** (the "Try AI" playground) using your logged-in browser session — no sidecar, no API key, no metered billing. The gateway performs the console handshake (session cookie → sec token → SSE access token), solves nothing manually, and translates the site's zelda-RPC event stream into OpenAI-style chat completions. Image generation rides the /try-ai playground's "Image Generation" scene as a zelda **async task + poll** (the same console gateway as the chat handshake, no cs-stream token); model `qwencloud-web/qwen-image-3.0-pro` serves the images surface (see [Image generation](#image-generation)).
 
 > **Scope & caveats**
 > - This rides your personal qwencloud.com login, so it is subject to the site's fair-use expectations — it is not an officially supported API, and heavy automation may attract rate limiting or risk control.
@@ -72,8 +72,41 @@ When enabled, the registry pins these verified model ids (the /try-ai model pick
 | `qwencloud-web/qwen3.8-max` | Qwen3.8 Max flagship. |
 | `qwencloud-web/qwen3.8-flash` | Fast tier. |
 | `qwencloud-web/qwen3.7-plus` | Default in the reference implementation. |
+| `qwencloud-web/qwen-image-3.0-pro` | Image generation (upstream `qwen-image-3.0-pro`), kind image — served only by `POST /v1/images/generations`, not chat completions; see [Image generation](#image-generation). |
 
 Only verified-live models are pinned — the playground's `qwen3.7-max` route is currently broken upstream (the stream answers with an InvokeError envelope, which the gateway surfaces as an honest error). Thinking (reasoning) is on by default, like the playground — reasoning arrives as `reasoning_content` deltas on the streaming surface, and real usage is reported on the final chunk.
+
+## Image generation
+
+Image generation rides the /try-ai playground's **"Image Generation" scene** as a zelda **async task + poll** on the same console gateway the chat connector already uses — no cs-stream token, no new transport. The curated static is `qwencloud-web/qwen-image-3.0-pro` (upstream `qwen-image-3.0-pro`) on `POST /v1/images/generations` (the OpenAI images shape), gateway-key auth like every other provider. Chat completions cannot serve it, so the images endpoint is its only surface. In the playground the static carries `kind: 'image'`: image models classify via model-kind, so the sidebar groups it with the image models.
+
+Try it through the gateway (the gateway default is `b64_json`; decode the returned base64 into a file):
+
+```bash
+curl http://127.0.0.1:3000/v1/images/generations \
+  -H "Authorization: Bearer dev-local-key" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "qwencloud-web/qwen-image-3.0-pro",
+    "prompt": "a red cube on white background"
+  }' | jq -r '.data[0].b64_json' | base64 --decode > image.png
+```
+
+How the scene works (captured protocol, live 2026-10-11): the gateway creates the session/tab, then issues `createAsyncPredictTask` — image-ness rides `modelTypeIds:["IG"]` plus the image model id while `chatType` stays `t2t` — and polls `getAsyncPredictTask` every 5 s until the task finishes (~40 s observed; a 120 s budget). The finished task embeds the upstream DashScope envelope with per-image URLs on `dashscope-…oss-accelerate.aliyuncs.com` — 24 h signed and **publicly fetchable** (plain node fetch answers 200) — so BOTH `response_format`s work: `b64_json` downloads the original server-side, `url` hands the client the dashscope URL. The console's `bailian` mirror URL 403s (dead-signed) and is never used.
+
+Login is REQUIRED — the guest /try-ai lane is text-only ("trials used up"); our connector rides the captured `QWENCLOUD_WEB_SESSION` like chat.
+
+Param contract (an unsupportable value is an honest 400 `invalid_request`, never a silent default):
+
+| Param | Rule |
+| --- | --- |
+| `n` | native 1–6 — one async task returns multiple images |
+| `response_format` | `b64_json` (default) or `url` — both real (public dashscope-oss byte lane) |
+| `size` | snaps to the scene's grids: `2688x1536`→`2688*1536` (16:9), `2368x1728` (4:3), `2048x2048` (1:1), `1728x2368` (3:4), `1536x2688` (9:16); omitted → `auto`; anything else 400s |
+| `quality` | 400s always (no quality knob) |
+| `output_format` | 400s when set (upstream serves PNG only) |
+
+Common failures: an expired session surfaces `QwencloudWebSessionExpiredError` — re-run `npm run auth:qwencloud-web`; Baxia/workspace errors reuse the connector's existing classes (the same rows in [Troubleshooting](#troubleshooting) apply); an upstream task that ends `FAILED` surfaces the honest upstream error verbatim; and a task that outlasts the 120 s budget is an honest timeout — retry.
 
 ## 3. Verify
 
@@ -116,13 +149,14 @@ Expected: HTTP 200, the reply content (and `reasoning_content` deltas first when
 | Stream ends mid-answer | The web session hit its own limits; retry — and prefer the `qwencloud` API provider for volume. |
 | "failed upstream … InvokeError" (or another error envelope) | The model's playground route is broken or unavailable on qwencloud.com's side — observed with `qwen3.7-max`. Try another model or the `qwencloud` API provider (the same model often works there). |
 | Empty content | The model spent its thinking budget; the playground defaults `thinking_budget` to 4000 — retry, or use the API provider where `max_tokens` is explicit. |
+| Image task ends `FAILED` or times out (120 s) | The upstream async task refused the generation (the honest upstream error is surfaced verbatim) or outlasted the poll budget. Retry; rerun `npm run auth:qwencloud-web` if the session also went stale. |
 
 ## Trade-offs
 
 - Web-session capacity and stability are whatever qwencloud.com allows; there is no SLA, and usage counts against the account's fair-use expectations.
 - Multi-turn context is flattened into a single prompt (the predict RPC takes one text content), not preserved as native turns.
 - Real token usage from the event stream is reported on the final chunk (see the usage notes above).
-- Only the chat surface is bridged — images, audio, and the Realtime/Omni playgrounds are out of scope.
+- Only the chat and image surfaces are bridged (image generation via `POST /v1/images/generations` — see [Image generation](#image-generation)); audio and the Realtime/Omni playgrounds remain out of scope.
 
 ## Reference implementations
 

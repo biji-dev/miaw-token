@@ -73,7 +73,7 @@ sidecar today already works for the image path, no user action needed.
 | `zai` (PAYG, new credential path) | API | `glm-image`, `cogview-4-250304` | `POST api.z.ai/api/paas/v4/images/generations` | ✅ `ZAI_API_KEY` in `.env` (2026-10-09) | ✅ **shipped + live-verified 2026-10-11** (generation; no edit surface upstream — N/A) | 2 |
 | `gemini-web` | Web (browser) | nano-banana image gen in gemini.google.com UI | browser transport — 3-hop manifest byte walk in the resident page | ✅ `GEMINI_WEB_SESSION` (browser transport makes it optional) | ✅ **shipped + live-verified 2026-10-11** (generation; conversational edit = follow-up — needs conversation-continuation design) — the campaign's first web-tier image connector | **3** |
 | `grok-web` | Web (WS) | grok.com Imagine via the dedicated `/ws/imagine/listen` socket (mgw flags exist but give 1 uncontrolled image — see spec #10) | WS imagine listener: aspect_ratio + num_generations native, in-band b64 finals + public imagine-public.x.ai URLs | ✅ `GROK_WEB_SESSION` (browser transport makes it optional) | ✅ **shipped + live-verified 2026-10-11** (generation: b64 + native n=2 + aspect snap proven end-to-end; url mode protocol-proven + hermetic, end-to-end re-check when the image window resets — see the pinned rate window below; no edit surface this round) | **3** |
-| `qwen-web` + `qwencloud-web` | Web | chat.qwen.ai "Image Generation" mode (Qwen-Image family) | image-mode protocol discovery behind Baxia | ✅ `QWEN_WEB_TOKEN` / `QWENCLOUD_WEB_SESSION` | wire it — discovery round first, heaviest of the web tier | **3** |
+| `qwen-web` + `qwencloud-web` | Web | chat.qwen.ai "Create Image" mode (`t2i` chat_type, `qwen-image-2.0-pro`) + qwencloud.com /try-ai "Image Generation" scene (zelda async task, `qwen-image-3.0-pro`) | qwen-web: t2i on the existing `/api/v2` SSE bridge, URL in `delta.content` (`phase:image_gen`), public cdn.qwenlm.ai byte lane; qwencloud-web: `createAsyncPredictTask` + `getAsyncPredictTask` poll on the cs-data form gateway (no cs-stream token), public dashscope-oss original byte lane | ✅ `QWEN_WEB_TOKEN` / `QWENCLOUD_WEB_SESSION` | ✅ **shipped + live-verified 2026-10-11** (both tiers: b64 + url + n honored end-to-end, honest-400s, chat regression clean — see spec #11; image edit NOT wired: chat.qwen.ai's `image_edit` chat_type and qwencloud's `qwen-image-edit` model are separate upstream surfaces, follow-up if wanted) | **3** |
 | `chatgpt-web` | Web (browser) | chatgpt.com image tool | image-tool asset extraction | ✅ (session needs re-login) | low priority — ChatGPT images already served by `openai-subscription` | 3-opt |
 | `qwencloud` | API | Qwen-Image family — DashScope-**native** protocol only (NOT compatible-mode); `wan2.7-image` seen live on token-plan /models | sync `multimodal-generation` endpoint (+ async tasks for `qwen-image-plus`) | ✅ `QWENCLOUD_API_KEY` | conditional — workspace-host discovery + key-type acceptance unknown | 4 |
 | `mistral` | API | no standalone images endpoint; image gen only as an **Agents API tool** (FLUX-backed, Studio) | agent create + conversations API | ✅ `MISTRAL_API_KEY` | stretch — heavyweight path for one capability | 4 |
@@ -111,7 +111,7 @@ first, then live round through the gateway with our own key).
 | **0 — baseline** | already shipped (openai / openai-subscription / openrouter) + OR `openai/*` image 401 re-check | exists; the re-check is a 5-minute probe |
 | **1 — quick wins** | ✅ **COMPLETE 2026-10-10** — `grok` (2026-10-09), `minimax` (2026-10-10), `zai-web` (2026-10-10) all shipped + live-verified | existing keys, synchronous REST, no browser protocol work; three sessions or one batched session |
 | **2 — medium API** | ✅ `hunyuan` **shipped + live-verified 2026-10-10** (round 1 of the phase, with decision #7 folded in); ✅ `nim` **shipped + live-verified 2026-10-10** (round 2 — FLUX envelope captured, schnell 504-quirk pinned); ✅ `openai-compatible` passthrough **shipped 2026-10-10** (round 3 — hermetic-verified, preset keys absent so live happy-path verification pending); ✅ `gemini` direct **shipped + live-verified 2026-10-11** (round 4 — Interactions envelope captured, 4K green on our key, flash-lite 404-quirk pre-empted); ✅ `zai` PAYG **shipped + live-verified 2026-10-11** (round 5 — the campaign's final Phase 2 round). **Phase 2 COMPLETE** — 5 of 5 rounds shipped + live-verified (hunyuan R1 / nim R2 / compat R3 / gemini R4 / zai R5); remaining open items: compat preset-key live verification + Phase 3 web tiers | custom endpoint/payload shapes but still plain REST |
-| **3 — web protocols** | ✅ `gemini-web` **shipped + live-verified 2026-10-11** (round 1) · ✅ `grok-web` **shipped + live-verified 2026-10-11** (round 2 — imagine listener, native n + aspect, in-band b64 + public urls, flat rate-limit refusal fast-fail fixed live); next: `qwen-web`/`qwencloud-web` (image-mode discovery); `chatgpt-web` optional last | browser/WS protocol capture sessions — the M1 web-bridge discipline applies |
+| **3 — web protocols** | ✅ `gemini-web` **shipped + live-verified 2026-10-11** (round 1) · ✅ `grok-web` **shipped + live-verified 2026-10-11** (round 2 — imagine listener, native n + aspect, in-band b64 + public urls, flat rate-limit refusal fast-fail fixed live) · ✅ `qwen-web` + `qwencloud-web` **shipped + live-verified 2026-10-11** (round 3 — BOTH tiers' image modes wired: t2i-on-the-chat-bridge + zelda async task; b64/url + n + honest-400s + chat regression all green). **Phase 3 MANDATORY WORK COMPLETE** — all three mandatory web rounds (gemini-web, grok-web, qwen-web/qwencloud-web) shipped + live-verified; `chatgpt-web` remains optional-only (ChatGPT images already served by `openai-subscription`) | browser/WS protocol capture sessions — the M1 web-bridge discipline applies |
 | **4 — conditional/stretch** | `qwencloud` DashScope-native, `mistral` agent-tool, `minimax-web` triage, `minimax-token-plan` probe, `openrouter` statics expansion + OR 401 re-check if not done | each gated on an unknown (key acceptance, workspace host, UI availability) — cheap probes first, park on red |
 
 **Image editing** rides as a follow-up per provider wherever upstream
@@ -940,19 +940,109 @@ UI screenshots in `/tmp/grok-web-img-cap/`).
   pending the image window's reset (every attempt inside the window
   fast-fails with the honest rate-limit error above).
 
-### 11. Qwen Web (`qwen-web` + `qwencloud-web`) — image-mode discovery
+### 11. Qwen Web (`qwen-web` + `qwencloud-web`) — ✅ shipped + live-verified 2026-10-11 (image campaign Phase 3 round 3, final mandatory web round)
 
-chat.qwen.ai exposes an "Image Generation" mode in the model picker
-(Qwen-Image family — 20B MMDiT, text-rendering strength; latest 3.0 per
-qwen.ai blog). Round shape: discovery session with our harvested Baxia
-tokens — capture what the chat payload changes in image mode (model id /
-feature flag / response part type) by driving the UI and reading traffic;
-then a normal implementation round on the native bridge. qwencloud-web
-(qwencloud.com /try-ai) gets the same protocol if its UI exposes the
-mode. Effort: medium-high (Baxia + discovery). Statics proposal:
-`qwen-web/qwen-image`. ⚠ All verify-live.
+Both web tiers expose image generation and both protocols are captured
+live (evidence `.capture-qwen-img/` — wire dumps, screenshots, byte-lane
+probes; provider-lane replication with our own token + harvested Baxia
+ran end-to-end before build). The two tiers use **different protocols**.
 
-**Sources:** qwen.ai (product/blog); our qwen-web protocol notes.
+**qwen-web — t2i rides the existing `/api/v2` chat bridge (SSE):**
+
+- Mode entry: mode picker "Create Image" → badge "Qwen-Image 2.0";
+  the *model* stays a chat model (`qwen3.7-plus`); the image model rides
+  `messages[0].extra.meta.model = "qwen-image-2.0-pro"` (NO 3.0 id on
+  chat.qwen.ai — the picker proves none).
+- `chats/new` diff: `chat_type:"t2i"` (t2t otherwise), `chat_mode`
+  "guest"/"normal". Completions body adds `messages[0].chat_type:"t2i"`,
+  `sub_chat_type:"t2i"`, `extra.meta:{subChatType:"t2i", size:"<ratio>",
+  model:"qwen-image-2.0-pro"}`, top-level `size:"<ratio>"`, and a
+  t2i-shaped `feature_config` (`thinking_enabled:false`,
+  `thinking_mode:"Fast"`, `auto_search:true`).
+- Response SSE frames: `response.created` → `response.info`
+  keep-alives (~10 s apart) → **the image frame**: `choices[0].delta`
+  with `content` = the image URL **directly**, `phase:"image_gen"`,
+  `extra.output_image_hw:[[h,w]]`, and `usage.{width,height,image_count}`
+  → `status:"finished"` frame. One URL per turn (`image_count:1`).
+- URL host `https://cdn.qwenlm.ai/output/<uid>/t2i/<response_id>/<ts>.png?key=<JWT>`
+  — **PUBLIC byte lane** (node fetch 200, valid PNG ~4-5 MB, ~1.5 s; no
+  cookies). `response_format` BOTH real (b64 from download, url = CDN URL).
+- Controls: aspect dropdown `1:1, 2:3, 3:2, 3:4, 4:3, 16:9, 9:16`
+  (seven — a11y tree). Captured grids: 16:9 → 2688×1536, 1:1 → 2048×2048.
+  No count/quality controls → `n` sequential (cap 4), `quality` honest 400,
+  `size` snaps W×H → nearest ratio (grok-web precedent; PNG-only so
+  `output_format` non-png → 400).
+- **Free tier: guests generate** (no account gate; post-gen dialog nudges
+  login for "more generation credits"). Logged-in lane
+  (`chat_mode:"normal"` + Bearer + Baxia + acw_tc) verified end-to-end:
+  200 SSE, 29.5 s, 2048×2048, 4.2 MB PNG downloaded, chat deleted clean.
+  Latency ≈ 25-30 s/image. Statics: `qwen-web/qwen-image` (kind image).
+
+**qwencloud-web — /try-ai "Image Generation" scene = zelda async task +
+poll (login required; guests get text-only + "trials used up"):**
+
+- All calls are form-encoded `POST
+  cs-data.qwencloud.com/data/api.json?…action=IntlBroadScopeAspnGateway&api=<Api>`
+  with `sec_token` — the SAME transport as the chat provider's
+  `generateAccessToken` handshake (no cs-stream SSE token needed).
+  Flow: `agentSessionRpcService.createApi` → `agentSessionTabRpcService.create`
+  → `modelPredictRpcService.createAsyncPredictTask` →
+  `modelPredictRpcService.getAsyncPredictTask` polled ~5 s until
+  `status:"SUCCEEDED"` (~40 s; `textToImageMaxWaitTime` 120).
+- `predictRequest`: `{modelId, sessionId, tabCode, contentList:[{type:
+  "text", content}], predictConfig:{modelParam:{size, n, prompt_extend},
+  chatType:"t2t"} (!), modelTypeIds:["IG"], source:"CHAT"}`.
+- Default model **`qwen-image-3.0-pro`** (fleet: + `qwen-image-2.0`,
+  `wan2.6-t2i`, `qwen-image-edit`). Size values are `W*H` STRINGS with
+  asterisks: `2688*1536 / 2368*1728 / 2048*2048 / 1728*2368 / 1536*2688 /
+  auto` (default). **`n` native 1-6.** Also exposed: `prompt_extend`
+  (default true) and `negative_prompt` (not in our images contract —
+  documented, not mapped v1).
+- Result: the final poll embeds the upstream DashScope envelope in
+  `debugInfo.response` — `output.choices[0].message.content[]` entries
+  `{type:"image", image:<url>}` (one per n) + `usage.{output_image_count,
+  output_width, output_height}`. Two hosts: the dashscope
+  `oss-accelerate.aliyuncs.com` original is **PUBLIC** (200, 5.25 MB
+  PNG, 24 h signed) — the console's `bailian-bmp-intl-prod` STS mirror
+  403s (dead-signed). b64 + url both ride the dashscope original.
+- Statics: `qwencloud-web/qwen-image-3.0-pro` (kind image). `quality`
+  honest 400; `size` maps W×H → the exact grids / ratio equivalents /
+  `auto`, unmappable → honest 400; `output_format` non-png → 400.
+
+**Sources:** our own live captures (chat.qwen.ai guest UI + our-token
+provider-lane replication; qwencloud.com logged-in Playwright XHR hook —
+wire dumps + screenshots in `.capture-qwen-img/`); no external doc is
+authoritative for either surface.
+
+**Live-verified 2026-10-11 through the gateway** (built via specs 173-176,
+4 Flash builders on the start plan; suite 1769/106 on the round's HEAD —
++39 image cases):
+
+- `qwen-web/qwen-image` b64 happy path: 200 in 51 s, valid PNG 5.26 MB
+  (default size → `1:1`); prompt-faithful output visually verified.
+- `qwen-web` **n=2 + `1280x720`→16:9 snap honored end-to-end**: 200 in
+  64 s, TWO distinct valid PNGs (~5.5 MB each) — sequential turns work
+  through the whole stack.
+- `qwencloud-web/qwen-image-3.0-pro` b64 happy path: 200 in 69 s, valid
+  PNG 2.11 MB (size omitted → `auto`).
+- `qwencloud-web` **native n=2 + `2048x2048` grid**: 200 in 43 s, TWO
+  images from ONE async task (native n is faster than two sequential
+  turns), both valid PNGs.
+- `response_format:"url"` REAL on both: qwen-web returns the
+  `cdn.qwenlm.ai` URL (32 s); qwencloud-web returns the **dashscope
+  oss-accelerate original** (63 s) — the dead-signed bailian mirror is
+  never surfaced.
+- Honest-400 matrix 7/7: `quality` (both), unmappable size (both),
+  `n` over cap (both), bogus image id → 400 on qwen-web
+  (`qwen-web/qwen-image-3.0`) and 404 model_not_found on the unregistered
+  `qwencloud-web/qwen-image-2.0` (registry rejection, correct layer).
+- Chat regression clean on BOTH connectors (`qwen-web/qwen3.7-plus` 4.0 s,
+  `qwencloud-web/qwen3.8-flash` 2.0 s, exact-text round-trips) — image
+  mode does not disturb chat turns.
+- Latency: qwen-web 32-64 s per request (1-2 images); qwencloud-web
+  43-69 s. 8 generations across ~6 min on the two sessions hit NO
+  throttle and NO Baxia punish (the post-gen "more credits" login nudge
+  exists upstream for guests, but the logged-in lanes never refused).
 
 ### 12. ChatGPT Web (`chatgpt-web`) — optional last
 
