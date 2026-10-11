@@ -42,7 +42,7 @@ interface AgentPage {
 
 interface PendingStream {
   started?: { status: number; headers: Array<[string, string]> };
-  queued: string[];
+  queued: Buffer[];
   done: boolean;
   error?: string;
   startResolve?: (started: { status: number; headers: Array<[string, string]> }) => void;
@@ -249,11 +249,24 @@ const PAGE_FETCH_SCRIPT = `async ({ url, method, headers, body, streamId, bindin
   const reader = response.body.getReader();
   void (async () => {
     try {
+      // Non-text bodies (image bytes from the lh3 manifest walk) must not
+      // ride a TextDecoder: every non-UTF-8 byte would become U+FFFD. Those
+      // stream as base64 chunks instead; the agent decodes them back to
+      // exact bytes.
+      const isText = (response.headers.get('content-type') || '').startsWith('text/');
       const decoder = new TextDecoder();
       for (;;) {
         const { done, value } = await reader.read();
         if (done) break;
-        emit(streamId, { type: 'chunk', text: decoder.decode(value, { stream: true }) });
+        if (isText) {
+          emit(streamId, { type: 'chunk', text: decoder.decode(value, { stream: true }) });
+        } else {
+          let bin = '';
+          for (let i = 0; i < value.length; i += 0x8000) {
+            bin += String.fromCharCode.apply(null, value.subarray(i, i + 0x8000));
+          }
+          emit(streamId, { type: 'chunk', b64: btoa(bin) });
+        }
       }
       emit(streamId, { type: 'end' });
     } catch (error) {
@@ -361,16 +374,17 @@ function handleChunk(streamId: string, event: Record<string, unknown>) {
   }
 
   if (type === 'chunk') {
-    const text =
-      typeof event.text === 'string'
-        ? event.text
-        : typeof event.b64 === 'string'
-          ? Buffer.from(event.b64, 'base64').toString('utf8')
-          : '';
+    // Binary bodies (image bytes from the lh3 manifest walk) must stay
+    // byte-exact: a utf8 round-trip would replace every non-UTF-8 byte with
+    // U+FFFD. The page emits b64 chunks for non-text content types.
+    const chunk =
+      typeof event.b64 === 'string'
+        ? Buffer.from(event.b64, 'base64')
+        : Buffer.from(typeof event.text === 'string' ? event.text : '', 'utf8');
     if (entry.controller) {
-      entry.controller.enqueue(Buffer.from(text, 'utf8'));
+      entry.controller.enqueue(chunk);
     } else {
-      entry.queued.push(text);
+      entry.queued.push(chunk);
     }
     return;
   }
@@ -392,7 +406,7 @@ function handleChunk(streamId: string, event: Record<string, unknown>) {
 
 function flushQueue(entry: PendingStream) {
   for (const chunk of entry.queued) {
-    entry.controller?.enqueue(Buffer.from(chunk, 'utf8'));
+    entry.controller?.enqueue(chunk);
   }
   entry.queued = [];
 }
