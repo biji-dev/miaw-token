@@ -1,22 +1,30 @@
 import { describe, expect, it, vi } from 'vitest';
-import { ProviderCredentialMissingError } from './errors.js';
+import { InvalidRequestError, ProviderCredentialMissingError } from './errors.js';
 import {
   GEMINI_WEB_DEFAULT_BASE_URL,
   GeminiWebBlockedError,
+  GeminiWebImageAssetError,
   GeminiWebProvider,
   GeminiWebRateLimitError,
   GeminiWebSessionExpiredError,
+  buildGeminiImageRenditionUrl,
   buildGeminiInnerRequest,
   buildModelHeader,
+  extractGeminiImageEntries,
   extractGeminiModelEntries,
   flattenGeminiMessages,
   generationPayloads,
   parseGeminiBootstrapPage,
   parseGeminiWebSession,
+  resolveGeminiImageBytes,
   scanGeminiFrames
 } from './gemini-web-provider.js';
 import type { GeminiWebModelEntry } from './gemini-web-provider.js';
-import type { ProviderChatCompletionRequest, ProviderStreamEvent } from './types.js';
+import type {
+  ProviderChatCompletionRequest,
+  ProviderImageGenerationRequest,
+  ProviderStreamEvent
+} from './types.js';
 
 const INIT_HTML =
   '<html><body><script>var WIZ_global_data = {"SNlM0e":"AT_TOKEN",' +
@@ -670,5 +678,530 @@ describe('GeminiWebProvider', () => {
 describe('GEMINI_WEB_DEFAULT_BASE_URL', () => {
   it('targets gemini.google.com', () => {
     expect(GEMINI_WEB_DEFAULT_BASE_URL).toBe('https://gemini.google.com');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Image generation (roadmap spec #9, capture 2026-10-11): hermetic tier for
+// the StreamGenerate image path and its 3-hop byte lane — mocked fetch only,
+// no live calls, no browser spawn, no credential store. The payload nesting
+// below is the live-pinned shape; fixture values stay innocuous.
+// ---------------------------------------------------------------------------
+
+const CONTRIBUTION_URL = 'https://contribution.usercontent.google.com/download?c=fixture';
+
+/** Byte-lane fixtures: a 3-hop text-manifest walk ending in JPEG bytes. */
+const GG_URL = 'https://lh3.googleusercontent.com/gg-dl/fixture-gg';
+const MANIFEST_HOP2 =
+  'https://work.fife.usercontent.google.com/rd-gg-dl/fixture-hop2=s1024-rj?alr=yes';
+const MANIFEST_HOP3 = 'https://lh3.googleusercontent.com/rd-gg-dl/fixture-hop3=s1024-rj?alr=yes';
+const MANIFEST_HOP4 =
+  'https://work.fife.usercontent.google.com/rd-gg-dl/fixture-hop4=s1024-rj?alr=yes';
+const MANIFEST_HOP5 = 'https://lh3.googleusercontent.com/rd-gg-dl/fixture-hop5=s1024-rj?alr=yes';
+const JPEG_BYTES = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 0x10, 0x4a, 0x46, 1, 2, 3, 4]);
+const JPEG_BYTES_ALT = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 0x10, 0x4a, 0x46, 9, 9, 9, 9]);
+const PNG_BYTES = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 8, 8, 8, 8]);
+
+function textResponse(body: string): Response {
+  return new Response(body, { status: 200, headers: { 'content-type': 'text/plain' } });
+}
+
+function bytesResponse(bytes: Uint8Array, contentType: string): Response {
+  return new Response(bytes as unknown as BodyInit, {
+    status: 200,
+    headers: { 'content-type': contentType }
+  });
+}
+
+/**
+ * One image entry at the live-pinned offsets (capture 2026-10-11): media
+ * filename at [0][3][2], hosted gg-dl URL at [0][3][3], internal id at
+ * [1][0], and a [3][22][7][1] thought-signature download URL the byte walk
+ * must ignore.
+ */
+function imageEntry(ggUrl: string): unknown[] {
+  const signatureBlock: unknown[] = new Array(23).fill(null);
+  signatureBlock[1] = 3;
+  signatureBlock[2] = 'thought_signature_1.pb';
+  signatureBlock[5] = 'sig';
+  signatureBlock[22] = [null, null, null, null, null, null, null, ['', CONTRIBUTION_URL]];
+
+  return [
+    [null, null, null, [null, 1, 'watermarked_img_3177237466814134971.jpg', ggUrl]],
+    ['http://googleusercontent.com/image_generation_content/0_752'],
+    null,
+    signatureBlock
+  ];
+}
+
+/** Wraps image entries into a generation payload at candidate[12][7][0]. */
+function payloadWithImageList(entries: unknown[], done = true): unknown[] {
+  const candidate: unknown[] = new Array(38).fill(null);
+  candidate[12] = [null, null, null, null, null, null, null, [entries]];
+
+  const payload: unknown[] = new Array(9).fill(null);
+  payload[4] = [candidate];
+  payload[8] = done ? [2] : null;
+  return payload;
+}
+
+function imagePayload(ggUrl: string, done = true): unknown[] {
+  return payloadWithImageList([imageEntry(ggUrl)], done);
+}
+
+// StreamGenerate bodies for image turns, serialized like the chat fixtures
+// (XSSI prefix + newline-delimited batchexecute envelope). The quota and
+// code-7 payloads reuse the chat failure offsets at payload[5].
+const imageTurnBody = `)]}'\n${genFrame(imagePayload(GG_URL))}\n`;
+const textTurnBody = `)]}'\n${genFrame(genPayload('I can answer with text only', null, true))}\n`;
+const quotaImagePayload: unknown[] = new Array(9).fill(null);
+quotaImagePayload[5] = [null, null, [[null, ['USAGE_LIMIT_EXCEEDED']]]];
+const quotaTurnBody = `)]}'\n${genFrame(quotaImagePayload)}\n`;
+const code7ImagePayload: unknown[] = new Array(9).fill(null);
+code7ImagePayload[5] = [7];
+const code7TurnBody = `)]}'\n${genFrame(code7ImagePayload)}\n`;
+
+const baseImageRequest: ProviderImageGenerationRequest = {
+  model: 'nano-banana',
+  providerModel: 'nano-banana',
+  credential: CREDENTIAL,
+  prompt: 'a red cube on a white table'
+};
+
+/**
+ * Provider-level fetch router for image turns: node-transport cookie
+ * rotation, the /app bootstrap page, one StreamGenerate response per turn,
+ * then the 3-hop byte lane (rendition suffix on hop 1 only).
+ */
+function createImageFetchRouter(options: {
+  turnBodies: string[];
+  bytes?: Uint8Array;
+  codec?: 'rj' | 'rp';
+  hop1Status?: number;
+}) {
+  let turn = 0;
+  const bytes = options.bytes ?? JPEG_BYTES;
+  const codec = options.codec ?? 'rj';
+  const { fn, calls } = createMockFetch((url) => {
+    if (url.startsWith('https://accounts.google.com/RotateCookies')) {
+      return new Response('[]', { status: 200 });
+    }
+    if (url.includes('/app?hl=en')) {
+      return jsonPage(INIT_HTML);
+    }
+    if (url.includes('StreamGenerate')) {
+      const body = options.turnBodies[turn];
+      turn++;
+      if (!body) {
+        throw new Error(`unexpected extra StreamGenerate call (#${turn})`);
+      }
+      return streamResponse([body]);
+    }
+    if (url === `${GG_URL}=s1024-${codec}?alr=yes`) {
+      return options.hop1Status
+        ? new Response('image hosts refuse non-Chrome fetches', { status: options.hop1Status })
+        : textResponse(MANIFEST_HOP2);
+    }
+    if (url === MANIFEST_HOP2) {
+      return textResponse(MANIFEST_HOP3);
+    }
+    if (url === MANIFEST_HOP3) {
+      return bytesResponse(bytes, 'image/jpeg');
+    }
+    throw new Error(`unexpected fetch: ${url}`);
+  });
+  return { fn, calls };
+}
+
+describe('extractGeminiImageEntries', () => {
+  it('extracts ggUrl, filename, and internalId — ignoring the thought-signature download URL', () => {
+    const entries = extractGeminiImageEntries([imagePayload(GG_URL)]);
+    expect(entries).toEqual([
+      {
+        ggUrl: GG_URL,
+        filename: 'watermarked_img_3177237466814134971.jpg',
+        internalId: 'http://googleusercontent.com/image_generation_content/0_752'
+      }
+    ]);
+    expect(JSON.stringify(entries)).not.toContain('contribution.usercontent.google.com');
+  });
+
+  it('is last-payload-wins — a later generation payload replaces earlier entries', () => {
+    const first = imagePayload('https://lh3.googleusercontent.com/gg-dl/fixture-first');
+    const second = imagePayload('https://lh3.googleusercontent.com/gg-dl/fixture-second');
+    const entries = extractGeminiImageEntries([first, second]);
+    expect(entries).toHaveLength(1);
+    expect(entries[0].ggUrl).toBe('https://lh3.googleusercontent.com/gg-dl/fixture-second');
+  });
+
+  it('skips entries whose [0][3][3] is not a string', () => {
+    const badEntry: unknown[] = [
+      [null, null, null, [null, 1, 'watermarked_img_1.jpg', null]],
+      ['http://googleusercontent.com/image_generation_content/0_752'],
+      null,
+      null
+    ];
+    const good = 'https://lh3.googleusercontent.com/gg-dl/fixture-good';
+    const entries = extractGeminiImageEntries([
+      payloadWithImageList([badEntry, imageEntry(good)])
+    ]);
+    expect(entries.map((entry) => entry.ggUrl)).toEqual([good]);
+  });
+
+  it('leaves the accumulator untouched when a candidate carries no image list', () => {
+    const entries = extractGeminiImageEntries([
+      imagePayload(GG_URL),
+      genPayload('text only answer', null, true)
+    ]);
+    expect(entries.map((entry) => entry.ggUrl)).toEqual([GG_URL]);
+  });
+
+  it('returns an empty list for empty input', () => {
+    expect(extractGeminiImageEntries([])).toEqual([]);
+  });
+});
+
+describe('buildGeminiImageRenditionUrl', () => {
+  it('appends the mandatory rendition suffix — jpeg default, png and webp re-encodes', () => {
+    expect(buildGeminiImageRenditionUrl(GG_URL)).toBe(`${GG_URL}=s1024-rj?alr=yes`);
+    expect(buildGeminiImageRenditionUrl(GG_URL, 'jpeg')).toBe(`${GG_URL}=s1024-rj?alr=yes`);
+    expect(buildGeminiImageRenditionUrl(GG_URL, 'png')).toBe(`${GG_URL}=s1024-rp?alr=yes`);
+    expect(buildGeminiImageRenditionUrl(GG_URL, 'webp')).toBe(`${GG_URL}=s1024-rw?alr=yes`);
+  });
+
+  it('rejects non-enum output formats naming the three byte-verified codecs', () => {
+    expect(() => buildGeminiImageRenditionUrl(GG_URL, 'gif')).toThrow(InvalidRequestError);
+    expect(() => buildGeminiImageRenditionUrl(GG_URL, 'gif')).toThrow(/jpeg/);
+    expect(() => buildGeminiImageRenditionUrl(GG_URL, 'gif')).toThrow(/png/);
+    expect(() => buildGeminiImageRenditionUrl(GG_URL, 'gif')).toThrow(/webp/);
+    expect(() => buildGeminiImageRenditionUrl(GG_URL, 'gif')).toThrow(/GEMINI-WEB-GUIDE\.md/);
+    expect(() => buildGeminiImageRenditionUrl(GG_URL, 'avif')).toThrow(InvalidRequestError);
+  });
+});
+
+describe('resolveGeminiImageBytes', () => {
+  it('walks the 3-hop manifest chain and returns the JPEG bytes — every hop requested verbatim', async () => {
+    const { fn, calls } = createMockFetch((url) => {
+      if (url === `${GG_URL}=s1024-rj?alr=yes`) {
+        return textResponse(MANIFEST_HOP2);
+      }
+      if (url === MANIFEST_HOP2) {
+        return textResponse(MANIFEST_HOP3);
+      }
+      if (url === MANIFEST_HOP3) {
+        return bytesResponse(JPEG_BYTES, 'image/jpeg');
+      }
+      throw new Error(`unexpected fetch: ${url}`);
+    });
+
+    const result = await resolveGeminiImageBytes(fn, GG_URL);
+
+    expect(result.contentType).toBe('image/jpeg');
+    expect(result.bytes).toEqual(JPEG_BYTES);
+    // The rendition suffix rides hop 1 only — hops 2/3 use the manifest
+    // bodies as-is.
+    expect(calls.map((call) => call.url)).toEqual([
+      `${GG_URL}=s1024-rj?alr=yes`,
+      MANIFEST_HOP2,
+      MANIFEST_HOP3
+    ]);
+  });
+
+  it('accepts a short chain — a hop-1 image answer needs no manifest walk', async () => {
+    const { fn, calls } = createMockFetch((url) => {
+      if (url === `${GG_URL}=s1024-rj?alr=yes`) {
+        return bytesResponse(PNG_BYTES, 'image/png');
+      }
+      throw new Error(`unexpected fetch: ${url}`);
+    });
+
+    const result = await resolveGeminiImageBytes(fn, GG_URL);
+
+    expect(result.contentType).toBe('image/png');
+    expect(result.bytes).toEqual(PNG_BYTES);
+    expect(calls).toHaveLength(1);
+  });
+
+  it('classifies a non-OK hop with the hop number, the status, and the transport guidance', async () => {
+    const { fn } = createMockFetch((url) => {
+      if (url === `${GG_URL}=s1024-rj?alr=yes`) {
+        return new Response('no bytes for you', { status: 403 });
+      }
+      throw new Error(`unexpected fetch: ${url}`);
+    });
+
+    const error = await resolveGeminiImageBytes(fn, GG_URL).catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(GeminiWebImageAssetError);
+    expect((error as Error).message).toContain('hop 1');
+    expect((error as Error).message).toContain('HTTP 403');
+    // The standing guidance: bytes are resident-browser-only; node transport
+    // cannot download them.
+    expect((error as Error).message).toContain('GEMINI_WEB_TRANSPORT');
+    expect((error as Error).message).toContain('resident-browser');
+  });
+
+  it('rejects a manifest body that is not a URL', async () => {
+    const { fn, calls } = createMockFetch((url) => {
+      if (url === `${GG_URL}=s1024-rj?alr=yes`) {
+        return textResponse('not-a-url-at-all');
+      }
+      throw new Error(`unexpected fetch: ${url}`);
+    });
+
+    const error = await resolveGeminiImageBytes(fn, GG_URL).catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(GeminiWebImageAssetError);
+    expect(calls).toHaveLength(1);
+  });
+
+  it('gives up after four text hops that never yield bytes', async () => {
+    const { fn, calls } = createMockFetch((url) => {
+      if (url === `${GG_URL}=s1024-rj?alr=yes`) {
+        return textResponse(MANIFEST_HOP2);
+      }
+      if (url === MANIFEST_HOP2) {
+        return textResponse(MANIFEST_HOP3);
+      }
+      if (url === MANIFEST_HOP3) {
+        return textResponse(MANIFEST_HOP4);
+      }
+      if (url === MANIFEST_HOP4) {
+        return textResponse(MANIFEST_HOP5);
+      }
+      throw new Error(`unexpected fetch: ${url}`);
+    });
+
+    const error = await resolveGeminiImageBytes(fn, GG_URL).catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(GeminiWebImageAssetError);
+    expect(calls).toHaveLength(4);
+  });
+});
+
+describe('GeminiWebProvider imageGeneration', () => {
+  it('generates one image end-to-end: StreamGenerate frame → 3-hop byte lane → b64_json', async () => {
+    const { fn, calls } = createImageFetchRouter({ turnBodies: [imageTurnBody] });
+    const provider = new GeminiWebProvider({ fetch: fn });
+
+    const response = await provider.imageGeneration({
+      ...baseImageRequest,
+      responseFormat: 'b64_json'
+    });
+
+    expect(response.data).toHaveLength(1);
+    expect(response.data[0].b64_json).toBe(Buffer.from(JPEG_BYTES).toString('base64'));
+    expect(Number.isInteger(response.created)).toBe(true);
+    expect(response.created).toBeGreaterThan(0);
+  });
+
+  it('requests the png rendition when output_format is png', async () => {
+    const { fn, calls } = createImageFetchRouter({
+      turnBodies: [imageTurnBody],
+      bytes: PNG_BYTES,
+      codec: 'rp'
+    });
+    const provider = new GeminiWebProvider({ fetch: fn });
+
+    const response = await provider.imageGeneration({ ...baseImageRequest, outputFormat: 'png' });
+
+    expect(response.data[0].b64_json).toBe(Buffer.from(PNG_BYTES).toString('base64'));
+    const laneCalls = calls.filter((call) => call.url.includes('gg-dl'));
+    expect(laneCalls[0].url).toBe(`${GG_URL}=s1024-rp?alr=yes`);
+  });
+
+  it('serves n 2 with two sequential StreamGenerate turns and distinct bytes', async () => {
+    let turn = 0;
+    const { fn, calls } = createMockFetch((url) => {
+      if (url.startsWith('https://accounts.google.com/RotateCookies')) {
+        return new Response('[]', { status: 200 });
+      }
+      if (url.includes('/app?hl=en')) {
+        return jsonPage(INIT_HTML);
+      }
+      if (url.includes('StreamGenerate')) {
+        turn++;
+        return streamResponse([imageTurnBody]);
+      }
+      if (url === `${GG_URL}=s1024-rj?alr=yes`) {
+        return textResponse(MANIFEST_HOP2);
+      }
+      if (url === MANIFEST_HOP2) {
+        return textResponse(MANIFEST_HOP3);
+      }
+      // Each turn walks its own chain — the second serves different bytes.
+      if (url === MANIFEST_HOP3) {
+        return bytesResponse(turn === 1 ? JPEG_BYTES : JPEG_BYTES_ALT, 'image/jpeg');
+      }
+      throw new Error(`unexpected fetch: ${url}`);
+    });
+    const provider = new GeminiWebProvider({ fetch: fn });
+
+    const response = await provider.imageGeneration({ ...baseImageRequest, n: 2 });
+
+    expect(calls.filter((call) => call.url.includes('StreamGenerate'))).toHaveLength(2);
+    expect(response.data).toHaveLength(2);
+    expect(response.data[0].b64_json).toBe(Buffer.from(JPEG_BYTES).toString('base64'));
+    expect(response.data[1].b64_json).toBe(Buffer.from(JPEG_BYTES_ALT).toString('base64'));
+    expect(response.data[0].b64_json).not.toBe(response.data[1].b64_json);
+  });
+
+  it('rejects an un-curated model id before any fetch — prefix-resolved aliases never generate', async () => {
+    const fetchSpy = vi.fn();
+    const provider = new GeminiWebProvider({ fetch: fetchSpy as unknown as typeof fetch });
+
+    const error = await provider
+      .imageGeneration({ ...baseImageRequest, model: 'gemini-web/nano-banana-pro', providerModel: 'nano-banana-pro' })
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(InvalidRequestError);
+    expect((error as Error).message).toMatch(/Unknown model "nano-banana-pro"/);
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('rejects quality before any fetch — upstream has no quality knob', async () => {
+    const fetchSpy = vi.fn();
+    const provider = new GeminiWebProvider({ fetch: fetchSpy as unknown as typeof fetch });
+
+    const error = await provider
+      .imageGeneration({ ...baseImageRequest, quality: 'hd' })
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(InvalidRequestError);
+    expect((error as Error).message).toMatch(/quality/i);
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('rejects size before any fetch — the canvas is prompt-driven', async () => {
+    const fetchSpy = vi.fn();
+    const provider = new GeminiWebProvider({ fetch: fetchSpy as unknown as typeof fetch });
+
+    const error = await provider
+      .imageGeneration({ ...baseImageRequest, size: '1024x1024' })
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(InvalidRequestError);
+    expect((error as Error).message).toMatch(/size/i);
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('rejects response_format url before any fetch — the bytes are browser-only', async () => {
+    const fetchSpy = vi.fn();
+    const provider = new GeminiWebProvider({ fetch: fetchSpy as unknown as typeof fetch });
+
+    const error = await provider
+      .imageGeneration({ ...baseImageRequest, responseFormat: 'url' })
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(InvalidRequestError);
+    expect((error as Error).message).toMatch(/url/i);
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('rejects unsupported output_format before any fetch', async () => {
+    const fetchSpy = vi.fn();
+    const provider = new GeminiWebProvider({ fetch: fetchSpy as unknown as typeof fetch });
+
+    const error = await provider
+      .imageGeneration({ ...baseImageRequest, outputFormat: 'gif' })
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(InvalidRequestError);
+    expect((error as Error).message).toContain('jpeg');
+    expect((error as Error).message).toContain('png');
+    expect((error as Error).message).toContain('webp');
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it.each([5, 0])('rejects n %s before any fetch — sequential turns capped', async (n) => {
+    const fetchSpy = vi.fn();
+    const provider = new GeminiWebProvider({ fetch: fetchSpy as unknown as typeof fetch });
+
+    const error = await provider
+      .imageGeneration({ ...baseImageRequest, n })
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(InvalidRequestError);
+    expect((error as Error).message).toMatch(/sequential/i);
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('throws the honest rephrase error when the answer carries no image (n 1)', async () => {
+    const { fn, calls } = createImageFetchRouter({ turnBodies: [textTurnBody] });
+    const provider = new GeminiWebProvider({ fetch: fn });
+
+    const error = await provider
+      .imageGeneration({ ...baseImageRequest, n: 1 })
+      .catch((caught: unknown) => caught);
+
+    expect((error as Error).message).toContain('without generating an image');
+    expect((error as Error).message).toContain('rephrase');
+    expect(calls.filter((call) => call.url.includes('StreamGenerate'))).toHaveLength(1);
+  });
+
+  it('keeps turn-1 partials when turn 2 answers without an image — never padded, never thrown', async () => {
+    const { fn, calls } = createImageFetchRouter({
+      turnBodies: [imageTurnBody, textTurnBody]
+    });
+    const provider = new GeminiWebProvider({ fetch: fn });
+
+    const response = await provider.imageGeneration({ ...baseImageRequest, n: 2 });
+
+    expect(response.data).toHaveLength(1);
+    expect(response.data[0].b64_json).toBe(Buffer.from(JPEG_BYTES).toString('base64'));
+    expect(calls.filter((call) => call.url.includes('StreamGenerate'))).toHaveLength(2);
+  });
+
+  it('classifies an in-band usage-limit failure on the image turn', async () => {
+    const { fn } = createImageFetchRouter({ turnBodies: [quotaTurnBody] });
+    const provider = new GeminiWebProvider({ fetch: fn });
+
+    await expect(provider.imageGeneration(baseImageRequest)).rejects.toBeInstanceOf(
+      GeminiWebRateLimitError
+    );
+  });
+
+  it('retries the image turn once after a code-7 rejection with a fresh bootstrap', async () => {
+    const { fn, calls } = createImageFetchRouter({
+      turnBodies: [code7TurnBody, imageTurnBody]
+    });
+    const provider = new GeminiWebProvider({ fetch: fn });
+
+    const response = await provider.imageGeneration(baseImageRequest);
+
+    expect(response.data).toHaveLength(1);
+    expect(response.data[0].b64_json).toBe(Buffer.from(JPEG_BYTES).toString('base64'));
+    // The retry re-bootstraps, exactly like the chat path.
+    expect(calls.filter((call) => call.url.includes('/app?hl=en'))).toHaveLength(2);
+    expect(calls.filter((call) => call.url.includes('StreamGenerate'))).toHaveLength(2);
+  });
+
+  it('sends temporary-mode image turns with the account-default shape — no model header', async () => {
+    const { fn, calls } = createImageFetchRouter({ turnBodies: [imageTurnBody] });
+    const provider = new GeminiWebProvider({ fetch: fn });
+
+    await provider.imageGeneration(baseImageRequest);
+
+    const generateCall = calls.find((call) => call.url.includes('StreamGenerate'))!;
+    const freq = new URLSearchParams(String(generateCall.init?.body)).get('f.req')!;
+    const inner = JSON.parse((JSON.parse(freq) as [null, string])[1]) as unknown[];
+    expect(inner[45]).toBe(1);
+    // nano-banana rides the account default — never the model registry header.
+    const headers = generateCall.init?.headers as Record<string, string>;
+    expect(headers['x-goog-ext-525001261-jspb']).toBeUndefined();
+  });
+
+  it('surfaces the resident-browser guidance when the byte lane 403s on node transport', async () => {
+    const { fn } = createImageFetchRouter({ turnBodies: [imageTurnBody], hop1Status: 403 });
+    // Node transport + a pasted-session credential — the byte lane must fail.
+    const provider = new GeminiWebProvider({ fetch: fn });
+
+    const error = await provider.imageGeneration(baseImageRequest).catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(GeminiWebImageAssetError);
+    expect((error as Error).message).toContain('hop 1');
+    expect((error as Error).message).toContain('HTTP 403');
+    expect((error as Error).message).toContain('GEMINI_WEB_TRANSPORT');
+    expect((error as Error).message).toContain('resident-browser');
   });
 });
