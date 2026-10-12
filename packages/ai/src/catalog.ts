@@ -409,14 +409,16 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
       '$132 per month) against 5-hour rolling + weekly quota windows, usage metered ' +
       'at PAYG-equivalent rates. The Subscription Key comes from platform.minimax.io ' +
       '→ Account → Billing → Token Plan and is NOT interchangeable with the PAYG API ' +
-      'key. Serves the M3/M2.7 pair plus the Token-Plan-only MiniMax-M3.1-Flash-Preview. ' +
+      'key. Serves the M3/M2.7 pair plus the Token-Plan-only MiniMax-M3.1-Flash-Preview ' +
+      'and the image-01 image model (live 2026-10-12: the Subscription Key is accepted ' +
+      'on /v1/image_generation, and image turns draw on neither quota window). ' +
       'See docs/MINIMAX-GUIDE.md.',
     auth: {
       methods: ['api-key'],
       preferred: 'api-key',
       envVars: ['MINIMAX_TOKEN_PLAN_API_KEY']
     },
-    capabilities: ['chat', 'stream', 'messages'],
+    capabilities: ['chat', 'stream', 'messages', 'image-generation'],
     defaultEnabled: false,
     enableEnvVar: 'ENABLE_MINIMAX_TOKEN_PLAN_PROVIDER'
   },

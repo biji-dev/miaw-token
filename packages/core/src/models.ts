@@ -739,6 +739,20 @@ export function createDefaultModelRegistry(
         provider: 'minimax-token-plan',
         providerModel: 'MiniMax-M3.1-Flash-Preview',
         displayName: 'MiniMax M3.1 Flash Preview via MiniMax Token Plan'
+      },
+      // Image twin of the PAYG static (2026-10-12): the Subscription Key is
+      // ACCEPTED on /v1/image_generation (re-verified live — 200 + real image),
+      // and the token-plan quota meter shows NO draw from image turns (remains
+      // 0-usage/99% both windows right after a generation), so images bill
+      // outside the plan windows — attribution to the PAYG balance is
+      // console-only. No alias here: image-fast-mm already targets the PAYG
+      // twin, and a second alias would be ambiguous.
+      {
+        id: 'minimax-token-plan/image-01',
+        provider: 'minimax-token-plan',
+        providerModel: 'image-01',
+        displayName: 'MiniMax Image 01 via MiniMax Token Plan',
+        kind: 'image' as const
       }
     );
   }
@@ -1134,6 +1148,25 @@ export function createDefaultModelRegistry(
         provider: 'openrouter',
         providerModel: 'google/gemini-nano-banana-2.1',
         displayName: 'Google Nano Banana 2.1 via OpenRouter',
+        kind: 'image' as const
+      },
+      // Statics-expansion round (2026-10-12): both verified with real
+      // generations through the provider's verbatim body shape (size "WxH"
+      // accepted upstream as-is — no provider translation needed). Seedream
+      // 5.0 Flash 200/6.4s JPEG $0.018; FLUX.2 Klein 4B 200/3.9s JPEG $0.014
+      // (image cost rides usage.completion_tokens × 4096-per-image billing).
+      {
+        id: 'openrouter/bytedance-seed/seedream-5-0-flash',
+        provider: 'openrouter',
+        providerModel: 'bytedance-seed/seedream-5-0-flash',
+        displayName: 'ByteDance Seedream 5.0 Flash via OpenRouter',
+        kind: 'image' as const
+      },
+      {
+        id: 'openrouter/black-forest-labs/flux.2-klein-4b',
+        provider: 'openrouter',
+        providerModel: 'black-forest-labs/flux.2-klein-4b',
+        displayName: 'FLUX.2 Klein 4B via OpenRouter',
         kind: 'image' as const
       }
     );
