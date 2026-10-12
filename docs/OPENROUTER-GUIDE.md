@@ -109,7 +109,7 @@ claude -p "hello" --model openrouter/deepseek/deepseek-v4.1-flash
 
 Image-capable models — the Gemini "nano banana" family, `openai/gpt-5-image*`, seedream, flux, grok-imagine, and the rest — generate over OpenRouter's dedicated endpoint, `POST https://openrouter.ai/api/v1/images`, with the same `sk-or-v1-…` Bearer key and attribution headers as chat completions. The `provider: { data_collection: 'deny' }` routing default is sent here too (verified tolerated live, 2026-10-09).
 
-On Miaw Token the surface is `POST /v1/images/generations` (the OpenAI images shape), and its `model` field takes any `openrouter/` image-capable id. `openrouter/google/gemini-nano-banana-2.1` (shipped upstream 2026-10-06) is the one image id in the curated static set, so it works before any sync; every other image id routes after the dynamic `/models` sync, which already keeps image ids.
+On Miaw Token the surface is `POST /v1/images/generations` (the OpenAI images shape), and its `model` field takes any `openrouter/` image-capable id. The curated static set carries **three** image ids — `openrouter/google/gemini-nano-banana-2.1` (2026-10-09), plus `openrouter/bytedance-seed/seedream-5-0-flash` and `openrouter/black-forest-labs/flux.2-klein-4b` (2026-10-12 statics expansion — each verified with a real generation through the identical adapter body before curation, so all three work before any sync); every other image id routes after the dynamic `/models` sync, which already keeps image ids.
 
 The adapter forwards `{model, prompt, n?, size?, quality?, output_format?}` plus the routing object, and maps the reply onto the OpenAI response shape: `created` is synthesized locally (upstream's value is unreliable — observed `0` on nano-banana) and each item carries `b64_json` + `revised_prompt?`. Images are **always base64** — OpenRouter never returns hosted URLs. Two upstream response fields have no slot in that shape and are documented only here: per-item `media_type` and `usage.cost` (the observed all-in price, e.g. $0.0357 for a 1376×768 nano-banana image).
 
@@ -129,7 +129,9 @@ Pricing (main-catalog fields, USD: `prompt`/`completion` per 1M tokens, `image_o
 | `openai/gpt-5.4-image-2` | $8.00 | $15.00 | $0.00003 | — |
 | `openai/gpt-5-image` | $10.00 | $10.00 | $0.00004 | — |
 | `openai/gpt-5-image-mini` | $2.50 | $2.00 | $0.000008 | — |
-| other image ids (gpt-image-2 family, seedream, flux, grok-imagine, qwen-image, hy-image, mai-image, recraft, krea, riverflow…) | not in main catalog | — | — | per-request `usage.cost` in the /images response is authoritative |
+| `bytedance-seed/seedream-5-0-flash` (curated static 2026-10-12) | not in main catalog | — | — | $0.018 per 1024×1024 image — billed as **4096 completion tokens per image** (`usage.cost` authoritative); 200/6.4 s, JPEG |
+| `black-forest-labs/flux.2-klein-4b` (curated static 2026-10-12) | not in main catalog | — | — | $0.014 per image (same 4096-token shape); 200/3.9 s, JPEG; honors `output_format` (flux.2 family lists it in `supported_parameters`) |
+| other image ids (gpt-image-2 family, seedream non-flash tiers, flux.1/flux.2 non-klein, grok-imagine, qwen-image, hy-image, mai-image, recraft, krea, riverflow…) | not in main catalog | — | — | per-request `usage.cost` in the /images response is authoritative |
 
 Try it through the gateway (nano-banana's default `media_type` is `image/jpeg`; decode the returned base64 into a file):
 
@@ -250,7 +252,7 @@ curl http://127.0.0.1:3000/v1/ai/providers/openrouter/key-status \
 | 400 `No provider … supports the requested parameter(s): …` (images surface) | A parameter outside the model's `supported_parameters` — e.g. `n: 2` on nano-banana (its max is 1). | Check the model's `supported_parameters` via `GET https://openrouter.ai/api/v1/images/models`. |
 | 404 `No model found for "…"` on the images surface | The id is not one of the 59 image-capable ids — a valid text-only chat id and a bogus one look identical here. | Pick an image-capable id (`openrouter/google/gemini-nano-banana-2.1` works before any sync). |
 | Fewer images in `data[]` than the `n` requested | Known upstream quirk — seedream-5-0-lite accepted `n: 2` (max 4) and returned 1 image. | Nothing to fix — the response maps verbatim; read back `data[]` as what was returned. |
-| Images: 401 `Incorrect API key provided: sk-proj-…` with `"provider_name":"OpenAI"` in the metadata (surfaces as the gateway's 500 envelope) | OpenRouter-side outage of its OpenAI image endpoints — that `sk-proj-` key is OpenRouter's upstream credential, not yours (observed 2026-10-09 on `openai/gpt-5-image-mini` and `openai/gpt-5.4-image-2`; Google/seedream ids generated fine). | Vendor-side — retry later or use a non-`openai/*` image id (the nano-banana family is the reliable default). |
+| Images: 401 `Incorrect API key provided: sk-proj-…` with `"provider_name":"OpenAI"` in the metadata (surfaces as the gateway's 500 envelope) | OpenRouter-side outage of its OpenAI image endpoints — that `sk-proj-` key is OpenRouter's upstream credential, not yours (observed 2026-10-09 on `openai/gpt-5-image-mini` and `openai/gpt-5.4-image-2`; **re-checked 2026-10-12: STILL RED** on `openai/gpt-5-image-mini`, identical envelope in 0.8 s — the `sk-or-v1-` key itself was accepted for auth, so this is purely vendor-side; Google/seedream/flux ids generate fine). | Vendor-side — retry later or use a non-`openai/*` image id (the nano-banana family is the reliable default). |
 
 ## Automated Coverage
 

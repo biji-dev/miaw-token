@@ -42,7 +42,7 @@ CN accounts (`minimaxi.com` family) are a separate account system with separate 
 
 ## Token Plan (`minimax-token-plan` provider)
 
-MiniMax's **Token Plan** is the flat-fee subscription — **Plus $22 / Max $55 / Ultra $132 per month** — whose usage is metered at PAYG-equivalent rates against quota windows instead of billing per token: a **5-hour rolling** window and a **weekly** window, both starting at first use, resetting independently, with **no carryover** between them. It serves the same `api.minimax.io` bases as the PAYG connector plus the **Token-Plan-only** `MiniMax-M3.1-Flash-Preview`.
+MiniMax's **Token Plan** is the flat-fee subscription — **Plus $22 / Max $55 / Ultra $132 per month** — whose usage is metered at PAYG-equivalent rates against quota windows instead of billing per token: a **5-hour rolling** window and a **weekly** window, both starting at first use, resetting independently, with **no carryover** between them. It serves the same `api.minimax.io` bases as the PAYG connector plus the **Token-Plan-only** `MiniMax-M3.1-Flash-Preview` — and, since 2026-10-12, the **image** static `minimax-token-plan/image-01`: the Subscription Key is accepted on `/v1/image_generation` (identical protocol to the PAYG twin — see [Image generation](#image-generation)), and image turns draw on **neither** quota window, so they bill the PAYG balance side (console-only attribution).
 
 The Subscription Key is **not interchangeable** with the PAYG API Key (MiniMax's docs are explicit, and live probes agree): the catalog is key-gated — `MiniMax-M3.1-Flash-Preview` answers 200 under the Subscription Key and 400 `unknown model` under a PAYG key on the identical request. That is why the plan ships as its own connector (`minimax-token-plan`, the zai-subscription twin-connector precedent) rather than as key-type routing inside `minimax`: both key types share one base and one protocol, so a single credential slot cannot serve both catalogs unambiguously.
 
@@ -154,7 +154,7 @@ M3 is a **thinking model with a twist**: MiniMax sends **no `reasoning_content` 
 
 ## Image generation
 
-MiniMax serves image generation over its dedicated endpoint, `POST https://api.minimax.io/v1/image_generation` — model `image-01` — with the same `MINIMAX_API_KEY` Bearer key and `api.minimax.io` base as chat completions. Note the endpoint difference vs chat: MiniMax did **not** adopt OpenAI's `/v1/images/generations` path — `/v1/image_generation` (singular) is MiniMax's own. On Miaw Token the surface is still `POST /v1/images/generations` (the OpenAI images shape), and its `model` field takes the curated static `minimax/image-01` or the `image-fast-mm` alias.
+MiniMax serves image generation over its dedicated endpoint, `POST https://api.minimax.io/v1/image_generation` — model `image-01` — with the same `MINIMAX_API_KEY` Bearer key and `api.minimax.io` base as chat completions. Note the endpoint difference vs chat: MiniMax did **not** adopt OpenAI's `/v1/images/generations` path — `/v1/image_generation` (singular) is MiniMax's own. On Miaw Token the surface is still `POST /v1/images/generations` (the OpenAI images shape), and its `model` field takes the curated static `minimax/image-01` or the `image-fast-mm` alias — or, since 2026-10-12, the Token Plan twin `minimax-token-plan/image-01` (identical protocol under the Subscription Key; see below).
 
 The adapter translates the OpenAI-shaped body onto MiniMax's params (an unsupportable value is an honest 400 `invalid_request`, never a silent default — live-verified 2026-10-10 through the gateway + direct probes on our key):
 
@@ -184,7 +184,7 @@ Errors follow the chat connector's verbatim rule: a non-OK HTTP body is surfaced
 | `2013` | invalid parameters |
 | `2049` | invalid key |
 
-Billing: **$0.0035 per image** per MiniMax's pricing page — image generation bills per image, not per token, against the **PAYG balance** (the Token Plan Subscription Key is also *accepted* by the endpoint — live 2026-10-10 — but billing attribution between PAYG balance and any plan quota is console-only: the `GET /v1/account/balance` API exists and rejects ordinary API keys with an admin-key `permission_error`). Latency runs ~19–23s per request (1- and 2-image probes alike).
+Billing: **$0.0035 per image** per MiniMax's pricing page — image generation bills per image, not per token, against the **PAYG balance**. **Token Plan twin (live 2026-10-12):** the Subscription Key is accepted by the same endpoint (re-verified: HTTP 200 + real image through the gateway, 200/17 s), and the token-plan `remains` meter shows **0 usage / 99 % left on BOTH the 5-hour and weekly windows after two image turns** — image generation draws on **neither** plan quota window. Attribution to the PAYG balance vs anything else stays console-only (the `GET /v1/account/balance` API exists and rejects ordinary API keys with an admin-key `permission_error`); the working assumption is images bill the PAYG balance even under the Subscription Key, so keep credits topped up for image traffic on the token-plan connector. Latency runs ~17–23s per request (1- and 2-image probes alike).
 
 Try it through the gateway (the gateway default is `b64_json`; decode the returned base64 into a file):
 

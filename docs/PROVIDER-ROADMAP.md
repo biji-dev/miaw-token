@@ -172,9 +172,15 @@ Summary of the queue (details + specs in the image roadmap):
   run log below). Next: `grok-web` (Imagine extraction — flags already
   sent upstream), `qwen-web`/`qwencloud-web` (image-mode discovery);
   `chatgpt-web` optional last (subscription path already ships).
-- **Phase 4 — conditional**: `qwencloud` DashScope-native image API,
-  `mistral` Agents-tool path, minimax-web/token-plan triage probes,
-  OpenRouter statics expansion.
+- **Phase 4 — conditional**: ✅ cheap-batch round 2026-10-12: `minimax-token-plan`
+  image static **shipped + live-verified**, `openrouter` statics expansion
+  **shipped** (seedream-5-0-flash + flux.2-klein-4b, real-generation-verified;
+  the `openai/*` image 401 re-check still vendor-side red), `qwencloud`
+  DashScope-native probe **parked with findings** (endpoint + key GREEN,
+  gated on the token-plan quota reset 10-22), NIM schnell re-checked
+  **still 504** upstream, grok-web url-mode e2e still open (image window
+  not reset ≥18 h). Remaining: `mistral` Agents-tool path, minimax-web
+  image-mode discovery round.
 - Permanent N/A (no upstream image model): anthropic, codex,
   zai-subscription, deepseek(+web), mimo(+web), kimi(+web), perplexity.
 
@@ -1646,6 +1652,77 @@ green first try). What shipped:
   wan2.6-t2i could be curated as additional statics if ever wanted;
   negative_prompt has no images-contract field (documented in the
   guide).
+
+#### Phase 4 cheap batch round (2026-10-12) — image campaign R12 · five key-in-hand items, one build + four probes
+
+The Phase 4 conditional round as a single cheap-batch session: one
+build item (minimax-token-plan static) + four probes (NIM schnell
+reprovision, OR `openai/*` 401 re-check + statics expansion, qwencloud
+DashScope-native, grok-web url-mode). Verdicts first:
+
+- **`minimax-token-plan` — GREEN, SHIPPED + LIVE-VERIFIED**: the
+  Subscription Key re-verified on `/v1/image_generation` (200 +
+  image), so the inherited `imageGeneration` became reachable via the
+  new curated static `minimax-token-plan/image-01` (kind image, NO
+  alias — `image-fast-mm` stays PAYG-only) + `image-generation`
+  catalog capability. Hermetic: token-plan image suite (3 cases) +
+  aggregator static/routing tests (2). Live through the gateway:
+  200/17 s, 81,767 B JPEG decoded. **Billing sharpened**: the
+  token-plan `remains` meter reads 0 usage / 99 % left on BOTH the
+  5-hour and weekly windows after two image turns — image generation
+  draws on neither plan window (PAYG-balance-side attribution,
+  console-only).
+- **NIM `flux.1-schnell` reprovision — RED**: 303 s hang → 504, empty
+  body — unchanged from 2026-10-10. Control probe `flux.1-dev` green
+  200/4.3 s on the same key/host the same minute, so it stays
+  schnell-specific upstream. Watch item re-dated 2026-10-12 in the
+  roadmap + NIM-GUIDE; nothing else changed.
+- **OR `openai/*` image 401 — STILL RED (vendor-side)**:
+  `openai/gpt-5-image-mini` on `/api/v1/images/generations` answers
+  401 in 0.8 s — `{"error":{"message":"Incorrect API key provided:
+  sk-proj-…8V8A. You c…","code":401,"metadata":{"provider_name":
+  "OpenAI"}}` — OpenAI rejecting OpenRouter's INTERNAL `sk-proj-`
+  credential (our `sk-or-v1-` key was accepted for auth). Envelope
+  recorded verbatim in the roadmap + OPENROUTER-GUIDE troubleshooting.
+- **OR statics expansion — GREEN, SHIPPED**: pool re-listed (59 ids
+  live); candidates picked by cost tier — `bytedance-seed/
+  seedream-5-0-flash` and `black-forest-labs/flux.2-klein-4b` — each
+  verified with a REAL generation through the adapter's verbatim body
+  (OpenAI-style `size` accepted upstream as-is) BEFORE curation:
+  seedream 200/6.4 s JPEG $0.018, klein 200/3.9 s JPEG $0.014 (both
+  bill as 4096 completion tokens per image, `usage.cost`
+  authoritative). Statics + aggregator registry tests + guide pricing
+  rows shipped; gateway round-trips green (200/8.4 s and 200/4.3 s
+  incl. a 1280x720 size).
+- **`qwencloud` DashScope-native — PROBE PARKED (the designed red-path
+  outcome, with a green twist)**: host form RESOLVED — the sync native
+  path rides the same per-key-type host the connector already routes
+  to (`token-plan.maas.qwencloudapi.com/api/v1/services/aigc/
+  multimodal-generation/generation`; the PAYG host rejects the sk-sp-
+  key 401 InvalidApiKey). Layer separation observed cleanly: auth →
+  entitlement → quota. `qwen-image-2.0-pro` → 403
+  `AccessDenied.Unpurchased` (0.26 s — separate purchase needed);
+  `wan2.7-image` (live on the token-plan /models) → PASSES
+  entitlement, blocked only by the exhausted token-plan quota: 429
+  `Throttling.AllocationQuota` "resets at 10-22 16:00:00 UTC". So the
+  endpoint + key-type + body are GREEN; an implementation round is
+  gated on the quota reset and should curate wan2.7-image(-pro).
+  Findings pinned in spec #13 + the matrix row.
+- **grok-web url-mode e2e — BLOCKED (environment), with a new pinned
+  finding**: the image window has NOT reset — the first attempt ≥18 h
+  after the 2026-10-11 exhaustion answered the flat rate-limit
+  refusal in 4.8 s (fast-fail working), while CHAT on the same
+  session answered 200/2.4 s concurrently — so the image window
+  resets on a ~day scale, far beyond the earlier 35+ min lower bound.
+  url-mode stays protocol-proven + hermetic only; the e2e re-check
+  and any cadence measurement ride the next session after the window
+  resets. Roadmap nuance + GROK-WEB-GUIDE rate-limit note updated.
+
+Suite: full offline run on the round's HEAD (counts in the commit
+message; +6 hermetic cases over 1769/106 → 1775/106). Docs: image roadmap
+matrix/spec #13/triage rows/phase table/counts/open-questions,
+coverage report (token-plan row + OR row + campaign row),
+MINIMAX/OPENROUTER/NIM/GROK-WEB guides, this run log.
 
 ## Cross-cutting architecture decisions
 
