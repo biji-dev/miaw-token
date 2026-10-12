@@ -1,13 +1,16 @@
-import { ProviderCredentialMissingError } from './errors.js';
+import { InvalidRequestError, ProviderCredentialMissingError } from './errors.js';
 import {
   generateMinimaxWebDeviceId,
   generateMinimaxWebUuid,
   signMinimaxWebRequest
 } from './minimax-web-signature.js';
 import type {
+  OpenAIImageData,
+  OpenAIImagesResponse,
   ProviderAdapter,
   ProviderChatCompletionRequest,
   ProviderCredential,
+  ProviderImageGenerationRequest,
   ProviderModelListRequest,
   ProviderStreamEvent,
   ProviderTextResult
@@ -24,6 +27,34 @@ export const MINIMAX_WEB_MESSAGE_SUFFIX = '/message';
 export const MINIMAX_WEB_RENEWAL_PATH = '/v1/api/user/renewal';
 export const MINIMAX_WEB_USER_INFO_PATH = '/v1/api/user/info';
 export const MINIMAX_WEB_THINKING_SUFFIX = ':thinking';
+/**
+ * The single minimax-web image static's providerModel (our own naming — the
+ * upstream image model id is connector-hidden behind the mcode-tools
+ * connector, it never appears on the wire; aligned with the PAYG lane's
+ * image-01 family — roadmap spec #16).
+ */
+export const MINIMAX_WEB_IMAGE_MODEL = 'image-01';
+/**
+ * Chat model that drives the agentic image turn (the UI's default picker;
+ * live-verified completing image turns on the free tier 2026-10-12 — the
+ * M3.1-Flash-Preview model object works on the provider's first-agent
+ * resolution AND the UI's chat-role agent).
+ */
+export const MINIMAX_WEB_IMAGE_CHAT_MODEL = 'minimax-m3.1-flash-preview';
+/**
+ * Cap for n — one agentic turn batches the requests (live: "Generate two
+ * different images" → one batched tool call, 2/2 images); beyond 4 the turn
+ * gets slow and flaky, same cap as the other web rounds.
+ */
+export const MINIMAX_WEB_IMAGE_MAX_N = 4;
+/** The tool's aspect_ratio enum (capture-pinned, all 6 values — no 3:2/2:3). */
+export const MINIMAX_WEB_IMAGE_ASPECTS = ['1:1', '16:9', '9:16', '4:3', '3:4', '21:9'] as const;
+/**
+ * Drive-API path prefix for resolving a generate_image node_id to a
+ * pre-signed PUBLIC Aliyun OSS URL (the UI's own resolution path —
+ * live-verified signed GET `…/drive/file/{node_id}/download-url`).
+ */
+export const MINIMAX_WEB_DRIVE_FILE_PATH = '/minimax-cloud/api/v1/drive/file/';
 
 const DEFAULT_USER_AGENT =
   'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/154.0.0.0 Safari/537.36';
@@ -299,11 +330,26 @@ export function createMinimaxWebMessageBody(options: {
   };
 }
 
+/**
+ * One entry of the agent's `tool_calls` array (streaming chunk + final
+ * restatement frames). `tool_call_result_data` is a JSON STRING — the
+ * bash-tool envelope wrapping the real tool JSON (the image node ids live
+ * at the third parse level, see extractMinimaxWebImageNodeIds).
+ */
+interface MinimaxStreamToolCall {
+  tool_name?: string;
+  /** 2 = completed (the result-carrying frames; 1/4/5 are progress). */
+  tool_call_status?: number;
+  tool_call_args?: string;
+  tool_call_result_data?: string;
+}
+
 interface MinimaxStreamFrame {
   agent_message?: {
     role?: string;
     msg_content?: string;
     finish_reason?: string;
+    tool_calls?: MinimaxStreamToolCall[];
     usage?: {
       total_tokens?: number;
       input_tokens?: number;
@@ -318,6 +364,7 @@ interface MinimaxStreamFrame {
     finish?: boolean;
     finish_reason?: string;
     role?: string;
+    tool_calls?: MinimaxStreamToolCall[];
   };
   [key: string]: unknown;
 }
@@ -511,6 +558,192 @@ export function deriveMinimaxWebStreamBaseUrl(baseUrl: string): string | undefin
   }
 }
 
+/**
+ * Maps an OpenAI WxH size onto the generate_image tool's
+ * {aspect_ratio, resolution} steering (captured live 2026-10-12, roadmap
+ * spec #16). The tool has NO 3:2/2:3 enum — a ratio must match one of the
+ * 6 enums within ~2% relative tolerance (1536x1024 is honestly unmappable),
+ * and the resolution snaps from the long side: <2048 → 1K, <4096 → 2K,
+ * else 4K. Verified live anchors: 1024x1024 → 1:1 1K (came back 1024×1024),
+ * 2752x1536 → 16:9 2K (came back 2752×1536), 2400x1792 → 4:3 2K (came back
+ * 2400×1792). Returns undefined when the ratio matches no enum.
+ */
+export function mapMinimaxWebImageSize(
+  size: string
+): { aspect: string; resolution: '1K' | '2K' | '4K' } | undefined {
+  const match = /^(\d+)x(\d+)$/i.exec(size.trim());
+  if (!match) {
+    return undefined;
+  }
+  const width = Number(match[1]);
+  const height = Number(match[2]);
+  if (!(width > 0) || !(height > 0)) {
+    return undefined;
+  }
+  const ratio = width / height;
+  const aspect = MINIMAX_WEB_IMAGE_ASPECTS.find((candidate) => {
+    const [enumWidth, enumHeight] = candidate.split(':');
+    const target = Number(enumWidth) / Number(enumHeight);
+    return Math.abs(ratio - target) / target <= 0.02;
+  });
+  if (!aspect) {
+    return undefined;
+  }
+  const longSide = Math.max(width, height);
+  const resolution = longSide < 2048 ? '1K' : longSide < 4096 ? '2K' : '4K';
+  return { aspect, resolution };
+}
+
+/**
+ * The steering preamble (capture-shaped, both forms live-verified
+ * 2026-10-12 — the agent REWRITES prompts, so count/aspect/resolution must
+ * be explicit to stay deterministic):
+ *   n=1: `Generate one image: <prompt>. Use aspect ratio <a> and resolution <r>.`
+ *   n>1: `Generate <n> different images of the following: <prompt>. Use aspect
+ *         ratio <a> and resolution <r> for every image.`
+ * (live: "Generate two different images" → one batched tool call, 2/2 images;
+ * "Use 16:9" → 2752×1536; "1:1 + 1K" → 1024×1024.)
+ */
+export function createMinimaxWebImagePrompt(options: {
+  prompt: string;
+  count: number;
+  aspect: string;
+  resolution: string;
+}): string {
+  if (options.count > 1) {
+    return (
+      `Generate ${options.count} different images of the following: ${options.prompt}. ` +
+      `Use aspect ratio ${options.aspect} and resolution ${options.resolution} for every image.`
+    );
+  }
+  return (
+    `Generate one image: ${options.prompt}. ` +
+    `Use aspect ratio ${options.aspect} and resolution ${options.resolution}.`
+  );
+}
+
+/** Level-2 bash-tool envelope wrapped around every tool result string. */
+interface MinimaxToolResultEnvelope {
+  content?: Array<{ type?: string; text?: string }>;
+}
+
+/** Level-3 generate_image batch result — node_id is the stable seam. */
+interface MinimaxGenerateImageResult {
+  success_items?: Array<{ node_id?: string; file_name?: string }>;
+}
+
+/**
+ * Walks an agent-stream SSE body the way parseMinimaxWebStream does
+ * (`data:` lines accumulated across a blank-line flush, frames dispatched
+ * by payload keys) and hands each JSON frame to the visitor. Keep-alives
+ * and partial noise are skipped.
+ */
+function walkMinimaxWebSseFrames(
+  sseText: string,
+  visit: (frame: MinimaxStreamFrame) => void
+): void {
+  let dataLines: string[] = [];
+  const flushFrame = (): void => {
+    if (dataLines.length === 0) {
+      return;
+    }
+    const joined = dataLines.join('\n');
+    dataLines = [];
+    try {
+      visit(JSON.parse(joined) as MinimaxStreamFrame);
+    } catch {
+      return; // keep-alive or partial noise — not a JSON frame
+    }
+  };
+  for (const line of sseText.split('\n')) {
+    if (line.trim() === '') {
+      flushFrame();
+      continue;
+    }
+    if (line.startsWith('data:')) {
+      dataLines.push(line.slice('data:'.length).replace(/^ /, ''));
+    }
+  }
+  flushFrame();
+}
+
+/**
+ * Scans a full agent-stream SSE body for generate_image success_items node
+ * ids (captured live 2026-10-12, roadmap spec #16). The result frames carry
+ * `tool_calls[].tool_call_result_data` — a JSON STRING with three parse
+ * levels: SSE frame → bash envelope `{"content":[{"type":"text","text":…}]}` →
+ * tool JSON `{"code":0,…,"success_items":[{"node_id":"…"}]}` (only level-3
+ * objects with a success_items array matter; frames REPEAT — streaming chunk
+ * + final restatement — so ids dedup by node_id, first-seen order). A regex
+ * fallback over the raw string covers parse-shape drift (the agent sometimes
+ * wraps args in files, but results keep this shape).
+ */
+export function extractMinimaxWebImageNodeIds(sseText: string): string[] {
+  const nodeIds: string[] = [];
+  const seen = new Set<string>();
+  const record = (nodeId: string): void => {
+    if (nodeId.length > 0 && !seen.has(nodeId)) {
+      seen.add(nodeId);
+      nodeIds.push(nodeId);
+    }
+  };
+  const scanToolResult = (raw: string): void => {
+    try {
+      // Level 2: the bash-tool envelope, then level 3: the tool JSON.
+      const envelope = JSON.parse(raw) as MinimaxToolResultEnvelope;
+      const inner = envelope.content?.[0]?.text;
+      if (typeof inner === 'string') {
+        const result = JSON.parse(inner) as MinimaxGenerateImageResult;
+        if (Array.isArray(result.success_items)) {
+          for (const item of result.success_items) {
+            if (item && typeof item.node_id === 'string') {
+              record(item.node_id);
+            }
+          }
+        }
+      }
+    } catch {
+      // Parse-shape drift — the regex fallback below still covers it.
+    }
+    for (const match of raw.matchAll(/"node_id"\s*:\s*"(\d{13,})"/g)) {
+      if (match[1]) {
+        record(match[1]);
+      }
+    }
+  };
+  walkMinimaxWebSseFrames(sseText, (frame) => {
+    for (const holder of [frame.agent_message_chunk, frame.agent_message]) {
+      for (const toolCall of holder?.tool_calls ?? []) {
+        if (typeof toolCall?.tool_call_result_data === 'string') {
+          scanToolResult(toolCall.tool_call_result_data);
+        }
+      }
+    }
+  });
+  return nodeIds;
+}
+
+/**
+ * Finds the final assistant restatement's msg_content in an SSE body
+ * (role:'assistant', non-empty msg_content, finish_reason:'stop') — the
+ * honest carrier of what the agent did when a turn produced no image.
+ */
+function findMinimaxWebFinalAssistantContent(sseText: string): string | undefined {
+  let content: string | undefined;
+  walkMinimaxWebSseFrames(sseText, (frame) => {
+    const message = frame.agent_message;
+    if (
+      message?.role === 'assistant' &&
+      typeof message.msg_content === 'string' &&
+      message.msg_content.length > 0 &&
+      message.finish_reason === 'stop'
+    ) {
+      content = message.msg_content;
+    }
+  });
+  return content;
+}
+
 export class MinimaxWebProvider implements ProviderAdapter {
   readonly id = MINIMAX_WEB_PROVIDER_ID;
   private readonly baseUrl: string;
@@ -648,6 +881,205 @@ export class MinimaxWebProvider implements ProviderAdapter {
       return [];
     }
     return Object.keys(MINIMAX_WEB_MODEL_SPECS);
+  }
+
+  /**
+   * Image generation on the ordinary chat SSE (captured live 2026-10-12,
+   * roadmap spec #16): the composer's "Image Generation" button is
+   * COSMETIC — the message POST is byte-identical to a chat turn, and the
+   * image comes from an agentic tool loop (the chat model infers image
+   * intent from the prompt text and calls the runtime-level
+   * `connector__matrix__generate_image` tool in its remote workspace).
+   * The tool-result frames inside the same SSE stream carry
+   * success_items[].node_id; a signed drive API resolves each node_id to a
+   * pre-signed PUBLIC Aliyun OSS URL (plain fetch, no auth, ~2 h expiry —
+   * same caveat as the other OSS rounds), so BOTH response formats are
+   * real — b64 from the byte fetch, url passthrough. One turn batches n
+   * via prompt steering (capped; the agent decides the batch, live 2/2);
+   * the count/aspect/resolution ride the preamble because the agent
+   * REWRITES prompts. Output is ALWAYS JPEG with a baked
+   * "Generated by MiniMax AI" watermark (no format knob — refused
+   * honestly), and quality has no upstream knob either. A turn without
+   * node ids (agent chatted/refused) and a short count are honest errors —
+   * partials are never padded.
+   */
+  async imageGeneration(request: ProviderImageGenerationRequest): Promise<OpenAIImagesResponse> {
+    // Guard 1: same credential requirements as chat.
+    const credential = assertMinimaxWebCredential(request.credential);
+
+    // The aggregator's prefix fallback resolves any minimax-web/<id> to
+    // this provider, so an un-curated id must die here — silently
+    // generating on a bogus id would alias the model (the gemini-web
+    // precedent). image-01 is OUR OWN naming: the upstream image model id
+    // is connector-hidden (never on the wire; roadmap spec #16).
+    if (request.providerModel !== MINIMAX_WEB_IMAGE_MODEL) {
+      throw new InvalidRequestError(
+        `Unknown model "${request.providerModel}" for MiniMax web image generation — the only ` +
+          `image model is minimax-web/${MINIMAX_WEB_IMAGE_MODEL} (the upstream image model id ` +
+          'is connector-hidden — it never appears on the wire; image-01 is our own naming ' +
+          'aligned with the PAYG image-01 family) — see docs/MINIMAX-WEB-GUIDE.md.'
+      );
+    }
+
+    // quality: ANY value is refused — the tool exposes no quality knob.
+    if (request.quality !== undefined) {
+      throw new InvalidRequestError(
+        `Invalid quality "${request.quality}" for MiniMax web image generation — upstream has ` +
+          'no quality knob — see docs/MINIMAX-WEB-GUIDE.md.'
+      );
+    }
+
+    // output_format is refused: upstream always serves JPEG (with a baked
+    // "Generated by MiniMax AI" watermark) and there is no re-encode lane.
+    if (request.outputFormat !== undefined) {
+      throw new InvalidRequestError(
+        `Invalid output_format "${request.outputFormat}" for MiniMax web image generation — ` +
+          'upstream always serves JPEG and there is no re-encode lane — see ' +
+          'docs/MINIMAX-WEB-GUIDE.md.'
+      );
+    }
+
+    // n is served by ONE agentic turn that batches the count via prompt
+    // steering (~25–50 s per turn — 25 s one 1K image, ~50 s a 2×2K batch).
+    const count = request.n ?? 1;
+    if (!Number.isInteger(count) || count < 1 || count > MINIMAX_WEB_IMAGE_MAX_N) {
+      throw new InvalidRequestError(
+        `Invalid n ${request.n} for MiniMax web image generation — one agentic turn batches ` +
+          `the count, ~25-50 s per turn, 1-${MINIMAX_WEB_IMAGE_MAX_N} — see ` +
+          'docs/MINIMAX-WEB-GUIDE.md.'
+      );
+    }
+
+    // size snaps to the tool's aspect_ratio enum + the resolution ladder;
+    // omitted → 1:1 1K (the deterministic default). A ratio with no enum
+    // (3:2/2:3 — e.g. 1536x1024) is honestly unmappable.
+    const steering = request.size === undefined
+      ? { aspect: '1:1', resolution: '1K' as const }
+      : mapMinimaxWebImageSize(request.size);
+    if (!steering) {
+      throw new InvalidRequestError(
+        `Invalid size "${request.size}" for MiniMax web image generation — the width/height ` +
+          `ratio must match one of ${MINIMAX_WEB_IMAGE_ASPECTS.join(', ')} within ~2% (the ` +
+          'tool has no 3:2/2:3 enum), and the resolution snaps from the long side: ' +
+          '<2048 → 1K, <4096 → 2K, else 4K — see docs/MINIMAX-WEB-GUIDE.md.'
+      );
+    }
+
+    const session = this.resolveSession(credential.value);
+    const prompt = createMinimaxWebImagePrompt({
+      prompt: request.prompt,
+      count,
+      aspect: steering.aspect,
+      resolution: steering.resolution
+    });
+
+    // One honest retry per turn — the same shape as streamChatCompletion:
+    // the JWT pair rotates via /v1/api/user/renewal, and a 401 anywhere
+    // (agent list, session create, message POST) triggers one renewal +
+    // write-back before the honest re-login error. The SSE body is read to
+    // the END — the stream close IS the turn boundary.
+    for (let attempt = 0; ; attempt += 1) {
+      const agentId = await this.withRenewalRetry(session, attempt, () =>
+        this.resolveAgentId(session)
+      );
+      const sessionId = await this.withRenewalRetry(session, attempt, () =>
+        this.createSession(session, agentId, MINIMAX_WEB_IMAGE_CHAT_MODEL)
+      );
+
+      // Whole-turn guard — cleanup fires on success, on short counts, AND
+      // on pre-stream exits (401-renewal retry, 429, non-ok) so a failed
+      // turn never orphans a chat.
+      try {
+        const messageBody = createMinimaxWebMessageBody({
+          content: prompt,
+          model: MINIMAX_WEB_IMAGE_CHAT_MODEL,
+          turnId: crypto.randomUUID()
+        });
+        const response = await this.fetchStream(
+          session,
+          `${MINIMAX_WEB_SESSION_PREFIX}${sessionId}${MINIMAX_WEB_MESSAGE_SUFFIX}`,
+          JSON.stringify(messageBody)
+        );
+        if (response.status === 401 && attempt === 0) {
+          await this.renewSession(session);
+          continue;
+        }
+        if (response.status === 429) {
+          throw new MinimaxWebRateLimitError(
+            parseMinimaxRetryAfterSeconds(response.headers.get('retry-after'), this.now),
+            this.now
+          );
+        }
+        if (!response.ok) {
+          throw await classifyHttpFailure(response);
+        }
+        const text = await response.text();
+
+        const nodeIds = extractMinimaxWebImageNodeIds(text);
+        if (nodeIds.length === 0) {
+          // The agent chatted or refused — the final assistant restatement
+          // is the honest "why".
+          const finalContent = findMinimaxWebFinalAssistantContent(text);
+          throw new Error(
+            finalContent
+              ? `MiniMax Agent completed the turn without generating an image: ${finalContent.slice(0, 160)}`
+              : 'MiniMax Agent completed the turn without generating an image (the turn ' +
+                'carried no assistant restatement).'
+          );
+        }
+        if (nodeIds.length < count) {
+          throw new Error(
+            `MiniMax Agent generated ${nodeIds.length} of the ${count} requested images ` +
+              '(node ids: ' +
+              `${nodeIds.join(', ')}) — the agent under-delivered; retry the request.`
+          );
+        }
+
+        // Drive URL lane (the UI's own resolution path, cloud-family signed
+        // GET) — each node_id → a pre-signed PUBLIC Aliyun OSS URL.
+        const urls: string[] = [];
+        for (const nodeId of nodeIds.slice(0, count)) {
+          const payload = await this.fetchJson<{ download_url?: string }>(
+            session,
+            'cloud',
+            'GET',
+            `${MINIMAX_WEB_DRIVE_FILE_PATH}${nodeId}/download-url`,
+            undefined
+          );
+          if (!payload.download_url) {
+            throw new Error(
+              `MiniMax Agent drive API returned no download_url for node ${nodeId} ` +
+                `(${JSON.stringify(payload).slice(0, 160)}).`
+            );
+          }
+          urls.push(payload.download_url);
+        }
+
+        const data: OpenAIImageData[] = [];
+        for (const url of urls) {
+          if (request.responseFormat === 'url') {
+            // The pre-signed URL verbatim (~2 h expiry, like the other OSS
+            // rounds).
+            data.push({ url });
+            continue;
+          }
+          // The OSS URL is PUBLIC — a plain fetch with NO auth headers and
+          // NO cookies returns the bytes (live-verified 200 image/jpeg,
+          // ~100 KB–1 MB with Exif).
+          const image = await this.fetchFn(url);
+          if (!image.ok) {
+            throw new Error(
+              `MiniMax web image download failed (HTTP ${image.status}): ${url.slice(0, 120)}`
+            );
+          }
+          data.push({ b64_json: Buffer.from(await image.arrayBuffer()).toString('base64') });
+        }
+
+        return { created: Math.floor(this.now() / 1000), data };
+      } finally {
+        void this.deleteSession(session, sessionId);
+      }
+    }
   }
 
   /** Runs a pre-stream call, renewing once on an expired-session 401. */
