@@ -4621,4 +4621,90 @@ describe('Aggregator service_tier + provider_options plumbing', () => {
     );
     expect(response).toEqual({ created: 1, data: [{ b64_json: 'x' }] });
   });
+
+  it('adds the minimax-web image-01 static to the static registry when enabled', () => {
+    // minimax-web image static (2026-10-12 image round, roadmap spec #16):
+    // image generation rides the same signed chat bridge as an agentic tool
+    // loop, so ONE static serves image-01 — our own naming, the upstream
+    // image model id is connector-hidden (never on the wire). The minimax-web
+    // provider is absent from the aggregator's dynamic sync, so this static
+    // is the id's only catalog path.
+    const aggregator = new Aggregator({
+      registry: createDefaultModelRegistry({ enableMinimaxWebProvider: true })
+    });
+
+    expect(aggregator.listModels()).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: 'minimax-web/image-01',
+          provider: 'minimax-web',
+          providerModel: 'image-01'
+        })
+      ])
+    );
+    expect(aggregator.findModel('minimax-web/image-01')).toMatchObject({
+      id: 'minimax-web/image-01',
+      provider: 'minimax-web',
+      providerModel: 'image-01',
+      kind: 'image'
+    });
+  });
+
+  it('routes the minimax-web image static to a minimax-web provider exposing imageGeneration', () => {
+    // No provider stub: the enable flag (on BOTH the registry and the
+    // aggregator options) constructs the real MinimaxWebProvider (task 177),
+    // and this row pins the duck-type seam — the static resolves to the
+    // minimax-web provider and that actual instance exposes the
+    // imageGeneration method the aggregator dispatches on.
+    const aggregator = new Aggregator({
+      registry: createDefaultModelRegistry({ enableMinimaxWebProvider: true }),
+      enableMinimaxWebProvider: true
+    });
+
+    expect(aggregator.findModel('minimax-web/image-01')).toMatchObject({
+      id: 'minimax-web/image-01',
+      provider: 'minimax-web'
+    });
+    expect(typeof aggregator.getProvider('minimax-web')?.imageGeneration).toBe('function');
+  });
+
+  it('routes image generations for the minimax-web image static to the provider imageGeneration', async () => {
+    // The mock supplies imageGeneration: the aggregator routes on the
+    // registry entry regardless of the real MinimaxWebProvider's turn
+    // handling (task 177, tested hermetically in its own suite), so
+    // MinimaxWebProvider is not imported here.
+    const imageGeneration = vi.fn(async () => ({ created: 1, data: [{ b64_json: 'x' }] }));
+    const aggregator = new Aggregator({
+      registry: createDefaultModelRegistry({ enableMinimaxWebProvider: true }),
+      gatewayApiKeys: ['local-key'],
+      providers: {
+        'minimax-web': { id: 'minimax-web', imageGeneration } as never
+      }
+    });
+
+    const response = await aggregator.createImageGeneration({
+      authToken: 'local-key',
+      body: {
+        model: 'minimax-web/image-01',
+        prompt: 'test cat',
+        size: '1920x1080'
+      }
+    });
+
+    // The spy call also carries `credential` (undefined without a
+    // credentialStore) plus the optional quality/outputFormat keys, hence
+    // objectContaining rather than exact equality. size rides through
+    // verbatim — the provider maps it to aspect_ratio + resolution (roadmap
+    // spec #16).
+    expect(imageGeneration).toHaveBeenCalledWith(
+      expect.objectContaining({
+        model: 'image-01',
+        providerModel: 'image-01',
+        prompt: 'test cat',
+        size: '1920x1080',
+        responseFormat: 'b64_json'
+      })
+    );
+    expect(response).toEqual({ created: 1, data: [{ b64_json: 'x' }] });
+  });
 });

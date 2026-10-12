@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { ProviderCredentialMissingError } from './errors.js';
+import { InvalidRequestError, ProviderCredentialMissingError } from './errors.js';
 import {
+  MINIMAX_WEB_IMAGE_MODEL,
   MINIMAX_WEB_MODEL_SPECS,
   MinimaxWebProvider,
   MinimaxWebRateLimitError,
@@ -9,9 +10,12 @@ import {
   MinimaxWebTierError,
   buildMinimaxWebModelObject,
   classifyMinimaxInStreamError,
+  createMinimaxWebImagePrompt,
   createMinimaxWebMessageBody,
   deriveMinimaxWebStreamBaseUrl,
+  extractMinimaxWebImageNodeIds,
   flattenMinimaxMessages,
+  mapMinimaxWebImageSize,
   parseMinimaxWebCredentialValue,
   parseMinimaxWebStream,
   splitMinimaxWebModel
@@ -473,5 +477,528 @@ describe('MinimaxWebProvider', () => {
     const provider = new MinimaxWebProvider({ fetch: createHappyRouter() });
     expect(await provider.listModels!({})).toEqual([]);
     expect(await provider.listModels!({ credential })).toEqual(Object.keys(MINIMAX_WEB_MODEL_SPECS));
+  });
+});
+
+/**
+ * Image-turn fixtures (image-campaign Phase 4 round 13, roadmap spec #16,
+ * live capture 2026-10-12, evidence /tmp/mmweb-r13-evidence/): the message
+ * POST is byte-identical to a chat turn and the images ride the SAME SSE
+ * stream as agentic tool results. tool_call_result_data keeps the wire's
+ * THREE parse levels (SSE frame → bash envelope → generate_image batch
+ * JSON, the inner JSON stringified at each level), tokens/ids/node ids are
+ * obvious fakes, and the byte lane serves a tiny fake JPEG.
+ */
+
+const FAKE_JPEG = Buffer.from('/9j/fake-jpeg-bytes');
+const FAKE_JPEG_ALT = Buffer.from('/9j/fake-jpeg-bytes-alt');
+
+const IMAGE_AGENT_ID = '449132156026985';
+const IMAGE_SESSION_ID = '449139999203428';
+/** Fake 15-digit node ids in the live format. */
+const NODE_ID_ONE = '111111111111111';
+const NODE_ID_TWO = '222222222222222';
+const NODE_ID_THREE = '333333333333333';
+/** Clock pin so `created` (and the signature unix) stay deterministic. */
+const IMAGE_NOW_MS = 1_791_795_437_651;
+
+/** Level 3 — the generate_image batch result (node_id is the stable seam). */
+function generateImageBatchResult(nodeIds: string[]): Record<string, unknown> {
+  return {
+    code: 0,
+    message: 'ok',
+    summary: `Batch processing completed: ${nodeIds.length}/${nodeIds.length} succeeded`,
+    total_requested: nodeIds.length,
+    total_success: nodeIds.length,
+    total_failed: 0,
+    success_items: nodeIds.map((nodeId, index) => ({
+      node_id: nodeId,
+      file_name: nodeIds.length > 1 ? `test-cat-${index + 1}.jpg` : 'test-cat.jpg'
+    })),
+    failed_items: []
+  };
+}
+
+/** Level 2 — the bash-tool envelope wrapped around every tool result string. */
+function bashToolResult(level3: unknown): string {
+  return JSON.stringify({
+    content: [{ type: 'text', text: JSON.stringify(level3) }],
+    details: { exit_code: 0 }
+  });
+}
+
+/** Level 1 — the tool_calls entry (status 2 = completed, result-carrying). */
+function generateImageToolCall(resultData: string): Record<string, unknown> {
+  return {
+    tool_name: 'bash',
+    tool_call_id: 'call-image-1',
+    tool_call_status: 2,
+    tool_call_args: JSON.stringify({
+      command:
+        'cd /workspace && mcode-tools connector call connector__matrix__generate_image --args-file /workspace/output/test-cat-request.json',
+      timeout: 600
+    }),
+    tool_call_result_data: resultData
+  };
+}
+
+/**
+ * The image-turn SSE body (capture shape, fake ids): keep-alive, the
+ * role:user echo, the tool-result chunk, the final restatement REPEATING
+ * the same tool_calls (frames repeat on the wire — the dedup seam), and the
+ * closing assistant stop carrying a <deliver-assets> msg_content.
+ * Variants: several node ids ride ONE batched result (the live n=2 shape);
+ * rawToolResult swaps in parse-drift text (the regex fallback); plainChat
+ * drops the tool frames entirely (the agent chatted instead of generating).
+ */
+function imageTurnSseBody(
+  options: {
+    nodeIds?: string[];
+    rawToolResult?: string;
+    plainChat?: boolean;
+    repeatRestatement?: boolean;
+    finalText?: string;
+  } = {}
+): string {
+  const nodeIds = options.nodeIds ?? [NODE_ID_ONE];
+  const finalText =
+    options.finalText ??
+    `Done — image saved to the workspace.\n\n<deliver-assets>\n` +
+      nodeIds
+        .map(
+          (nodeId) =>
+            `<media src="commit-id-${nodeId}" caption="a test cat on a mat" type="jpg" name="test-cat.jpg" />`
+        )
+        .join('\n') +
+      `\n</deliver-assets>`;
+  const frames: string[] = [
+    'data:{"type":10}',
+    '',
+    `data:{"type":2,"agent_message":{"msg_id":"451552846434389","role":"user","msg_type":1,"msg_content":${JSON.stringify(
+      'Generate one image: a test cat on a mat. Use aspect ratio 1:1 and resolution 1K.'
+    )}}}`,
+    ''
+  ];
+  if (!options.plainChat) {
+    const toolCall = generateImageToolCall(
+      options.rawToolResult ?? bashToolResult(generateImageBatchResult(nodeIds))
+    );
+    frames.push(
+      `data:${JSON.stringify({
+        type: 6,
+        agent_message_chunk: {
+          msg_id: 'msg-image-1',
+          chunk_index: 0,
+          role: 'assistant',
+          tool_calls: [toolCall]
+        }
+      })}`,
+      ''
+    );
+    if (options.repeatRestatement ?? true) {
+      frames.push(
+        `data:${JSON.stringify({
+          type: 2,
+          agent_message: {
+            msg_id: 'msg-image-1',
+            role: 'assistant',
+            msg_content: '',
+            msg_type: 1,
+            finish_reason: 'toolUse',
+            tool_calls: [toolCall]
+          }
+        })}`,
+        ''
+      );
+    }
+  } else {
+    frames.push(
+      `data:${JSON.stringify({
+        type: 6,
+        agent_message_chunk: {
+          msg_id: 'msg-chat-1',
+          msg_content: finalText,
+          chunk_index: 0,
+          role: 'assistant'
+        }
+      })}`,
+      ''
+    );
+  }
+  frames.push(
+    `data:${JSON.stringify({
+      type: 2,
+      agent_message: {
+        msg_id: options.plainChat ? 'msg-chat-1' : 'msg-image-1',
+        role: 'assistant',
+        msg_content: finalText,
+        msg_type: 1,
+        finish_reason: 'stop',
+        usage: {
+          total_tokens: 21873,
+          context_window: 512000,
+          input_tokens: 1397,
+          output_tokens: 219,
+          cache_read: 20257
+        }
+      }
+    })}`,
+    ''
+  );
+  return frames.join('\n');
+}
+
+/** The drive lane's pre-signed PUBLIC OSS URL (shape from the 2026-10-12 capture). */
+function driveDownloadUrl(nodeId: string): string {
+  return (
+    'https://matrix-internal.oss-us-east-1.aliyuncs.com/Mavis/445281245298540549/files/' +
+    `${nodeId}/visible/test-cat.jpg?Expires=1&OSSAccessKeyId=test&Signature=test`
+  );
+}
+
+function imageRequest(overrides: Record<string, unknown> = {}) {
+  return {
+    model: `minimax-web/${MINIMAX_WEB_IMAGE_MODEL}`,
+    providerModel: MINIMAX_WEB_IMAGE_MODEL,
+    credential,
+    prompt: 'a test cat on a mat',
+    ...overrides
+  };
+}
+
+/**
+ * Fake router covering the full image turn: agent list → session create →
+ * SSE message → drive download-url → PUBLIC OSS bytes → delete (plus the
+ * renewal endpoint for the 401 lane). Every lane is overridable per test.
+ */
+function createImageRouter(options: {
+  calls: RoutedCall[];
+  sseBody?: string;
+  messageResponse?: () => Response;
+  driveResponse?: (nodeId: string) => Response;
+  bytesResponse?: (url: string) => Response;
+}) {
+  return async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    const method = (init?.method ?? 'GET').toUpperCase();
+    options.calls.push({ method, url, body: typeof init?.body === 'string' ? init.body : undefined });
+
+    if (method === 'GET' && url.includes('/minimax-cloud/api/v1/agent?')) {
+      return jsonResponse({ agents: [{ name: IMAGE_AGENT_ID, agent_role: 'mavis' }] });
+    }
+    if (method === 'POST' && /\/agent\/\d+\/session/.test(url)) {
+      return jsonResponse({ agent_name: IMAGE_AGENT_ID, session_id: IMAGE_SESSION_ID });
+    }
+    if (method === 'POST' && url.includes('agent-stream.') && url.includes('/message')) {
+      return options.messageResponse
+        ? options.messageResponse()
+        : sseResponse(options.sseBody ?? imageTurnSseBody());
+    }
+    if (method === 'GET' && url.includes('/drive/file/')) {
+      const nodeId = /\/drive\/file\/(\d+)\/download-url/.exec(url)![1];
+      return options.driveResponse
+        ? options.driveResponse(nodeId)
+        : jsonResponse({
+            download_url: driveDownloadUrl(nodeId),
+            base_resp: { status_code: 0, status_msg: 'ok' }
+          });
+    }
+    // The byte lane is a PLAIN public fetch — no auth headers, no cookies.
+    if (method === 'GET' && url.startsWith('https://matrix-internal.oss-us-east-1.aliyuncs.com/')) {
+      return options.bytesResponse
+        ? options.bytesResponse(url)
+        : new Response(FAKE_JPEG, { status: 200, headers: { 'content-type': 'image/jpeg' } });
+    }
+    if (method === 'POST' && url.includes('/v1/api/user/renewal')) {
+      return jsonResponse({ data: { token: 'fresh-jwt-cccccccccccccccccccccccc' } });
+    }
+    if (method === 'DELETE' && url.includes('/session/')) {
+      return jsonResponse({ success: true, base_resp: { status_code: 0 } });
+    }
+    return jsonResponse({ unexpected: url }, 500);
+  };
+}
+
+describe('MinimaxWebProvider imageGeneration (roadmap spec #16)', () => {
+  describe('mapMinimaxWebImageSize', () => {
+    it('maps the live-verified anchors onto the tool steering', () => {
+      expect(mapMinimaxWebImageSize('1024x1024')).toEqual({ aspect: '1:1', resolution: '1K' });
+      expect(mapMinimaxWebImageSize('2752x1536')).toEqual({ aspect: '16:9', resolution: '2K' });
+      expect(mapMinimaxWebImageSize('2400x1792')).toEqual({ aspect: '4:3', resolution: '2K' });
+    });
+
+    it('snaps the rest of the ladder: portrait 9:16, 21:9, the 2K boundary, and the 4K rung', () => {
+      expect(mapMinimaxWebImageSize('1280x720')).toEqual({ aspect: '16:9', resolution: '1K' });
+      expect(mapMinimaxWebImageSize('720x1280')).toEqual({ aspect: '9:16', resolution: '1K' });
+      expect(mapMinimaxWebImageSize('2560x1080')).toEqual({ aspect: '21:9', resolution: '2K' });
+      expect(mapMinimaxWebImageSize('2048x2048')).toEqual({ aspect: '1:1', resolution: '2K' });
+      // The shipped ladder snaps from the long side (<2048 → 1K, <4096 → 2K,
+      // else 4K — minimax-web-provider.ts mapMinimaxWebImageSize), so 4K UHD
+      // (3840 long side) lands on 2K and the 4K rung starts at a 4096 long side.
+      expect(mapMinimaxWebImageSize('3840x2160')).toEqual({ aspect: '16:9', resolution: '2K' });
+      expect(mapMinimaxWebImageSize('4096x2304')).toEqual({ aspect: '16:9', resolution: '4K' });
+    });
+
+    it('returns undefined for ratios the tool does not serve and for garbage', () => {
+      expect(mapMinimaxWebImageSize('1536x1024')).toBeUndefined(); // 3:2 unserved
+      expect(mapMinimaxWebImageSize('1000x500')).toBeUndefined(); // 2:1 unserved
+      expect(mapMinimaxWebImageSize('big')).toBeUndefined();
+      expect(mapMinimaxWebImageSize('0x0')).toBeUndefined();
+    });
+  });
+
+  describe('createMinimaxWebImagePrompt', () => {
+    it('steers n=1 verbatim (both forms live-verified 2026-10-12)', () => {
+      expect(
+        createMinimaxWebImagePrompt({
+          prompt: 'a test cat on a mat',
+          count: 1,
+          aspect: '1:1',
+          resolution: '1K'
+        })
+      ).toBe('Generate one image: a test cat on a mat. Use aspect ratio 1:1 and resolution 1K.');
+    });
+
+    it('steers n>1 with the per-image aspect/resolution suffix', () => {
+      expect(
+        createMinimaxWebImagePrompt({
+          prompt: 'a test cat on a mat',
+          count: 3,
+          aspect: '16:9',
+          resolution: '2K'
+        })
+      ).toBe(
+        'Generate 3 different images of the following: a test cat on a mat. ' +
+          'Use aspect ratio 16:9 and resolution 2K for every image.'
+      );
+    });
+  });
+
+  describe('extractMinimaxWebImageNodeIds', () => {
+    it('walks the three parse levels down to the batch node id', () => {
+      const body = imageTurnSseBody({ nodeIds: [NODE_ID_ONE], repeatRestatement: false });
+      expect(extractMinimaxWebImageNodeIds(body)).toEqual([NODE_ID_ONE]);
+    });
+
+    it('reads both entries of one batched result in first-seen order (n=2 fixture)', () => {
+      const body = imageTurnSseBody({ nodeIds: [NODE_ID_TWO, NODE_ID_THREE] });
+      expect(extractMinimaxWebImageNodeIds(body)).toEqual([NODE_ID_TWO, NODE_ID_THREE]);
+    });
+
+    it('dedups the tool result repeated across the chunk and final restatement frames', () => {
+      const body = imageTurnSseBody(); // the same tool_calls on BOTH frames, like the wire
+      expect(body.split('"tool_calls"')).toHaveLength(3); // chunk + restatement carry it
+      expect(extractMinimaxWebImageNodeIds(body)).toEqual([NODE_ID_ONE]);
+    });
+
+    it('regex-falls back to the raw string when the tool-result JSON is malformed', () => {
+      const body = imageTurnSseBody({
+        rawToolResult: 'mcode-tools raw output — json truncated {"node_id":"444444444444444"} trailing'
+      });
+      expect(extractMinimaxWebImageNodeIds(body)).toEqual(['444444444444444']);
+    });
+
+    it('returns [] when the body carries no tool frames at all', () => {
+      expect(extractMinimaxWebImageNodeIds(imageTurnSseBody({ plainChat: true }))).toEqual([]);
+    });
+  });
+
+  describe('agentic turn over the mocked fetch', () => {
+    it('runs the full turn: steering-preamble POST → tool frames → drive URL → byte fetch → one b64_json', async () => {
+      const calls: RoutedCall[] = [];
+      const provider = new MinimaxWebProvider({
+        fetch: createImageRouter({ calls }),
+        now: () => IMAGE_NOW_MS
+      });
+
+      const response = await provider.imageGeneration(imageRequest());
+
+      expect(response.created).toBe(Math.floor(IMAGE_NOW_MS / 1000));
+      expect(response.data).toHaveLength(1);
+      expect(response.data[0].b64_json).toBe(FAKE_JPEG.toString('base64'));
+
+      // The session is created for the M3.1-Flash-Preview driver model, and
+      // the message POST carries the steering preamble + the same model object.
+      const create = calls.find((call) => /\/agent\/\d+\/session/.test(call.url));
+      expect(JSON.parse(create!.body!).model).toEqual(
+        buildMinimaxWebModelObject('minimax-m3.1-flash-preview')
+      );
+      const message = calls.find((call) => call.url.includes('/message'));
+      const messageBody = JSON.parse(message!.body!);
+      expect(messageBody.content).toBe(
+        'Generate one image: a test cat on a mat. Use aspect ratio 1:1 and resolution 1K.'
+      );
+      expect(messageBody.model).toEqual(buildMinimaxWebModelObject('minimax-m3.1-flash-preview'));
+
+      const order = calls.map(
+        (call) => `${call.method} ${new URL(call.url).hostname}${new URL(call.url).pathname}`
+      );
+      expect(order).toEqual([
+        'GET agent.minimax.io/minimax-cloud/api/v1/agent',
+        `POST agent.minimax.io/minimax-cloud/api/v1/agent/${IMAGE_AGENT_ID}/session`,
+        `POST agent-stream.minimax.io/minimax-cloud/api/v1/session/${IMAGE_SESSION_ID}/message`,
+        `GET agent.minimax.io/minimax-cloud/api/v1/drive/file/${NODE_ID_ONE}/download-url`,
+        `GET matrix-internal.oss-us-east-1.aliyuncs.com/Mavis/445281245298540549/files/${NODE_ID_ONE}/visible/test-cat.jpg`,
+        `DELETE agent.minimax.io/minimax-cloud/api/v1/session/${IMAGE_SESSION_ID}`
+      ]);
+    });
+
+    it('serves n=2 from ONE batched turn: two drive calls + two byte fetches, in order', async () => {
+      const calls: RoutedCall[] = [];
+      const provider = new MinimaxWebProvider({
+        fetch: createImageRouter({
+          calls,
+          sseBody: imageTurnSseBody({ nodeIds: [NODE_ID_TWO, NODE_ID_THREE] }),
+          bytesResponse: (url) =>
+            new Response(url.includes(NODE_ID_TWO) ? FAKE_JPEG : FAKE_JPEG_ALT, {
+              status: 200,
+              headers: { 'content-type': 'image/jpeg' }
+            })
+        }),
+        now: () => IMAGE_NOW_MS
+      });
+
+      const response = await provider.imageGeneration(imageRequest({ n: 2 }));
+
+      expect(response.data).toHaveLength(2);
+      expect(response.data[0].b64_json).toBe(FAKE_JPEG.toString('base64'));
+      expect(response.data[1].b64_json).toBe(FAKE_JPEG_ALT.toString('base64'));
+      const driveCalls = calls.filter((call) => call.url.includes('/drive/file/'));
+      expect(driveCalls.map((call) => /\/drive\/file\/(\d+)\//.exec(call.url)![1])).toEqual([
+        NODE_ID_TWO,
+        NODE_ID_THREE
+      ]);
+      expect(calls.filter((call) => call.url.startsWith('https://matrix-internal.'))).toHaveLength(2);
+      // The n=2 preamble steers the batch explicitly.
+      const message = calls.find((call) => call.url.includes('/message'));
+      expect(JSON.parse(message!.body!).content).toBe(
+        'Generate 2 different images of the following: a test cat on a mat. ' +
+          'Use aspect ratio 1:1 and resolution 1K for every image.'
+      );
+    });
+
+    it('serves response_format url as the pre-signed download_url verbatim — no byte fetch', async () => {
+      const calls: RoutedCall[] = [];
+      const provider = new MinimaxWebProvider({
+        fetch: createImageRouter({ calls }),
+        now: () => IMAGE_NOW_MS
+      });
+
+      const response = await provider.imageGeneration(imageRequest({ responseFormat: 'url' }));
+
+      expect(response.data).toEqual([{ url: driveDownloadUrl(NODE_ID_ONE) }]);
+      expect(calls.filter((call) => call.url.startsWith('https://matrix-internal.'))).toHaveLength(0);
+    });
+
+    it('rejects every unsupported knob before any fetch, each pointing at the guide', async () => {
+      const calls: RoutedCall[] = [];
+      const provider = new MinimaxWebProvider({
+        fetch: createImageRouter({ calls }),
+        now: () => IMAGE_NOW_MS
+      });
+      const rejections = [
+        { ...imageRequest(), providerModel: 'image-02' },
+        { ...imageRequest(), quality: 'hd' },
+        { ...imageRequest(), outputFormat: 'png' },
+        { ...imageRequest(), n: 0 },
+        { ...imageRequest(), n: 5 },
+        { ...imageRequest(), size: '1536x1024' }
+      ];
+      for (const request of rejections) {
+        const error = await provider.imageGeneration(request).catch((caught: unknown) => caught);
+        expect(error).toBeInstanceOf(InvalidRequestError);
+        expect((error as Error).message).toContain('docs/MINIMAX-WEB-GUIDE.md');
+      }
+      expect(calls).toHaveLength(0);
+    });
+
+    it('throws the honest no-image error carrying the final assistant text when the turn has no tool frames', async () => {
+      const calls: RoutedCall[] = [];
+      const provider = new MinimaxWebProvider({
+        fetch: createImageRouter({
+          calls,
+          sseBody: imageTurnSseBody({
+            plainChat: true,
+            finalText: 'I can only reply with text — no image tool ran in this turn.'
+          })
+        }),
+        now: () => IMAGE_NOW_MS
+      });
+
+      const error = await provider.imageGeneration(imageRequest()).catch((caught: unknown) => caught);
+
+      expect(error).toBeInstanceOf(Error);
+      expect((error as Error).message).toContain('completed the turn without generating an image');
+      expect((error as Error).message).toContain('no image tool ran in this turn');
+      // The whole-turn guard still deletes the throwaway session.
+      expect(calls.some((call) => call.method === 'DELETE' && call.url.includes(IMAGE_SESSION_ID))).toBe(
+        true
+      );
+    });
+
+    it('throws the under-delivered error when the turn returns fewer node ids than requested', async () => {
+      const provider = new MinimaxWebProvider({
+        fetch: createImageRouter({ calls: [] }), // the single-image fixture
+        now: () => IMAGE_NOW_MS
+      });
+      await expect(provider.imageGeneration(imageRequest({ n: 2 }))).rejects.toThrow(
+        new RegExp(`generated 1 of the 2 requested images[\\s\\S]*${NODE_ID_ONE}`)
+      );
+    });
+
+    it('maps a 429 on the message POST to the rate-limit error with the retry hint', async () => {
+      const provider = new MinimaxWebProvider({
+        fetch: createImageRouter({
+          calls: [],
+          messageResponse: () => new Response('', { status: 429, headers: { 'retry-after': '17' } })
+        }),
+        now: () => IMAGE_NOW_MS
+      });
+      const error = await provider.imageGeneration(imageRequest()).catch((caught: unknown) => caught);
+      expect(error).toBeInstanceOf(MinimaxWebRateLimitError);
+      expect((error as MinimaxWebRateLimitError).retryAfterSeconds).toBe(17);
+    });
+
+    it('renews once on a 401 message POST and completes the turn with the fresh token', async () => {
+      const calls: RoutedCall[] = [];
+      let messageAttempts = 0;
+      let refreshed: { token: string } | undefined;
+      const provider = new MinimaxWebProvider({
+        fetch: createImageRouter({
+          calls,
+          messageResponse: () => {
+            messageAttempts += 1;
+            return messageAttempts === 1 ? new Response('', { status: 401 }) : sseResponse(imageTurnSseBody());
+          }
+        }),
+        now: () => IMAGE_NOW_MS,
+        onTokenRefreshed: (session) => {
+          refreshed = { token: session.token };
+        }
+      });
+
+      const response = await provider.imageGeneration(imageRequest());
+
+      expect(response.data[0].b64_json).toBe(FAKE_JPEG.toString('base64'));
+      expect(calls.filter((call) => call.url.includes('/v1/api/user/renewal'))).toHaveLength(1);
+      expect(refreshed).toEqual({ token: 'fresh-jwt-cccccccccccccccccccccccc' });
+      const messageCalls = calls.filter((call) => call.url.includes('/message'));
+      expect(messageCalls).toHaveLength(2);
+      // The retried message POST carries the renewed query token.
+      expect(messageCalls[1].url).toContain('token=fresh-jwt-cccccccccccccccccccccccc');
+    });
+
+    it('throws when the drive lane returns no download_url', async () => {
+      const provider = new MinimaxWebProvider({
+        fetch: createImageRouter({
+          calls: [],
+          driveResponse: () => jsonResponse({ base_resp: { status_code: 0, status_msg: 'ok' } })
+        }),
+        now: () => IMAGE_NOW_MS
+      });
+      await expect(provider.imageGeneration(imageRequest())).rejects.toThrow(
+        /drive API returned no download_url/
+      );
+    });
   });
 });
