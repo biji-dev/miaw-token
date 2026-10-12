@@ -121,6 +121,7 @@ first, then live round through the gateway with our own key).
 | **2 — medium API** | ✅ `hunyuan` **shipped + live-verified 2026-10-10** (round 1 of the phase, with decision #7 folded in); ✅ `nim` **shipped + live-verified 2026-10-10** (round 2 — FLUX envelope captured, schnell 504-quirk pinned); ✅ `openai-compatible` passthrough **shipped 2026-10-10** (round 3 — hermetic-verified, preset keys absent so live happy-path verification pending); ✅ `gemini` direct **shipped + live-verified 2026-10-11** (round 4 — Interactions envelope captured, 4K green on our key, flash-lite 404-quirk pre-empted); ✅ `zai` PAYG **shipped + live-verified 2026-10-11** (round 5 — the campaign's final Phase 2 round). **Phase 2 COMPLETE** — 5 of 5 rounds shipped + live-verified (hunyuan R1 / nim R2 / compat R3 / gemini R4 / zai R5); remaining open items: compat preset-key live verification + Phase 3 web tiers | custom endpoint/payload shapes but still plain REST |
 | **3 — web protocols** | ✅ `gemini-web` **shipped + live-verified 2026-10-11** (round 1) · ✅ `grok-web` **shipped + live-verified 2026-10-11** (round 2 — imagine listener, native n + aspect, in-band b64 + public urls, flat rate-limit refusal fast-fail fixed live) · ✅ `qwen-web` + `qwencloud-web` **shipped + live-verified 2026-10-11** (round 3 — BOTH tiers' image modes wired: t2i-on-the-chat-bridge + zelda async task; b64/url + n + honest-400s + chat regression all green). **Phase 3 MANDATORY WORK COMPLETE** — all three mandatory web rounds (gemini-web, grok-web, qwen-web/qwencloud-web) shipped + live-verified; `chatgpt-web` remains optional-only (ChatGPT images already served by `openai-subscription`) | browser/WS protocol capture sessions — the M1 web-bridge discipline applies |
 | **4 — conditional/stretch** | ✅ `minimax-token-plan` image static **shipped + live-verified 2026-10-12** (cheap-batch round: key re-verified, static + capability, gateway 200/17 s — see spec #15 triage + the run log). ✅ `openrouter` statics expansion **shipped 2026-10-12** (`seedream-5-0-flash` + `flux.2-klein-4b`, both real-generation-verified; the `openai/*` 401 re-check still red — vendor-side). ✅ `minimax-web` image mode **shipped + live-verified 2026-10-12** (round 13, spec #16: discovery resolved — the composer button is cosmetic, images ride the ordinary chat SSE as an agentic tool loop; `minimax-web/image-01` static end-to-end green through the gateway, grok-web url-mode rider also cleared — see spec #16 + the run log; **the no-prerequisites queue is EMPTY after this round**). ⏸ `qwencloud` DashScope-native **probe parked 2026-10-12** (spec #13: endpoint + key GREEN, gated on the token-plan quota reset 10-22 — implementation round controller-scheduled post-reset). `mistral` agent-tool remains a stretch round. NIM schnell reprovision re-checked 2026-10-12: **still 504 upstream** (dev green) | each gated on an unknown (key acceptance, workspace host, UI availability) — cheap probes first, park on red |
+| **5 — image-edit campaign** (Part C, queued 2026-10-12) | E1 `grok` edits → E2 `minimax` subject_reference → E3 `gemini` reference-blocks → E4 `hunyuan` v3 refs (+v3.5 stretch) → E5 `openai-compatible` Kontext passthrough → E6 `openrouter` input_references (probe-first) → E7 rider probes (nim Kontext catalog, minimax-web agentic i2i); openai + openai-subscription edits shipped pre-campaign | generation campaign complete; edit surface + catalog flag already exist — effort-ranked API-documented first |
 
 **Image editing** rides as a follow-up per provider wherever upstream
 supports it (never blocks the generation round): xAI edits (multi-ref,
@@ -1248,6 +1249,87 @@ unchanged.
   matter, prefer the PAYG `minimax` / `minimax-token-plan` lanes.
 - **Rider: grok-web url-mode e2e CLOSED** — see spec #10's flipped item
   (the image window reset within the day).
+
+# Part C — image-edit campaign (Phase 5, queued 2026-10-12)
+
+Trigger: the generation campaign completed 2026-10-12 (17 of 19
+image-capable connectors live-verified) — the roadmap always promised
+edit rounds riding after generation. The gateway surface already exists
+and is provider-agnostic: `POST /v1/images/edits` →
+`Aggregator.createImageEdit` → optional `provider.imageEdit` (honest 400
+`unsupported_operation` where absent), with `openai` and
+`openai-subscription` shipped as the in-repo pattern and the
+`image-edit` catalog capability flag already defined. This Part is the
+requirement source for the edit rounds; the generation specs in Part B
+carry the upstream edit facts discovered along the way.
+
+## Edit-campaign capability matrix (17 image connectors)
+
+| Provider | Upstream edit capability | Verdict | Round |
+| --- | --- | --- | --- |
+| `openai` | gpt-image edits (image+mask) | ✅ **shipped** (pre-campaign) | — |
+| `openai-subscription` | Responses tool with `input_image` blocks | ✅ **shipped** (pre-campaign) | — |
+| `grok` | `POST /v1/images/edits` — `image` (url \| base64 data-URL \| Files `file_id`) or `images[]` multi-reference, referenced in-prompt as `<IMAGE_0>`… (spec #1 upstream contract) | wire it — documented, near-OpenAI shape | **E1** |
+| `minimax` (+ `minimax-token-plan` twin inherits) | `subject_reference` [{type:'character', image_file: url}] — single-reference identity-preserving i2i (spec #2) | wire it — own envelope; NOTE: identity-preserving semantics, not freeform editing | **E2** |
+| `gemini` (direct) | reference-image `input` blocks (up to per-model object/character limits, spec #7); multi-turn via `previous_interaction_id` | wire it stateless (each edit = fresh request with the prior image as reference); multi-turn state = follow-up | **E3** |
+| `hunyuan` | `hy-image-v3` takes `images` 0–3 reference URLs/base64 on the SHIPPED endpoint (reference-conditioned generation); `hy-image-v3.5-preview` chat-protocol editing at `/v35-generation` (20 refs ≤20MB, 4K — spec #4) | wire it — v3 refs first, v3.5 as the stretch half of the round | **E4** |
+| `openai-compatible` | siliconflow FLUX.1 **Kontext** edit family (R6 doc-sweep); together/novita edit endpoints if their docs show any | wire the passthrough for siliconflow Kontext; probe the other hosts' docs during the round | **E5** |
+| `openrouter` | `input_references` (listed as the OR round's v1 follow-up; upstream support unverified) | probe-first: one live edit-params probe before any build; park on red | **E6** |
+| `nim` | flux.1-schnell/-dev have no edit surface; a hosted Kontext/genai edit model MAY exist in the catalog | cheap catalog probe (rider) | E7 |
+| `minimax-web` | agentic tool loop — can it take an uploaded reference image? | cheap discovery probe (rider) | E7 |
+| `zai-web` | image.z.ai API is generate-only (vendored reference has no edit call) | N/A — permanent (re-check if image.z.ai ships editing) | — |
+| `zai` (PAYG) | `/images/generations` only; no edit endpoint documented | N/A — permanent (re-check with console changes) | — |
+| `gemini-web` | conversational editing needs the `inner[71]` conversation-state design (R9 constraint) | BLOCKED — recorded, revisit only with a designed state bridge | — |
+| `grok-web` | imagine listener is t2i-only; no edit frames observed | N/A — permanent | — |
+| `qwen-web`, `qwencloud-web` | web image modes are t2i-only; Qwen-Image-Edit exists on the API tier only | N/A for web tiers — the API-tier path rides the qwencloud post-reset round (10-22) as a noted candidate | — |
+| `minimax-token-plan` (capability) | inherits whatever `minimax` ships | rides E2 | E2 |
+
+## Edit-campaign cross-cutting notes
+
+1. **No new surface** — everything lands on the existing
+   `POST /v1/images/edits` schema (`model`, `prompt`, `image` base64
+   string|array, `mask`, `n`, `size`, `response_format`, …). Mask stays
+   openai-only; providers without mask support → honest 400 when `mask`
+   is sent (never silently dropped).
+2. **Reference semantics are provider-specific and must be disclosed** —
+   xAI multi-ref `<IMAGE_n>` (prompt-side addressing, gateway does NOT
+   rewrite prompts), MiniMax character-identity i2i, Gemini
+   reference-conditioned, Hunyuan reference-conditioned (+revise), Kontext
+   in-context editing. Each guide section states what "edit" means there.
+3. **Reference-count limits** validate provider-side with honest 400s
+   naming the limit (xAI docs don't state one — pin live; gemini
+   per-model object/character limits from spec #7; hunyuan 3 on v3 / 20
+   on v3.5; minimax exactly 1).
+4. **Gateway `image` base64 → upstream dialect** per provider: xAI
+   data-URLs (`data:image/png;base64,…`) or public URLs when the caller
+   already has one; minimax needs a PUBLIC url for `image_file` — the
+   provider uploads/hands off per the upstream contract (pin live);
+   gemini inline `input` blocks; hunyuan raw base64 or URL array.
+5. Same standard-round footprint as generation rounds (hermetic suite,
+   live round, guide section, run-log entry, spec/matrix flips,
+   `image-edit` catalog capability where shipped).
+
+## Edit-campaign delivery order
+
+Effort-ranked, API-documented first; each round = one executor session,
+controller-checked:
+
+| Round | Provider | Why this order |
+| --- | --- | --- |
+| **E1** | `grok` edits | documented near-OpenAI endpoint; establishes the edit-round footprint (R1's mirror) |
+| **E2** | `minimax` subject_reference (+ mmtp inherits) | small envelope delta on a shipped connector |
+| **E3** | `gemini` reference-block editing | stateless design already decided in spec #7 |
+| **E4** | `hunyuan` v3 refs (+ v3.5 stretch) | v3 rides the shipped endpoint; v3.5 is new-protocol half |
+| **E5** | `openai-compatible` Kontext passthrough | siliconflow edit family + host-docs sweep |
+| **E6** | `openrouter` input_references | probe-first, park on red |
+| **E7** | rider probes | nim Kontext catalog check + minimax-web agentic i2i discovery — fold into any round or run standalone |
+
+Queued behind the campaign (user-set 2026-10-12, one by one): E-rounds
+above, then `chatgpt-web` capture round (needs `npm run auth:chatgpt-web`
+re-login first — user-side), then the compat preset-key live round (needs
+a preset key in `.env` — user-side), then the qwencloud post-reset round
+(calendared 2026-10-22 16:00 UTC — curates `wan2.7-image(-pro)`; also
+notes the Qwen-Image-Edit API candidate).
 
 ## N/A verdicts (permanent, with reasons)
 
