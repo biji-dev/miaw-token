@@ -486,6 +486,89 @@ describe('Aggregator', () => {
     );
   });
 
+  it('adds the minimax-token-plan image static to the static registry when enabled', () => {
+    // 2026-10-12 statics round: the Subscription Key is accepted on
+    // /v1/image_generation (re-verified live), so the inherited
+    // imageGeneration becomes reachable through a curated static. The
+    // dynamic /models allowlist still keeps exactly the chat trio — image-01
+    // enters the catalog through this static only (PAYG-twin rule).
+    const aggregator = new Aggregator({
+      registry: createDefaultModelRegistry({ enableMinimaxTokenPlanProvider: true })
+    });
+
+    expect(aggregator.listModels()).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: 'minimax-token-plan/image-01',
+          provider: 'minimax-token-plan',
+          providerModel: 'image-01'
+        })
+      ])
+    );
+    expect(aggregator.findModel('minimax-token-plan/image-01')).toMatchObject({
+      id: 'minimax-token-plan/image-01',
+      kind: 'image'
+    });
+  });
+
+  it('routes image generations for the minimax-token-plan image static to the token-plan provider', async () => {
+    const imageGeneration = vi.fn(async () => ({ created: 1, data: [{ b64_json: 'x' }] }));
+    const aggregator = new Aggregator({
+      registry: createDefaultModelRegistry({ enableMinimaxTokenPlanProvider: true }),
+      gatewayApiKeys: ['local-key'],
+      providers: {
+        'minimax-token-plan': { id: 'minimax-token-plan', imageGeneration } as never
+      }
+    });
+
+    const response = await aggregator.createImageGeneration({
+      authToken: 'local-key',
+      body: {
+        model: 'minimax-token-plan/image-01',
+        prompt: 'a watercolor cat astronaut',
+        size: '1920x1080'
+      }
+    });
+
+    expect(imageGeneration).toHaveBeenCalledWith(
+      expect.objectContaining({
+        model: 'image-01',
+        providerModel: 'image-01',
+        prompt: 'a watercolor cat astronaut',
+        size: '1920x1080',
+        responseFormat: 'b64_json'
+      })
+    );
+    expect(response).toEqual({ created: 1, data: [{ b64_json: 'x' }] });
+  });
+
+  it('adds the OpenRouter statics-expansion image ids to the static registry when enabled', () => {
+    // 2026-10-12 statics round: both ids verified with real generations
+    // through the provider's verbatim body shape BEFORE curation (see the
+    // models.ts comment) — seedream-5-0-flash and flux.2-klein-4b join the
+    // nano-banana flagship as curated statics.
+    const aggregator = new Aggregator({
+      registry: createDefaultModelRegistry({ enableOpenrouterProvider: true })
+    });
+
+    expect(aggregator.listModels()).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: 'openrouter/bytedance-seed/seedream-5-0-flash',
+          provider: 'openrouter',
+          providerModel: 'bytedance-seed/seedream-5-0-flash',
+          kind: 'image'
+        }),
+        expect.objectContaining({
+          id: 'openrouter/black-forest-labs/flux.2-klein-4b',
+          provider: 'openrouter',
+          providerModel: 'black-forest-labs/flux.2-klein-4b',
+          kind: 'image'
+        })
+      ])
+    );
+  });
+
   it('adds the zai-web image static and alias to the static registry when enabled', () => {
     // Curated image static + alias (2026-10-10 image round, roadmap spec #3):
     // zai-web has no dynamic sync for image ids, so these statics are the

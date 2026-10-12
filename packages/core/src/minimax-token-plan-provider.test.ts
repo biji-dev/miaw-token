@@ -338,3 +338,71 @@ describe('MinimaxTokenPlanProvider', () => {
     );
   });
 });
+
+describe('MinimaxTokenPlanProvider imageGeneration', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  // The image method is INHERITED from the PAYG twin (the 2026-10-12 round
+  // only made it reachable: static + capability — the Subscription Key is
+  // accepted on /v1/image_generation, live 200 + real image). These tests
+  // pin the twin wiring: same base URL, Subscription-Key bearer, and the
+  // in-band base_resp error channel — the full param matrix lives in the
+  // MinimaxProvider image suite.
+  const imageRequest = {
+    model: 'minimax-token-plan/image-01',
+    providerModel: 'image-01',
+    credential: fixtureCredential,
+    prompt: 'a watercolor cat astronaut',
+    responseFormat: 'b64_json' as const
+  };
+
+  it('generates via the shared /image_generation endpoint under the Subscription Key', async () => {
+    const fetchMock = vi.fn(async () =>
+      jsonResponse({
+        data: { image_base64: ['aGVsbG8='] },
+        metadata: { success_count: '1', failed_count: '0' },
+        base_resp: { status_code: 0, status_msg: 'success' }
+      })
+    );
+    const provider = new MinimaxTokenPlanProvider({ fetch: fetchMock });
+
+    const response = await provider.imageGeneration(imageRequest);
+
+    expect(response.data).toEqual([{ b64_json: 'aGVsbG8=' }]);
+    expect(fetchMock.mock.calls[0][0]).toBe(`${MINIMAX_DEFAULT_BASE_URL}/image_generation`);
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect((init.headers as Record<string, string>).authorization).toBe(
+      'Bearer token-plan-fixture-key'
+    );
+    expect(JSON.parse(String(init.body))).toEqual({
+      model: 'image-01',
+      prompt: 'a watercolor cat astronaut',
+      response_format: 'base64'
+    });
+  });
+
+  it('throws the in-band base_resp error verbatim on a status-200 failure', async () => {
+    const provider = new MinimaxTokenPlanProvider({
+      fetch: vi.fn(async () =>
+        jsonResponse({
+          data: {},
+          base_resp: { status_code: 2056, status_msg: 'window exhausted' }
+        })
+      )
+    });
+
+    await expect(provider.imageGeneration(imageRequest)).rejects.toThrow(
+      'Minimax image generation failed (2056): window exhausted'
+    );
+  });
+
+  it('throws the Token Plan credential hint without a credential', async () => {
+    const provider = new MinimaxTokenPlanProvider({ fetch: vi.fn() });
+
+    await expect(provider.imageGeneration({ ...imageRequest, credential: undefined })).rejects.toThrow(
+      'MINIMAX_TOKEN_PLAN_API_KEY'
+    );
+  });
+});
