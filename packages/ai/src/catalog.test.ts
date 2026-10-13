@@ -209,6 +209,17 @@ describe('provider catalog', () => {
     ]);
   });
 
+  it('claims chat, stream, image-generation and image-edit for the openrouter catalog entry', () => {
+    // Edit-campaign round E6 (2026-10-13): the aggregator image statics gain
+    // the edit lane on the same images endpoint.
+    expect(getProviderDescriptor('openrouter')?.capabilities).toEqual([
+      'chat',
+      'stream',
+      'image-generation',
+      'image-edit'
+    ]);
+  });
+
   it('returns undefined for unknown providers', () => {
     expect(getProviderDescriptor('not-a-provider')).toBeUndefined();
   });

@@ -747,6 +747,40 @@ describe('Aggregator', () => {
     expect(response).toEqual({ created: 1, data: [{ b64_json: 'x' }] });
   });
 
+  it('routes image edits for the openrouter image static to the provider imageEdit', async () => {
+    // The mock supplies imageEdit: the aggregator routes on the registry
+    // entry regardless of whether the real OpenrouterProvider method exists
+    // (task 192), so OpenrouterProvider is not imported here.
+    const imageEdit = vi.fn(async () => ({ created: 1, data: [{ b64_json: 'x' }] }));
+    const aggregator = new Aggregator({
+      registry: createDefaultModelRegistry({ enableOpenrouterProvider: true }),
+      gatewayApiKeys: ['local-key'],
+      providers: {
+        openrouter: { id: 'openrouter', imageEdit } as never
+      }
+    });
+
+    const response = await aggregator.createImageEdit({
+      authToken: 'local-key',
+      body: {
+        model: 'openrouter/black-forest-labs/flux.2-klein-4b',
+        prompt: 'remove the red circle and draw a green square',
+        image: 'iVBORw0KGgo='
+      }
+    });
+
+    expect(imageEdit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        model: 'black-forest-labs/flux.2-klein-4b',
+        providerModel: 'black-forest-labs/flux.2-klein-4b',
+        prompt: 'remove the red circle and draw a green square',
+        image: 'iVBORw0KGgo=',
+        responseFormat: 'b64_json'
+      })
+    );
+    expect(response).toEqual({ created: 1, data: [{ b64_json: 'x' }] });
+  });
+
   it('adds the minimax image static and alias to the static registry when enabled', () => {
     // Curated image static + alias so the id is servable pre-sync (2026-10-10
     // image round): the minimax dynamic /models allowlist keeps image-01 out

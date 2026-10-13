@@ -905,4 +905,405 @@ describe('OpenrouterProvider', () => {
     expect((error as Error).message).toContain('OPENROUTER_API_KEY');
     expect(fetchMock).not.toHaveBeenCalled();
   });
+
+  describe('imageEdit', () => {
+    type ImageEditRequest = Parameters<OpenrouterProvider['imageEdit']>[0];
+
+    // E6 reference fixtures: magic-byte prefixes per mime. Nothing decodes
+    // them — the adapter only sniffs the prefix and wraps.
+    const PNG_B64 = 'iVBORw0KGgo=';
+    const JPEG_B64 = '/9j/4AAQSkZJRg=';
+    const GIF_B64 = 'R0lGODlhAQAB';
+    const WEBP_B64 = 'UklGRhIAAABXRUJQ';
+    const EDIT_PROMPT = 'make the cat wear a tiny hat';
+
+    // Injected clock — a synthesized `created` is Math.floor(FIXED_NOW / 1000).
+    const FIXED_NOW = 1_700_000_000_000;
+    const SYNTHESIZED_CREATED = 1_700_000_000;
+
+    // Curated cap-table model ids (edit-campaign E6, live-probed 2026-10-13).
+    const KLEIN = 'black-forest-labs/flux.2-klein-4b';
+    const NANO_BANANA = 'google/gemini-nano-banana-2.1';
+    const UN_CURATED = 'openai/gpt-image-1';
+
+    // REAL edit-lane envelope shape (live-probed 2026-10-13): `created` is a
+    // literal 0 upstream (the mapper synthesizes), media_type/usage are
+    // present-and-ignored.
+    function createEditResponse(
+      body: unknown = {
+        created: 0,
+        data: [{ b64_json: 'aGVsbG8=', media_type: 'image/jpeg' }],
+        usage: { prompt_tokens: 246, completion_tokens: 4096, cost: 0.015 }
+      }
+    ): Response {
+      return new Response(JSON.stringify(body), {
+        status: 200,
+        headers: { 'content-type': 'application/json' }
+      });
+    }
+
+    function createEditRequest(
+      image: ImageEditRequest['image'],
+      extra: Partial<Omit<ImageEditRequest, 'image'>> = {}
+    ): ImageEditRequest {
+      return {
+        model: `openrouter/${KLEIN}`,
+        providerModel: KLEIN,
+        credential: fixtureCredential,
+        prompt: EDIT_PROMPT,
+        image,
+        ...extra
+      };
+    }
+
+    function b64References(count: number): string[] {
+      return Array.from({ length: count }, (_, index) => `${PNG_B64}${index}`);
+    }
+
+    it('wraps a single bare-b64 reference into the input_references dialect with generation-parity body keys', async () => {
+      const fetchMock = vi.fn(async () => createEditResponse());
+      const provider = new OpenrouterProvider({ fetch: fetchMock, now: () => FIXED_NOW });
+
+      await provider.imageEdit(createEditRequest(PNG_B64));
+
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(fetchMock).toHaveBeenCalledWith(
+        `${OPENROUTER_DEFAULT_BASE_URL}/images`,
+        expect.objectContaining({ method: 'POST' })
+      );
+      const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+      const requestBody = JSON.parse(String(init.body));
+      expect(requestBody).toEqual({
+        model: KLEIN,
+        prompt: EDIT_PROMPT,
+        input_references: [
+          { type: 'image_url', image_url: { url: `data:image/png;base64,${PNG_B64}` } }
+        ],
+        provider: { data_collection: 'deny' }
+      });
+      for (const key of ['n', 'size', 'quality', 'output_format']) {
+        expect(requestBody).not.toHaveProperty(key);
+      }
+    });
+
+    it('maps an array of two bare-b64 references in order, each wrapped', async () => {
+      const fetchMock = vi.fn(async () => createEditResponse());
+      const provider = new OpenrouterProvider({ fetch: fetchMock });
+
+      await provider.imageEdit(createEditRequest([JPEG_B64, PNG_B64]));
+
+      const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+      const body = JSON.parse(String(init.body));
+      expect(body.input_references).toEqual([
+        { type: 'image_url', image_url: { url: `data:image/jpeg;base64,${JPEG_B64}` } },
+        { type: 'image_url', image_url: { url: `data:image/png;base64,${PNG_B64}` } }
+      ]);
+    });
+
+    it.each([
+      ['jpeg', '/9j/xxx', 'data:image/jpeg;base64,/9j/xxx'],
+      ['gif', 'R0lGOxxx', 'data:image/gif;base64,R0lGOxxx'],
+      ['webp', 'UklGRxxx', 'data:image/webp;base64,UklGRxxx'],
+      ['png', 'iVBORw0KGgo', 'data:image/png;base64,iVBORw0KGgo']
+    ])('sniffs %s magic bytes on a bare reference into the data-URL wrap', async (_mime, bare, wrapped) => {
+      const fetchMock = vi.fn(async () => createEditResponse());
+      const provider = new OpenrouterProvider({ fetch: fetchMock });
+
+      await provider.imageEdit(createEditRequest(bare));
+
+      const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+      expect(JSON.parse(String(init.body)).input_references).toEqual([
+        { type: 'image_url', image_url: { url: wrapped } }
+      ]);
+    });
+
+    it('passes data:, https:// and http:// references through verbatim (no re-wrap)', async () => {
+      const fetchMock = vi.fn(async () => createEditResponse());
+      const provider = new OpenrouterProvider({ fetch: fetchMock });
+      const dataUrl = `data:image/webp;base64,${WEBP_B64}`;
+      const httpsUrl = 'https://example.com/cat.jpg';
+      const httpUrl = 'http://example.com/dog.png';
+
+      await provider.imageEdit(createEditRequest([dataUrl, httpsUrl, httpUrl]));
+
+      const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+      expect(JSON.parse(String(init.body)).input_references).toEqual([
+        { type: 'image_url', image_url: { url: dataUrl } },
+        { type: 'image_url', image_url: { url: httpsUrl } },
+        { type: 'image_url', image_url: { url: httpUrl } }
+      ]);
+    });
+
+    it('rides optional n/size/quality/output_format params on the edit body when present', async () => {
+      const fetchMock = vi.fn(async () => createEditResponse());
+      const provider = new OpenrouterProvider({ fetch: fetchMock });
+
+      await provider.imageEdit(
+        createEditRequest(PNG_B64, {
+          n: 2,
+          size: '1024x1024',
+          quality: 'high',
+          outputFormat: 'png'
+        })
+      );
+
+      const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+      expect(JSON.parse(String(init.body))).toEqual({
+        model: KLEIN,
+        prompt: EDIT_PROMPT,
+        n: 2,
+        size: '1024x1024',
+        quality: 'high',
+        output_format: 'png',
+        provider: { data_collection: 'deny' },
+        input_references: [
+          { type: 'image_url', image_url: { url: `data:image/png;base64,${PNG_B64}` } }
+        ]
+      });
+    });
+
+    it('carries the attribution headers on the edit POST, mirroring the generation lane', async () => {
+      const fetchMock = vi.fn(async () => createEditResponse());
+      const provider = new OpenrouterProvider({ fetch: fetchMock });
+
+      await provider.imageEdit(createEditRequest(PNG_B64));
+
+      expect(fetchMock).toHaveBeenCalledWith(
+        `${OPENROUTER_DEFAULT_BASE_URL}/images`,
+        expect.objectContaining({
+          method: 'POST',
+          headers: {
+            authorization: 'Bearer openrouter-fixture-key',
+            'content-type': 'application/json',
+            'http-referer': OPENROUTER_HTTP_REFERER,
+            'x-title': OPENROUTER_X_TITLE
+          }
+        })
+      );
+    });
+
+    it('rejects response_format url before any fetch with the honest b64-only message', async () => {
+      const fetchMock = vi.fn();
+      const provider = new OpenrouterProvider({ fetch: fetchMock });
+
+      const error = await provider
+        .imageEdit(createEditRequest(PNG_B64, { responseFormat: 'url' }))
+        .catch((caught: unknown) => caught);
+
+      expect(error).toBeInstanceOf(InvalidRequestError);
+      expect((error as InvalidRequestError).message).toBe(
+        'OpenRouter image editing returns b64_json only — response_format "url" is not supported (see docs/OPENROUTER-GUIDE.md#image-editing).'
+      );
+      expect((error as InvalidRequestError).statusCode).toBe(400);
+      expect((error as InvalidRequestError).code).toBe('invalid_request');
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('rejects mask before any fetch — the images API has no region mask', async () => {
+      const fetchMock = vi.fn();
+      const provider = new OpenrouterProvider({ fetch: fetchMock });
+
+      const error = await provider
+        .imageEdit(createEditRequest(PNG_B64, { mask: 'x' }))
+        .catch((caught: unknown) => caught);
+
+      expect(error).toBeInstanceOf(InvalidRequestError);
+      expect((error as InvalidRequestError).message).toBe(
+        'OpenRouter image editing does not support the "mask" parameter — the images API has no region mask; every entry in "image" becomes an input_reference the prompt addresses directly — see docs/OPENROUTER-GUIDE.md#image-editing.'
+      );
+      expect((error as InvalidRequestError).statusCode).toBe(400);
+      expect((error as InvalidRequestError).code).toBe('invalid_request');
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('rejects an empty image array before any fetch', async () => {
+      const fetchMock = vi.fn();
+      const provider = new OpenrouterProvider({ fetch: fetchMock });
+
+      const error = await provider
+        .imageEdit(createEditRequest([]))
+        .catch((caught: unknown) => caught);
+
+      expect(error).toBeInstanceOf(InvalidRequestError);
+      expect((error as InvalidRequestError).message).toBe(
+        'OpenRouter image editing needs at least one reference image — "image" was empty. Pass base64 image data (or a "data:"/"http(s)://" URL) per reference — see docs/OPENROUTER-GUIDE.md#image-editing.'
+      );
+      expect((error as InvalidRequestError).statusCode).toBe(400);
+      expect((error as InvalidRequestError).code).toBe('invalid_request');
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('rejects a blank reference among valid ones, naming its 1-based position', async () => {
+      const fetchMock = vi.fn();
+      const provider = new OpenrouterProvider({ fetch: fetchMock });
+
+      const error = await provider
+        .imageEdit(createEditRequest([PNG_B64, '   ']))
+        .catch((caught: unknown) => caught);
+
+      expect(error).toBeInstanceOf(InvalidRequestError);
+      expect((error as InvalidRequestError).message).toBe(
+        'OpenRouter image editing reference 2 is empty — pass base64 image data, a "data:" URL, or an "http(s)://" URL — see docs/OPENROUTER-GUIDE.md#image-editing.'
+      );
+      expect((error as InvalidRequestError).statusCode).toBe(400);
+      expect((error as InvalidRequestError).code).toBe('invalid_request');
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('rejects over-cap references on curated models, naming the pinned per-model limit', async () => {
+      const kleinError = await new OpenrouterProvider({ fetch: vi.fn() })
+        .imageEdit(createEditRequest(b64References(5)))
+        .catch((caught: unknown) => caught);
+
+      expect(kleinError).toBeInstanceOf(InvalidRequestError);
+      expect((kleinError as InvalidRequestError).message).toBe(
+        'Too many image references for OpenRouter image editing on "black-forest-labs/flux.2-klein-4b" — 5 provided, at most 4 accepted (the per-model input_references limit from openrouter.ai\'s images models listing) — see docs/OPENROUTER-GUIDE.md#image-editing.'
+      );
+
+      const bananaError = await new OpenrouterProvider({ fetch: vi.fn() })
+        .imageEdit(
+          createEditRequest(b64References(15), {
+            model: `openrouter/${NANO_BANANA}`,
+            providerModel: NANO_BANANA
+          })
+        )
+        .catch((caught: unknown) => caught);
+
+      expect(bananaError).toBeInstanceOf(InvalidRequestError);
+      expect((bananaError as InvalidRequestError).message).toBe(
+        'Too many image references for OpenRouter image editing on "google/gemini-nano-banana-2.1" — 15 provided, at most 14 accepted (the per-model input_references limit from openrouter.ai\'s images models listing) — see docs/OPENROUTER-GUIDE.md#image-editing.'
+      );
+    });
+
+    it('does not pre-400 an un-curated model id — the request reaches upstream', async () => {
+      const fetchMock = vi.fn(async () => createEditResponse());
+      const provider = new OpenrouterProvider({ fetch: fetchMock });
+
+      // openai/gpt-image-1 is absent from the curated cap table on purpose:
+      // upstream's routing-funnel 400 is the honest answer there.
+      await provider.imageEdit(
+        createEditRequest(b64References(20), {
+          model: `openrouter/${UN_CURATED}`,
+          providerModel: UN_CURATED
+        })
+      );
+
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+      const body = JSON.parse(String(init.body));
+      expect(body.model).toBe(UN_CURATED);
+      expect(body.input_references).toHaveLength(20);
+    });
+
+    it('maps the real edit-lane envelope: synthesized created, b64 + optional revised_prompt only', async () => {
+      const fetchMock = vi.fn(
+        async () =>
+          new Response(
+            JSON.stringify({
+              created: 0,
+              data: [
+                {
+                  b64_json: 'editbytes0',
+                  media_type: 'image/jpeg',
+                  revised_prompt: 'a cat wearing a tiny hat'
+                },
+                { b64_json: 'editbytes1', media_type: 'image/png' }
+              ],
+              usage: { prompt_tokens: 246, completion_tokens: 4096, cost: 0.015 }
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } }
+          )
+      );
+      const provider = new OpenrouterProvider({ fetch: fetchMock, now: () => FIXED_NOW });
+
+      const response = await provider.imageEdit(createEditRequest([PNG_B64, JPEG_B64]));
+
+      // `created` is synthesized from the injected clock (upstream sends
+      // literal 0 — it must NOT be 0 here), media_type/usage are dropped.
+      expect(response).toEqual({
+        created: SYNTHESIZED_CREATED,
+        data: [
+          { b64_json: 'editbytes0', revised_prompt: 'a cat wearing a tiny hat' },
+          { b64_json: 'editbytes1' }
+        ]
+      });
+      expect(response.created).not.toBe(0);
+      expect(response.data[1]).not.toHaveProperty('revised_prompt');
+      expect(response.data[0]).not.toHaveProperty('media_type');
+      expect(response).not.toHaveProperty('usage');
+    });
+
+    it('surfaces upstream edit failures with status and body', async () => {
+      const fetchMock = vi.fn(
+        async () =>
+          new Response(JSON.stringify({ error: { message: 'nope' } }), {
+            status: 400,
+            headers: { 'content-type': 'application/json' }
+          })
+      );
+      const provider = new OpenrouterProvider({ fetch: fetchMock });
+
+      const error = await provider
+        .imageEdit(createEditRequest(PNG_B64))
+        .catch((caught: unknown) => caught);
+
+      expect((error as Error).message).toBe(
+        'OpenRouter image edit failed (400): {"error":{"message":"nope"}}'
+      );
+    });
+
+    it('throws the missing-credential error before any fetch for image edit', async () => {
+      const fetchMock = vi.fn();
+      const provider = new OpenrouterProvider({ fetch: fetchMock });
+
+      const error = await provider
+        .imageEdit({
+          model: `openrouter/${KLEIN}`,
+          providerModel: KLEIN,
+          prompt: EDIT_PROMPT,
+          image: PNG_B64
+        })
+        .catch((caught: unknown) => caught);
+
+      expect(error).toBeInstanceOf(ProviderCredentialMissingError);
+      expect((error as Error).message).toContain('OPENROUTER_API_KEY');
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('pins the imageGeneration POST body — unchanged by the shared body-builder extraction', async () => {
+      const fetchMock = vi.fn(
+        async () =>
+          new Response(JSON.stringify({ created: 0, data: [{ b64_json: 'aGVsbG8=' }] }), {
+            status: 200,
+            headers: { 'content-type': 'application/json' }
+          })
+      );
+      const provider = new OpenrouterProvider({ fetch: fetchMock });
+
+      await provider.imageGeneration({
+        model: 'openrouter/google/gemini-nano-banana-2.1',
+        providerModel: 'google/gemini-nano-banana-2.1',
+        credential: fixtureCredential,
+        prompt: 'a watercolor cat astronaut',
+        n: 2,
+        size: '1024x1024',
+        quality: 'high',
+        outputFormat: 'png'
+      });
+
+      const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+      // FULL deep-equal: the extraction must not add, drop, or reorder any
+      // generation-lane key — and no edit-lane key (input_references) leaks in.
+      expect(JSON.parse(String(init.body))).toEqual({
+        model: 'google/gemini-nano-banana-2.1',
+        prompt: 'a watercolor cat astronaut',
+        n: 2,
+        size: '1024x1024',
+        quality: 'high',
+        output_format: 'png',
+        provider: { data_collection: 'deny' }
+      });
+      expect(JSON.parse(String(init.body))).not.toHaveProperty('input_references');
+    });
+  });
 });
