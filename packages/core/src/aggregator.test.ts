@@ -483,6 +483,110 @@ describe('Aggregator', () => {
     await expect(rejection).rejects.toMatchObject({ code: 'unsupported_operation', statusCode: 400 });
   });
 
+  it('routes image edits for the minimax image static to the provider imageEdit', async () => {
+    // The mock supplies imageEdit: the aggregator routes on the registry
+    // entry regardless of whether the real MinimaxProvider method exists
+    // (task 184), so MinimaxProvider is not imported here.
+    const imageEdit = vi.fn(async () => ({ created: 1, data: [{ b64_json: 'x' }] }));
+    const aggregator = new Aggregator({
+      registry: createDefaultModelRegistry({ enableMinimaxProvider: true }),
+      gatewayApiKeys: ['local-key'],
+      providers: {
+        minimax: { id: 'minimax', imageEdit } as never
+      }
+    });
+
+    const response = await aggregator.createImageEdit({
+      authToken: 'local-key',
+      body: {
+        model: 'minimax/image-01',
+        prompt: 'the same orange tabby cat with its blue scarf, now on a park bench in autumn',
+        image: 'iVBORw0KGgo=',
+        size: '1920x1080'
+      }
+    });
+
+    // The spy call also carries `credential` (undefined without a
+    // credentialStore) plus the optional mask/n/quality/outputFormat keys,
+    // hence objectContaining rather than exact equality.
+    expect(imageEdit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        model: 'image-01',
+        providerModel: 'image-01',
+        prompt: 'the same orange tabby cat with its blue scarf, now on a park bench in autumn',
+        image: 'iVBORw0KGgo=',
+        size: '1920x1080',
+        responseFormat: 'b64_json'
+      })
+    );
+    expect(response).toEqual({ created: 1, data: [{ b64_json: 'x' }] });
+  });
+
+  it('routes image edits through the image-fast-mm alias', async () => {
+    const imageEdit = vi.fn(async () => ({ created: 1, data: [{ b64_json: 'x' }] }));
+    const aggregator = new Aggregator({
+      registry: createDefaultModelRegistry({ enableMinimaxProvider: true }),
+      gatewayApiKeys: ['local-key'],
+      providers: {
+        minimax: { id: 'minimax', imageEdit } as never
+      }
+    });
+
+    await aggregator.createImageEdit({
+      authToken: 'local-key',
+      body: {
+        model: 'image-fast-mm',
+        prompt: 'the same orange tabby cat with its blue scarf, now on a park bench in autumn',
+        image: 'iVBORw0KGgo='
+      }
+    });
+
+    expect(imageEdit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        model: 'image-01',
+        providerModel: 'image-01',
+        responseFormat: 'b64_json'
+      })
+    );
+  });
+
+  it('routes image edits for the minimax-token-plan image static (twin inherits imageEdit)', async () => {
+    // The mock supplies imageEdit: the twin's real method inheritance rides
+    // task 184's suite plus the architect's live round-trip — this test
+    // proves the routing plus the array-form image passthrough (collapsed
+    // by the provider, not by the aggregator).
+    const imageEdit = vi.fn(async () => ({ created: 1, data: [{ b64_json: 'x' }] }));
+    const aggregator = new Aggregator({
+      registry: createDefaultModelRegistry({ enableMinimaxTokenPlanProvider: true }),
+      gatewayApiKeys: ['local-key'],
+      providers: {
+        'minimax-token-plan': { id: 'minimax-token-plan', imageEdit } as never
+      }
+    });
+
+    const response = await aggregator.createImageEdit({
+      authToken: 'local-key',
+      body: {
+        model: 'minimax-token-plan/image-01',
+        prompt: 'the same orange tabby cat with its blue scarf, now on a park bench in autumn',
+        image: ['iVBORw0KGgo='],
+        size: '1920x1080'
+      }
+    });
+
+    expect(imageEdit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        model: 'image-01',
+        providerModel: 'image-01',
+        prompt: 'the same orange tabby cat with its blue scarf, now on a park bench in autumn',
+        image: ['iVBORw0KGgo='],
+        size: '1920x1080',
+        responseFormat: 'b64_json'
+      })
+    );
+    expect(response).toEqual({ created: 1, data: [{ b64_json: 'x' }] });
+  });
+
   it('adds the minimax image static and alias to the static registry when enabled', () => {
     // Curated image static + alias so the id is servable pre-sync (2026-10-10
     // image round): the minimax dynamic /models allowlist keeps image-01 out

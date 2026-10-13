@@ -1150,3 +1150,373 @@ describe('MinimaxProvider imageGeneration', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });
+
+describe('MinimaxProvider imageEdit', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  type ImageEditRequest = Parameters<MinimaxProvider['imageEdit']>[0];
+
+  const PNG_B64 = 'iVBORw0KGgo=';
+  const JPEG_B64 = '/9j/4AAQSkZJRg=';
+  const GIF_B64 = 'R0lGODlhAQABAIAAAAAAAP///yH5BAE=';
+  const WEBP_B64 = 'UklGRhIAAABXRUJQVlA4';
+  const EDIT_PROMPT =
+    'the same orange tabby cat with its blue scarf, now on a wooden park bench in autumn';
+
+  // Same MiniMax envelope shape the imageGeneration fixture carries (id +
+  // metadata + base_resp — none of which map onto the gateway response).
+  // Local copy — the generation fixture above is untouched. Overrides
+  // shallow-merge at the top level.
+  function imageEditResponse(overrides?: Record<string, unknown>): Response {
+    return new Response(
+      JSON.stringify({
+        id: '03ff3cd0820949eb8a410056b5f21d38',
+        data: { image_base64: ['aGVsbG8='] },
+        metadata: { success_count: '1', failed_count: '0' },
+        base_resp: { status_code: 0, status_msg: 'success' },
+        ...overrides
+      }),
+      { status: 200, headers: { 'content-type': 'application/json' } }
+    );
+  }
+
+  function createEditRequest(
+    image: ImageEditRequest['image'],
+    extra: Partial<Omit<ImageEditRequest, 'image'>> = {}
+  ): ImageEditRequest {
+    return {
+      model: 'minimax/image-01',
+      providerModel: 'image-01',
+      credential: fixtureCredential,
+      prompt: EDIT_PROMPT,
+      image,
+      ...extra
+    };
+  }
+
+  it('edits via /image_generation, wrapping bare base64 as a sniffed PNG data URL (b64_json mode)', async () => {
+    const fetchMock = vi.fn(async () => imageEditResponse());
+    const provider = new MinimaxProvider({ fetch: fetchMock });
+
+    const response = await provider.imageEdit(
+      createEditRequest(PNG_B64, { responseFormat: 'b64_json' })
+    );
+
+    // Exactly one key per item — no url leakage — and none of MiniMax's own
+    // envelope fields (id/metadata/base_resp) on the result.
+    expect(response.data).toEqual([{ b64_json: 'aGVsbG8=' }]);
+    expect(response.data[0]).not.toHaveProperty('url');
+    expect(response).not.toHaveProperty('id');
+    expect(response).not.toHaveProperty('metadata');
+    expect(response).not.toHaveProperty('base_resp');
+    expect(typeof response.created).toBe('number');
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledWith(
+      `${MINIMAX_DEFAULT_BASE_URL}/image_generation`,
+      expect.objectContaining({
+        method: 'POST',
+        headers: {
+          authorization: 'Bearer minimax-fixture-key',
+          'content-type': 'application/json'
+        }
+      })
+    );
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    const body = JSON.parse(String(init.body));
+    expect(body).toEqual({
+      model: 'image-01',
+      prompt: EDIT_PROMPT,
+      subject_reference: [{ type: 'character', image_file: 'data:image/png;base64,iVBORw0KGgo=' }],
+      response_format: 'base64'
+    });
+    for (const key of [
+      'n',
+      'aspect_ratio',
+      'size',
+      'quality',
+      'mask',
+      'output_format',
+      'image',
+      'width',
+      'height',
+      'seed'
+    ]) {
+      expect(body).not.toHaveProperty(key);
+    }
+  });
+
+  it.each([
+    ['JPEG', JPEG_B64, 'data:image/jpeg;base64,/9j/4AAQSkZJRg='],
+    ['GIF', GIF_B64, 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAE='],
+    ['WebP', WEBP_B64, 'data:image/webp;base64,UklGRhIAAABXRUJQVlA4'],
+    ['unknown-magic', 'notamagic', 'data:image/png;base64,notamagic']
+  ])('sniffs %s base64 references into a data URL', async (_format, reference, wrapped) => {
+    const fetchMock = vi.fn(async () => imageEditResponse());
+    const provider = new MinimaxProvider({ fetch: fetchMock });
+
+    await provider.imageEdit(createEditRequest(reference));
+
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(String(init.body)).subject_reference[0].image_file).toBe(wrapped);
+  });
+
+  it('passes data URLs through without re-wrapping', async () => {
+    const fetchMock = vi.fn(async () => imageEditResponse());
+    const provider = new MinimaxProvider({ fetch: fetchMock });
+
+    await provider.imageEdit(createEditRequest('data:image/webp;base64,AAAA'));
+
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(String(init.body)).subject_reference[0].image_file).toBe(
+      'data:image/webp;base64,AAAA'
+    );
+  });
+
+  it('passes public https URLs through verbatim (the R2-proven public-URL lane)', async () => {
+    const fetchMock = vi.fn(async () => imageEditResponse());
+    const provider = new MinimaxProvider({ fetch: fetchMock });
+
+    await provider.imageEdit(createEditRequest('https://MiniMax-fixture-bucket.example/ref.jpeg'));
+
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(String(init.body)).subject_reference[0].image_file).toBe(
+      'https://MiniMax-fixture-bucket.example/ref.jpeg'
+    );
+  });
+
+  it('sends a single subject_reference for a single-element image array', async () => {
+    const fetchMock = vi.fn(async () => imageEditResponse());
+    const provider = new MinimaxProvider({ fetch: fetchMock });
+
+    await provider.imageEdit(createEditRequest([PNG_B64], { responseFormat: 'b64_json' }));
+
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    // The body is identical to the string-reference happy path above.
+    expect(JSON.parse(String(init.body))).toEqual({
+      model: 'image-01',
+      prompt: EDIT_PROMPT,
+      subject_reference: [{ type: 'character', image_file: 'data:image/png;base64,iVBORw0KGgo=' }],
+      response_format: 'base64'
+    });
+  });
+
+  it('rejects an empty image array before any fetch', async () => {
+    const fetchMock = vi.fn();
+    const provider = new MinimaxProvider({ fetch: fetchMock });
+
+    const error = await provider.imageEdit(createEditRequest([])).catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(InvalidRequestError);
+    const requestError = error as InvalidRequestError;
+    expect(requestError.message).toContain('exactly one image reference');
+    expect(requestError.statusCode).toBe(400);
+    expect(requestError.code).toBe('invalid_request');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('rejects more than one reference before any fetch, quoting the upstream exactly-1 rule', async () => {
+    const fetchMock = vi.fn();
+    const provider = new MinimaxProvider({ fetch: fetchMock });
+
+    const error = await provider
+      .imageEdit(createEditRequest([PNG_B64, JPEG_B64]))
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(InvalidRequestError);
+    const requestError = error as InvalidRequestError;
+    expect(requestError.message).toContain('2 provided, exactly 1 accepted');
+    expect(requestError.message).toContain('image_reference must be one');
+    expect(requestError.statusCode).toBe(400);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('rejects a blank reference before any fetch', async () => {
+    const fetchMock = vi.fn();
+    const provider = new MinimaxProvider({ fetch: fetchMock });
+
+    const error = await provider
+      .imageEdit(createEditRequest(['   ']))
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(InvalidRequestError);
+    const requestError = error as InvalidRequestError;
+    expect(requestError.message).toContain('Invalid image reference');
+    expect(requestError.statusCode).toBe(400);
+    expect(requestError.code).toBe('invalid_request');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('rejects a file id as the reference before any fetch', async () => {
+    const fetchMock = vi.fn();
+    const provider = new MinimaxProvider({ fetch: fetchMock });
+
+    const error = await provider
+      .imageEdit(createEditRequest('file-abc123notbase64'))
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(InvalidRequestError);
+    const requestError = error as InvalidRequestError;
+    expect(requestError.message).toContain('file id');
+    expect(requestError.statusCode).toBe(400);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('rejects mask before any fetch — edits are identity-preserving subject_reference i2i', async () => {
+    const fetchMock = vi.fn();
+    const provider = new MinimaxProvider({ fetch: fetchMock });
+
+    const error = await provider
+      .imageEdit(createEditRequest(PNG_B64, { mask: PNG_B64 }))
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(InvalidRequestError);
+    const requestError = error as InvalidRequestError;
+    expect(requestError.message).toContain('"mask"');
+    expect(requestError.message).toContain('identity-preserving');
+    expect(requestError.statusCode).toBe(400);
+    expect(requestError.code).toBe('invalid_request');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('rejects quality before any fetch — image-01 has no quality knob on edits either', async () => {
+    const fetchMock = vi.fn();
+    const provider = new MinimaxProvider({ fetch: fetchMock });
+
+    const error = await provider
+      .imageEdit(createEditRequest(PNG_B64, { quality: 'high' }))
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(InvalidRequestError);
+    const requestError = error as InvalidRequestError;
+    expect(requestError.message).toContain('"quality"');
+    expect(requestError.message).toContain('Minimax image editing');
+    expect(requestError.statusCode).toBe(400);
+    expect(requestError.code).toBe('invalid_request');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it.each(['1024', '1024x0'])('rejects malformed size %s with the editing wording before any fetch', async (size) => {
+    const fetchMock = vi.fn();
+    const provider = new MinimaxProvider({ fetch: fetchMock });
+
+    const error = await provider
+      .imageEdit(createEditRequest(PNG_B64, { size }))
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(InvalidRequestError);
+    const requestError = error as InvalidRequestError;
+    expect(requestError.message).toContain('Invalid size');
+    expect(requestError.message).toContain('Minimax image editing');
+    expect(requestError.message).not.toContain('generation');
+    expect(requestError.statusCode).toBe(400);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('reuses the shared size translation on edits — 1920x1080 becomes 16:9', async () => {
+    const fetchMock = vi.fn(async () => imageEditResponse());
+    const provider = new MinimaxProvider({ fetch: fetchMock });
+
+    await provider.imageEdit(createEditRequest(PNG_B64, { size: '1920x1080' }));
+
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    const body = JSON.parse(String(init.body));
+    expect(body.aspect_ratio).toBe('16:9');
+    expect(body).not.toHaveProperty('size');
+  });
+
+  it('omits aspect_ratio when size is omitted', async () => {
+    const fetchMock = vi.fn(async () => imageEditResponse());
+    const provider = new MinimaxProvider({ fetch: fetchMock });
+
+    await provider.imageEdit(createEditRequest(PNG_B64));
+
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(String(init.body))).not.toHaveProperty('aspect_ratio');
+  });
+
+  it('forwards n and output_format verbatim', async () => {
+    const fetchMock = vi.fn(async () => imageEditResponse());
+    const provider = new MinimaxProvider({ fetch: fetchMock });
+
+    await provider.imageEdit(createEditRequest(PNG_B64, { n: 2, outputFormat: 'png' }));
+
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    const body = JSON.parse(String(init.body));
+    expect(body.n).toBe(2);
+    expect(body.output_format).toBe('png');
+  });
+
+  it('maps responseFormat url to MiniMax response_format url and image_urls onto url items', async () => {
+    const fetchMock = vi.fn(
+      async () =>
+        imageEditResponse({
+          data: { image_urls: ['https://MiniMax-fixture-bucket.example/edit_abc.jpeg'] }
+        })
+    );
+    const provider = new MinimaxProvider({ fetch: fetchMock });
+
+    const response = await provider.imageEdit(createEditRequest(PNG_B64, { responseFormat: 'url' }));
+
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(String(init.body)).response_format).toBe('url');
+    expect(response.data).toEqual([{ url: 'https://MiniMax-fixture-bucket.example/edit_abc.jpeg' }]);
+    expect(response.data[0]).not.toHaveProperty('b64_json');
+  });
+
+  it('surfaces an in-band base_resp failure carried in a 200 envelope', async () => {
+    const fetchMock = vi.fn(
+      async () =>
+        imageEditResponse({
+          data: {},
+          base_resp: { status_code: 2013, status_msg: 'invalid params, image_reference must be one' }
+        })
+    );
+    const provider = new MinimaxProvider({ fetch: fetchMock });
+
+    const error = await provider.imageEdit(createEditRequest(PNG_B64)).catch((caught: unknown) => caught);
+
+    expect((error as Error).message).toContain('Minimax image editing failed (2013)');
+    expect((error as Error).message).toContain('image_reference must be one');
+  });
+
+  it('passes a non-OK upstream failure through with status and verbatim body', async () => {
+    const bodyText = '{"base_resp":{"status_code":1004,"status_msg":"authorized_error"}}';
+    const fetchMock = vi.fn(async () => new Response(bodyText, { status: 400 }));
+    const provider = new MinimaxProvider({ fetch: fetchMock });
+
+    const error = await provider.imageEdit(createEditRequest(PNG_B64)).catch((caught: unknown) => caught);
+
+    expect((error as Error).message).toContain('Minimax image editing failed (400)');
+    expect((error as Error).message).toContain(bodyText);
+  });
+
+  it('synthesizes created from the injected clock (the fixture carries no created field)', async () => {
+    const fetchMock = vi.fn(async () => imageEditResponse());
+    const provider = new MinimaxProvider({ fetch: fetchMock, now: () => 1_700_000_000_000 });
+
+    const response = await provider.imageEdit(createEditRequest(PNG_B64));
+
+    expect(response.created).toBe(1_700_000_000);
+  });
+
+  it('throws the missing-credential error before any fetch for image editing', async () => {
+    const fetchMock = vi.fn();
+    const provider = new MinimaxProvider({ fetch: fetchMock });
+
+    const error = await provider
+      .imageEdit({
+        model: 'minimax/image-01',
+        providerModel: 'image-01',
+        prompt: EDIT_PROMPT,
+        image: PNG_B64
+      })
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(ProviderCredentialMissingError);
+    expect((error as Error).message).toContain('MINIMAX_API_KEY');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});

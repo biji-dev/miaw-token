@@ -178,6 +178,25 @@ describe('provider catalog', () => {
     ]);
   });
 
+  it('claims chat, stream, messages, image-generation and image-edit for both minimax catalog entries', () => {
+    // Edit-campaign round E2 (2026-10-13): minimax + the token-plan twin gain
+    // subject_reference editing on the same image-01 statics.
+    expect(getProviderDescriptor('minimax')?.capabilities).toEqual([
+      'chat',
+      'stream',
+      'messages',
+      'image-generation',
+      'image-edit'
+    ]);
+    expect(getProviderDescriptor('minimax-token-plan')?.capabilities).toEqual([
+      'chat',
+      'stream',
+      'messages',
+      'image-generation',
+      'image-edit'
+    ]);
+  });
+
   it('returns undefined for unknown providers', () => {
     expect(getProviderDescriptor('not-a-provider')).toBeUndefined();
   });
