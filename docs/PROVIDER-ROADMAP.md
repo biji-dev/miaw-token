@@ -1997,6 +1997,78 @@ re-run 1930/106).
   `reference_images` multi-image editing recorded as an E6-adjacent
   candidate.
 
+#### OpenRouter input_references editing round (2026-10-13) — image-edit campaign E6 (Phase 5, Part C) — final campaign round
+
+The campaign's last planned round, designed probe-first (the roadmap
+carried OR edit support as "unverified"). Step 0 resolved it GREEN on
+both halves and the build shipped same-session; build via
+`/delegate-tasks` (3 Flash builders on specs 192-194 — provider / tests
+/ catalog+routing; full-suite + typecheck gate green, own gate re-run
+1951/106).
+
+- **Step-0 verdict FIRST — GREEN**: (a) docs — `input_references` is
+  documented on the SAME `POST /api/v1/images` generations route (no
+  `/images/edits` upstream): an array of
+  `{"type":"image_url","image_url":{"url": <base64 data-URL | http(s)
+  URL>}}`; `GET /api/v1/images/models` lists **59 image ids**, most
+  carrying a per-model `supported_parameters.input_references` range
+  (klein 0-4, nano-banana-2.1 0-14, seedream-flash 0-14, gpt-image
+  0-16, hy-image-v3.5-preview 0-20, grok-imagine-2.0 0-3…), with
+  per-endpoint pricing at `/images/models/{id}/endpoints`
+  (megapixel/token units, `allowed_passthrough_parameters`). (b) LIVE —
+  klein 1-ref data-URL edit 200/8.1s $0.015 + 2-ref 200/4.1s $0.016,
+  both VISION-VERIFIED (circle→square; triangle-stacked-on-circle).
+- **Shipped**: `imageEdit` on `OpenrouterProvider` — the generation
+  body literal extracted into a shared `createOpenrouterImagesBody`
+  (generation byte-identical, untouched generation tests the regression
+  gate), edits append `input_references`; gateway `image` (base64
+  string|array) maps 1:1 in order with bare b64 **sniffed+wrapped into
+  data-URLs** (live-pinned: upstream 400s bare b64 — "Unsupported image
+  URL scheme. … requires base64 data URLs or HTTP/HTTPS URLs."), while
+  `data:`/`http(s)://` strings pass verbatim; new exported
+  `OPENROUTER_IMAGE_EDIT_MAX_REFERENCES` table pre-400s over-cap for
+  the three curated statics naming the pinned limit, un-curated ids
+  pass through to OR's own honest routing-funnel 400 (live-pinned
+  verbatim: "input_references: must have between 0 and 4 items",
+  failed_routing_step "Filter by Image Capabilities"); mask and
+  `response_format:'url'` honest-400s (campaign pattern); response
+  mapping = generation's (`created` synthesized — upstream sends
+  literal 0; `media_type` + the NEW `usage` block ignored by the
+  mapper). Catalog: openrouter row gains `image-edit` + a disclosure
+  sentence. No new statics (edits ride the existing three image ids).
+- **Hermetic evidence**: 21 new tests (16-case provider matrix —
+  dialect construction, sniffing it.cases, verbatim data:/http(s)
+  passthrough, body-parity params, all five honest-400s, un-curated
+  no-pre-400 pass-through, envelope mapping incl. created-0 override,
+  generation-body regression pin; catalog capabilities equality;
+  aggregator edit-routing case) — 1951/106 on the working tree,
+  typecheck green.
+- **Live evidence (through the gateway, dev key)**: klein t2i gen
+  200/4.3s (base image) → 1-ref edit 200/6.2s VISION-VERIFIED (red
+  circle removed, green square drawn, background preserved) → 2-ref
+  edit 200/7.0s VISION-VERIFIED (both references honored, stacked as
+  prompted) → mask 400 + 5-ref 400 ("at most 4") + response_format:url
+  400, all verbatim adapter messages; seedream-5-0-flash gen
+  regression 200/8.9s. **nano-banana-2.1 gen 429 VENDOR-SIDE** —
+  Google AI Studio daily quota through OR ("You exceeded your current
+  quota… rate-limits"), surfaced via the existing generation error
+  lane; NOT an E6 regression (the shared body builder is proven green
+  by klein + seedream, the other two curated statics).
+- **Pricing pinned** (edit lane `usage` block, klein): references bill
+  as prompt_tokens at **$0 prompt cost** (observed 246 for 1 ref, 8192
+  = 2×4096 for 2 — counts vary per model), the output image bills via
+  `completion_tokens_details.image_tokens` (4096/image) → $0.015-0.016
+  per edit (list $0.014/MP); `usage.cost` authoritative; gateway
+  responses carry b64 only (cost documented in the guide, not
+  surfaced).
+- **Rider re-checked**: `openai/*` image ids STILL 401 vendor-side
+  (OpenRouter's own sk-proj key — "Incorrect API key provided:
+  sk-proj-…"); unchanged standing issue, not fixable here.
+- **Campaign bookkeeping**: with E6 closed the edit campaign's
+  RUNNABLE set is COMPLETE (E4 hunyuan parked key-side, E6 was the last
+  queued runnable round; remaining live items are the E5 compat
+  preset-key round and hunyuan's rerun — both user-side unblocks).
+
 ## Cross-cutting architecture decisions
 
 Apply these to every connector below; they are the reuse map.

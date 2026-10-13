@@ -154,7 +154,45 @@ Verified quirks (all live 2026-10-09):
 - Parameter violations 400 with a routing-funnel envelope, e.g. `n` beyond the model's max: `{"error":{"message":"No provider for … supports the requested parameter(s): n \"2\". Provider rejections: Google AI Studio: n: must be exactly 1","code":400,"metadata":{…}}}`.
 - `usage.cost` (observed $0.0357/image on nano-banana-2.1 at the default 1K size) is the per-image `image_output` list price plus the token components — treat the response's `usage.cost` as truth.
 
-Out of scope for v1 (follow-ups): streaming generation (`partial_image` events), img2img via `input_references`, image **edit** via `input_references`, per-model `resolution`/`aspect_ratio` knobs beyond the `size` passthrough (clients can still reach them by using image-capable chat models on the chat surface where applicable), and chat-surface `modalities`/`message.images` passthrough (still not forwarded — unchanged).
+Out of scope for v1 (follow-ups): streaming generation (`partial_image` events), img2img via `input_references`, per-model `resolution`/`aspect_ratio` knobs beyond the `size` passthrough (clients can still reach them by using image-capable chat models on the chat surface where applicable), and chat-surface `modalities`/`message.images` passthrough (still not forwarded — unchanged). Image **edit** via `input_references` shipped — see the next section.
+
+## Image editing
+
+Reference-image editing rides the **same** `POST https://openrouter.ai/api/v1/images` endpoint as generation (there is no `/images/edits` route) with one added body key: `input_references`, an array of `{"type": "image_url", "image_url": {"url": …}}` objects whose `url` takes a **base64 data-URL or an http(s) URL** (both documented; the data-URL form live-verified 2026-10-13). On Miaw Token the surface is `POST /v1/images/edits` (the OpenAI edits shape): every entry in the gateway's `image` field (base64 string or array) becomes one `input_references` entry in order — bare base64 is sniffed to a mime and wrapped into `data:<mime>;base64,…` (upstream **rejects** bare base64: 400 `"Unsupported image URL scheme. … requires base64 data URLs or HTTP/HTTPS URLs."`), `data:` and `http(s)://` strings pass verbatim.
+
+**Reference semantics (disclosure, edit-campaign cross-cutting #2):** OpenRouter edits are reference-conditioned generation — every reference is an image the prompt sees and addresses **in order** ("the first image", "combine both images"), with no prompt rewriting by the gateway. The same body keys as generation (`n?`, `size?`, `quality?`, `output_format?`) ride along with generation-lane semantics: `response_format: 'url'` is an honest 400 (b64-only), `mask` is an honest 400 (the images API has no region mask), and unsupported per-model parameters surface OpenRouter's clean routing-funnel 400.
+
+**Per-model reference caps** come from `GET /api/v1/images/models` → `supported_parameters.input_references` (a per-model range; 59 image ids, most carry one). The gateway pre-validates the **curated statics** with an honest 400 naming the limit and lets everything else through to OpenRouter's own funnel error (also honest — it names the real limit). Pinned 2026-10-13:
+
+| Model (curated static) | input_references | Observed (live 2026-10-13) |
+| --- | --- | --- |
+| `black-forest-labs/flux.2-klein-4b` | 0–**4** | 1-ref edit $0.015 / 8.1 s, 2-ref $0.016 / 4.1 s (both vision-verified) |
+| `google/gemini-nano-banana-2.1` | 0–**14** | — |
+| `bytedance-seed/seedream-5-0-flash` | 0–**14** | — |
+| other image ids (gpt-image family 0–16, hy-image-v3.5-preview 0–20, grok-imagine-2.0 0–3, qwen-image-3 0–4, ming-design-layer exactly 1…) | per the listing | upstream funnel 400 names the limit |
+
+Over-cap example (upstream, verbatim): 5 refs on klein → 400 `{"error":{"message":"No provider for black-forest-labs/flux.2-klein-4b supports the requested parameter(s): input_references (5 items). Provider rejections: Black Forest Labs: input_references: must have between 0 and 4 items","code":400,"metadata":{"routing_funnel":[…],"failed_routing_step":"Filter by Image Capabilities"}}}`.
+
+Try it through the gateway (synthesize or reuse any small PNG as base64):
+
+```bash
+B64=$(base64 -i reference.png | tr -d '\n')
+curl http://127.0.0.1:3000/v1/images/edits \
+  -H "Authorization: Bearer dev-local-key" \
+  -H "Content-Type: application/json" \
+  -d "{
+    \"model\": \"openrouter/black-forest-labs/flux.2-klein-4b\",
+    \"prompt\": \"Edit this image: remove the red circle and draw a green square in its place\",
+    \"image\": \"$B64\"
+  }" | jq -r '.data[0].b64_json' | base64 --decode > edited.jpg
+```
+
+Verified quirks (live 2026-10-13):
+
+- The edit response's envelope matches generation's plus a `usage` block: references bill as **input tokens** (observed `prompt_tokens` 246 for 1 ref, 8192 = 2×4096 for 2 refs — counts vary per model) at **$0 prompt cost** on klein; the output image bills via `completion_tokens_details.image_tokens` (4096/image on klein). `usage.cost` is authoritative ($0.015–0.016 on klein, megapixel-priced at $0.014/MP list).
+- `created` arrives as literal `0` on the edit lane too — synthesized locally, same as generation.
+- The `x-generation-id` response header identifies the upstream generation (not surfaced by the gateway).
+- Standing vendor-side issue (re-checked 2026-10-13, unchanged): `openai/*` image ids 401 with OpenRouter's **own** sk-proj key (`"Incorrect API key provided: sk-proj-…"`) — not fixable on our side; every non-openai vendor routes fine.
 
 ## Routing preferences
 
