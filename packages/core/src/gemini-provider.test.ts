@@ -531,6 +531,524 @@ describe('GeminiProvider imageGeneration', () => {
   });
 });
 
+describe('GeminiProvider imageEdit', () => {
+  afterEach(() => {
+    vi.resetAllMocks();
+  });
+
+  type ImageEditRequest = Parameters<GeminiProvider['imageEdit']>[0];
+
+  // Edit-reference fixtures — leading base64 magic bytes, not real images.
+  const jpegB64 = '/9j/4AAQSkZJRg';
+  const pngB64 = 'iVBORw0KGgo=';
+
+  const createEditRequest = (
+    image: ImageEditRequest['image'],
+    extra: Partial<Omit<ImageEditRequest, 'image'>> = {}
+  ): ImageEditRequest => ({
+    model: 'gemini/gemini-nano-banana-2.1',
+    providerModel: 'gemini-nano-banana-2.1',
+    credential: fixtureCredential,
+    prompt: 'a red cube on white background',
+    image,
+    ...extra
+  });
+
+  it('posts the strict edit body — text block first, inline image block, translated response_format — to /v1beta/interactions', async () => {
+    const fetchSpy = vi.fn(async () => okResponse(interaction([[imageBlock(fixtureB64)]])));
+    const provider = new GeminiProvider({ fetch: fetchSpy, now: () => 1_700_000_000_000 });
+
+    const response = await provider.imageEdit(createEditRequest(jpegB64, { size: '1920x1080' }));
+
+    // Same endpoint and auth as generation — the Interactions API carries
+    // edits on POST /v1beta/interactions with the x-goog-api-key header.
+    expect(fetchSpy.mock.calls[0][0]).toBe(`${GEMINI_DEFAULT_BASE_URL}/v1beta/interactions`);
+    expect(fetchSpy).toHaveBeenCalledWith(
+      `${GEMINI_DEFAULT_BASE_URL}/v1beta/interactions`,
+      expect.objectContaining({
+        method: 'POST',
+        headers: { 'x-goog-api-key': 'test-key', 'content-type': 'application/json' }
+      })
+    );
+    const [, init] = fetchSpy.mock.calls[0] as [string, RequestInit];
+    // Strict-schema upstream — exactly this shape: input is [text, image],
+    // 1920x1080 snaps to 16:9 @ 1K, mime is always image/jpeg.
+    expect(JSON.parse(String(init.body))).toEqual({
+      model: 'gemini-nano-banana-2.1',
+      input: [
+        { type: 'text', text: 'a red cube on white background' },
+        { type: 'image', mime_type: 'image/jpeg', data: jpegB64 }
+      ],
+      response_format: {
+        type: 'image',
+        mime_type: 'image/jpeg',
+        aspect_ratio: '16:9',
+        image_size: '1K'
+      }
+    });
+    expect(response).toEqual({ created: 1_700_000_000, data: [{ b64_json: fixtureB64 }] });
+  });
+
+  it('unwraps a data: URL reference into mime + payload — the declared mime wins over sniffing', async () => {
+    const fetchSpy = vi.fn(async () => okResponse(interaction([[imageBlock(fixtureB64)]])));
+    const provider = new GeminiProvider({ fetch: fetchSpy, now: () => 1_700_000_000_000 });
+
+    await provider.imageEdit(createEditRequest('data:image/png;base64,iVBORw0KGgo='));
+
+    const [, init] = fetchSpy.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(String(init.body)).input[1]).toEqual({
+      type: 'image',
+      mime_type: 'image/png',
+      data: 'iVBORw0KGgo='
+    });
+  });
+
+  it('keeps array order and sniffs each bare base64 reference — the text block stays first', async () => {
+    const fetchSpy = vi.fn(async () => okResponse(interaction([[imageBlock(fixtureB64)]])));
+    const provider = new GeminiProvider({ fetch: fetchSpy, now: () => 1_700_000_000_000 });
+
+    await provider.imageEdit(createEditRequest([jpegB64, pngB64]));
+
+    const [, init] = fetchSpy.mock.calls[0] as [string, RequestInit];
+    const input = JSON.parse(String(init.body)).input;
+    expect(input[0]).toEqual({ type: 'text', text: 'a red cube on white background' });
+    expect(input[1]).toEqual({ type: 'image', mime_type: 'image/jpeg', data: jpegB64 });
+    expect(input[2]).toEqual({ type: 'image', mime_type: 'image/png', data: pngB64 });
+  });
+
+  it.each([
+    { reference: '/9j/4AAQ', mime_type: 'image/jpeg' },
+    { reference: 'iVBORw0KGgoAAA', mime_type: 'image/png' },
+    { reference: 'R0lGODlh', mime_type: 'image/gif' },
+    { reference: 'UklGRhoAAA', mime_type: 'image/webp' },
+    // No recognizable magic → png default.
+    { reference: 'ZZnotmagic', mime_type: 'image/png' }
+  ])(
+    'sniffs $mime_type off a bare base64 reference from its leading magic bytes',
+    async ({ reference, mime_type }) => {
+      const fetchSpy = vi.fn(async () => okResponse(interaction([[imageBlock(fixtureB64)]])));
+      const provider = new GeminiProvider({ fetch: fetchSpy, now: () => 1_700_000_000_000 });
+
+      await provider.imageEdit(createEditRequest(reference));
+
+      const [, init] = fetchSpy.mock.calls[0] as [string, RequestInit];
+      expect(JSON.parse(String(init.body)).input[1]).toEqual({
+        type: 'image',
+        mime_type,
+        data: reference
+      });
+    }
+  );
+
+  it('rejects a blank reference before any fetch — 1-based index in the message', async () => {
+    const fetchSpy = vi.fn();
+    const provider = new GeminiProvider({ fetch: fetchSpy });
+
+    const error = await provider
+      .imageEdit(createEditRequest([jpegB64, '   ']))
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(InvalidRequestError);
+    const requestError = error as InvalidRequestError;
+    expect(requestError.message).toBe(
+      'Gemini image editing reference 2 is empty — pass base64 image data or a ' +
+        '"data:image/…;base64,…" URL per reference — see docs/GEMINI-GUIDE.md.'
+    );
+    expect(requestError.statusCode).toBe(400);
+    expect(requestError.code).toBe('invalid_request');
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('rejects an empty reference array before any fetch', async () => {
+    const fetchSpy = vi.fn();
+    const provider = new GeminiProvider({ fetch: fetchSpy });
+
+    const error = await provider.imageEdit(createEditRequest([])).catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(InvalidRequestError);
+    const requestError = error as InvalidRequestError;
+    expect(
+      requestError.message.startsWith(
+        'Gemini image editing needs at least one image reference — "image" was empty.'
+      )
+    ).toBe(true);
+    expect(requestError.statusCode).toBe(400);
+    expect(requestError.code).toBe('invalid_request');
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('rejects an http(s) URL reference before any fetch — the Interactions blocks are inline-only', async () => {
+    const fetchSpy = vi.fn();
+    const provider = new GeminiProvider({ fetch: fetchSpy });
+
+    const error = await provider
+      .imageEdit(createEditRequest('https://example.com/cat.jpg'))
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(InvalidRequestError);
+    const requestError = error as InvalidRequestError;
+    expect(
+      requestError.message.startsWith(
+        'Gemini image editing reference 1 is an http(s) URL — the Interactions input blocks are inline-only'
+      )
+    ).toBe(true);
+    expect(requestError.statusCode).toBe(400);
+    expect(requestError.code).toBe('invalid_request');
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('rejects a file: reference before any fetch', async () => {
+    const fetchSpy = vi.fn();
+    const provider = new GeminiProvider({ fetch: fetchSpy });
+
+    const error = await provider
+      .imageEdit(createEditRequest('file:///tmp/cat.jpg'))
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(InvalidRequestError);
+    const requestError = error as InvalidRequestError;
+    expect(requestError.message.startsWith('Gemini image editing reference 1 is a file path')).toBe(
+      true
+    );
+    expect(requestError.statusCode).toBe(400);
+    expect(requestError.code).toBe('invalid_request');
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('rejects a malformed data URL (no ;base64,) before any fetch', async () => {
+    const fetchSpy = vi.fn();
+    const provider = new GeminiProvider({ fetch: fetchSpy });
+
+    const error = await provider
+      .imageEdit(createEditRequest('data:image/png,rawbytes'))
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(InvalidRequestError);
+    const requestError = error as InvalidRequestError;
+    expect(
+      requestError.message.startsWith('Gemini image editing reference 1 is a malformed data URL')
+    ).toBe(true);
+    expect(requestError.statusCode).toBe(400);
+    expect(requestError.code).toBe('invalid_request');
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('enforces NO local reference-count cap — 11 references go through as 12 input blocks', async () => {
+    // Live-pin guard (2026-10-13): 30 refs returned 200 upstream on
+    // nano-banana-2.1 AND flash-lite — no invented cap where the API
+    // enforces none (grok caps at 5, minimax at 1; gemini diverges on
+    // purpose).
+    const fetchSpy = vi.fn(async () => okResponse(interaction([[imageBlock(fixtureB64)]])));
+    const provider = new GeminiProvider({ fetch: fetchSpy, now: () => 1_700_000_000_000 });
+
+    const response = await provider.imageEdit(
+      createEditRequest(Array.from({ length: 11 }, () => jpegB64))
+    );
+
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    const [, init] = fetchSpy.mock.calls[0] as [string, RequestInit];
+    const input = JSON.parse(String(init.body)).input;
+    expect(input).toHaveLength(12);
+    expect(input[0]).toEqual({ type: 'text', text: 'a red cube on white background' });
+    for (const block of input.slice(1)) {
+      expect(block).toEqual({ type: 'image', mime_type: 'image/jpeg', data: jpegB64 });
+    }
+    expect(response.data).toEqual([{ b64_json: fixtureB64 }]);
+  });
+
+  it('rejects mask before any fetch — edits are prompt-driven over inline references', async () => {
+    const fetchSpy = vi.fn();
+    const provider = new GeminiProvider({ fetch: fetchSpy });
+
+    const error = await provider
+      .imageEdit(createEditRequest(jpegB64, { mask: pngB64 }))
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(InvalidRequestError);
+    const requestError = error as InvalidRequestError;
+    expect(requestError.message).toBe(
+      'Gemini image editing does not support the "mask" parameter — edits are prompt-driven over ' +
+        'inline reference images: every provided image conditions the output and the prompt addresses ' +
+        'them directly (upstream has no region mask). See docs/GEMINI-GUIDE.md.'
+    );
+    expect(requestError.statusCode).toBe(400);
+    expect(requestError.code).toBe('invalid_request');
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('rejects quality before any fetch — the Interactions API exposes no quality knob', async () => {
+    const fetchSpy = vi.fn();
+    const provider = new GeminiProvider({ fetch: fetchSpy });
+
+    const error = await provider
+      .imageEdit(createEditRequest(jpegB64, { quality: 'hd' }))
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(InvalidRequestError);
+    const requestError = error as InvalidRequestError;
+    expect(requestError.message).toBe(
+      'Gemini image editing does not support the "quality" parameter — the Interactions API exposes ' +
+        'no quality knob (thinking_level is a provider constant, billed by default per the roadmap pin). ' +
+        'Express size as "WxH" — the aspect snaps log-space over the 14-value ratio set and the size tier ' +
+        'comes from the long edge (1K/2K/4K) — see docs/GEMINI-GUIDE.md.'
+    );
+    expect(requestError.statusCode).toBe(400);
+    expect(requestError.code).toBe('invalid_request');
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('rejects response_format url before any fetch — the envelope returns inline base64 only', async () => {
+    const fetchSpy = vi.fn();
+    const provider = new GeminiProvider({ fetch: fetchSpy });
+
+    const error = await provider
+      .imageEdit(createEditRequest(jpegB64, { responseFormat: 'url' }))
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(InvalidRequestError);
+    const requestError = error as InvalidRequestError;
+    expect(requestError.message).toBe(
+      'Gemini image editing does not support response_format "url" — the Interactions envelope returns ' +
+        'inline base64 only (no URL is ever produced). The gateway default b64_json passes the bytes ' +
+        'through — see docs/GEMINI-GUIDE.md.'
+    );
+    expect(requestError.statusCode).toBe(400);
+    expect(requestError.code).toBe('invalid_request');
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('rejects output_format png before any fetch — image/jpeg is the only accepted mime', async () => {
+    const fetchSpy = vi.fn();
+    const provider = new GeminiProvider({ fetch: fetchSpy });
+
+    const error = await provider
+      .imageEdit(createEditRequest(jpegB64, { outputFormat: 'png' }))
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(InvalidRequestError);
+    const requestError = error as InvalidRequestError;
+    expect(requestError.message).toBe(
+      `Invalid output_format "png" for Gemini image editing — the upstream validates ` +
+        'response_format.mime_type and accepts exactly "image/jpeg" (a png request 400s upstream with ' +
+        '"Supported values: \'image/jpeg\'"); the body always requests image/jpeg explicitly — ' +
+        'see docs/GEMINI-GUIDE.md.'
+    );
+    expect(requestError.statusCode).toBe(400);
+    expect(requestError.code).toBe('invalid_request');
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it.each([5, 0, 1.5])('rejects n %s before any fetch — sequential calls capped at 4', async (n) => {
+    const fetchSpy = vi.fn();
+    const provider = new GeminiProvider({ fetch: fetchSpy });
+
+    const error = await provider
+      .imageEdit(createEditRequest(jpegB64, { n }))
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(InvalidRequestError);
+    const requestError = error as InvalidRequestError;
+    expect(requestError.message).toBe(
+      `Invalid n ${n} for Gemini image editing — one image per interaction (~10–40s each); ` +
+        'n is served by sequential calls capped at 4 — see docs/GEMINI-GUIDE.md.'
+    );
+    expect(requestError.statusCode).toBe(400);
+    expect(requestError.code).toBe('invalid_request');
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it.each(['big', '0x1024'])(
+    'rejects malformed size %s before any fetch — the message carries the editing surface wording',
+    async (size) => {
+      const fetchSpy = vi.fn();
+      const provider = new GeminiProvider({ fetch: fetchSpy });
+
+      const error = await provider
+        .imageEdit(createEditRequest(jpegB64, { size }))
+        .catch((caught: unknown) => caught);
+
+      expect(error).toBeInstanceOf(InvalidRequestError);
+      const requestError = error as InvalidRequestError;
+      // "for Gemini image editing" (not "generation") — proves the surface
+      // parameter reached translateGeminiImageSize.
+      expect(requestError.message).toBe(
+        `Invalid size "${size}" for Gemini image editing — expected "WxH" (e.g. "1024x1024"); ` +
+          'the aspect snaps log-space over the 14-value ratio set and the size tier comes from the long edge ' +
+          '(≥4096 → "4K", ≥2048 → "2K", else "1K") — see docs/GEMINI-GUIDE.md.'
+      );
+      expect(requestError.statusCode).toBe(400);
+      expect(requestError.code).toBe('invalid_request');
+      expect(fetchSpy).not.toHaveBeenCalled();
+    }
+  );
+
+  it('omits BOTH size keys from response_format when size is absent', async () => {
+    const fetchSpy = vi.fn(async () => okResponse(interaction([[imageBlock(fixtureB64)]])));
+    const provider = new GeminiProvider({ fetch: fetchSpy, now: () => 1_700_000_000_000 });
+
+    await provider.imageEdit(createEditRequest(jpegB64));
+
+    const [, init] = fetchSpy.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(String(init.body)).response_format).toEqual({
+      type: 'image',
+      mime_type: 'image/jpeg'
+    });
+  });
+
+  it('pre-empts the flash-lite 2K/4K lane before any fetch — the same 1K-only message as generation', async () => {
+    const fetchSpy = vi.fn();
+    const provider = new GeminiProvider({ fetch: fetchSpy });
+
+    const error = await provider
+      .imageEdit(
+        createEditRequest(jpegB64, {
+          providerModel: 'gemini-3.1-flash-lite-image',
+          size: '2752x1536'
+        })
+      )
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(InvalidRequestError);
+    const requestError = error as InvalidRequestError;
+    expect(requestError.message).toBe(
+      `Invalid size "2752x1536" for gemini-3.1-flash-lite-image — this model generates at 1K only ` +
+        '(its 2K/4K lane 404s upstream with a misleading "Requested entity was not found"); cap the long ' +
+        'edge under 2048 (1K tier) — see docs/GEMINI-GUIDE.md.'
+    );
+    expect(requestError.statusCode).toBe(400);
+    expect(requestError.code).toBe('invalid_request');
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('serves n 2 with two sequential calls carrying identical bodies', async () => {
+    const fetchSpy = vi.fn(async () => okResponse(interaction([[imageBlock(fixtureB64)]])));
+    const provider = new GeminiProvider({ fetch: fetchSpy, now: () => 1_700_000_000_000 });
+
+    const response = await provider.imageEdit(createEditRequest(jpegB64, { n: 2 }));
+
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    const [, firstInit] = fetchSpy.mock.calls[0] as [string, RequestInit];
+    const [, secondInit] = fetchSpy.mock.calls[1] as [string, RequestInit];
+    // The strict body is constant across the loop — each item gets an
+    // independent edit from its own interaction.
+    expect(JSON.parse(String(secondInit.body))).toEqual(JSON.parse(String(firstInit.body)));
+    expect(response.data).toEqual([{ b64_json: fixtureB64 }, { b64_json: fixtureB64 }]);
+  });
+
+  it('keeps the first success when a later n-loop call fails — never padded', async () => {
+    const fetchSpy = vi
+      .fn()
+      .mockResolvedValueOnce(okResponse(interaction([[imageBlock(fixtureB64)]])))
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ error: { message: 'boom', code: 'internal' } }), { status: 500 })
+      );
+    const provider = new GeminiProvider({ fetch: fetchSpy, now: () => 1_700_000_000_000 });
+
+    const response = await provider.imageEdit(createEditRequest(jpegB64, { n: 2 }));
+
+    // Partial-result contract: earlier successes are kept, data is NEVER
+    // padded to n.
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    expect(response.data).toEqual([{ b64_json: fixtureB64 }]);
+  });
+
+  it('throws the recorded upstream error when every n-loop call fails — the LAST one wins', async () => {
+    const fetchSpy = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ error: { message: 'boom one', code: 'internal' } }), {
+          status: 500
+        })
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ error: { message: 'boom two', code: 'internal' } }), {
+          status: 500
+        })
+      );
+    const provider = new GeminiProvider({ fetch: fetchSpy, now: () => 1_700_000_000_000 });
+
+    const error = await provider
+      .imageEdit(createEditRequest(jpegB64, { n: 2 }))
+      .catch((caught: unknown) => caught);
+
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    // The editing wording rides through the shared exchange.
+    expect((error as Error).message).toBe('Gemini image editing failed (500): boom two');
+  });
+
+  it('surfaces the recitation-lane 400 envelope with the message verbatim', async () => {
+    // Live-pinned 2026-10-13: degenerate references (even a 1×1 PNG) trip a
+    // content-recitation 400 with a misleading copyright message (NOT
+    // count-related) — the interactions error envelope maps the message
+    // through verbatim, exactly like generation.
+    const fetchSpy = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            error: {
+              message:
+                'Image generation blocked due to copyright/recitation. Please modify your input and retry.',
+              code: 'Unable to show the generated image. The model could not generate the image based on the prompt provided. You will not be charged for this request. Try rephrasing the prompt.'
+            }
+          }),
+          { status: 400 }
+        )
+    );
+    const provider = new GeminiProvider({ fetch: fetchSpy, now: () => 1_700_000_000_000 });
+
+    const error = await provider
+      .imageEdit(createEditRequest(jpegB64))
+      .catch((caught: unknown) => caught);
+
+    expect((error as Error).message).toBe(
+      'Gemini image editing failed (400): Image generation blocked due to copyright/recitation. Please modify your input and retry.'
+    );
+  });
+
+  it('names the editing surface and the undici cause when the fetch itself rejects', async () => {
+    const fetchSpy = vi.fn(async () => {
+      throw new Error('fetch failed', { cause: new Error('HeadersTimeoutError') });
+    });
+    const provider = new GeminiProvider({ fetch: fetchSpy, now: () => 1_700_000_000_000 });
+
+    const error = await provider
+      .imageEdit(createEditRequest(jpegB64))
+      .catch((caught: unknown) => caught);
+
+    expect((error as Error).message).toBe(
+      'Gemini image editing request failed: fetch failed (HeadersTimeoutError)'
+    );
+  });
+
+  it('rejects a 200 interaction with zero image blocks, citing the status and the body slice', async () => {
+    const refusal = interaction([[textBlock('I cannot edit that')]]);
+    const fetchSpy = vi.fn(async () => okResponse(refusal));
+    const provider = new GeminiProvider({ fetch: fetchSpy, now: () => 1_700_000_000_000 });
+
+    const error = await provider
+      .imageEdit(createEditRequest(jpegB64))
+      .catch((caught: unknown) => caught);
+
+    expect((error as Error).message).toBe(
+      `Gemini image editing returned no image (interaction status completed): ${JSON.stringify(refusal).slice(0, 200)}`
+    );
+  });
+
+  it('throws the missing-credential error before any fetch for image editing', async () => {
+    const fetchSpy = vi.fn();
+    const provider = new GeminiProvider({ fetch: fetchSpy });
+
+    const error = await provider
+      .imageEdit(createEditRequest(jpegB64, { credential: undefined }))
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(ProviderCredentialMissingError);
+    expect((error as Error).message).toContain('GEMINI_API_KEY');
+    expect((error as Error).message).toContain('aistudio.google.com');
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+});
+
 describe('GeminiProvider listModels', () => {
   afterEach(() => {
     vi.resetAllMocks();

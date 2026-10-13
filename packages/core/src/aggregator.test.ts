@@ -587,6 +587,106 @@ describe('Aggregator', () => {
     expect(response).toEqual({ created: 1, data: [{ b64_json: 'x' }] });
   });
 
+  it('routes image edits for the gemini image static to the provider imageEdit', async () => {
+    // The mock supplies imageEdit: the aggregator routes on the registry
+    // entry regardless of whether the real GeminiProvider method exists
+    // (task 186), so GeminiProvider is not imported here.
+    const imageEdit = vi.fn(async () => ({ created: 1, data: [{ b64_json: 'x' }] }));
+    const aggregator = new Aggregator({
+      registry: createDefaultModelRegistry({ enableGeminiProvider: true }),
+      gatewayApiKeys: ['local-key'],
+      providers: {
+        gemini: { id: 'gemini', imageEdit } as never
+      }
+    });
+
+    const response = await aggregator.createImageEdit({
+      authToken: 'local-key',
+      body: {
+        model: 'gemini/gemini-nano-banana-2.1',
+        prompt: 'keep the same orange tabby cat with its blue scarf exactly, now riding a red surfboard on a wave',
+        image: '/9j/4AAQSkZJRg',
+        size: '1920x1080'
+      }
+    });
+
+    // The spy call also carries `credential` (undefined without a
+    // credentialStore) plus the optional mask/n/quality/outputFormat keys,
+    // hence objectContaining rather than exact equality.
+    expect(imageEdit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        model: 'gemini-nano-banana-2.1',
+        providerModel: 'gemini-nano-banana-2.1',
+        prompt: 'keep the same orange tabby cat with its blue scarf exactly, now riding a red surfboard on a wave',
+        image: '/9j/4AAQSkZJRg',
+        size: '1920x1080',
+        responseFormat: 'b64_json'
+      })
+    );
+    expect(response).toEqual({ created: 1, data: [{ b64_json: 'x' }] });
+  });
+
+  it('routes image edits through the image-fast-gm alias', async () => {
+    const imageEdit = vi.fn(async () => ({ created: 1, data: [{ b64_json: 'x' }] }));
+    const aggregator = new Aggregator({
+      registry: createDefaultModelRegistry({ enableGeminiProvider: true }),
+      gatewayApiKeys: ['local-key'],
+      providers: {
+        gemini: { id: 'gemini', imageEdit } as never
+      }
+    });
+
+    await aggregator.createImageEdit({
+      authToken: 'local-key',
+      body: {
+        model: 'image-fast-gm',
+        prompt: 'keep the same orange tabby cat with its blue scarf exactly, now riding a red surfboard on a wave',
+        image: '/9j/4AAQSkZJRg'
+      }
+    });
+
+    expect(imageEdit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        model: 'gemini-nano-banana-2.1',
+        providerModel: 'gemini-nano-banana-2.1',
+        responseFormat: 'b64_json'
+      })
+    );
+  });
+
+  it('routes image edits for the gemini-3-pro-image static with multi-reference array passthrough', async () => {
+    // E3's live-verified 2-ref blend lane: the aggregator passes the image
+    // array through untouched — no count cap upstream.
+    const imageEdit = vi.fn(async () => ({ created: 1, data: [{ b64_json: 'x' }] }));
+    const aggregator = new Aggregator({
+      registry: createDefaultModelRegistry({ enableGeminiProvider: true }),
+      gatewayApiKeys: ['local-key'],
+      providers: {
+        gemini: { id: 'gemini', imageEdit } as never
+      }
+    });
+
+    const response = await aggregator.createImageEdit({
+      authToken: 'local-key',
+      body: {
+        model: 'gemini/gemini-3-pro-image',
+        prompt: 'blend the two references into one autumn watercolor scene',
+        image: ['iVBORw0KGgo=', '/9j/4AAQSkZJRg']
+      }
+    });
+
+    expect(imageEdit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        model: 'gemini-3-pro-image',
+        providerModel: 'gemini-3-pro-image',
+        prompt: 'blend the two references into one autumn watercolor scene',
+        image: ['iVBORw0KGgo=', '/9j/4AAQSkZJRg'],
+        responseFormat: 'b64_json'
+      })
+    );
+    expect(response).toEqual({ created: 1, data: [{ b64_json: 'x' }] });
+  });
+
   it('adds the minimax image static and alias to the static registry when enabled', () => {
     // Curated image static + alias so the id is servable pre-sync (2026-10-10
     // image round): the minimax dynamic /models allowlist keeps image-01 out
