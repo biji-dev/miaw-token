@@ -1941,6 +1941,62 @@ gate green, own gate re-run 1891/106).
   guidance. **Auth still pending user sign-in** (`npm run
   auth:chatgpt-web`); not attempted here per the round's rider contract.
 
+#### openai-compatible Kontext editing round (2026-10-13) — image-edit campaign E5 (Phase 5, Part C) — hermetic tier + the nim half re-verdicted
+
+The campaign's fifth round, planned as two halves (compat Kontext + nim
+hosted Kontext); step 0 re-shaped it: the **nim half parked
+NOT-WIREABLE at the live probe**, the **compat half shipped at the
+hermetic tier** (no preset key in `.env` — the R6 pattern; fixtures
+carry the round, live-pending markers for the queued preset-key round).
+Build via `/delegate-tasks` (4 Flash builders on specs 188-191 — impl →
+tests/catalog/routing; typecheck + full-suite gate green, own gate
+re-run 1930/106).
+
+- **Step-0 verdicts FIRST**: (a) nim's hosted `flux.1-kontext-dev` is a
+  **Preview NIM restricted to 3 predefined example images** — only
+  `image: "data:image/png;example_id,0|1|2"` answers 200 (the artifacts
+  envelope); bare b64 → 422 "Image has been provided in the invalid
+  form", data-URL b64 → 422 "Expected: example_id, got: base64",
+  https URL → 422 invalid form, `example_id,3` → 422 "expected value
+  0, 1, 2"; NO siblings hosted (kontext-pro/max/1.1/2 all 404);
+  `image` schema-required (no t2i lane). A caller-image gateway edit
+  can never ride it — nothing ships on nim (the E7 rider row
+  re-verdicted). (b) compat tier hermetic. (c) doc sweep: **siliconflow**
+  has NO `/images/edits` route (their published OpenAPI spec pinned
+  verbatim) — edits ride `/v1/images/generations` with per-model image
+  fields; **together** surprised (Kontext via `image_url` on the same
+  route — wired, no static); **novita** N/A (no image-input on the
+  OpenAI-compat lane).
+- **Shipped**: `imageEdit` on `OpenAICompatibleProvider` with a new
+  `OPENAI_COMPATIBLE_IMAGE_EDIT_DIALECTS` table — siliconflow (`image`
+  on Kontext-dev REQUIRED → edit-only generation guard; `input_image`
+  on Kontext-max/pro; `image` on un-curated Qwen-Image-Edit;
+  upload_image = **base64 data-URL** with magic-byte sniffing, http(s)
+  honest-400 inline-only; `size` honest-400 — the edit schema has no
+  size knob, edits match the reference dims; n = sequential loop cap 4;
+  URL-only upstream → b64 download with UA) and together (`image_url`;
+  https documented, bare-b64 data-URL wrap = grok precedent
+  **live-pending**; size WxH → width/height, omitted → omitted; n
+  native 1-4; their own url|base64 enum). quality/mask 400 everywhere;
+  exactly-1 reference (Kontext is single-image in-context editing on
+  both hosts); custom/self-hosted endpoints get NO edit passthrough
+  (honest 400). One static curated:
+  `openai-compatible:siliconflow/black-forest-labs/FLUX.1-Kontext-dev`
+  (kind image). Catalog: bare row + per-endpoint descriptors gain
+  `image-edit` gated on the dialect table. The shared generations POST
+  + b64-download helpers gained an operation discriminator — generation
+  behavior byte-identical (untouched generation tests the regression
+  gate).
+- **Hermetic evidence**: 39 new tests (33-case edit matrix + sniffing
+  it.eachs + edit-only guard + dialect-table pin + siliconflow statics
+  pin + aggregator routing through a config-file endpoint registry);
+  1930/106 on the working tree, typecheck green.
+- **Riders**: flux.1-dev generation regression GREEN through the probe
+  (768×768 base image, 200/SUCCESS); **schnell STILL hard-down** (300s
+  undici headers timeout, the R5/R12 wall unchanged); together FLUX.2
+  `reference_images` multi-image editing recorded as an E6-adjacent
+  candidate.
+
 ## Cross-cutting architecture decisions
 
 Apply these to every connector below; they are the reuse map.

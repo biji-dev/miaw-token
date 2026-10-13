@@ -147,7 +147,7 @@ the chat-surface rule). Three presets carry curated image statics (kind
 | Preset | Curated image statics |
 | --- | --- |
 | `together` | `openai-compatible/black-forest-labs/FLUX.1-schnell-Free` (free tier) · `openai-compatible/black-forest-labs/FLUX.2-dev` |
-| `siliconflow` | `openai-compatible/black-forest-labs/FLUX.1-schnell` · `openai-compatible/black-forest-labs/FLUX.1-dev` |
+| `siliconflow` | `openai-compatible/black-forest-labs/FLUX.1-schnell` · `openai-compatible/black-forest-labs/FLUX.1-dev` · `openai-compatible/black-forest-labs/FLUX.1-Kontext-dev` (edit-only — see [Image editing](#image-editing)) |
 | `novita` | `openai-compatible/ming-image-0.1-design` |
 
 Named endpoints answer as
@@ -234,6 +234,91 @@ Quirks (docs 2026-10-10, keyless round — every ⚠ waits for a preset key):
   (`image_size`/`batch_size`) — ⚠ verify live when a preset key lands.
 - Image families stay filtered from the live `/models` sync (by design,
   the grok/minimax/nim rule) — statics are the only catalog path.
+
+## Image editing
+
+Edit-campaign E5 (2026-10-13): **none of these hosts has a
+`/v1/images/edits` route** — hosted Kontext editing rides the SAME
+`POST /v1/images/generations` endpoint as generation, with a per-host
+image-input field the gateway translates. The gateway surface stays the
+standard `POST /v1/images/edits` (`model`, `prompt`, `image`, `n`, …);
+the provider maps it per preset. Same hermetic tier as generation —
+**no preset key in this repo's `.env`**, everything below is
+doc/spec-verified (siliconflow against their published OpenAPI spec,
+pinned verbatim; together against their quickstart + reference pages —
+2026-10-13), live verification rides the queued preset-key round.
+
+What "edit" means here: **Kontext in-context editing** — exactly ONE
+reference image, the prompt describes the whole-image transformation
+("make it snowy", "give him a cowboy hat"). A multi-reference request
+is an honest 400 on every dialect (unlike grok's 5-ref lane), and so is
+`mask` (no host documents region masks) and `quality`.
+
+| Preset | Edit models (upstream ids) | Reference field | Reference dialect | `size` | `n` |
+| --- | --- | --- | --- | --- | --- |
+| `siliconflow` | `black-forest-labs/FLUX.1-Kontext-dev` (curated static), `…-Kontext-max`, `…-Kontext-pro` (`input_image`), `Qwen/Qwen-Image-Edit` (un-curated) | `image` / `input_image` per model | **base64 data-URL only** (their `upload_image` schema): bare base64 is sniffed to a mime and wrapped (`data:image/jpeg;base64,…`), `data:` URLs pass verbatim, **http(s) URLs are an honest 400** — no URL form documented | honest 400 — the Kontext edit schema has NO size knob: edits match the reference image's dimensions. Omit `size` | sequential calls, cap 4 (no `batch_size` on the edit schema) |
+| `together` | `black-forest-labs/FLUX.1-kontext-pro`, `…-kontext-max` (lowercase-k — their casing; no static curated, add via config `"imageModels"`) | `image_url` | **https URLs pass verbatim** (the documented form); bare base64 wraps to a data-URL (⚠ **live-pending** — b64 `image_url` is not documented by together, grok precedent until the preset-key round) | `WxH` → `width`+`height` ints; **omitted sends nothing** (the edit default matches the reference, unlike generation's explicit 1024×1024) | native `n`, documented 1–4 |
+| `novita` + other presets / self-hosted | — | — | **no edit lane** — honest 400 (their OpenAI-compat image lane has no image-input param; img2img lives on the separate async v3 surface) | — | — |
+
+Body rules across the edit dialects:
+
+- **One static curated**: 
+  `openai-compatible:siliconflow/black-forest-labs/FLUX.1-Kontext-dev`
+  (kind `image`). Generation on it is an honest 400 — its upstream
+  schema REQUIRES the reference image (`edit-only`), so the t2i lane
+  does not exist. Kontext-max/pro and Qwen-Image-Edit are mapped in the
+  dialect table but un-curated (config-file `"imageModels"` curation
+  turns them on); together's kontext ids are deliberately un-curated
+  (premium pricing unverified at the hermetic tier).
+- The edit body carries ONLY what the curated schemas document — **no
+  steps, no seed, no output_format** (Kontext-dev's schema has none of
+  them; together's documented steps default 28 applies on its own).
+- Response envelopes are the hosts' generation shapes (siliconflow
+  `{images:[{url}]}` with ~1h URLs, together OpenAI `data[]`) — the
+  default b64 mode downloads server-side immediately, with the
+  User-Agent together's CDN requires; `response_format: "url"` clients
+  keep the raw (expiring) URL.
+- Errors keep the verbatim culture with the operation named:
+  `OpenAI-compatible image editing failed [<endpoint id>] (<status>): <body>`.
+
+Try it through the gateway — **requires `SILICONFLOW_API_KEY` plus a
+`siliconflow` entry in `.miaw/openai-compatible.json`; not live-run in
+this repo yet** (hermetic tier):
+
+```bash
+# reference image as base64 (raw bytes, the gateway sniffs the mime and wraps)
+B64=$(base64 -i photo.jpg)
+curl http://127.0.0.1:3000/v1/images/edits \
+  -H "Authorization: Bearer dev-local-key" \
+  -H "Content-Type: application/json" \
+  -d "{
+    \"model\": \"openai-compatible:siliconflow/black-forest-labs/FLUX.1-Kontext-dev\",
+    \"prompt\": \"make it snowy\",
+    \"image\": \"$B64\"
+  }" | jq -r '.data[0].b64_json' | base64 --decode > edited.png
+```
+
+Quirks (docs/spec 2026-10-13, keyless round — every ⚠ waits for a
+preset key):
+
+- The Kontext casing differs per host on purpose: siliconflow
+  `FLUX.1-Kontext-*` (uppercase-K, their OpenAPI enum), together
+  `FLUX.1-kontext-*` (lowercase-k, their quickstart). The dialect table
+  pins each host's own spelling.
+- siliconflow's Kontext-max/pro schema marks `input_image` optional
+  while its description says "required field" — the gateway forwards
+  your reference either way; ⚠ verify a no-image call's behavior live
+  if you ever want it (t2i on a Kontext model is not a documented
+  lane).
+- Together's docs label FLUX.1 Kontext "the previous generation's
+  editing family" — current-gen editing there is FLUX.2
+  `reference_images` (multi-image), recorded as a future round's
+  candidate, not wired.
+- siliconflow Kontext-dev's schema has NO `image_size` — do not send
+  `size` on that lane (honest 400 explains why: edits match the
+  reference's dimensions).
+- Together's `kontext-dev` appears only in a compatibility note, not
+  their models table — deliberately absent from the dialect.
 
 ## Local Integration Test
 
