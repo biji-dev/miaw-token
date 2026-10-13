@@ -48,14 +48,28 @@ describe('openAICompatibleEndpointDescriptors', () => {
   it('claims image-generation only where the dialect table (or passthrough) covers the endpoint', () => {
     // Doc-verified 2026-10-10 semantics: together (dialect table) and custom
     // work-vllm (passthrough) claim the surface; groq lists no image
-    // endpoints upstream, so it stays chat-only.
-    const [together, groq, vllm] = openAICompatibleEndpointDescriptors({
-      endpoints: [{ name: 'together' }, { name: 'groq' }, { name: 'work-vllm', baseUrl: 'https://vllm.internal/v1' }]
+    // endpoints upstream, so it stays chat-only. Edit-campaign E5
+    // (2026-10-13): siliconflow and together also claim image-edit (the
+    // doc-verified Kontext lanes); novita's OpenAI-compat lane has no
+    // documented image-input so it does NOT; custom hosts claim no edit lane
+    // (the edit body is per-host dialect, no passthrough).
+    const [together, groq, vllm, siliconflow, novita] = openAICompatibleEndpointDescriptors({
+      endpoints: [
+        { name: 'together' },
+        { name: 'groq' },
+        { name: 'work-vllm', baseUrl: 'https://vllm.internal/v1' },
+        { name: 'siliconflow' },
+        { name: 'novita' }
+      ]
     });
 
-    expect(together!.capabilities).toEqual(['chat', 'stream', 'image-generation']);
+    expect(together!.capabilities).toEqual(['chat', 'stream', 'image-generation', 'image-edit']);
     expect(groq!.capabilities).toEqual(['chat', 'stream']);
     expect(vllm!.capabilities).toEqual(['chat', 'stream', 'image-generation']);
+    expect(siliconflow!.capabilities).toEqual(['chat', 'stream', 'image-generation', 'image-edit']);
+    // Roadmap-pinned 2026-10-13: novita's OpenAI-compat lane has no
+    // documented image-input — no edit claim.
+    expect(novita!.capabilities).not.toContain('image-edit');
   });
 });
 

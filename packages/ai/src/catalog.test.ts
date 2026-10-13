@@ -155,15 +155,18 @@ describe('provider catalog', () => {
     });
   });
 
-  it('claims chat, stream and image-generation for the openai-compatible catalog entry', () => {
+  it('claims chat, stream, image-generation and image-edit for the openai-compatible catalog entry', () => {
     // The bare entry claims the image surface broadly: preset dialects cover
     // together/siliconflow/novita and the passthrough serves any custom host
     // implementing /v1/images/generations (named-endpoint cards refine this
-    // per endpoint in openai-compatible-endpoints.test.ts).
+    // per endpoint in openai-compatible-endpoints.test.ts). Edit-campaign E5
+    // (2026-10-13): the edit flag joins where the doc-verified Kontext lanes
+    // ship (siliconflow + together).
     expect(getProviderDescriptor('openai-compatible')?.capabilities).toEqual([
       'chat',
       'stream',
-      'image-generation'
+      'image-generation',
+      'image-edit'
     ]);
   });
 

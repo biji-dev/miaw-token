@@ -687,6 +687,66 @@ describe('Aggregator', () => {
     expect(response).toEqual({ created: 1, data: [{ b64_json: 'x' }] });
   });
 
+  it('routes image edits for the siliconflow Kontext static to the endpoint provider imageEdit', async () => {
+    // E5 routing proof: the config-file endpoint { name: 'siliconflow' }
+    // resolves with presetId 'siliconflow', so the preset's curated
+    // imageModels land in the registry as `openai-compatible:siliconflow/…`
+    // kind-image statics. The mock supplies imageEdit: the aggregator routes
+    // on the registry entry regardless of whether the real
+    // OpenAICompatibleProvider method exists (task 188), so it is not
+    // imported here.
+    const imageEdit = vi.fn(async () => ({ created: 1, data: [{ b64_json: 'x' }] }));
+    const registry = createDefaultModelRegistry({
+      enableOpenaiCompatibleProvider: true,
+      openaiCompatibleEndpoints: [{ name: 'siliconflow' }]
+    });
+
+    expect(
+      registry.list().filter((model) => model.provider === 'openai-compatible:siliconflow')
+    ).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: 'openai-compatible:siliconflow/black-forest-labs/FLUX.1-Kontext-dev',
+          provider: 'openai-compatible:siliconflow',
+          providerModel: 'black-forest-labs/FLUX.1-Kontext-dev',
+          kind: 'image'
+        })
+      ])
+    );
+
+    const aggregator = new Aggregator({
+      registry,
+      gatewayApiKeys: ['local-key'],
+      providers: {
+        'openai-compatible:siliconflow': { id: 'openai-compatible:siliconflow', imageEdit } as never
+      }
+    });
+
+    const response = await aggregator.createImageEdit({
+      authToken: 'local-key',
+      body: {
+        model: 'openai-compatible:siliconflow/black-forest-labs/FLUX.1-Kontext-dev',
+        prompt: 'make it snowy',
+        image: '/9j/4AAQSkZJRg'
+      }
+    });
+
+    // The spy call also carries `credential` (undefined without a
+    // credentialStore) plus the optional mask/n/size/quality/outputFormat
+    // keys, hence objectContaining rather than exact equality.
+    expect(imageEdit).toHaveBeenCalledTimes(1);
+    expect(imageEdit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        model: 'black-forest-labs/FLUX.1-Kontext-dev',
+        providerModel: 'black-forest-labs/FLUX.1-Kontext-dev',
+        prompt: 'make it snowy',
+        image: '/9j/4AAQSkZJRg',
+        responseFormat: 'b64_json'
+      })
+    );
+    expect(response).toEqual({ created: 1, data: [{ b64_json: 'x' }] });
+  });
+
   it('adds the minimax image static and alias to the static registry when enabled', () => {
     // Curated image static + alias so the id is servable pre-sync (2026-10-10
     // image round): the minimax dynamic /models allowlist keeps image-01 out
@@ -2872,9 +2932,12 @@ describe('openai-compatible registry + dynamic models', () => {
       'openai-compatible:siliconflow/zai-org/GLM-5.3',
       'openai-compatible:siliconflow/deepseek-ai/DeepSeek-V4.1-Flash',
       // siliconflow's curated image statics ride the same per-endpoint loop
-      // (spec #6): chat ids first, then the image pair, kind 'image'.
+      // (spec #6): chat ids first, then the image list, kind 'image'. E5
+      // (2026-10-13) appends the Kontext-dev edit lane to the preset's
+      // imageModels (task 188).
       'openai-compatible:siliconflow/black-forest-labs/FLUX.1-schnell',
-      'openai-compatible:siliconflow/black-forest-labs/FLUX.1-dev'
+      'openai-compatible:siliconflow/black-forest-labs/FLUX.1-dev',
+      'openai-compatible:siliconflow/black-forest-labs/FLUX.1-Kontext-dev'
     ]);
   });
 

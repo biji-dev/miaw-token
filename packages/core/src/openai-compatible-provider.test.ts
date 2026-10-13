@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { InvalidRequestError, ProviderCredentialMissingError } from './errors.js';
 import {
   OPENAI_COMPATIBLE_IMAGE_DIALECTS,
+  OPENAI_COMPATIBLE_IMAGE_EDIT_DIALECTS,
   OPENAI_COMPATIBLE_KEY_ENV,
   OPENAI_COMPATIBLE_PRESETS,
   OPENAI_COMPATIBLE_PROVIDER_ID,
@@ -12,6 +13,7 @@ import {
   findOpenAICompatiblePresetByBaseUrl,
   findOpenAICompatiblePresetById,
   openAICompatibleEndpointProviderId,
+  openAICompatibleEndpointSupportsImageEdits,
   openAICompatibleEndpointSupportsImages,
   openAICompatibleKeyBindings,
   isOpenAICompatibleProviderId,
@@ -1527,6 +1529,734 @@ describe('OpenAICompatibleProvider imageGeneration', () => {
     for (const presetId of ['groq', 'cerebras', 'fireworks', 'deepinfra', 'chutes']) {
       expect(openAICompatibleEndpointSupportsImages(presetId)).toBe(false);
     }
+  });
+});
+
+describe('OpenAICompatibleProvider imageEdit', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  // Named-const fixture (commit-checker rule: no inline fake-key strings).
+  const editApiKey = {
+    provider: 'openai-compatible',
+    type: 'api-key' as const,
+    value: 'compat-edit-key-fixture'
+  };
+  // Injected clock — a synthesized `created` is Math.floor(FIXED_NOW / 1000).
+  const FIXED_NOW = 1_700_000_000_000;
+  const SYNTHESIZED_CREATED = 1_700_000_000;
+
+  // E5 reference fixtures: jpeg/png magic-byte prefixes, an unrecognized-magic
+  // body (png default) and a public https URL for the url-or-data lane.
+  const jpegB64 = '/9j/4AAQSkZJRg';
+  const pngB64 = 'iVBORw0KGgo=';
+  const nonMagicB64 = 'ZZnotmagic';
+  const httpsRef = 'https://example.com/cat.jpg';
+
+  const SILICONFLOW_IMAGES_URL = 'https://api.siliconflow.com/v1/images/generations';
+  const TOGETHER_IMAGES_URL = 'https://api.together.ai/v1/images/generations';
+  const EDIT_OSS_URL = 'https://oss.example.com/x.png';
+  const EDIT_PROMPT = 'make the cat wear a tiny hat';
+
+  // Siliconflow answers THEIR OWN {images:[{url}]} envelope on the edit lane
+  // (edits ride /images/generations — there is no /images/edits route).
+  function siliconflowEditResponse(overrides?: Record<string, unknown>): Response {
+    return new Response(
+      JSON.stringify({
+        images: [{ url: EDIT_OSS_URL }],
+        timings: { inference: 0.8 },
+        seed: 3,
+        ...overrides
+      }),
+      { status: 200, headers: { 'content-type': 'application/json' } }
+    );
+  }
+
+  // Together answers the standard OpenAI data[] shape, b64 bytes inline.
+  function togetherEditResponse(overrides?: Record<string, unknown>): Response {
+    return new Response(
+      JSON.stringify({ data: [{ b64_json: 'togetherbytes' }], ...overrides }),
+      { status: 200, headers: { 'content-type': 'application/json' } }
+    );
+  }
+
+  function bytesResponse(bytes: Uint8Array<ArrayBuffer>): Response {
+    return new Response(bytes, {
+      status: 200,
+      headers: { 'content-type': 'application/octet-stream' }
+    });
+  }
+
+  function baseEditRequest(providerModel: string, image: string | string[]) {
+    return {
+      model: providerModel,
+      providerModel,
+      credential: editApiKey,
+      prompt: EDIT_PROMPT,
+      image
+    };
+  }
+
+  function generationRequest(providerModel: string) {
+    return {
+      model: providerModel,
+      providerModel,
+      credential: editApiKey,
+      prompt: 'a red cube on white background'
+    };
+  }
+
+  // The endpoint id matches the file's generation tests ('openai-compatible'),
+  // so every bracketed-name expectation below is consistent with it.
+  function siliconflowEditProvider(fetchSpy: typeof fetch): OpenAICompatibleProvider {
+    return new OpenAICompatibleProvider({
+      id: 'openai-compatible',
+      baseUrl: 'https://api.siliconflow.com/v1',
+      keyEnv: 'SILICONFLOW_API_KEY',
+      presetId: 'siliconflow',
+      fetch: fetchSpy,
+      now: () => FIXED_NOW
+    });
+  }
+
+  function togetherEditProvider(fetchSpy: typeof fetch): OpenAICompatibleProvider {
+    return new OpenAICompatibleProvider({
+      id: 'openai-compatible',
+      baseUrl: 'https://api.together.ai/v1',
+      keyEnv: 'TOGETHER_API_KEY',
+      presetId: 'together',
+      fetch: fetchSpy,
+      now: () => FIXED_NOW
+    });
+  }
+
+  it('posts the strict Kontext-dev edit body — sniffed jpeg wrap, no size/batch/steps/response_format keys', async () => {
+    const fetchSpy = vi
+      .fn()
+      .mockResolvedValueOnce(siliconflowEditResponse())
+      .mockResolvedValueOnce(bytesResponse(new Uint8Array([7, 8, 9])));
+    const provider = siliconflowEditProvider(fetchSpy);
+
+    const response = await provider.imageEdit(
+      baseEditRequest('black-forest-labs/FLUX.1-Kontext-dev', jpegB64)
+    );
+
+    // ONE POST to the generations route (no /images/edits on siliconflow);
+    // the second fetch is the url download for the b64 client default.
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    const [postUrl, postInit] = fetchSpy.mock.calls[0] as [string, RequestInit];
+    expect(postUrl).toBe(SILICONFLOW_IMAGES_URL);
+    expect(postInit.method).toBe('POST');
+    expect(postInit.headers).toEqual({
+      authorization: 'Bearer compat-edit-key-fixture',
+      'content-type': 'application/json'
+    });
+    expect(fetchSpy.mock.calls[1][0]).toBe(EDIT_OSS_URL);
+    // EXACT body: the bare jpeg wrapped into a SNIFFED data:image/jpeg URL,
+    // and no image_size/batch_size/num_inference_steps/response_format/n/
+    // seed/output_format key at all (Kontext-dev's curated edit schema).
+    expect(JSON.parse(String(postInit.body))).toEqual({
+      model: 'black-forest-labs/FLUX.1-Kontext-dev',
+      prompt: EDIT_PROMPT,
+      image: 'data:image/jpeg;base64,/9j/4AAQSkZJRg'
+    });
+    // The url-only envelope is downloaded for the b64 client default.
+    expect(response).toEqual({
+      created: SYNTHESIZED_CREATED,
+      data: [{ b64_json: Buffer.from(new Uint8Array([7, 8, 9])).toString('base64') }]
+    });
+  });
+
+  it('passes a declared-mime data URL through verbatim (declared mime wins over sniffing)', async () => {
+    const fetchSpy = vi
+      .fn()
+      .mockResolvedValueOnce(siliconflowEditResponse())
+      .mockResolvedValueOnce(bytesResponse(new Uint8Array([1])));
+    const declared = 'data:image/png;base64,iVBORw0KGgo=';
+
+    await siliconflowEditProvider(fetchSpy).imageEdit(
+      baseEditRequest('black-forest-labs/FLUX.1-Kontext-dev', declared)
+    );
+
+    const [, init] = fetchSpy.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(String(init.body)).image).toBe(declared);
+  });
+
+  it.each([
+    ['png magic bytes', pngB64, `data:image/png;base64,${pngB64}`],
+    ['unrecognized magic (png default)', nonMagicB64, `data:image/png;base64,${nonMagicB64}`],
+    ['gif magic bytes', 'R0lGODlh', 'data:image/gif;base64,R0lGODlh'],
+    ['webp magic bytes', 'UklGRhoAAA', 'data:image/webp;base64,UklGRhoAAA']
+  ])('sniffs the wrap mime for a bare reference with %s', async (_label, bare, expected) => {
+    const fetchSpy = vi
+      .fn()
+      .mockResolvedValueOnce(siliconflowEditResponse())
+      .mockResolvedValueOnce(bytesResponse(new Uint8Array([1])));
+
+    await siliconflowEditProvider(fetchSpy).imageEdit(
+      baseEditRequest('black-forest-labs/FLUX.1-Kontext-dev', bare)
+    );
+
+    const [, init] = fetchSpy.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(String(init.body)).image).toBe(expected);
+  });
+
+  it('collapses an exactly-1 array reference into the single upstream image key', async () => {
+    const fetchSpy = vi
+      .fn()
+      .mockResolvedValueOnce(siliconflowEditResponse())
+      .mockResolvedValueOnce(bytesResponse(new Uint8Array([1])));
+
+    await siliconflowEditProvider(fetchSpy).imageEdit(
+      baseEditRequest('black-forest-labs/FLUX.1-Kontext-dev', [jpegB64])
+    );
+
+    const [, init] = fetchSpy.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(String(init.body)).image).toBe(`data:image/jpeg;base64,${jpegB64}`);
+  });
+
+  it('rejects an array of 2 references before any fetch — the exactly-1 contract', async () => {
+    const fetchSpy = vi.fn();
+    const error = await siliconflowEditProvider(fetchSpy)
+      .imageEdit(baseEditRequest('black-forest-labs/FLUX.1-Kontext-dev', [jpegB64, pngB64]))
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(InvalidRequestError);
+    const requestError = error as InvalidRequestError;
+    expect(requestError.message).toMatch(
+      /^Too many image references for OpenAI-compatible image editing/
+    );
+    expect(requestError.message).toContain('at most 1 accepted');
+    expect(requestError.statusCode).toBe(400);
+    expect(requestError.code).toBe('invalid_request');
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('rejects an empty reference array before any fetch', async () => {
+    const fetchSpy = vi.fn();
+    const error = await siliconflowEditProvider(fetchSpy)
+      .imageEdit(baseEditRequest('black-forest-labs/FLUX.1-Kontext-dev', []))
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(InvalidRequestError);
+    expect((error as InvalidRequestError).message).toMatch(
+      /^OpenAI-compatible image editing \[openai-compatible\] needs exactly one reference image/
+    );
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('rejects a blank reference before any fetch', async () => {
+    const fetchSpy = vi.fn();
+    const error = await siliconflowEditProvider(fetchSpy)
+      .imageEdit(baseEditRequest('black-forest-labs/FLUX.1-Kontext-dev', ['   ']))
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(InvalidRequestError);
+    expect((error as InvalidRequestError).message).toContain('reference 1 is empty');
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('rejects a malformed data URL before any fetch', async () => {
+    const fetchSpy = vi.fn();
+    const error = await siliconflowEditProvider(fetchSpy)
+      .imageEdit(baseEditRequest('black-forest-labs/FLUX.1-Kontext-dev', 'data:image/png,rawbytes'))
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(InvalidRequestError);
+    expect((error as InvalidRequestError).message).toContain('reference 1 is a malformed data URL');
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('rejects an https reference on the inline-only siliconflow dialect before any fetch', async () => {
+    const fetchSpy = vi.fn();
+    const error = await siliconflowEditProvider(fetchSpy)
+      .imageEdit(baseEditRequest('black-forest-labs/FLUX.1-Kontext-dev', httpsRef))
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(InvalidRequestError);
+    const requestError = error as InvalidRequestError;
+    expect(requestError.message).toMatch(/^OpenAI-compatible image editing/);
+    expect(requestError.message).toContain(
+      "reference 1 is an http(s) URL — this host's edit dialect is inline-only"
+    );
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('rejects a file: reference before any fetch', async () => {
+    const fetchSpy = vi.fn();
+    const error = await siliconflowEditProvider(fetchSpy)
+      .imageEdit(baseEditRequest('black-forest-labs/FLUX.1-Kontext-dev', 'file:///tmp/cat.jpg'))
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(InvalidRequestError);
+    expect((error as InvalidRequestError).message).toContain('reference 1 is a file path');
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('rejects size on the reject dialect with the exact no-size-knob message', async () => {
+    const fetchSpy = vi.fn();
+    const error = await siliconflowEditProvider(fetchSpy)
+      .imageEdit({
+        ...baseEditRequest('black-forest-labs/FLUX.1-Kontext-dev', jpegB64),
+        size: '1024x1024'
+      })
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(InvalidRequestError);
+    // Exact message — edits match the reference's dimensions, so size is an
+    // honest 400 on siliconflow's edit schema.
+    expect((error as InvalidRequestError).message).toBe(
+      'OpenAI-compatible image editing [openai-compatible] does not support the "size" parameter — the upstream ' +
+        "edit schema has no size knob: edits match the reference image's dimensions (Kontext in-context " +
+        'editing). Omit "size" — see docs/OPENAI-COMPATIBLE-GUIDE.md#image-editing.'
+    );
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('rejects mask before any fetch', async () => {
+    const fetchSpy = vi.fn();
+    const error = await siliconflowEditProvider(fetchSpy)
+      .imageEdit({
+        ...baseEditRequest('black-forest-labs/FLUX.1-Kontext-dev', jpegB64),
+        mask: 'data:image/png;base64,iVBORw0KGgo='
+      })
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(InvalidRequestError);
+    const requestError = error as InvalidRequestError;
+    expect(requestError.message).toMatch(/^OpenAI-compatible image editing/);
+    expect(requestError.message).toContain('does not support the "mask" parameter');
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('rejects quality before any fetch', async () => {
+    const fetchSpy = vi.fn();
+    const error = await siliconflowEditProvider(fetchSpy)
+      .imageEdit({
+        ...baseEditRequest('black-forest-labs/FLUX.1-Kontext-dev', jpegB64),
+        quality: 'high'
+      })
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(InvalidRequestError);
+    expect((error as InvalidRequestError).message).toContain(
+      'does not support the "quality" parameter'
+    );
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it.each([0, 5, 1.5])(
+    'rejects invalid n %s for the sequential loop before any fetch',
+    (n) => {
+      const fetchSpy = vi.fn();
+      const error = siliconflowEditProvider(fetchSpy)
+        .imageEdit({ ...baseEditRequest('black-forest-labs/FLUX.1-Kontext-dev', jpegB64), n })
+        .catch((caught: unknown) => caught);
+
+      return error.then((caught: unknown) => {
+        expect(caught).toBeInstanceOf(InvalidRequestError);
+        const requestError = caught as InvalidRequestError;
+        expect(requestError.message).toContain(
+          `Invalid n ${n} for OpenAI-compatible image editing`
+        );
+        expect(requestError.message).toContain('capped at 4');
+        expect(requestError.statusCode).toBe(400);
+        expect(fetchSpy).not.toHaveBeenCalled();
+      });
+    }
+  );
+
+  it('serves n 2 with two sequential identical POSTs, downloading each result in call order', async () => {
+    const fetchSpy = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === SILICONFLOW_IMAGES_URL) {
+        return siliconflowEditResponse();
+      }
+      return bytesResponse(new Uint8Array([9]));
+    });
+
+    const response = await siliconflowEditProvider(fetchSpy).imageEdit({
+      ...baseEditRequest('black-forest-labs/FLUX.1-Kontext-dev', jpegB64),
+      n: 2
+    });
+
+    // 2 POSTs + 2 downloads (downloads run after the loop); the loop bodies
+    // are byte-identical (no n key).
+    expect(fetchSpy).toHaveBeenCalledTimes(4);
+    const [, firstInit] = fetchSpy.mock.calls[0] as [string, RequestInit];
+    const [, secondInit] = fetchSpy.mock.calls[1] as [string, RequestInit];
+    expect(String(secondInit.body)).toBe(String(firstInit.body));
+    expect(fetchSpy.mock.calls[2][0]).toBe(EDIT_OSS_URL);
+    expect(fetchSpy.mock.calls[3][0]).toBe(EDIT_OSS_URL);
+    const bytes = Buffer.from(new Uint8Array([9])).toString('base64');
+    expect(response).toEqual({
+      created: SYNTHESIZED_CREATED,
+      data: [{ b64_json: bytes }, { b64_json: bytes }]
+    });
+  });
+
+  it('keeps the first loop success when a later call fails — never padded', async () => {
+    const fetchSpy = vi
+      .fn()
+      .mockResolvedValueOnce(siliconflowEditResponse())
+      .mockResolvedValueOnce(new Response('boom', { status: 500 }))
+      .mockResolvedValueOnce(bytesResponse(new Uint8Array([1])));
+
+    const response = await siliconflowEditProvider(fetchSpy).imageEdit({
+      ...baseEditRequest('black-forest-labs/FLUX.1-Kontext-dev', jpegB64),
+      n: 2
+    });
+
+    // 2 POSTs (the second failed) + 1 download; data stays at 1, no padding.
+    expect(fetchSpy).toHaveBeenCalledTimes(3);
+    expect(response.data).toHaveLength(1);
+  });
+
+  it('throws the LAST recorded host error with the editing wording when every loop call fails', async () => {
+    const fetchSpy = vi
+      .fn()
+      .mockResolvedValueOnce(new Response('{"error":"boom one"}', { status: 500 }))
+      .mockResolvedValueOnce(new Response('{"error":"boom two"}', { status: 500 }));
+
+    const error = await siliconflowEditProvider(fetchSpy)
+      .imageEdit({ ...baseEditRequest('black-forest-labs/FLUX.1-Kontext-dev', jpegB64), n: 2 })
+      .catch((caught: unknown) => caught);
+
+    // The verbatim body is the SECOND call's — the loop surfaces the last
+    // recorded error, worded as editing.
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    expect((error as Error).message).toBe(
+      'OpenAI-compatible image editing failed [openai-compatible] (500): {"error":"boom two"}'
+    );
+  });
+
+  it('surfaces a non-JSON 200 body with the editing wording', async () => {
+    const fetchSpy = vi.fn(async () => new Response('not json', { status: 200 }));
+    const error = await siliconflowEditProvider(fetchSpy)
+      .imageEdit(baseEditRequest('black-forest-labs/FLUX.1-Kontext-dev', jpegB64))
+      .catch((caught: unknown) => caught);
+
+    expect((error as Error).message).toMatch(
+      /^OpenAI-compatible image editing returned a non-JSON body/
+    );
+  });
+
+  it('surfaces a missing-images envelope with the editing wording', async () => {
+    const fetchSpy = vi.fn(
+      async () =>
+        new Response(JSON.stringify({}), {
+          status: 200,
+          headers: { 'content-type': 'application/json' }
+        })
+    );
+    const error = await siliconflowEditProvider(fetchSpy)
+      .imageEdit(baseEditRequest('black-forest-labs/FLUX.1-Kontext-dev', jpegB64))
+      .catch((caught: unknown) => caught);
+
+    expect((error as Error).message).toMatch(
+      /^OpenAI-compatible image editing response missing images/
+    );
+  });
+
+  it('words the download failure with the editing operation and the url target', async () => {
+    const fetchSpy = vi
+      .fn()
+      .mockResolvedValueOnce(siliconflowEditResponse())
+      .mockResolvedValueOnce(new Response('forbidden', { status: 403 }));
+
+    const error = await siliconflowEditProvider(fetchSpy)
+      .imageEdit(baseEditRequest('black-forest-labs/FLUX.1-Kontext-dev', jpegB64))
+      .catch((caught: unknown) => caught);
+
+    expect((error as Error).message).toBe(
+      'OpenAI-compatible image editing download failed [openai-compatible] (403) for oss.example.com/x.png'
+    );
+  });
+
+  it('400s models with no edit lane — siliconflow generation ids, novita, custom hosts', async () => {
+    // (a) A siliconflow GENERATION id is not in the edit table.
+    const siliconflowSpy = vi.fn();
+    const siliconflowError = await siliconflowEditProvider(siliconflowSpy)
+      .imageEdit(baseEditRequest('black-forest-labs/FLUX.1-schnell', jpegB64))
+      .catch((caught: unknown) => caught);
+    expect(siliconflowError).toBeInstanceOf(InvalidRequestError);
+    const siliconflowRequestError = siliconflowError as InvalidRequestError;
+    expect(siliconflowRequestError.message).toMatch(/^OpenAI-compatible image editing/);
+    expect(siliconflowRequestError.message).toContain(
+      'has no edit lane for model "black-forest-labs/FLUX.1-schnell"'
+    );
+    expect(siliconflowSpy).not.toHaveBeenCalled();
+
+    // (b) Novita documents no edit dialect at all.
+    const novitaSpy = vi.fn();
+    const novitaError = await new OpenAICompatibleProvider({
+      id: 'openai-compatible',
+      baseUrl: 'https://api.novita.ai/v3/openai',
+      keyEnv: 'NOVITA_API_KEY',
+      presetId: 'novita',
+      fetch: novitaSpy,
+      now: () => FIXED_NOW
+    })
+      .imageEdit(baseEditRequest('ming-image-0.1-design', jpegB64))
+      .catch((caught: unknown) => caught);
+    expect(novitaError).toBeInstanceOf(InvalidRequestError);
+    expect((novitaError as InvalidRequestError).message).toContain(
+      'has no edit lane for model "ming-image-0.1-design"'
+    );
+    expect(novitaSpy).not.toHaveBeenCalled();
+
+    // (c) A custom host (no presetId) claims no edit surface — no passthrough.
+    const customSpy = vi.fn();
+    const customError = await new OpenAICompatibleProvider({
+      id: 'openai-compatible:vllm',
+      baseUrl: 'https://vllm.internal:8000/v1',
+      keyEnv: 'OPENAI_COMPATIBLE_VLLM_API_KEY',
+      fetch: customSpy,
+      now: () => FIXED_NOW
+    })
+      .imageEdit(baseEditRequest('black-forest-labs/FLUX.1-Kontext-dev', jpegB64))
+      .catch((caught: unknown) => caught);
+    expect(customError).toBeInstanceOf(InvalidRequestError);
+    const customRequestError = customError as InvalidRequestError;
+    expect(customRequestError.message).toMatch(/^OpenAI-compatible image editing/);
+    expect(customRequestError.message).toContain(
+      'has no edit lane for model "black-forest-labs/FLUX.1-Kontext-dev"'
+    );
+    expect(customSpy).not.toHaveBeenCalled();
+  });
+
+  it('throws the missing-credential error before any fetch, naming the endpoint key env', async () => {
+    const fetchSpy = vi.fn();
+    const error = await siliconflowEditProvider(fetchSpy)
+      .imageEdit({
+        ...baseEditRequest('black-forest-labs/FLUX.1-Kontext-dev', jpegB64),
+        credential: undefined
+      })
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(ProviderCredentialMissingError);
+    expect((error as Error).message).toContain('SILICONFLOW_API_KEY');
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('keeps the ~1h upstream url for url clients without any download fetch', async () => {
+    const fetchSpy = vi.fn(async () => siliconflowEditResponse());
+
+    const response = await siliconflowEditProvider(fetchSpy).imageEdit({
+      ...baseEditRequest('black-forest-labs/FLUX.1-Kontext-dev', jpegB64),
+      responseFormat: 'url'
+    });
+
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(response).toEqual({ created: SYNTHESIZED_CREATED, data: [{ url: EDIT_OSS_URL }] });
+  });
+
+  it('passes a together https reference verbatim with their enum — no width/height when size omitted', async () => {
+    const fetchSpy = vi.fn(async () => togetherEditResponse());
+    const provider = togetherEditProvider(fetchSpy);
+
+    const response = await provider.imageEdit(
+      baseEditRequest('black-forest-labs/FLUX.1-kontext-pro', httpsRef)
+    );
+
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(fetchSpy.mock.calls[0][0]).toBe(TOGETHER_IMAGES_URL);
+    const [, init] = fetchSpy.mock.calls[0] as [string, RequestInit];
+    // Exact key set: the https reference passes VERBATIM (url-or-data lane),
+    // together's OWN "base64" enum carries the b64 client default, n is
+    // native — and NO width/height keys (the edit default matches the
+    // reference, unlike generation's explicit 1024×1024).
+    expect(JSON.parse(String(init.body))).toEqual({
+      model: 'black-forest-labs/FLUX.1-kontext-pro',
+      prompt: EDIT_PROMPT,
+      image_url: httpsRef,
+      response_format: 'base64',
+      n: 1
+    });
+    expect(response).toEqual({
+      created: SYNTHESIZED_CREATED,
+      data: [{ b64_json: 'togetherbytes' }]
+    });
+  });
+
+  it('wraps a together bare-b64 reference into a sniffed data URL (live-pending lane)', async () => {
+    const fetchSpy = vi.fn(async () => togetherEditResponse());
+
+    await togetherEditProvider(fetchSpy).imageEdit(
+      baseEditRequest('black-forest-labs/FLUX.1-kontext-pro', jpegB64)
+    );
+
+    const [, init] = fetchSpy.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(String(init.body)).image_url).toBe(`data:image/jpeg;base64,${jpegB64}`);
+  });
+
+  it('translates an edit size WxH into together width/height ints', async () => {
+    const fetchSpy = vi.fn(async () => togetherEditResponse());
+
+    await togetherEditProvider(fetchSpy).imageEdit({
+      ...baseEditRequest('black-forest-labs/FLUX.1-kontext-pro', httpsRef),
+      size: '1536x1024'
+    });
+
+    const [, init] = fetchSpy.mock.calls[0] as [string, RequestInit];
+    const body = JSON.parse(String(init.body));
+    expect(body.width).toBe(1536);
+    expect(body.height).toBe(1024);
+  });
+
+  it('rejects a malformed edit size with the shared parser generation-worded message', async () => {
+    const fetchSpy = vi.fn();
+    const error = await togetherEditProvider(fetchSpy)
+      .imageEdit({
+        ...baseEditRequest('black-forest-labs/FLUX.1-kontext-pro', httpsRef),
+        size: 'big'
+      })
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(InvalidRequestError);
+    // The shared parseOpenAICompatibleImageSize message is pinned verbatim by
+    // the generation suite — the edit lane keeps it byte-identical.
+    expect((error as InvalidRequestError).message).toMatch(
+      /^Invalid size "big" for OpenAI-compatible image generation/
+    );
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('forwards n natively on together — ONE POST, both upstream items pass through', async () => {
+    const fetchSpy = vi.fn(async () =>
+      togetherEditResponse({ data: [{ b64_json: 'a' }, { b64_json: 'b' }] })
+    );
+
+    const response = await togetherEditProvider(fetchSpy).imageEdit({
+      ...baseEditRequest('black-forest-labs/FLUX.1-kontext-pro', httpsRef),
+      n: 2
+    });
+
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    const [, init] = fetchSpy.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(String(init.body)).n).toBe(2);
+    expect(response).toEqual({
+      created: SYNTHESIZED_CREATED,
+      data: [{ b64_json: 'a' }, { b64_json: 'b' }]
+    });
+  });
+
+  it('forwards the together "url" enum for url clients without any download', async () => {
+    const fetchSpy = vi.fn(async () =>
+      togetherEditResponse({ data: [{ url: 'https://cdn.example/y.png' }] })
+    );
+
+    const response = await togetherEditProvider(fetchSpy).imageEdit({
+      ...baseEditRequest('black-forest-labs/FLUX.1-kontext-pro', httpsRef),
+      responseFormat: 'url'
+    });
+
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    const [, init] = fetchSpy.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(String(init.body)).response_format).toBe('url');
+    expect(response).toEqual({
+      created: SYNTHESIZED_CREATED,
+      data: [{ url: 'https://cdn.example/y.png' }]
+    });
+  });
+
+  it('guards edit-only models out of imageGeneration and keeps real generation models working', async () => {
+    // Kontext-dev's upstream schema REQUIRES the reference image — a
+    // generation POST would 400 upstream, so the gateway 400s honestly first.
+    const guardSpy = vi.fn();
+    const error = await siliconflowEditProvider(guardSpy)
+      .imageGeneration(generationRequest('black-forest-labs/FLUX.1-Kontext-dev'))
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(InvalidRequestError);
+    const requestError = error as InvalidRequestError;
+    expect(requestError.message).toMatch(
+      /^"black-forest-labs\/FLUX\.1-Kontext-dev" is an edit-only image lane on/
+    );
+    expect(requestError.message).toContain('/v1/images/edits');
+    expect(requestError.statusCode).toBe(400);
+    expect(guardSpy).not.toHaveBeenCalled();
+
+    // The counter-case: FLUX.1-dev keeps its generation lane — one normal
+    // POST carrying the existing siliconflow dialect keys.
+    const fetchSpy = vi
+      .fn()
+      .mockResolvedValueOnce(siliconflowEditResponse())
+      .mockResolvedValueOnce(bytesResponse(new Uint8Array([1])));
+    await siliconflowEditProvider(fetchSpy).imageGeneration(
+      generationRequest('black-forest-labs/FLUX.1-dev')
+    );
+    expect(fetchSpy).toHaveBeenCalledTimes(2); // POST + download
+    const [, init] = fetchSpy.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(String(init.body))).toEqual({
+      model: 'black-forest-labs/FLUX.1-dev',
+      prompt: 'a red cube on white background',
+      image_size: '1024x1024',
+      num_inference_steps: 20,
+      batch_size: 1
+    });
+  });
+
+  it('pins the siliconflow curated statics with Kontext-dev appended last', () => {
+    expect(findOpenAICompatiblePresetById('siliconflow')!.imageModels).toEqual([
+      'black-forest-labs/FLUX.1-schnell',
+      'black-forest-labs/FLUX.1-dev',
+      'black-forest-labs/FLUX.1-Kontext-dev'
+    ]);
+
+    const [endpoint] = resolveOpenAICompatibleEndpoints({
+      endpoints: [{ name: 'siliconflow' }]
+    });
+    expect(endpoint.imageModels).toEqual([
+      'black-forest-labs/FLUX.1-schnell',
+      'black-forest-labs/FLUX.1-dev',
+      'black-forest-labs/FLUX.1-Kontext-dev'
+    ]);
+  });
+
+  it('routes Kontext-max through input_image and Qwen-Image-Edit through image', async () => {
+    // Kontext-max/pro ride the input_image field (still data-URL wrapped).
+    const maxSpy = vi
+      .fn()
+      .mockResolvedValueOnce(siliconflowEditResponse())
+      .mockResolvedValueOnce(bytesResponse(new Uint8Array([1])));
+    await siliconflowEditProvider(maxSpy).imageEdit(
+      baseEditRequest('black-forest-labs/FLUX.1-Kontext-max', jpegB64)
+    );
+    const [, maxInit] = maxSpy.mock.calls[0] as [string, RequestInit];
+    const maxBody = JSON.parse(String(maxInit.body));
+    expect(maxBody.input_image).toBe(`data:image/jpeg;base64,${jpegB64}`);
+    expect(maxBody).not.toHaveProperty('image');
+
+    // Qwen-Image-Edit rides the Qwen-Image schema with `image`.
+    const qwenSpy = vi
+      .fn()
+      .mockResolvedValueOnce(siliconflowEditResponse())
+      .mockResolvedValueOnce(bytesResponse(new Uint8Array([1])));
+    await siliconflowEditProvider(qwenSpy).imageEdit(
+      baseEditRequest('Qwen/Qwen-Image-Edit', jpegB64)
+    );
+    const [, qwenInit] = qwenSpy.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(String(qwenInit.body)).image).toBe(`data:image/jpeg;base64,${jpegB64}`);
+  });
+
+  it('pins the edit dialect table keys, the siliconflow model lane ids and the supports-edits predicate', () => {
+    expect(Object.keys(OPENAI_COMPATIBLE_IMAGE_EDIT_DIALECTS)).toEqual([
+      'siliconflow',
+      'together'
+    ]);
+    expect(Object.keys(OPENAI_COMPATIBLE_IMAGE_EDIT_DIALECTS.siliconflow.models)).toEqual([
+      'black-forest-labs/FLUX.1-Kontext-dev',
+      'black-forest-labs/FLUX.1-Kontext-max',
+      'black-forest-labs/FLUX.1-Kontext-pro',
+      'Qwen/Qwen-Image-Edit'
+    ]);
+    expect(openAICompatibleEndpointSupportsImageEdits('siliconflow')).toBe(true);
+    expect(openAICompatibleEndpointSupportsImageEdits('together')).toBe(true);
+    expect(openAICompatibleEndpointSupportsImageEdits('novita')).toBe(false);
+    expect(openAICompatibleEndpointSupportsImageEdits('groq')).toBe(false);
+    expect(openAICompatibleEndpointSupportsImageEdits(undefined)).toBe(false);
   });
 });
 
