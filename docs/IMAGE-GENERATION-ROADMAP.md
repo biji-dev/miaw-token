@@ -292,7 +292,7 @@ happy path decode, param matrix, honest 400s, ticks pricing note.
 capability page, Imagine overview; grok2api (OSS, web tier) for product
 mapping only.
 
-### 2. MiniMax PAYG (`minimax`) — image generation — ✅ SHIPPED + LIVE-VERIFIED 2026-10-10 (generation)
+### 2. MiniMax PAYG (`minimax`) — image generation — ✅ SHIPPED + LIVE-VERIFIED 2026-10-10 (generation) · 2026-10-13 (editing, edit-campaign E2)
 
 Shipped as image-campaign Phase 1 round 2: `imageGeneration` on
 `MinimaxProvider` (+ curated static `minimax/image-01` + `image-fast-mm`
@@ -1280,13 +1280,13 @@ carry the upstream edit facts discovered along the way.
 | `openai` | gpt-image edits (image+mask) | ✅ **shipped** (pre-campaign) | — |
 | `openai-subscription` | Responses tool with `input_image` blocks | ✅ **shipped** (pre-campaign) | — |
 | `grok` | `POST /v1/images/edits` — `image` (url \| base64 data-URL \| Files `file_id`) or `images[]` multi-reference, referenced in-prompt as `<IMAGE_0>`… (spec #1 upstream contract) | ✅ **shipped + live-verified 2026-10-13** — references ride as ImageUrl objects `{url, type}` (a plain string is a 422, live-found), 5-ref upstream cap pinned, edit pricing gen+$0.03 first ref +$0.01 each extra — GROK-GUIDE.md "Image editing" | **E1** |
-| `minimax` (+ `minimax-token-plan` twin inherits) | `subject_reference` [{type:'character', image_file: url}] — single-reference identity-preserving i2i (spec #2) | wire it — own envelope; NOTE: identity-preserving semantics, not freeform editing | **E2** |
+| `minimax` (+ `minimax-token-plan` twin inherits) | `subject_reference` [{type:'character', image_file: url}] — single-reference identity-preserving i2i (spec #2) | ✅ **shipped + live-verified 2026-10-13** — same `/v1/image_generation` endpoint + one character reference; input dialect live-pinned: `image_file` takes a **data-URL directly** (vision-verified real i2i) or public http(s) URL, raw base64 is rejected as a URL (in-band 1000 SSRF message) so the adapter wraps gateway b64; upstream enforces exactly-1 (in-band 2013 "image_reference must be one", quoted by the gateway's own pre-flight 400); twin round-tripped on the Subscription Key — MINIMAX-GUIDE.md "Image editing" | **E2** |
 | `gemini` (direct) | reference-image `input` blocks (up to per-model object/character limits, spec #7); multi-turn via `previous_interaction_id` | wire it stateless (each edit = fresh request with the prior image as reference); multi-turn state = follow-up | **E3** |
 | `hunyuan` | `hy-image-v3` takes `images` 0–3 reference URLs/base64 on the SHIPPED endpoint (reference-conditioned generation); `hy-image-v3.5-preview` chat-protocol editing at `/v35-generation` (20 refs ≤20MB, 4K — spec #4) | wire it — v3 refs first, v3.5 as the stretch half of the round | **E4** |
 | `openai-compatible` | siliconflow FLUX.1 **Kontext** edit family (R6 doc-sweep); together/novita edit endpoints if their docs show any | wire the passthrough for siliconflow Kontext; probe the other hosts' docs during the round | **E5** |
 | `openrouter` | `input_references` (listed as the OR round's v1 follow-up; upstream support unverified) | probe-first: one live edit-params probe before any build; park on red | **E6** |
-| `nim` | flux.1-schnell/-dev have no edit surface; a hosted Kontext/genai edit model MAY exist in the catalog | cheap catalog probe (rider) | E7 |
-| `minimax-web` | agentic tool loop — can it take an uploaded reference image? | cheap discovery probe (rider) | E7 |
+| `nim` | flux.1-schnell/-dev have no edit surface; a hosted Kontext/genai edit model MAY exist in the catalog | ✅ **probed 2026-10-13 (E2's rider): PRESENT** — `flux.1-kontext-dev` is hosted on the SAME `ai.api.nvidia.com/v1/genai/black-forest-labs/` lane as our flux statics (path 401-behind-auth = exists, like schnell; misspellings 404); build.nvidia.com documents JSON body `prompt` + `image` + `aspect_ratio: "match_input_image"` + `steps`/`cfg_scale`/`seed` — a future cheap edit round on the shipped connector | E7 |
+| `minimax-web` | agentic tool loop — can it take an uploaded reference image? | ✅ **probed 2026-10-13 (E2's rider): WIRED UPSTREAM, not wired by us** — one live capture: the agent's `connector__matrix__generate_image` tool "supports image-to-image via **input_urls**"; handed a public OSS URL the agent downloaded + re-uploaded the reference itself (its server can't fetch arbitrary URLs) and delivered an edited 2752×1536 asset via a `<deliver-assets>` workspace path (a different delivery lane than the t2i drive flow); a future round = steer `input_urls` + capture the deliver-assets asset lane | E7 |
 | `zai-web` | image.z.ai API is generate-only (vendored reference has no edit call) | N/A — permanent (re-check if image.z.ai ships editing) | — |
 | `zai` (PAYG) | `/images/generations` only; no edit endpoint documented | N/A — permanent (re-check with console changes) | — |
 | `gemini-web` | conversational editing needs the `inner[71]` conversation-state design (R9 constraint) | BLOCKED — recorded, revisit only with a designed state bridge | — |
@@ -1312,9 +1312,11 @@ carry the upstream edit facts discovered along the way.
    on v3.5; minimax exactly 1).
 4. **Gateway `image` base64 → upstream dialect** per provider: xAI
    data-URLs (`data:image/png;base64,…`) or public URLs when the caller
-   already has one; minimax needs a PUBLIC url for `image_file` — the
-   provider uploads/hands off per the upstream contract (pin live);
-   gemini inline `input` blocks; hunyuan raw base64 or URL array.
+   already has one; minimax ✅ pinned 2026-10-13 — `image_file` takes the
+   data-URL directly (wrapping gateway b64 suffices, no upload API
+   needed; raw base64 is URL-parsed and rejected, public URLs also
+   accepted); gemini inline `input` blocks; hunyuan raw base64 or URL
+   array.
 5. Same standard-round footprint as generation rounds (hermetic suite,
    live round, guide section, run-log entry, spec/matrix flips,
    `image-edit` catalog capability where shipped).
@@ -1327,12 +1329,12 @@ controller-checked:
 | Round | Provider | Why this order |
 | --- | --- | --- |
 | **E1** | `grok` edits | ✅ **shipped + live-verified 2026-10-13** — documented near-OpenAI endpoint; established the edit-round footprint (R1's mirror) |
-| **E2** | `minimax` subject_reference (+ mmtp inherits) | small envelope delta on a shipped connector |
+| **E2** | `minimax` subject_reference (+ mmtp inherits) | ✅ **shipped + live-verified 2026-10-13** — small envelope delta on a shipped connector; input dialect + exactly-1 limit pinned live |
 | **E3** | `gemini` reference-block editing | stateless design already decided in spec #7 |
 | **E4** | `hunyuan` v3 refs (+ v3.5 stretch) | v3 rides the shipped endpoint; v3.5 is new-protocol half |
 | **E5** | `openai-compatible` Kontext passthrough | siliconflow edit family + host-docs sweep |
 | **E6** | `openrouter` input_references | probe-first, park on red |
-| **E7** | rider probes | nim Kontext catalog check + minimax-web agentic i2i discovery — fold into any round or run standalone |
+| **E7** | rider probes | ✅ **both probed 2026-10-13 (rode E2): nim Kontext PRESENT** (hosted `flux.1-kontext-dev` on the genai lane — future cheap round) · **minimax-web i2i WIRED upstream** (`input_urls` + deliver-assets lane — future round); see the matrix rows above |
 
 Queued behind the campaign (user-set 2026-10-12, one by one): E-rounds
 above, then `chatgpt-web` capture round (needs `npm run auth:chatgpt-web`

@@ -1824,6 +1824,64 @@ on specs 181-183, typecheck + full-suite gate green, own gate re-run
   3 refs $0.09 — exactly linear); ~8-11s per edit; `created` synthesized;
   multi-MB bodies hit the generic gateway body-size 500 before the
   ref-count guard (keep bodies modest — documented).
+
+#### MiniMax subject_reference editing round (2026-10-13) — image-edit campaign E2 (Phase 5, Part C)
+
+The campaign's second round, on the E1 footprint: step-0 pinned the
+reference-input dialect with live probes BEFORE any design, then the build
+via `/delegate-tasks` (2 Flash builders on specs 184-185 — provider+tests
+in one spec, E1-181 shape; typecheck + full-suite gate green, own gate
+re-run 1854/106).
+
+- **Step-0 verdict (the round's gating question)**: `subject_reference[]
+  .image_file` accepts a **data-URL directly** — the simplest path (a), no
+  upload API needed. Probes: data-URL 200 + real i2i (vision-verified
+  identity); **raw base64 is URL-parsed and rejected** (in-band `1000
+  "disallowed image url: localhost or private address not allowed"`) →
+  adapter wrapping of gateway b64 is mandatory; **exactly one reference**
+  upstream (in-band `2013 "invalid params, image_reference must be one"` —
+  the upstream error names the field `image_reference`, not
+  `subject_reference`); reference bytes are decoded + validated (`2013
+  "the image format is not supported"` on junk).
+- **`imageEdit` on `MinimaxProvider`** — upstream is the SAME
+  `/v1/image_generation` endpoint + one `{type: 'character', image_file}`
+  reference. Bare base64 → sniffed data-URL; `data:`/`http(s)://`
+  passthrough; `file-` strings, blank refs, empty arrays, >1 refs, mask,
+  quality → honest 400s (>1 names upstream's own limit verbatim); n /
+  response_format / aspect_ratio / output_format follow generation
+  semantics; the fetch+envelope tail is shared with generation
+  (`exchangeMinimaxImage` extraction — generation behavior byte-identical,
+  its suite green untouched). `minimax` + `minimax-token-plan` catalogs
+  gain `image-edit`; the twin inherits the method with zero code changes.
+- **Live-verified through the gateway** (2026-10-13): generation
+  regression 200/17.5s; b64 edit 200/22.2s with **identity preservation
+  vision-verified** (same tabby — eyes/nose/forehead-M/blue scarf carried —
+  scene moved armchair → autumn bench); url mode 200/20.0s + public OSS
+  fetch 200; **token-plan twin round-trip 200/22.4s** (Subscription Key
+  accepted on the edit lane; astronaut-helmet edit, identity carried);
+  two-ref / mask / quality 400 envelopes verbatim. Fidelity note
+  (vision-found): facial identity + coloring carry strongly, **coat
+  texture can drift** (long-haired reference → medium-haired output) —
+  documented in the guide.
+- **Pinned facts**: edits bill on generation's single line item
+  (**$0.0035/image**, pricing page has no i2i breakout; attribution
+  console-only); ~20-22s per edit; `created` synthesized; edit url-mode
+  URLs are the same publicly-fetchable 24h OSS URLs as generation.
+- **E7 riders rode this round**: (a) **nim Kontext PRESENT** —
+  `flux.1-kontext-dev` hosted on the same
+  `ai.api.nvidia.com/v1/genai/black-forest-labs/` lane as our flux
+  statics (path-probe 401-behind-auth vs misspelling 404; build.nvidia
+  documents `prompt` + `image` + `aspect_ratio: "match_input_image"` +
+  `steps`/`cfg_scale`/`seed`) — a future cheap round on the shipped
+  connector; (b) **minimax-web agentic i2i WIRED upstream** — one live
+  capture through the agent chat: its `connector__matrix__generate_image`
+  tool takes **`input_urls`** for i2i, the agent itself downloaded +
+  re-uploaded our public OSS reference (its server can't fetch arbitrary
+  URLs) and delivered an edited 2752×1536 asset via a `<deliver-assets>`
+  workspace path (a different delivery lane than the t2i drive flow) —
+  future round = steer `input_urls` + capture the asset lane; nothing
+  wired this round.
+
 ## Cross-cutting architecture decisions
 
 Apply these to every connector below; they are the reuse map.

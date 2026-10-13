@@ -211,14 +211,70 @@ Notes and quirks (live-verified 2026-10-10 unless stated):
 - **Bogus model ids arrive in-band too** — `2013` "invalid params, unsupported model: `<id>`" on HTTP 200.
 - **Moderation is lenient on the probe classes tried** — mild-nude and celebrity-likeness prompts both generated without a `1026`; the code exists in the docs but was not observed live. Do not rely on upstream moderation.
 - **`id`, `metadata`, and `base_resp` are dropped** — no gateway fields; documented only here.
-- Image **edit** (upstream `subject_reference` character-consistent i2i) is a follow-up round, not shipped here — live-probed working (a public URL reference produced a consistent character image on a direct API call).
+- Image **editing** now ships — see [Image editing](#image-editing); the generation endpoint's `subject_reference` lane is the edit surface.
 - **`image-01-live`** exists in MiniMax's upstream model enum, live-confirmed working on our key, and stays un-curated — `image-01` is the curated production id.
 
 Chat completions cannot serve `image-01` — the id never enters the dynamic sync — so this images endpoint is its only surface on Miaw Token.
 
+## Image editing
+
+MiniMax serves identity-preserving image editing on the **same endpoint as generation** — `POST https://api.minimax.io/v1/image_generation`, model `image-01` — by adding `subject_reference: [{type: "character", image_file: <reference>}]` to the generation body (exactly ONE reference). On Miaw Token the surface is `POST /v1/images/edits` (the OpenAI images-edit shape), and its `model` field takes the same `minimax/image-01` static, the `image-fast-mm` alias, or the `minimax-token-plan/image-01` twin (the Subscription Key is accepted on the edit lane exactly as on generation — live round-trip 2026-10-13, 22.4s).
+
+The adapter translates the OpenAI-shaped body onto MiniMax's edit params (live-verified 2026-10-13 through the gateway + direct probes on our key; an unsupportable value is an honest 400 `invalid_request` before any upstream call, never a silent default):
+
+| Gateway param | Upstream | Rule |
+| --- | --- | --- |
+| `model` | `model` | `image-01` (static + alias + token-plan twin, same as generation) |
+| `prompt` | `prompt` | verbatim — describes the NEW scene for the reference subject (same 1500-char ceiling as generation) |
+| `image` (string or 1-element array) | `subject_reference[0].image_file` | the single reference, as a **data-URL or public `http(s)://` URL**: bare base64 is auto-wrapped as `data:<sniffed-mime>;base64,…` with the mime sniffed from the leading base64 magic bytes (png / jpeg / gif / webp; png fallback); an existing `data:` URL or `http(s)://` URL rides verbatim |
+| `image` (array) | — | **exactly one reference**: an empty array or an array longer than 1 is an honest 400 `invalid_request` naming the exactly-1 limit |
+| `mask` | — | honest 400 `invalid_request` — no mask surface upstream; edits are identity-preserving subject_reference i2i, not region inpainting |
+| `quality` | — | honest 400 `invalid_request` (image-01 has no quality knob) |
+| `size` `"WxH"` | `aspect_ratio` | the identical 8-value translation and snapping as generation (see [Image generation](#image-generation)); omitted → upstream default 1:1; malformed → honest 400 `invalid_request` (the message says `Minimax image editing`) |
+| `n` / `response_format` / `output_format` | same fields | generation semantics: `n` forwarded when set (1–9); `b64_json` → upstream `base64`, `url` → `url` (the gateway defaults to explicit `b64_json`); `output_format` forwarded verbatim (accepted-and-ignored upstream, same as generation) |
+
+The reply and the error channel are generation's exactly: the same envelope → OpenAI-images mapping (`data.image_base64`/`data.image_urls` → `data[].b64_json`/`url`, `created` synthesized locally), non-OK bodies surfaced verbatim, and in-band failures — HTTP 200 with `base_resp.status_code ≠ 0` — throwing `Minimax image editing failed (<code>): …`.
+
+**What "edit" means here:** character-consistency i2i, not compositing and not inpainting. The single reference image supplies a SUBJECT (a character — `type: "character"` is the only documented reference type) whose identity the new render preserves while the prompt re-imagines everything else — scene, pose, clothing over the identity markers, background. Vision-verified live (2026-10-13): the same orange tabby (eye color, nose color, forehead "M", blue knitted scarf all carried) moved from a red armchair to an autumn park bench, and — under the token-plan key — into an astronaut helmet in space. One fidelity caveat observed on both probes (and independently disclosed by MiniMax's own web agent): **facial identity and coloring carry strongly, but coat texture can drift** (a long-haired reference rendered medium-haired) — describe the coat in the prompt when it matters. There is no pixel-exact guarantee for unedited regions and no mask; multiple subjects need multiple requests, one reference each.
+
+**Reference-input dialect** (step-0 live probes, 2026-10-13):
+
+- `image_file` accepts a **data-URL** (`data:image/jpeg;base64,…`) directly — real i2i output, vision-verified identity preservation. It also accepts public `http(s)://` URLs (the R2 generation-round probe; the OSS URLs MiniMax itself returns work as references for chained edits).
+- **Raw base64 is NOT parsed as base64** — treated as a URL and rejected in-band: `1000 "disallowed image url: localhost or private address not allowed"`. The adapter's data-URL wrapping exists precisely because of this; gateway callers never see it.
+- **Exactly one reference upstream** — two entries answer in-band `2013 "invalid params, image_reference must be one"` (note the upstream error names the field `image_reference`, not `subject_reference`). The gateway refuses >1 pre-flight with the same limit named, so the honest 400 arrives before any billing.
+- **Reference bytes are decoded and validated** — junk behind a data-URL answers in-band `2013 "invalid params, the image format is not supported"`.
+- A `file-`-prefixed string is an honest 400 — this gateway wires base64 data, `data:` URLs, and public `http(s)://` URLs only (MiniMax has no Files-API lane on this endpoint).
+
+**Pricing:** edits bill on the same single line item as generation — **$0.0035 per image** on the pricing page, which does not break out i2i separately; attribution stays console-only (the balance API rejects ordinary keys). Latency ~20–22s per edit turn (both keys).
+
+Try it through the gateway — feed the image generated above back as the reference (bare base64 is wrapped for you; the gateway default is `b64_json`, decode the returned base64 into a file):
+
+```bash
+curl http://127.0.0.1:3000/v1/images/edits \
+  -H "Authorization: Bearer dev-local-key" \
+  -H "Content-Type: application/json" \
+  -d "$(jq -n --rawfile image image.jpg \
+    '{
+      "model": "minimax/image-01",
+      "prompt": "the same cat, now sitting on a wooden park bench in an autumn park with golden falling leaves",
+      "image": ($image | @base64)
+    }')" \
+  | jq -r '.data[0].b64_json' | base64 --decode > edited.jpg
+```
+
+Verified quirks (live 2026-10-13 unless stated):
+
+- **`mask` is an honest 400** `invalid_request`: identity-preserving i2i has no region mask — state the change in the prompt instead (live-verified envelope).
+- **`quality` is an honest 400** `invalid_request`: same as generation — image-01 has no quality knob.
+- **Two references is an honest 400** naming the exactly-1 limit and quoting upstream's own `"image_reference must be one"`; an empty array is the same honest 400 on the other side.
+- **Blank reference is an honest 400** (`Invalid image reference for Minimax image editing …`).
+- **`created` is synthesized locally** — same as generation; upstream sends none.
+- **url mode URLs are publicly fetchable** — the edit lane returns the same publicly-curlable 24h Alibaba OSS URLs as generation (live: plain curl 200, 325 KB JPEG).
+- **`n` follows generation semantics** (1–9, forwarded verbatim) — hermetic coverage; not re-probed live this round.
+
 ## Local Integration Test
 
-**All MiniMax surfaces below were crosschecked live with a funded key on 2026-10-02:** `GET /v1/models` (the 8-id capitalized catalog; the allowlist carves out exactly the curated pair), `/v1/chat/completions` non-stream on MiniMax-M3 (model echo, `<think>` block inside the message content, usage with `completion_tokens_details.reasoning_tokens` + `prompt_tokens_details.cached_tokens`, `service_tier`, and MiniMax's legacy `base_resp: {status_code: 0}` envelope), SSE on MiniMax-M3 (role frame → content deltas carrying the `<think>` block → trailing **choices-empty usage chunk** with `usage: null` on the content chunks → **stream ends without `data: [DONE]`**; chunking is coarse — the whole think block and answer arrive in a few large deltas), the bad-key 401 body, the `MIAW_INTEGRATION=1` cases (generate 2.3s + stream + the identity crosscheck: echo `MiniMax-M3`, self-report "created by MiniMax, MiniMax-M3 model family"), the playground Test action ("✓ works · 3.3 s"), and a real streamed chat round-trip through the web UI (2.3s, clean answer — the `<think>` splitter keeps reasoning out of the answer text) plus the gateway's non-stream and `/v1/messages` (Anthropic translation) paths. The image surface was live-verified 2026-10-10 (see [Image generation](#image-generation)): happy-path b64 decode at the 1:1 default and every probed aspect snap (1280×720, 720×1280, 1152×864), url mode + anonymous public fetch, `n:2` full set, alias routing, both honest-400 envelopes, the in-band `2013`/`1004` error paths, and the 1500-char prompt ceiling. If a page here 404s after editing guides, rebuild the site (`npm run docs:site`) — the gateway serves the built dist.
+**All MiniMax surfaces below were crosschecked live with a funded key on 2026-10-02:** `GET /v1/models` (the 8-id capitalized catalog; the allowlist carves out exactly the curated pair), `/v1/chat/completions` non-stream on MiniMax-M3 (model echo, `<think>` block inside the message content, usage with `completion_tokens_details.reasoning_tokens` + `prompt_tokens_details.cached_tokens`, `service_tier`, and MiniMax's legacy `base_resp: {status_code: 0}` envelope), SSE on MiniMax-M3 (role frame → content deltas carrying the `<think>` block → trailing **choices-empty usage chunk** with `usage: null` on the content chunks → **stream ends without `data: [DONE]`**; chunking is coarse — the whole think block and answer arrive in a few large deltas), the bad-key 401 body, the `MIAW_INTEGRATION=1` cases (generate 2.3s + stream + the identity crosscheck: echo `MiniMax-M3`, self-report "created by MiniMax, MiniMax-M3 model family"), the playground Test action ("✓ works · 3.3 s"), and a real streamed chat round-trip through the web UI (2.3s, clean answer — the `<think>` splitter keeps reasoning out of the answer text) plus the gateway's non-stream and `/v1/messages` (Anthropic translation) paths. The image surface was live-verified 2026-10-10 (see [Image generation](#image-generation)): happy-path b64 decode at the 1:1 default and every probed aspect snap (1280×720, 720×1280, 1152×864), url mode + anonymous public fetch, `n:2` full set, alias routing, both honest-400 envelopes, the in-band `2013`/`1004` error paths, and the 1500-char prompt ceiling. The image-edit surface was live-verified 2026-10-13 (see [Image editing](#image-editing)): generation regression green, single-reference b64 edit with identity preservation vision-verified (same cat, same scarf, edited scene), url mode + anonymous public fetch, the token-plan twin round-trip (Subscription Key accepted on the edit lane), and the two-reference/mask/quality honest-400 envelopes. If a page here 404s after editing guides, rebuild the site (`npm run docs:site`) — the gateway serves the built dist.
 
 The integration suite carries a generate + stream case on `minimax/MiniMax-M3` plus an identity crosscheck; both run only with `MIAW_INTEGRATION=1` and a funded key in `.env`:
 
@@ -282,6 +338,9 @@ claude -p "hello" --model minimax/MiniMax-M3
 | `Minimax request failed (4xx): <body>` | Upstream rejected the request — the body is surfaced verbatim. | Read the body; it names the failing field (usually model id or key). |
 | 200 but empty/truncated content | `max_tokens` smaller than the thinking need — reasoning ate the whole budget (live: a 64 cap returns `finish_reason: "length"` with an empty answer). | Raise `max_tokens` (the integration cases use 4096–16384). |
 | 400 `invalid_request` "Minimax image generation does not support the "quality" parameter" | image-01 has no quality knob. | Drop `quality`; express size as `WxH` (translated to aspect_ratio). |
+| 400 `invalid_request` "Minimax image editing does not support the "mask" parameter" | Edits are identity-preserving subject_reference i2i — no region mask upstream. | State the change in the prompt; drop `mask`. |
+| 400 `invalid_request` "Too many image references for Minimax image editing" | `/v1/images/edits` takes exactly ONE reference (upstream: "image_reference must be one"). | Send one reference per edit request. |
+| `Minimax image editing failed (1000): disallowed image url…` | A direct API call passed something `image_file` read as a private/localhost URL (raw base64 is treated as a URL upstream). | Through the gateway bare base64 is wrapped for you; on direct calls pass a `data:` URL or a public `http(s)://` URL. |
 | 400 `invalid_request` "Invalid size "…" — expected "WxH"" | Malformed `size` on `/v1/images/generations`. | Use `WxH` e.g. `1024x1024`, `1920x1080`. |
 | `Minimax image generation failed (1026): Sensitive content…` | Prompt tripped content moderation (in-band `base_resp` code). | Rephrase the prompt. |
 | `Minimax image generation failed (1008)` | PAYG balance insufficient — image generation bills per image, not tokens. | Top up the PAYG balance (Token Plan seats do not cover images). |
