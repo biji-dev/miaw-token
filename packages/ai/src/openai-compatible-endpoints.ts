@@ -1,5 +1,6 @@
 import {
   findOpenAICompatiblePresetById,
+  openAICompatibleEndpointSupportsImageEdits,
   openAICompatibleEndpointSupportsImages,
   resolveOpenAICompatibleEndpoints,
   type OpenAICompatibleEndpointConfig
@@ -43,12 +44,18 @@ export function openAICompatibleEndpointDescriptors(options: {
         // the image surface; groq/cerebras/fireworks/deepinfra/chutes list no
         // image endpoints so don't claim; custom/self-hosted endpoints (no
         // presetId) claim — the passthrough serves any host implementing the
-        // route.
+        // route. E5 2026-10-13: image-edit claims only where the core edit
+        // dialect table covers the preset (siliconflow Kontext family +
+        // together kontext pro/max) — custom hosts claim NO edit lane (the
+        // edit body is per-host dialect, no passthrough).
         capabilities: [
           'chat',
           'stream',
           ...(openAICompatibleEndpointSupportsImages(endpoint.presetId)
             ? (['image-generation'] as const)
+            : []),
+          ...(openAICompatibleEndpointSupportsImageEdits(endpoint.presetId)
+            ? (['image-edit'] as const)
             : [])
         ] as ProviderDescriptor['capabilities'],
         defaultEnabled: true

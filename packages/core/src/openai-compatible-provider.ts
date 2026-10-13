@@ -10,6 +10,7 @@ import type {
   ProviderAdapter,
   ProviderChatCompletionRequest,
   ProviderCredential,
+  ProviderImageEditRequest,
   ProviderImageGenerationRequest,
   ProviderModelListRequest,
   ProviderStreamEvent,
@@ -123,7 +124,7 @@ export const OPENAI_COMPATIBLE_PRESETS: OpenAICompatiblePreset[] = [
     keyEnv: 'SILICONFLOW_API_KEY',
     signupUrl: 'https://cloud.siliconflow.com',
     models: ['Qwen/Qwen3.8-2.4T-A95B', 'zai-org/GLM-5.3', 'deepseek-ai/DeepSeek-V4.1-Flash'],
-    imageModels: ['black-forest-labs/FLUX.1-schnell', 'black-forest-labs/FLUX.1-dev'],
+    imageModels: ['black-forest-labs/FLUX.1-schnell', 'black-forest-labs/FLUX.1-dev', 'black-forest-labs/FLUX.1-Kontext-dev'],
     notes: 'Cheapest Qwen/GLM/DeepSeek serving; .cn twin at api.siliconflow.cn/v1.'
   },
   {
@@ -476,6 +477,91 @@ export function openAICompatibleEndpointSupportsImages(presetId: string | undefi
   return presetId === undefined || presetId in OPENAI_COMPATIBLE_IMAGE_DIALECTS;
 }
 
+/**
+ * Per-model edit dialect: which upstream field carries the reference image
+ * and how gateway `image` values translate into it (edit-campaign E5,
+ * doc/spec-verified 2026-10-13 — see the table below for the host facts).
+ */
+export interface OpenAICompatibleImageEditModelDialect {
+  /** Upstream body key for the reference image ('image' siliconflow Kontext-dev/Qwen-Image-Edit, 'input_image' siliconflow Kontext-max/pro, 'image_url' together). */
+  imageParam: string;
+  /**
+   * 'data-url' — the host's upload schema takes base64 data-URLs ONLY
+   * (siliconflow upload_image): bare b64 wraps into a data: URL (mime
+   * sniffed from magic bytes, default image/png), data: URLs pass verbatim,
+   * http(s) URLs → honest 400 (no URL form documented).
+   * 'url-or-data' — the documented form is an image URL (together
+   * image_url): http(s) URLs pass verbatim; bare b64 wraps into a data:
+   * URL (grok precedent — live-pending verification at the preset-key
+   * round); data: URLs pass verbatim.
+   */
+  input: 'data-url' | 'url-or-data';
+  /** true = the upstream schema REQUIRES the image (edit-only model — generation on it 400s honestly). */
+  editOnly?: boolean;
+}
+
+export interface OpenAICompatibleImageEditDialect {
+  /** Per-model-id entries; models absent here have no edit lane on the host. */
+  models: Record<string, OpenAICompatibleImageEditModelDialect>;
+  /**
+   * 'reject' — the host's edit schema has NO size field (siliconflow
+   * Kontext: edits match the reference image's dimensions) → gateway `size`
+   * is an honest 400. 'width-height' — size "WxH" translates to width +
+   * height ints (together); an omitted size omits the keys (the edit
+   * default matches the reference, unlike generation's explicit 1024×1024).
+   */
+  size: 'reject' | 'width-height';
+  /** n: 'loop' sequential single-image calls (no batch param on the edit schema) | 'native' forwarded. */
+  n: 'loop' | 'native';
+  /** Documented host cap for n. */
+  nMax?: number;
+  /** response_format: 'never' (URL-only upstream; the gateway downloads for b64 clients) | 'together' (the host's own url|base64 enum). */
+  responseFormat: 'never' | 'together';
+}
+
+export const OPENAI_COMPATIBLE_IMAGE_EDIT_DIALECTS: Record<string, OpenAICompatibleImageEditDialect> = {
+  // Spec-pinned 2026-10-13 (docs.siliconflow.com openapi.yaml): no
+  // /images/edits route exists — edits ride /images/generations with a
+  // per-model image field. Kontext-dev's schema REQUIRES `image`
+  // (upload_image = base64 data-URL) and has NO image_size/batch_size/steps
+  // — edits match the reference dimensions and n loops sequentially.
+  // Kontext-max/pro use `input_image`; Qwen-Image-Edit rides the Qwen-Image
+  // schema with `image`. Uppercase-K casing is the host's own.
+  siliconflow: {
+    models: {
+      'black-forest-labs/FLUX.1-Kontext-dev': { imageParam: 'image', input: 'data-url', editOnly: true },
+      'black-forest-labs/FLUX.1-Kontext-max': { imageParam: 'input_image', input: 'data-url' },
+      'black-forest-labs/FLUX.1-Kontext-pro': { imageParam: 'input_image', input: 'data-url' },
+      'Qwen/Qwen-Image-Edit': { imageParam: 'image', input: 'data-url' }
+    },
+    size: 'reject',
+    n: 'loop',
+    nMax: 4,
+    responseFormat: 'never'
+  },
+  // Docs-pinned 2026-10-13 (docs.together.ai quickstart-flux + reference
+  // images): Kontext edits via `image_url` ("A single image URL") on the
+  // generations route; width/height sizing (or aspect_ratio — not wired);
+  // response_format is together's own url|base64 enum; n native 1–4.
+  // Lowercase-k casing is the host's own. kontext-dev is NOT in their
+  // models table — deliberately absent here too.
+  together: {
+    models: {
+      'black-forest-labs/FLUX.1-kontext-pro': { imageParam: 'image_url', input: 'url-or-data' },
+      'black-forest-labs/FLUX.1-kontext-max': { imageParam: 'image_url', input: 'url-or-data' }
+    },
+    size: 'width-height',
+    n: 'native',
+    nMax: 4,
+    responseFormat: 'together'
+  }
+};
+
+/** Catalog/UI signal: does this endpoint claim the image-edit surface? Only presets with a doc-verified edit dialect (custom hosts claim nothing — the edit body is per-host, no passthrough). */
+export function openAICompatibleEndpointSupportsImageEdits(presetId: string | undefined): boolean {
+  return presetId !== undefined && presetId in OPENAI_COMPATIBLE_IMAGE_EDIT_DIALECTS;
+}
+
 type FetchLike = typeof fetch;
 
 export interface OpenAICompatibleProviderOptions {
@@ -638,6 +724,18 @@ export class OpenAICompatibleProvider implements ProviderAdapter {
       ? (OPENAI_COMPATIBLE_IMAGE_DIALECTS[this.presetId] ?? OPENAI_COMPATIBLE_IMAGE_PASSTHROUGH_DIALECT)
       : OPENAI_COMPATIBLE_IMAGE_PASSTHROUGH_DIALECT;
 
+    // Edit-only guard (E5): a model whose edit dialect marks the image field
+    // REQUIRED has no text-to-image lane — siliconflow's Kontext-dev schema
+    // is `image`-mandatory, so a generation POST would 400 upstream.
+    const editDialect = this.presetId ? OPENAI_COMPATIBLE_IMAGE_EDIT_DIALECTS[this.presetId] : undefined;
+    if (editDialect?.models[request.providerModel]?.editOnly) {
+      throw new InvalidRequestError(
+        `"${request.providerModel}" is an edit-only image lane on [${this.id}] — the upstream schema REQUIRES the ` +
+          'reference image, so text-to-image generation is not supported; call /v1/images/edits with an "image" ' +
+          'reference — see docs/OPENAI-COMPATIBLE-GUIDE.md#image-editing.'
+      );
+    }
+
     if (request.quality !== undefined) {
       throw new InvalidRequestError(
         `OpenAI-compatible image generation [${this.id}] does not support the "quality" parameter — ` +
@@ -741,25 +839,178 @@ export class OpenAICompatibleProvider implements ProviderAdapter {
     // so inline bytes are the durable answer. The reverse (client asked url,
     // upstream shipped b64) keeps b64 — no URL can be invented.
     if (wantsB64) {
-      for (const item of images) {
-        if (!item.url) {
-          continue;
-        }
-        const download = await this.fetchFn(item.url, {
-          headers: { 'user-agent': 'miaw-token-gateway' }
-        });
-        if (!download.ok) {
-          throw new Error(
-            `OpenAI-compatible image download failed [${this.id}] (${download.status}) for ${imageUrlTarget(item.url)}`
-          );
-        }
-        item.b64_json = Buffer.from(await download.arrayBuffer()).toString('base64');
-        delete item.url;
-      }
+      await this.downloadImagesInline(images, 'generation');
     }
 
     // Upstream `created` epoch when the host ships one (novita does,
     // together doesn't document it) — synthesized locally otherwise.
+    return {
+      created: created ?? Math.floor(this.now() / 1000),
+      data: images
+    };
+  }
+
+  /**
+   * Reference-image editing on the SAME `POST {base}/images/generations`
+   * endpoint as generation (edit-campaign E5 — doc/spec-pinned 2026-10-13;
+   * see OPENAI_COMPATIBLE_IMAGE_EDIT_DIALECTS for the host facts). There is
+   * NO `/v1/images/edits` route on any covered host: edits ride the
+   * generation lane with a per-host image-input field (`image` /
+   * `input_image` on siliconflow, `image_url` on together). Exactly ONE
+   * reference is accepted — hosted Kontext is single-image in-context
+   * editing, the prompt transforms the one reference. siliconflow's
+   * upload_image schema takes base64 data-URLs ONLY (bare b64 is sniffed +
+   * wrapped, http(s) 400s honestly — no URL form documented) while
+   * together's documented `image_url` form passes http(s) URLs verbatim;
+   * together's bare-b64 data-URL wrap follows the grok precedent and is
+   * LIVE-PENDING — base64 image_url support is not documented by together
+   * and is verified at the preset-key round. quality/mask 400 everywhere
+   * (no host documents either knob). size follows the dialect: 'reject'
+   * (siliconflow — the edit schema has no size field, edits match the
+   * reference's dimensions) 400s any size; 'width-height' (together)
+   * parses "WxH" into width + height ints, and an omitted size omits the
+   * keys (the edit default matches the reference, unlike generation's
+   * explicit 1024×1024). n is sequential single-image calls ('loop',
+   * siliconflow — no batch param on the edit schema) or native (together,
+   * 1–4). The body carries ONLY what the curated edit schemas document —
+   * NO steps, NO output_format, NO seed. Custom/self-hosted endpoints
+   * (no presetId) have NO edit lane — the edit body is per-host dialect,
+   * not an OpenAI standard — an honest 400, no passthrough.
+   */
+  async imageEdit(request: ProviderImageEditRequest): Promise<OpenAIImagesResponse> {
+    const credential = assertOpenAICompatibleCredential(request.credential, this.id, this.keyEnv);
+
+    const editDialect = this.presetId ? OPENAI_COMPATIBLE_IMAGE_EDIT_DIALECTS[this.presetId] : undefined;
+    const modelDialect = editDialect?.models[request.providerModel];
+    if (!editDialect || !modelDialect) {
+      throw new InvalidRequestError(
+        `OpenAI-compatible image editing [${this.id}] has no edit lane for model "${request.providerModel}" ` +
+          'on this endpoint — edit lanes are per-preset doc-verified dialects (siliconflow: the ' +
+          'FLUX.1-Kontext family + Qwen-Image-Edit; together: FLUX.1-kontext pro/max); custom/self-hosted ' +
+          'endpoints have none — see docs/OPENAI-COMPATIBLE-GUIDE.md#image-editing.'
+      );
+    }
+
+    if (request.quality !== undefined) {
+      throw new InvalidRequestError(
+        `OpenAI-compatible image editing [${this.id}] does not support the "quality" parameter — ` +
+          'OpenAI-compatible image hosts expose no quality knob (the edit dialects translate the reference ' +
+          'image, size and n only) — see docs/OPENAI-COMPATIBLE-GUIDE.md#image-editing.'
+      );
+    }
+
+    if (request.mask !== undefined) {
+      throw new InvalidRequestError(
+        `OpenAI-compatible image editing [${this.id}] does not support the "mask" parameter — no ` +
+          'OpenAI-compatible image host documents region masks; hosted Kontext editing is prompt-driven ' +
+          'over the single reference image — see docs/OPENAI-COMPATIBLE-GUIDE.md#image-editing.'
+      );
+    }
+
+    const references = typeof request.image === 'string' ? [request.image] : request.image;
+    if (references.length === 0) {
+      throw new InvalidRequestError(
+        `OpenAI-compatible image editing [${this.id}] needs exactly one reference image — "image" was empty. ` +
+          `Pass base64 image data, a "data:" URL, or an https URL where the host's dialect documents one — ` +
+          'see docs/OPENAI-COMPATIBLE-GUIDE.md#image-editing.'
+      );
+    }
+    if (references.length > 1) {
+      throw new InvalidRequestError(
+        `Too many image references for OpenAI-compatible image editing [${this.id}] — ` +
+          `${references.length} provided, at most 1 accepted: the hosted Kontext family is single-image ` +
+          'in-context editing (the prompt transforms the one reference) — see ' +
+          'docs/OPENAI-COMPATIBLE-GUIDE.md#image-editing.'
+      );
+    }
+    const reference = normalizeOpenAICompatibleEditReference(
+      references[0],
+      0,
+      modelDialect.input,
+      this.id
+    );
+
+    // Size policy per dialect (malformed 'width-height' sizes keep the shared
+    // parser's existing message verbatim — it is pinned as-is).
+    let sizeKeys: Record<string, unknown> = {};
+    if (editDialect.size === 'reject') {
+      if (request.size !== undefined) {
+        throw new InvalidRequestError(
+          `OpenAI-compatible image editing [${this.id}] does not support the "size" parameter — the upstream ` +
+            "edit schema has no size knob: edits match the reference image's dimensions (Kontext in-context " +
+            'editing). Omit "size" — see docs/OPENAI-COMPATIBLE-GUIDE.md#image-editing.'
+        );
+      }
+    } else if (request.size !== undefined) {
+      const { width, height } = parseOpenAICompatibleImageSize(
+        request.size,
+        '"WxH" — two integer pixel dimensions, e.g. "1024x1024"'
+      );
+      sizeKeys = { width, height };
+    }
+
+    const count = request.n ?? 1;
+    const cap = editDialect.nMax;
+    if (cap === undefined || !Number.isInteger(count) || count < 1 || count > cap) {
+      const serving =
+        editDialect.n === 'native'
+          ? 'n is forwarded as the native n parameter'
+          : 'n is served by sequential calls';
+      throw new InvalidRequestError(
+        `Invalid n ${request.n} for OpenAI-compatible image editing [${this.id}] — ` +
+          `${serving}, capped at ${editDialect.nMax} — see docs/OPENAI-COMPATIBLE-GUIDE.md#image-editing.`
+      );
+    }
+
+    // b64_json is the gateway default; the together dialect maps it to THEIR
+    // enum value "base64" (b64_json is not a together spelling).
+    const wantsB64 = (request.responseFormat ?? 'b64_json') === 'b64_json';
+
+    const body: Record<string, unknown> = {
+      model: request.providerModel,
+      prompt: request.prompt,
+      [modelDialect.imageParam]: reference,
+      ...sizeKeys,
+      ...(editDialect.n === 'native' ? { n: count } : {}),
+      ...(editDialect.responseFormat === 'together'
+        ? { response_format: wantsB64 ? 'base64' : 'url' }
+        : {})
+    };
+
+    const images: OpenAIImageData[] = [];
+    let lastError: Error | undefined;
+    let created: number | undefined;
+
+    // 'loop' dialects serve n by SEQUENTIAL single-image calls (nim
+    // precedent: keep successes in order, never pad; a per-call failure
+    // records lastError and the loop continues). 'native' dialects carry n
+    // upstream in ONE call.
+    const calls = editDialect.n === 'loop' ? count : 1;
+    for (let i = 0; i < calls; i++) {
+      try {
+        const result = await this.requestOpenAICompatibleImages(credential, this.baseUrl, body, 'editing');
+        images.push(...result.items);
+        created = result.created;
+      } catch (error) {
+        lastError = error instanceof Error ? error : new Error(String(error));
+      }
+    }
+
+    // Partial-result precedent: keep earlier successes, never pad; nothing
+    // succeeded → surface the LAST recorded error (single-call dialects
+    // rethrow the original error verbatim).
+    if (images.length === 0 && lastError) {
+      throw lastError;
+    }
+
+    // b64 clients get upstream urls downloaded inline (the shared helper —
+    // siliconflow urls expire ~1h, together's CDN requires a User-Agent).
+    if (wantsB64) {
+      await this.downloadImagesInline(images, 'editing');
+    }
+
+    // Upstream `created` epoch when the host ships one — synthesized locally
+    // otherwise (neither edit lane documents one).
     return {
       created: created ?? Math.floor(this.now() / 1000),
       data: images
@@ -810,14 +1061,17 @@ export class OpenAICompatibleProvider implements ProviderAdapter {
 
   /**
    * ONE POST to `{imageBase}/images/generations`, response mapped onto the
-   * OpenAI `data[]` shape. Errors throw (the 'loop' caller records them as
-   * per-call lastErrors); bodies surface verbatim with the endpoint id —
-   * exactly the chat-surface precedent.
+   * OpenAI `data[]` shape — shared by generation AND editing (E5: the edit
+   * lanes ride the same endpoint; `operation` discriminates their error
+   * strings, defaulting to 'generation'). Errors throw (the 'loop' caller
+   * records them as per-call lastErrors); bodies surface verbatim with the
+   * endpoint id — exactly the chat-surface precedent.
    */
   private async requestOpenAICompatibleImages(
     credential: ProviderCredential,
     imageBase: string,
-    body: Record<string, unknown>
+    body: Record<string, unknown>,
+    operation: 'generation' | 'editing' = 'generation'
   ): Promise<{ items: OpenAIImageData[]; created: number | undefined }> {
     let response: Response;
     try {
@@ -832,14 +1086,14 @@ export class OpenAICompatibleProvider implements ProviderAdapter {
       const cause = error instanceof Error && error.cause instanceof Error ? ` (${error.cause.message})` : '';
       const detail = error instanceof Error ? error.message : String(error);
       throw new Error(
-        `OpenAI-compatible image generation request failed [${this.id}]: ${detail}${cause}`
+        `OpenAI-compatible image ${operation} request failed [${this.id}]: ${detail}${cause}`
       );
     }
 
     if (!response.ok) {
       // Error envelopes are host-specific, so the body surfaces verbatim.
       throw new Error(
-        `OpenAI-compatible image generation failed [${this.id}] (${response.status}): ${await response.text()}`
+        `OpenAI-compatible image ${operation} failed [${this.id}] (${response.status}): ${await response.text()}`
       );
     }
 
@@ -849,7 +1103,7 @@ export class OpenAICompatibleProvider implements ProviderAdapter {
       data = JSON.parse(text) as Record<string, unknown>;
     } catch {
       throw new Error(
-        `OpenAI-compatible image generation returned a non-JSON body [${this.id}]: ${text.slice(0, 200)}`
+        `OpenAI-compatible image ${operation} returned a non-JSON body [${this.id}]: ${text.slice(0, 200)}`
       );
     }
 
@@ -862,7 +1116,7 @@ export class OpenAICompatibleProvider implements ProviderAdapter {
       rawItems = data.images;
     } else {
       throw new Error(
-        `OpenAI-compatible image generation response missing images [${this.id}]: ${text.slice(0, 200)}`
+        `OpenAI-compatible image ${operation} response missing images [${this.id}]: ${text.slice(0, 200)}`
       );
     }
 
@@ -881,7 +1135,7 @@ export class OpenAICompatibleProvider implements ProviderAdapter {
         items.push({ b64_json: aliasB64 });
       } else {
         throw new Error(
-          `OpenAI-compatible image generation item missing b64_json/url payload [${this.id}]: ${text.slice(0, 200)}`
+          `OpenAI-compatible image ${operation} item missing b64_json/url payload [${this.id}]: ${text.slice(0, 200)}`
         );
       }
     }
@@ -890,6 +1144,34 @@ export class OpenAICompatibleProvider implements ProviderAdapter {
       items,
       created: typeof data.created === 'number' ? data.created : undefined
     };
+  }
+
+  /**
+   * b64-client URL normalization shared by generation and editing: upstream
+   * url items are DOWNLOADED inline — with an explicit User-Agent, REQUIRED
+   * for together's CDN (blank UA → 403; node fetch sends none) and harmless
+   * elsewhere; siliconflow urls expire ~1h, so inline bytes are the durable
+   * answer. `operation` discriminates the download-failure error string.
+   */
+  private async downloadImagesInline(
+    images: OpenAIImageData[],
+    operation: 'generation' | 'editing'
+  ): Promise<void> {
+    for (const item of images) {
+      if (!item.url) {
+        continue;
+      }
+      const download = await this.fetchFn(item.url, {
+        headers: { 'user-agent': 'miaw-token-gateway' }
+      });
+      if (!download.ok) {
+        throw new Error(
+          `OpenAI-compatible image ${operation} download failed [${this.id}] (${download.status}) for ${imageUrlTarget(item.url)}`
+        );
+      }
+      item.b64_json = Buffer.from(await download.arrayBuffer()).toString('base64');
+      delete item.url;
+    }
   }
 }
 
@@ -1013,6 +1295,78 @@ function snapOpenAICompatibleImageSize(
     }
   }
   return best;
+}
+
+// Magic-byte sniffing from the raw base64 (grok/gemini edit precedent): the
+// leading bytes of each format survive base64 as stable prefixes.
+function sniffOpenAICompatibleImageMime(base64: string): string {
+  if (base64.startsWith('/9j/')) {
+    return 'image/jpeg';
+  }
+  if (base64.startsWith('R0lGO')) {
+    return 'image/gif';
+  }
+  if (base64.startsWith('UklGR')) {
+    return 'image/webp';
+  }
+  // PNG magic and everything unrecognized default to png.
+  return 'image/png';
+}
+
+// Edit-reference normalization (grok/gemini edit precedent, E5): trim →
+// blank 400 → data: URLs validated against `data:<mime>;base64,<payload>`
+// (malformed 400; the trimmed form passes verbatim) → http(s) URLs pass
+// verbatim on 'url-or-data' dialects (together image_url) and 400
+// inline-only on 'data-url' dialects (siliconflow upload_image) → file:
+// paths 400 → bare base64 wraps into a sniffed data: URL. 1-based index in
+// the messages.
+function normalizeOpenAICompatibleEditReference(
+  reference: string,
+  index: number,
+  input: 'data-url' | 'url-or-data',
+  providerId: string
+): string {
+  const trimmed = reference.trim();
+  if (trimmed.length === 0) {
+    throw new InvalidRequestError(
+      `OpenAI-compatible image editing [${providerId}] reference ${index + 1} is empty — pass base64 image ` +
+        `data, a "data:" URL, or an https URL per the host's dialect — see ` +
+        'docs/OPENAI-COMPATIBLE-GUIDE.md#image-editing.'
+    );
+  }
+
+  if (trimmed.startsWith('data:')) {
+    const match = /^data:([^;,]+);base64,(.+)$/s.exec(trimmed);
+    if (!match || match[2].length === 0) {
+      throw new InvalidRequestError(
+        `OpenAI-compatible image editing [${providerId}] reference ${index + 1} is a malformed data URL — ` +
+          'expected "data:<mime>;base64,<payload>" — see docs/OPENAI-COMPATIBLE-GUIDE.md#image-editing.'
+      );
+    }
+    return trimmed;
+  }
+
+  if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+    if (input === 'data-url') {
+      throw new InvalidRequestError(
+        `OpenAI-compatible image editing [${providerId}] reference ${index + 1} is an http(s) URL — this ` +
+          `host's edit dialect is inline-only (the upstream image field takes base64 data-URL uploads; no ` +
+          `URL form is documented). Download the image and pass its base64 (or a "data:" URL) — see ` +
+          'docs/OPENAI-COMPATIBLE-GUIDE.md#image-editing.'
+      );
+    }
+    return trimmed;
+  }
+
+  if (trimmed.startsWith('file:')) {
+    throw new InvalidRequestError(
+      `OpenAI-compatible image editing [${providerId}] reference ${index + 1} is a file path — pass base64 ` +
+        `image data, a "data:" URL, or an https URL per the host's dialect — see ` +
+        'docs/OPENAI-COMPATIBLE-GUIDE.md#image-editing.'
+    );
+  }
+
+  return `data:${sniffOpenAICompatibleImageMime(trimmed)};base64,${trimmed}`;
 }
 
 /** `host + path` of a download URL for error messages (raw string as fallback). */

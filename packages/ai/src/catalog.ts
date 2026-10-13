@@ -563,13 +563,15 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
       '.miaw/openai-compatible.json config file (each entry names its own key env, ' +
       'e.g. GROQ_API_KEY). Image generation passes through wherever the host implements ' +
       '/v1/images/generations (together, siliconflow and novita presets ship curated ' +
-      'image models). See docs/OPENAI-COMPATIBLE-GUIDE.md.',
+      'image models); image editing rides the same route for the doc-verified Kontext ' +
+      'lanes (siliconflow FLUX.1-Kontext family + together kontext pro/max). ' +
+      'See docs/OPENAI-COMPATIBLE-GUIDE.md.',
     auth: {
       methods: ['api-key'],
       preferred: 'api-key',
       envVars: ['OPENAI_COMPATIBLE_API_KEY']
     },
-    capabilities: ['chat', 'stream', 'image-generation'],
+    capabilities: ['chat', 'stream', 'image-generation', 'image-edit'],
     defaultEnabled: false,
     enableEnvVar: 'ENABLE_OPENAI_COMPATIBLE_PROVIDER'
   }
