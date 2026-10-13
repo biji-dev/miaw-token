@@ -519,14 +519,14 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
       'gemini-3.1-flash-lite-image (cheap 1K-only tier), all returning inline base64 JPEG with a ' +
       'SynthID watermark. size WxH translates to aspect_ratio (snap over 14 ratios) + image_size ' +
       '(1K/2K/4K; the lite tier is 1K-only). Chat on the direct API is future scope — this ' +
-      'connector serves /v1/images/generations only. Set GEMINI_API_KEY to an API key from ' +
+      'connector serves /v1/images/generations and reference-image edits on /v1/images/edits (inline base64 references). Set GEMINI_API_KEY to an API key from ' +
       'aistudio.google.com (AI Studio). See docs/GEMINI-GUIDE.md.',
     auth: {
       methods: ['api-key'],
       preferred: 'api-key',
       envVars: ['GEMINI_API_KEY']
     },
-    capabilities: ['image-generation'],
+    capabilities: ['image-generation', 'image-edit'],
     defaultEnabled: false,
     enableEnvVar: 'ENABLE_GEMINI_PROVIDER'
   },

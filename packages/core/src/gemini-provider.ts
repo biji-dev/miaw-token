@@ -4,6 +4,7 @@ import type {
   OpenAIImagesResponse,
   ProviderAdapter,
   ProviderCredential,
+  ProviderImageEditRequest,
   ProviderImageGenerationRequest,
   ProviderModelListRequest
 } from './types.js';
@@ -57,11 +58,17 @@ interface GeminiInteractionResponse {
   steps?: GeminiInteractionStep[];
 }
 
+// Interactions request input blocks: the generation/edit prompt text and the
+// edit reference images (inline-only — {type:'image', mime_type, data}).
+type GeminiEditInputBlock =
+  | { type: 'text'; text: string }
+  | { type: 'image'; mime_type: string; data: string };
+
 /**
- * Surface-scoped connector (roadmap spec #7): imageGeneration + listModels
- * only, NO chat methods — the ProviderAdapter interface makes every method
- * optional (openai-subscription's image-alias is the surface-scoped
- * precedent). Auth is the x-goog-api-key header, never Bearer.
+ * Surface-scoped connector (roadmap spec #7): imageGeneration + imageEdit +
+ * listModels only, NO chat methods — the ProviderAdapter interface makes
+ * every method optional (openai-subscription's image-alias is the
+ * surface-scoped precedent). Auth is the x-goog-api-key header, never Bearer.
  */
 export class GeminiProvider implements ProviderAdapter {
   readonly id = GEMINI_PROVIDER_ID;
@@ -152,7 +159,11 @@ export class GeminiProvider implements ProviderAdapter {
     }
 
     // Strict-schema upstream: any unknown field is a 400 — this shape is exact.
-    const body = {
+    const body: {
+      model: string;
+      input: GeminiEditInputBlock[];
+      response_format: Record<string, string>;
+    } = {
       model: request.providerModel,
       input: [{ type: 'text', text: request.prompt }],
       response_format: {
@@ -164,6 +175,128 @@ export class GeminiProvider implements ProviderAdapter {
       }
     };
 
+    return this.exchangeGeminiImage(credential, body, count, 'generation');
+  }
+
+  /**
+   * Reference-image editing on the SAME /v1beta/interactions endpoint
+   * (edit-campaign E3): input = [text block, then inline image blocks
+   * {type:'image', mime_type, data}] — STATELESS editing (upstream's
+   * previous_interaction_id multi-turn form is future scope). Live-pinned
+   * 2026-10-13: NO enforced reference-count cap (30 refs returned 200 on
+   * nano-banana-2.1 and flash-lite; the docs' per-model object/character
+   * numbers are semantic guidance) — every reference conditions the output
+   * and bills 1120 input tokens per 1K image; a content-recitation lane
+   * 400s degenerate references (tiny/blank images) with a misleading
+   * copyright message. data: URLs unwrap to mime+payload; http(s) URLs are
+   * rejected honestly — the Interactions blocks are inline-only (unlike
+   * grok/minimax edits). size/response_format/n follow generation semantics.
+   */
+  async imageEdit(request: ProviderImageEditRequest): Promise<OpenAIImagesResponse> {
+    const credential = assertGeminiCredential(request.credential);
+
+    if (request.quality !== undefined) {
+      throw new InvalidRequestError(
+        'Gemini image editing does not support the "quality" parameter — the Interactions API exposes ' +
+          'no quality knob (thinking_level is a provider constant, billed by default per the roadmap pin). ' +
+          'Express size as "WxH" — the aspect snaps log-space over the 14-value ratio set and the size tier ' +
+          'comes from the long edge (1K/2K/4K) — see docs/GEMINI-GUIDE.md.'
+      );
+    }
+
+    if (request.mask !== undefined) {
+      throw new InvalidRequestError(
+        'Gemini image editing does not support the "mask" parameter — edits are prompt-driven over ' +
+          'inline reference images: every provided image conditions the output and the prompt addresses ' +
+          'them directly (upstream has no region mask). See docs/GEMINI-GUIDE.md.'
+      );
+    }
+
+    if (request.responseFormat === 'url') {
+      throw new InvalidRequestError(
+        'Gemini image editing does not support response_format "url" — the Interactions envelope returns ' +
+          'inline base64 only (no URL is ever produced). The gateway default b64_json passes the bytes ' +
+          'through — see docs/GEMINI-GUIDE.md.'
+      );
+    }
+
+    if (request.outputFormat !== undefined && request.outputFormat !== 'jpeg') {
+      throw new InvalidRequestError(
+        `Invalid output_format "${request.outputFormat}" for Gemini image editing — the upstream validates ` +
+          'response_format.mime_type and accepts exactly "image/jpeg" (a png request 400s upstream with ' +
+          '"Supported values: \'image/jpeg\'"); the body always requests image/jpeg explicitly — ' +
+          'see docs/GEMINI-GUIDE.md.'
+      );
+    }
+
+    const count = request.n ?? 1;
+    if (!Number.isInteger(count) || count < 1 || count > GEMINI_IMAGE_MAX_N) {
+      throw new InvalidRequestError(
+        `Invalid n ${request.n} for Gemini image editing — one image per interaction (~10–40s each); ` +
+          'n is served by sequential calls capped at 4 — see docs/GEMINI-GUIDE.md.'
+      );
+    }
+
+    const translated = request.size ? translateGeminiImageSize(request.size, 'editing') : undefined;
+    if (
+      translated &&
+      request.providerModel === GEMINI_IMAGE_1K_ONLY_MODEL &&
+      translated.longEdge >= 2048
+    ) {
+      throw new InvalidRequestError(
+        `Invalid size "${request.size}" for ${GEMINI_IMAGE_1K_ONLY_MODEL} — this model generates at 1K only ` +
+          '(its 2K/4K lane 404s upstream with a misleading "Requested entity was not found"); cap the long ' +
+          'edge under 2048 (1K tier) — see docs/GEMINI-GUIDE.md.'
+      );
+    }
+
+    const references = typeof request.image === 'string' ? [request.image] : request.image;
+    if (references.length === 0) {
+      throw new InvalidRequestError(
+        'Gemini image editing needs at least one image reference — "image" was empty. Pass base64 image ' +
+          'data (or a "data:" URL) per reference; every provided image conditions the output while the ' +
+          'prompt directs the edit — see docs/GEMINI-GUIDE.md.'
+      );
+    }
+
+    return this.exchangeGeminiImage(
+      credential,
+      {
+        model: request.providerModel,
+        input: [
+          { type: 'text', text: request.prompt },
+          ...references.map((reference, index) => normalizeGeminiEditReference(reference, index))
+        ],
+        response_format: {
+          type: 'image',
+          mime_type: 'image/jpeg',
+          ...(translated
+            ? { aspect_ratio: translated.aspectRatio, image_size: translated.imageSize }
+            : {})
+        }
+      },
+      count,
+      'editing'
+    );
+  }
+
+  /**
+   * Shared /v1beta/interactions exchange for generation and reference-image
+   * editing (the minimax exchangeMinimaxImage precedent): the sequential
+   * n-loop with both upstream error-envelope mappings, the all-steps image
+   * scan, partial-result semantics, and the `operation` discriminator
+   * interpolated into the four error strings.
+   */
+  private async exchangeGeminiImage(
+    credential: ProviderCredential,
+    body: {
+      model: string;
+      input: GeminiEditInputBlock[];
+      response_format: Record<string, string>;
+    },
+    count: number,
+    operation: 'generation' | 'editing'
+  ): Promise<OpenAIImagesResponse> {
     const images: OpenAIImageData[] = [];
     let lastError: Error | undefined;
 
@@ -181,7 +314,7 @@ export class GeminiProvider implements ProviderAdapter {
         // error.cause — name the surface and unwrap the cause.
         const cause = error instanceof Error && error.cause instanceof Error ? ` (${error.cause.message})` : '';
         const detail = error instanceof Error ? error.message : String(error);
-        lastError = new Error(`Gemini image generation request failed: ${detail}${cause}`);
+        lastError = new Error(`Gemini image ${operation} request failed: ${detail}${cause}`);
         continue;
       }
 
@@ -200,7 +333,7 @@ export class GeminiProvider implements ProviderAdapter {
         } catch {
           // non-JSON error body — keep the raw-text slice
         }
-        lastError = new Error(`Gemini image generation failed (${response.status}): ${message}`);
+        lastError = new Error(`Gemini image ${operation} failed (${response.status}): ${message}`);
         continue;
       }
 
@@ -209,7 +342,7 @@ export class GeminiProvider implements ProviderAdapter {
       try {
         data = JSON.parse(text) as GeminiInteractionResponse;
       } catch {
-        lastError = new Error(`Gemini image generation returned a non-JSON body: ${text.slice(0, 200)}`);
+        lastError = new Error(`Gemini image ${operation} returned a non-JSON body: ${text.slice(0, 200)}`);
         continue;
       }
 
@@ -230,7 +363,7 @@ export class GeminiProvider implements ProviderAdapter {
 
       if (images.length === before) {
         lastError = new Error(
-          `Gemini image generation returned no image (interaction status ${String(
+          `Gemini image ${operation} returned no image (interaction status ${String(
             data.status ?? 'unknown'
           )}): ${JSON.stringify(data).slice(0, 200)}`
         );
@@ -291,7 +424,10 @@ export function snapGeminiImageAspectRatio(width: number, height: number): strin
   return best;
 }
 
-function translateGeminiImageSize(size: string): {
+function translateGeminiImageSize(
+  size: string,
+  surface: 'generation' | 'editing' = 'generation'
+): {
   aspectRatio: string;
   imageSize: '1K' | '2K' | '4K';
   longEdge: number;
@@ -299,7 +435,7 @@ function translateGeminiImageSize(size: string): {
   const match = /^(\d+)x(\d+)$/.exec(size.trim());
   if (!match || Number(match[1]) === 0 || Number(match[2]) === 0) {
     throw new InvalidRequestError(
-      `Invalid size "${size}" for Gemini image generation — expected "WxH" (e.g. "1024x1024"); ` +
+      `Invalid size "${size}" for Gemini image ${surface} — expected "WxH" (e.g. "1024x1024"); ` +
         'the aspect snaps log-space over the 14-value ratio set and the size tier comes from the long edge ' +
         '(≥4096 → "4K", ≥2048 → "2K", else "1K") — see docs/GEMINI-GUIDE.md.'
     );
@@ -313,6 +449,68 @@ function translateGeminiImageSize(size: string): {
     imageSize: longEdge >= 4096 ? '4K' : longEdge >= 2048 ? '2K' : '1K',
     longEdge
   };
+}
+
+// Magic-byte sniffing from the raw base64 (grok-edit precedent): the leading
+// bytes of each format survive base64 as stable prefixes.
+function sniffGeminiImageMime(base64: string): string {
+  if (base64.startsWith('/9j/')) {
+    return 'image/jpeg';
+  }
+  if (base64.startsWith('R0lGO')) {
+    return 'image/gif';
+  }
+  if (base64.startsWith('UklGR')) {
+    return 'image/webp';
+  }
+  // PNG magic and everything unrecognized default to png.
+  return 'image/png';
+}
+
+// Edit references become INLINE input blocks ({type:'image', mime_type,
+// data}) — the Interactions input has no URL form, unlike grok/minimax
+// edits. Bare base64 is sniffed; data: URLs unwrap (declared mime wins over
+// sniffing); http(s):// and file: are honest local 400s. 1-based index in
+// the messages.
+function normalizeGeminiEditReference(
+  reference: string,
+  index: number
+): { type: 'image'; mime_type: string; data: string } {
+  const trimmed = reference.trim();
+  if (trimmed.length === 0) {
+    throw new InvalidRequestError(
+      `Gemini image editing reference ${index + 1} is empty — pass base64 image data or a ` +
+        '"data:image/…;base64,…" URL per reference — see docs/GEMINI-GUIDE.md.'
+    );
+  }
+
+  if (trimmed.startsWith('data:')) {
+    const match = /^data:([^;,]+);base64,(.+)$/s.exec(trimmed);
+    if (!match || match[2].length === 0) {
+      throw new InvalidRequestError(
+        `Gemini image editing reference ${index + 1} is a malformed data URL — expected ` +
+          '"data:<mime>;base64,<payload>" — see docs/GEMINI-GUIDE.md.'
+      );
+    }
+    return { type: 'image', mime_type: match[1], data: match[2] };
+  }
+
+  if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+    throw new InvalidRequestError(
+      `Gemini image editing reference ${index + 1} is an http(s) URL — the Interactions input blocks ` +
+        'are inline-only (no URL form, unlike grok/minimax edits). Download the image and pass its ' +
+        'base64 (or a "data:" URL) — see docs/GEMINI-GUIDE.md.'
+    );
+  }
+
+  if (trimmed.startsWith('file:')) {
+    throw new InvalidRequestError(
+      `Gemini image editing reference ${index + 1} is a file path — pass base64 image data or a ` +
+        '"data:" URL — see docs/GEMINI-GUIDE.md.'
+    );
+  }
+
+  return { type: 'image', mime_type: sniffGeminiImageMime(trimmed), data: trimmed };
 }
 
 export function createGeminiHeaders(credential: ProviderCredential): Record<string, string> {
