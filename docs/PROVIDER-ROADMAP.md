@@ -1882,6 +1882,65 @@ re-run 1854/106).
   future round = steer `input_urls` + capture the asset lane; nothing
   wired this round.
 
+#### Gemini reference-block editing round (2026-10-13) — image-edit campaign E3 (Phase 5, Part C)
+
+The campaign's third round, on the E1/E2 footprint: step-0 pinned the
+edit wire with live probes BEFORE any design (shape → caps → roundtrip),
+then the build via `/delegate-tasks` (2 Flash builders on specs 186-187 —
+provider+suite in one spec, routing in the other; typecheck + full-suite
+gate green, own gate re-run 1891/106).
+
+- **Step-0 verdict (the round's gating questions)**: (a) the edit request
+  is the SAME `POST /v1beta/interactions` body as generation with `input`
+  = `[text block, …inline image blocks {type:'image', mime_type, data}]` —
+  block order is tolerant but text-first is what we ship; (b) **there is
+  NO enforced reference-count cap**: with real JPEG references, 30 refs
+  returned 200 on BOTH nano-banana-2.1 and flash-lite (usage billed
+  exactly n × 1120 image input tokens) — the doc-sourced per-model
+  object/character numbers are semantic guidance, NOT request validation,
+  so the adapter deliberately enforces no cap (divergence from
+  grok-5/minimax-1, disclosed in the guide); (c) the caps-looking 400s
+  from the first probe round were the **content-recitation lane** — a
+  1×1 transparent PNG tripped `copyright/recitation` at ONE ref (misleading
+  wording, not count-related; the interactions error envelope carries a
+  long sentence in `code` alongside a short `message`).
+- **`imageEdit` on `GeminiProvider`** — guard order credential → quality
+  → mask → response_format url → output_format → n → size (surface
+  `'editing'` wording) → flash-lite 2K pre-empt → reference normalization;
+  bare base64 sniffed to a mime (magic-byte table), `data:` URLs unwrap
+  (declared mime wins), **http(s):// and `file:` are honest 400s** — the
+  Interactions input is inline-only (no URL form, unlike grok/minimax);
+  the fetch+envelope tail is shared with generation
+  (`exchangeGeminiImage` extraction with a `generation|editing`
+  operation discriminator — generation behavior byte-identical, its suite
+  green untouched). `gemini` catalog gains `image-edit`; routing proven on
+  the trio static + `image-fast-gm` alias + pro multi-ref passthrough.
+- **Live-verified through the gateway** (2026-10-13): generation
+  regression 200/19.6s; **1-ref edit 200/22.9s vision-verified** (same
+  tabby + blue scarf identity carried; scene chair → red surfboard on a
+  wave); **2-ref blend 200/23.3s vision-verified** (cat identity from
+  ref 1 + autumn-forest watercolor style from ref 2, both references
+  honored); **`gemini-3-pro-image` edit 200/25.4s vision-verified**
+  (pilot-cap cockpit scene — Pro behaves identically, latency ~+10% at
+  1 ref, same JPEG output); mask / quality / response_format url /
+  http(s)-URL-reference 400 envelopes verbatim.
+- **Live-found + fixed (gateway)**: Fastify's **default 1MiB body limit
+  500'd any multi-MB edit body** pre-provider ("Request body is too
+  large" in 6ms — a 2-ref edit is ~1.8MB of base64; grok's 5-ref lane
+  would trip it too). `buildServer` now sets `bodyLimit: 50MB`; hermetic
+  pin added (7 × ~890KB references must reach the provider).
+- **Pinned facts**: edit pricing = generation PLUS each reference's
+  input tokens (1K ref = 1120 input tokens; blend usage observed 2240
+  img-in + 1120 img-out + 334 thought); thinking bills by default on
+  edits; ~20-23s per 1-2-ref edit at 1K, ~47s at 30 refs; `created`
+  synthesized; degenerate references (tiny/blank images) can trip the
+  recitation 400 — retry with real image content, never a count problem.
+- **Rider (chatgpt-web)**: the session credential file is present but
+  STALE (mtime Oct 6, older than the known-expired 403 of Oct 9) — one
+  cheap round-trip through the gateway 403'd with the cf_clearance/abuse
+  guidance. **Auth still pending user sign-in** (`npm run
+  auth:chatgpt-web`); not attempted here per the round's rider contract.
+
 ## Cross-cutting architecture decisions
 
 Apply these to every connector below; they are the reuse map.

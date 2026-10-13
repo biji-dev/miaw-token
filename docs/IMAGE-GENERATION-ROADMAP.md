@@ -1281,7 +1281,7 @@ carry the upstream edit facts discovered along the way.
 | `openai-subscription` | Responses tool with `input_image` blocks | ✅ **shipped** (pre-campaign) | — |
 | `grok` | `POST /v1/images/edits` — `image` (url \| base64 data-URL \| Files `file_id`) or `images[]` multi-reference, referenced in-prompt as `<IMAGE_0>`… (spec #1 upstream contract) | ✅ **shipped + live-verified 2026-10-13** — references ride as ImageUrl objects `{url, type}` (a plain string is a 422, live-found), 5-ref upstream cap pinned, edit pricing gen+$0.03 first ref +$0.01 each extra — GROK-GUIDE.md "Image editing" | **E1** |
 | `minimax` (+ `minimax-token-plan` twin inherits) | `subject_reference` [{type:'character', image_file: url}] — single-reference identity-preserving i2i (spec #2) | ✅ **shipped + live-verified 2026-10-13** — same `/v1/image_generation` endpoint + one character reference; input dialect live-pinned: `image_file` takes a **data-URL directly** (vision-verified real i2i) or public http(s) URL, raw base64 is rejected as a URL (in-band 1000 SSRF message) so the adapter wraps gateway b64; upstream enforces exactly-1 (in-band 2013 "image_reference must be one", quoted by the gateway's own pre-flight 400); twin round-tripped on the Subscription Key — MINIMAX-GUIDE.md "Image editing" | **E2** |
-| `gemini` (direct) | reference-image `input` blocks (up to per-model object/character limits, spec #7); multi-turn via `previous_interaction_id` | wire it stateless (each edit = fresh request with the prior image as reference); multi-turn state = follow-up | **E3** |
+| `gemini` (direct) | reference-image `input` blocks (up to per-model object/character limits, spec #7); multi-turn via `previous_interaction_id` | ✅ **shipped + live-verified 2026-10-13** — wired STATELESS on the same `/v1beta/interactions` endpoint (text block first, then inline `{type:'image', mime_type, data}` blocks; `previous_interaction_id` multi-turn stays future scope); input dialect live-pinned: bare base64 sniffed to a mime, `data:` URLs unwrap, **http(s) URLs are honest-400 (inline-only blocks — deliberate divergence from grok/minimax)**; **NO enforced reference-count cap** (live: 30 refs returned 200 on nb21 AND flash-lite, billed 1120 input tokens per 1K ref — the docs' per-model object/character numbers are semantic guidance, NOT request validation, so the adapter adds no cap); a content-recitation lane 400s degenerate references (a 1×1 PNG tripped it at ONE ref) with a misleading copyright message; edit pricing = generation + each reference's input tokens; vision-verified 1-ref (identity preserved, scene swapped) + 2-ref blend (both refs honored) + Pro-tier edit through the gateway; gateway bodyLimit raised 1MiB → 50MB (live-found: a 2-ref edit body is ~1.8MB of base64 and Fastify's default 500'd it pre-provider) — GEMINI-GUIDE.md "Image editing" | **E3** |
 | `hunyuan` | `hy-image-v3` takes `images` 0–3 reference URLs/base64 on the SHIPPED endpoint (reference-conditioned generation); `hy-image-v3.5-preview` chat-protocol editing at `/v35-generation` (20 refs ≤20MB, 4K — spec #4) | wire it — v3 refs first, v3.5 as the stretch half of the round | **E4** |
 | `openai-compatible` | siliconflow FLUX.1 **Kontext** edit family (R6 doc-sweep); together/novita edit endpoints if their docs show any | wire the passthrough for siliconflow Kontext; probe the other hosts' docs during the round | **E5** |
 | `openrouter` | `input_references` (listed as the OR round's v1 follow-up; upstream support unverified) | probe-first: one live edit-params probe before any build; park on red | **E6** |
@@ -1307,15 +1307,19 @@ carry the upstream edit facts discovered along the way.
    reference-conditioned, Hunyuan reference-conditioned (+revise), Kontext
    in-context editing. Each guide section states what "edit" means there.
 3. **Reference-count limits** validate provider-side with honest 400s
-   naming the limit (xAI docs don't state one — pin live; gemini
-   per-model object/character limits from spec #7; hunyuan 3 on v3 / 20
-   on v3.5; minimax exactly 1).
+   naming the limit (xAI docs don't state one — pin live; gemini ✅ pinned
+   2026-10-13 — **NO hard cap exists**: 30 refs returned 200 on both
+   nano-banana-2.1 and flash-lite, so the adapter enforces none and the
+   docs' per-model object/character numbers are disclosed as semantic
+   guidance in the guide; hunyuan 3 on v3 / 20 on v3.5; minimax exactly 1).
 4. **Gateway `image` base64 → upstream dialect** per provider: xAI
    data-URLs (`data:image/png;base64,…`) or public URLs when the caller
    already has one; minimax ✅ pinned 2026-10-13 — `image_file` takes the
    data-URL directly (wrapping gateway b64 suffices, no upload API
    needed; raw base64 is URL-parsed and rejected, public URLs also
-   accepted); gemini inline `input` blocks; hunyuan raw base64 or URL
+   accepted); gemini ✅ pinned 2026-10-13 — inline `input` blocks with
+   magic-byte-mime base64 (data-URLs unwrap; http(s) URLs honest-400 —
+   the Interactions input has NO URL form); hunyuan raw base64 or URL
    array.
 5. Same standard-round footprint as generation rounds (hermetic suite,
    live round, guide section, run-log entry, spec/matrix flips,
@@ -1330,7 +1334,7 @@ controller-checked:
 | --- | --- | --- |
 | **E1** | `grok` edits | ✅ **shipped + live-verified 2026-10-13** — documented near-OpenAI endpoint; established the edit-round footprint (R1's mirror) |
 | **E2** | `minimax` subject_reference (+ mmtp inherits) | ✅ **shipped + live-verified 2026-10-13** — small envelope delta on a shipped connector; input dialect + exactly-1 limit pinned live |
-| **E3** | `gemini` reference-block editing | stateless design already decided in spec #7 |
+| **E3** | `gemini` reference-block editing | ✅ **shipped + live-verified 2026-10-13** — stateless design per spec #7; caps/no-cap + inline-only dialect pinned live (see the matrix row) |
 | **E4** | `hunyuan` v3 refs (+ v3.5 stretch) | v3 rides the shipped endpoint; v3.5 is new-protocol half |
 | **E5** | `openai-compatible` Kontext passthrough | siliconflow edit family + host-docs sweep |
 | **E6** | `openrouter` input_references | probe-first, park on red |

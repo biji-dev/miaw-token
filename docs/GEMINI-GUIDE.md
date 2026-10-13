@@ -110,12 +110,46 @@ curl http://127.0.0.1:3000/v1/images/generations \
 
 Chat completions cannot serve the image ids — the connector has no chat methods at all (the Interactions API is the only wired surface) — so this images endpoint is their only surface on Miaw Token.
 
+## Image editing
+
+The same **Interactions API** endpoint also does reference-image editing — on Miaw Token the surface is `POST /v1/images/edits` (the OpenAI images-edits shape) with `model` from the same curated trio / `image-fast-gm` alias. Editing is **STATELESS**: each request is a fresh interaction whose `input` carries the prompt text block followed by one or more INLINE image blocks `{type: 'image', mime_type, data: <base64>}` — the upstream's `previous_interaction_id` conversational form is deliberately not exposed (a follow-up edit is just another request with the prior output as a reference).
+
+What "edit" means here: **reference-conditioned generation** — every provided image conditions the output (identity, objects, style), and the prompt directs the change. This is neither xAI's `<IMAGE_n>` prompt-addressing nor MiniMax's single character-identity i2i: multiple references blend (live-verified: a tabby-with-scarf reference + an autumn-forest watercolor reference → the same cat rendered in that forest, in that style).
+
+| Gateway param | Upstream | Rule |
+| --- | --- | --- |
+| `image` (string \| string[]) | `input: [text block, …image blocks]` | base64 string collapses to one reference; array keeps order. Per reference: bare base64 → mime sniffed from magic bytes (`iVBOR…` png, `/9j/…` jpeg, `R0lGO…` gif, `UklGR…` webp, default png); `data:<mime>;base64,<payload>` unwraps (declared mime wins); **http(s):// URLs → honest 400** — the Interactions input blocks are inline-only, there is NO URL form (unlike grok/minimax edits; download the image and pass its bytes); `file:` paths, blank entries, and an empty array → honest 400s |
+| (count) | — | **NO enforced limit.** Live-pinned 2026-10-13: 30 references returned 200 on both nano-banana-2.1 and flash-lite (usage billed exactly n × 1120 image input tokens). Google's docs mention per-model object/character counts (NB 2.1 ~10 objects + 4 characters, Pro ~6 + 5 + 3 style refs, lite ~14 objects) — those are **semantic guidance about what the model tracks well, not request validation**; the gateway enforces no cap and every reference you send is forwarded and billed |
+| `prompt` | first input block | verbatim; address the references in natural language ("the cat in the first image…") |
+| `size`, `response_format`, `output_format`, `n` | same as generation | the generation translation table above applies verbatim (aspect snap + 1K/2K/4K tier, b64-only, JPEG-only, sequential n ≤ 4, flash-lite 1K-only pre-empt) |
+| `quality`, `mask` | — | honest 400s (`invalid_request`) — no quality knob; edits are prompt-driven with no region mask |
+
+**Pricing**: an edit bills exactly like a generation **plus each reference's input tokens** — a 1K reference costs 1120 input tokens (nb21: 1120 × $1.50/M ≈ $0.0017 per reference), the output image bills the same table as generation, and thinking still bills by default (live blend usage: 2 refs → 2240 image-input + 1120 image-output + 334 thought tokens). Practical nb21 numbers: 1-ref 1K edit ≈ $0.036, 2-ref ≈ $0.037. Latency ~20-23s at 1-2 refs @1K (pro ~25s), growing with reference count (~47s at 30 refs).
+
+**Degenerate references can trip the recitation lane**: a 1×1 transparent PNG 400'd with the upstream's copyright/recitation message even at ONE reference (live-found; the block is content heuristics, not a count or schema problem — a bad field would 400 instantly with `invalid_request`). Use real image content.
+
+Multi-reference bodies are large — a 1K JPEG reference is ~890KB of base64 — and the gateway accepts edit bodies up to 50MB (raised from Fastify's 1MiB default in this round: a 2-reference edit already exceeded it).
+
+Try it (chain onto a generation — decode the base64 of the first call into `cat.jpg`, then):
+
+```bash
+curl http://127.0.0.1:3000/v1/images/edits \
+  -H "Authorization: Bearer dev-local-key" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "gemini/gemini-nano-banana-2.1",
+    "prompt": "keep the same orange tabby cat with its blue scarf exactly, now riding a red surfboard on a wave",
+    "image": "'"$(base64 -i cat.jpg)"'",
+    "size": "1024x1024"
+  }' | jq -r '.data[0].b64_json' | base64 --decode > edit.jpg
+```
+
 ## Tradeoffs
 
 - **b64-only**: the Interactions envelope returns inline base64 and never produces a URL, so `response_format: 'url'` is an honest 400.
 - **JPEG-only**: the upstream accepts exactly `image/jpeg` and always returns JPEG — no format knob to expose.
-- **No chat surface yet**: the connector is image-first — `POST /v1/images/generations` is its only gateway surface; chat on the direct API is future scope.
-- **Edit and `tools` grounding are follow-up rounds per the roadmap**: reference-image input blocks / `previous_interaction_id` conversational editing, and google_search grounding, are documented upstream knobs deliberately not exposed in v1.
+- **No chat surface yet**: the connector is image-first — `POST /v1/images/generations` and `POST /v1/images/edits` are its only gateway surfaces; chat on the direct API is future scope.
+- **Editing is stateless and inline-only**: `previous_interaction_id` conversational editing and `tools` google_search grounding remain documented-upstream knobs deliberately not exposed; reference images must arrive as base64 (http(s) URLs are an honest 400 — there is no URL form in the Interactions input).
 - **SynthID watermark**: every returned image carries Google's invisible SynthID watermark (doc-sourced) — it rides in the bytes and the gateway never strips it.
 - Thinking bills by default on the paid models (the usage block reports `total_thought_tokens`; the lite tier reports 0) — worth remembering when comparing per-image costs.
 
@@ -127,7 +161,7 @@ Each row: the trigger → the exact upstream envelope → what the gateway says 
 | --- | --- | --- |
 | Bad key | 400 classic googleapis envelope `{"error":{"code":400,"message":"API key not valid. Please pass a valid API key.","status":"INVALID_ARGUMENT"}}` — NOTE: numeric code + `status`, unlike the interactions envelope's string `code` | `Gemini image generation failed (400): API key not valid…` — create a fresh key in AI Studio |
 | Bogus model id | 404 `not_found` with a helpful message — "Did you mean 'gemini-nano-banana-2.1'?" | Surfaced verbatim through the gateway's generic upstream-error wrap — a 500 `server_error` carrying the full `Gemini image generation failed (404): …` text (the cross-provider image-connector pattern; only the adapter's own param gates answer 400) |
-| Content policy (copyright/recitation) | 400 `"Image generation blocked due to copyright/recitation. Please modify your input and retry."` — hit live on the innocuous prompt "a yellow star on white background" (2026-10-11, ~11s in, zero images in the interaction) | Same verbatim wrap — reword the prompt; the block is upstream's, not the key's or the adapter's |
+| Content policy (copyright/recitation) | 400 `"Image generation blocked due to copyright/recitation. Please modify your input and retry."` — hit live on the innocuous prompt "a yellow star on white background" (2026-10-11, ~11s in, zero images in the interaction); on the EDIT lane a degenerate reference (1×1 transparent PNG) trips the same block even at one reference (2026-10-13) — content heuristics, not schema or count | Same verbatim wrap (the edit lane prefixes `Gemini image editing failed (400): …`) — reword the prompt / use real image content; the block is upstream's, not the key's or the adapter's |
 | Invalid aspect ratio (defense-in-depth; the adapter snaps first) | 400 `invalid_request` enumerating the 14 values | Surfaced verbatim |
 | Unknown parameter (library users building their own bodies) | 400 `"Unknown parameter 'n'."` | Surfaced verbatim |
 | `gemini-3.1-flash-lite-image` at 2K/4K | Upstream answers a MISLEADING 404 `{"error":{"message":"Requested entity was not found.","code":"not_found"}}` — don't chase it | The adapter pre-empts it with its own honest 400 naming the 1K-only cap (see [Image generation](#image-generation)); drop the size to a ≤2048 long edge or pick `gemini-nano-banana-2.1` / `gemini-3-pro-image` for 2K/4K |
@@ -138,7 +172,9 @@ Each row: the trigger → the exact upstream envelope → what the gateway says 
 
 Gemini provider behavior is covered by unit tests:
 
-- [packages/core/src/gemini-provider.test.ts](https://github.com/mdedirudianto/miaw-token/blob/main/packages/core/src/gemini-provider.test.ts)
+- [packages/core/src/gemini-provider.test.ts](https://github.com/mdedirudianto/miaw-token/blob/main/packages/core/src/gemini-provider.test.ts) — generation envelope/translation suite + the `imageEdit` describe (strict edit body, mime sniffing, data-URL unwrap, http(s)/file/blank/empty honest 400s, NO local count cap, error mapping with the editing wording, n-loop semantics)
+- [packages/core/src/aggregator.test.ts](https://github.com/mdedirudianto/miaw-token/blob/main/packages/core/src/aggregator.test.ts) — edit routing for the trio static, the `image-fast-gm` alias, and pro multi-reference passthrough
+- [packages/server/src/server.test.ts](https://github.com/mdedirudianto/miaw-token/blob/main/packages/server/src/server.test.ts) — the multi-MB edit-body regression (Fastify bodyLimit 50MB)
 - [packages/ai/src/catalog.test.ts](https://github.com/mdedirudianto/miaw-token/blob/main/packages/ai/src/catalog.test.ts)
 - [packages/ai/src/completeness.test.ts](https://github.com/mdedirudianto/miaw-token/blob/main/packages/ai/src/completeness.test.ts)
 
