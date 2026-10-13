@@ -5,6 +5,7 @@ import type {
   ProviderAdapter,
   ProviderChatCompletionRequest,
   ProviderCredential,
+  ProviderImageEditRequest,
   ProviderImageGenerationRequest,
   ProviderModelListRequest,
   ProviderStreamEvent,
@@ -166,19 +167,74 @@ export class GrokProvider implements ProviderAdapter {
       throw new Error(`Grok image generation failed (${response.status}): ${await response.text()}`);
     }
 
-    const data = (await response.json()) as {
-      created?: number;
-      data?: Array<{ url?: string; b64_json?: string; mime_type?: string; revised_prompt?: string }>;
-    };
+    const data = (await response.json()) as GrokImagesPayload;
 
-    return {
-      created: typeof data.created === 'number' ? data.created : Math.floor(this.now() / 1000),
-      data: (data.data ?? []).map((image) => ({
-        ...(typeof image.url === 'string' ? { url: image.url } : {}),
-        ...(typeof image.b64_json === 'string' ? { b64_json: image.b64_json } : {}),
-        ...(image.revised_prompt !== undefined ? { revised_prompt: image.revised_prompt } : {})
-      }))
-    };
+    return mapGrokImagesResponse(data, this.now);
+  }
+
+  async imageEdit(request: ProviderImageEditRequest): Promise<OpenAIImagesResponse> {
+    const credential = assertGrokCredential(request.credential);
+
+    if (request.quality !== undefined) {
+      throw new InvalidRequestError(
+        'Grok image editing does not support the "quality" parameter — xAI has no quality knob. ' +
+          'Express size as "WxH": the gateway translates it to aspect_ratio (1:1, 3:4, 4:3, 9:16, 16:9, 2:3, 3:2, ' +
+          '9:19.5, 19.5:9, 9:20, 20:9, 1:2, 2:1, 21:9, 5:2) and resolution (1k/1.5k/2k from the long edge) — ' +
+          'see docs/GROK-GUIDE.md.'
+      );
+    }
+
+    if (request.mask !== undefined) {
+      throw new InvalidRequestError(
+        'Grok image editing does not support the "mask" parameter — xAI edits are prompt-driven: every ' +
+          'provided image is a reference the prompt addresses as <IMAGE_0>, <IMAGE_1>, … (the gateway does ' +
+          'not rewrite prompts). See docs/GROK-GUIDE.md.'
+      );
+    }
+
+    const { aspectRatio, resolution } = request.size
+      ? translateGrokImageSize(request.size, 'editing')
+      : { aspectRatio: undefined, resolution: undefined };
+
+    if (Array.isArray(request.image)) {
+      if (request.image.length === 0) {
+        throw new InvalidRequestError(
+          'Grok image editing needs at least one image reference — "image" was an empty array. Pass base64 ' +
+            'image data (or a "data:"/"http(s)://" URL) per reference and address each in the prompt as ' +
+            '<IMAGE_0>, <IMAGE_1>, … — see docs/GROK-GUIDE.md.'
+        );
+      }
+      if (request.image.length > GROK_IMAGE_EDIT_MAX_REFERENCES) {
+        throw new InvalidRequestError(
+          `Too many image references for Grok image editing — ${request.image.length} provided, at most ` +
+            `${GROK_IMAGE_EDIT_MAX_REFERENCES} accepted. Address each in the prompt as <IMAGE_0>, <IMAGE_1>, … ` +
+            '— see docs/GROK-GUIDE.md.'
+        );
+      }
+    }
+
+    const response = await this.fetchFn(`${this.baseUrl}/images/edits`, {
+      method: 'POST',
+      headers: createGrokHeaders(credential),
+      body: JSON.stringify({
+        model: request.providerModel,
+        prompt: request.prompt,
+        ...(typeof request.image === 'string'
+          ? { image: normalizeGrokEditReference(request.image, 0) }
+          : { images: request.image.map((reference, index) => normalizeGrokEditReference(reference, index)) }),
+        ...(request.n ? { n: request.n } : {}),
+        ...(request.responseFormat ? { response_format: request.responseFormat } : {}),
+        ...(aspectRatio ? { aspect_ratio: aspectRatio } : {}),
+        ...(resolution ? { resolution } : {}),
+        ...(request.outputFormat ? { output_format: request.outputFormat } : {})
+      })
+    });
+
+    if (!response.ok) {
+      throw new Error(`Grok image edit failed (${response.status}): ${await response.text()}`);
+    }
+
+    return mapGrokImagesResponse((await response.json()) as GrokImagesPayload, this.now);
   }
 
   private async *parseGrokSse(response: Response, model: string): AsyncIterable<ProviderStreamEvent> {
@@ -328,11 +384,14 @@ const GROK_IMAGE_ASPECT_RATIOS = [
   '9:19.5', '19.5:9', '9:20', '20:9', '1:2', '2:1', '21:9', '5:2'
 ] as const;
 
-function translateGrokImageSize(size: string): { aspectRatio: string; resolution: '1k' | '1.5k' | '2k' } {
+function translateGrokImageSize(
+  size: string,
+  surface: 'generation' | 'editing' = 'generation'
+): { aspectRatio: string; resolution: '1k' | '1.5k' | '2k' } {
   const match = /^(\d+)x(\d+)$/.exec(size.trim());
   if (!match || Number(match[1]) === 0 || Number(match[2]) === 0) {
     throw new InvalidRequestError(
-      `Invalid size "${size}" for Grok image generation — expected "WxH" (e.g. "1024x1024"); ` +
+      `Invalid size "${size}" for Grok image ${surface} — expected "WxH" (e.g. "1024x1024"); ` +
         'the gateway translates it to the nearest xAI aspect_ratio (1:1, 3:4, 4:3, 9:16, 16:9, 2:3, 3:2, ' +
         '9:19.5, 19.5:9, 9:20, 20:9, 1:2, 2:1, 21:9, 5:2) and resolution (1k/1.5k/2k) — see docs/GROK-GUIDE.md.'
     );
@@ -351,6 +410,59 @@ function translateGrokImageSize(size: string): { aspectRatio: string; resolution
   const longEdge = Math.max(width, height);
   const resolution = longEdge >= 2048 ? '2k' : longEdge >= 1500 ? '1.5k' : '1k';
   return { aspectRatio, resolution };
+}
+
+// xAI's edit references are prompt-addressed (<IMAGE_0>, <IMAGE_1>, …) and
+// ride as ImageUrl objects ({url, type}) — live-pinned 2026-10-13: a plain
+// string (even a data-URL) is a 422 "expected struct ImageUrl". The
+// gateway's `image` field carries bare base64, so the adapter wraps it —
+// sniffing the format from the leading base64 magic rather than trusting a
+// fixed mime. Upstream caps edits at 5 references ("This model supports at
+// most 5 input image(s)" on the 6th — live 2026-10-13).
+const GROK_IMAGE_EDIT_MAX_REFERENCES = 5;
+
+function sniffGrokImageMime(base64: string): string {
+  if (base64.startsWith('iVBOR')) return 'image/png';
+  if (base64.startsWith('/9j/')) return 'image/jpeg';
+  if (base64.startsWith('R0lGO')) return 'image/gif';
+  if (base64.startsWith('UklGR')) return 'image/webp';
+  return 'image/png';
+}
+
+function normalizeGrokEditReference(reference: string, index: number): { url: string; type: 'image_url' } {
+  const trimmed = reference.trim();
+  if (!trimmed) {
+    throw new InvalidRequestError(
+      `Invalid image reference at index ${index} for Grok image editing — expected base64 image data, ` +
+        'a "data:" URL, or an "http(s)://" URL. See docs/GROK-GUIDE.md.'
+    );
+  }
+  if (trimmed.startsWith('file-')) {
+    throw new InvalidRequestError(
+      `Grok image editing does not accept a Files API file_id (reference ${index}) — this gateway wires ` +
+        'base64 image data, "data:" URLs, and public "http(s)://" URLs only. See docs/GROK-GUIDE.md.'
+    );
+  }
+  if (trimmed.startsWith('data:') || trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+    return { url: trimmed, type: 'image_url' };
+  }
+  return { url: `data:${sniffGrokImageMime(trimmed)};base64,${trimmed}`, type: 'image_url' };
+}
+
+type GrokImagesPayload = {
+  created?: number;
+  data?: Array<{ url?: string; b64_json?: string; mime_type?: string; revised_prompt?: string }>;
+};
+
+function mapGrokImagesResponse(payload: GrokImagesPayload, now: () => number): OpenAIImagesResponse {
+  return {
+    created: typeof payload.created === 'number' ? payload.created : Math.floor(now() / 1000),
+    data: (payload.data ?? []).map((image) => ({
+      ...(typeof image.url === 'string' ? { url: image.url } : {}),
+      ...(typeof image.b64_json === 'string' ? { b64_json: image.b64_json } : {}),
+      ...(image.revised_prompt !== undefined ? { revised_prompt: image.revised_prompt } : {})
+    }))
+  };
 }
 
 function assertGrokCredential(credential: ProviderCredential | undefined): ProviderCredential {
