@@ -5,6 +5,7 @@ import type {
   ProviderAdapter,
   ProviderChatCompletionRequest,
   ProviderCredential,
+  ProviderImageEditRequest,
   ProviderImageGenerationRequest,
   ProviderKeyStatus,
   ProviderModelListRequest,
@@ -18,6 +19,25 @@ export const OPENROUTER_DEFAULT_BASE_URL = 'https://openrouter.ai/api/v1';
 /** Attribution sent with every request so OpenRouter attributes usage to the app. */
 export const OPENROUTER_HTTP_REFERER = 'https://github.com/mdedirudianto/miaw-token';
 export const OPENROUTER_X_TITLE = 'miaw-token';
+
+/**
+ * Per-model input_references caps for the curated image statics, from
+ * GET /api/v1/images/models → supported_parameters.input_references.max
+ * (edit-campaign E6, live-probed 2026-10-13). Un-curated model ids are
+ * deliberately absent: no adapter cap — OpenRouter's own routing-funnel
+ * 400 names the real limit ("input_references: must have between 0 and N
+ * items", failed_routing_step "Filter by Image Capabilities").
+ */
+export const OPENROUTER_IMAGE_EDIT_MAX_REFERENCES: Record<string, number> = {
+  'black-forest-labs/flux.2-klein-4b': 4,
+  'google/gemini-nano-banana-2.1': 14,
+  'bytedance-seed/seedream-5-0-flash': 14
+};
+
+/** Adapter-side cap for a model id, or undefined when un-curated (upstream validates). */
+export function openrouterImageEditMaxReferences(providerModel: string): number | undefined {
+  return OPENROUTER_IMAGE_EDIT_MAX_REFERENCES[providerModel];
+}
 
 type FetchLike = typeof fetch;
 
@@ -183,20 +203,99 @@ export class OpenrouterProvider implements ProviderAdapter {
     const response = await this.fetchFn(`${this.baseUrl}/images`, {
       method: 'POST',
       headers: createOpenrouterHeaders(credential),
-      body: JSON.stringify({
-        model: request.providerModel,
-        prompt: request.prompt,
-        ...(request.n ? { n: request.n } : {}),
-        ...(request.size ? { size: request.size } : {}),
-        ...(request.quality ? { quality: request.quality } : {}),
-        ...(request.outputFormat ? { output_format: request.outputFormat } : {}),
-        // Privacy default, same as chat (live-verified tolerated on /images).
-        provider: { data_collection: 'deny' }
-      })
+      body: JSON.stringify(createOpenrouterImagesBody(request))
     });
 
     if (!response.ok) {
       throw new Error(`OpenRouter image generation failed (${response.status}): ${await response.text()}`);
+    }
+
+    const data = (await response.json()) as {
+      data?: Array<{ b64_json?: string; revised_prompt?: string }>;
+    };
+
+    return {
+      created: Math.floor(this.now() / 1000),
+      data: (data.data ?? []).map((image) => ({
+        b64_json: image.b64_json,
+        ...(image.revised_prompt !== undefined ? { revised_prompt: image.revised_prompt } : {})
+      }))
+    };
+  }
+
+  /**
+   * Reference-image editing on the SAME `POST {base}/images` endpoint as
+   * generation (edit-campaign E6 — live-probed 2026-10-13): there is NO
+   * `/images/edits` route, edits ride the generation lane with one added
+   * body key. `input_references` is an array of
+   * `{type: 'image_url', image_url: {url}}` objects; the url accepts base64
+   * data-URLs (live-proven on black-forest-labs/flux.2-klein-4b: 1-ref edit
+   * 200 in 8.1s $0.015, 2-ref 200 in 4.1s $0.016, both vision-verified) and
+   * http(s) URLs (documented). A bare-base64 string in url is REJECTED
+   * upstream — 400 "Unsupported image URL scheme. Black Forest Labs
+   * requires base64 data URLs or HTTP/HTTPS URLs." — so gateway bare b64 is
+   * sniffed + wrapped into a data-URL (grok/gemini/compat edit precedent).
+   * Per-model reference caps come from GET /api/v1/images/models →
+   * supported_parameters.input_references.max
+   * (OPENROUTER_IMAGE_EDIT_MAX_REFERENCES): curated ids pre-400 honestly
+   * when over cap; un-curated ids pass through — OpenRouter's own
+   * routing-funnel 400 names the real limit ("input_references: must have
+   * between 0 and N items", failed_routing_step "Filter by Image
+   * Capabilities"), disclosed in the guide. The edit response reuses the
+   * generation envelope — `created` arrives as literal 0 (synthesized
+   * locally) and media_type/usage are ignored; b64_json + optional
+   * revised_prompt map, nothing else.
+   */
+  async imageEdit(request: ProviderImageEditRequest): Promise<OpenAIImagesResponse> {
+    const credential = assertOpenrouterCredential(request.credential);
+
+    if (request.responseFormat === 'url') {
+      throw new InvalidRequestError(
+        'OpenRouter image editing returns b64_json only — response_format "url" is not supported (see docs/OPENROUTER-GUIDE.md#image-editing).'
+      );
+    }
+
+    if (request.mask !== undefined) {
+      throw new InvalidRequestError(
+        'OpenRouter image editing does not support the "mask" parameter — the images API has no region mask; ' +
+          'every entry in "image" becomes an input_reference the prompt addresses directly — see ' +
+          'docs/OPENROUTER-GUIDE.md#image-editing.'
+      );
+    }
+
+    const references = typeof request.image === 'string' ? [request.image] : request.image;
+    if (references.length === 0) {
+      throw new InvalidRequestError(
+        'OpenRouter image editing needs at least one reference image — "image" was empty. Pass base64 image ' +
+          'data (or a "data:"/"http(s)://" URL) per reference — see docs/OPENROUTER-GUIDE.md#image-editing.'
+      );
+    }
+
+    const inputReferences = references.map((reference, index) => ({
+      type: 'image_url' as const,
+      image_url: { url: normalizeOpenrouterEditReference(reference, index) }
+    }));
+
+    const cap = openrouterImageEditMaxReferences(request.providerModel);
+    if (cap !== undefined && references.length > cap) {
+      throw new InvalidRequestError(
+        `Too many image references for OpenRouter image editing on "${request.providerModel}" — ` +
+          `${references.length} provided, at most ${cap} accepted (the per-model input_references limit from ` +
+          `openrouter.ai's images models listing) — see docs/OPENROUTER-GUIDE.md#image-editing.`
+      );
+    }
+
+    const response = await this.fetchFn(`${this.baseUrl}/images`, {
+      method: 'POST',
+      headers: createOpenrouterHeaders(credential),
+      body: JSON.stringify({
+        ...createOpenrouterImagesBody(request),
+        input_references: inputReferences
+      })
+    });
+
+    if (!response.ok) {
+      throw new Error(`OpenRouter image edit failed (${response.status}): ${await response.text()}`);
     }
 
     const data = (await response.json()) as {
@@ -374,6 +473,44 @@ function createOpenrouterChatBody(
     // deny literal stays last so a request-level data_collection can never win.
     provider: { ...(request.providerOptions ?? {}), data_collection: 'deny' }
   };
+}
+
+// The generation body literal, shared by imageGeneration and imageEdit
+// (E6: edits ride the same POST {base}/images endpoint and add only the
+// input_references key on top of this).
+function createOpenrouterImagesBody(request: ProviderImageGenerationRequest): Record<string, unknown> {
+  return {
+    model: request.providerModel,
+    prompt: request.prompt,
+    ...(request.n ? { n: request.n } : {}),
+    ...(request.size ? { size: request.size } : {}),
+    ...(request.quality ? { quality: request.quality } : {}),
+    ...(request.outputFormat ? { output_format: request.outputFormat } : {}),
+    // Privacy default, same as chat (live-verified tolerated on /images).
+    provider: { data_collection: 'deny' }
+  };
+}
+
+// Magic-byte sniffing from the raw base64 (grok/gemini/compat edit precedent).
+function sniffOpenrouterImageMime(base64: string): string {
+  if (base64.startsWith('/9j/')) return 'image/jpeg';
+  if (base64.startsWith('R0lGO')) return 'image/gif';
+  if (base64.startsWith('UklGR')) return 'image/webp';
+  return 'image/png'; // PNG magic and everything unrecognized default to png.
+}
+
+function normalizeOpenrouterEditReference(reference: string, index: number): string {
+  const trimmed = reference.trim();
+  if (!trimmed) {
+    throw new InvalidRequestError(
+      `OpenRouter image editing reference ${index + 1} is empty — pass base64 image data, a "data:" URL, or an ` +
+        '"http(s)://" URL — see docs/OPENROUTER-GUIDE.md#image-editing.'
+    );
+  }
+  if (trimmed.startsWith('data:') || trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+    return trimmed;
+  }
+  return `data:${sniffOpenrouterImageMime(trimmed)};base64,${trimmed}`;
 }
 
 function assertOpenrouterCredential(credential: ProviderCredential | undefined): ProviderCredential {

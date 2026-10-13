@@ -315,13 +315,14 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
       "the long tail). Usage-based credits from openrouter.ai/keys with per-key limits; " +
       "':free' model variants make trying it free (50 req/day). Requests send attribution " +
       "headers and default to provider routing { data_collection: 'deny' }. " +
+      "Image edits ride the same images endpoint with input_references (per-model reference caps from OpenRouter's images models listing; the prompt addresses each reference in order). " +
       'Set OPENROUTER_API_KEY to a key from openrouter.ai/keys. See docs/OPENROUTER-GUIDE.md.',
     auth: {
       methods: ['api-key'],
       preferred: 'api-key',
       envVars: ['OPENROUTER_API_KEY']
     },
-    capabilities: ['chat', 'stream', 'image-generation'],
+    capabilities: ['chat', 'stream', 'image-generation', 'image-edit'],
     defaultEnabled: false,
     enableEnvVar: 'ENABLE_OPENROUTER_PROVIDER'
   },

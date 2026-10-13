@@ -179,9 +179,11 @@ export {
   OpenrouterProvider,
   OPENROUTER_DEFAULT_BASE_URL,
   OPENROUTER_HTTP_REFERER,
+  OPENROUTER_IMAGE_EDIT_MAX_REFERENCES,
   OPENROUTER_PROVIDER_ID,
   OPENROUTER_X_TITLE,
-  createOpenrouterHeaders
+  createOpenrouterHeaders,
+  openrouterImageEditMaxReferences
 } from './openrouter-provider.js';
 export type { OpenrouterProviderOptions } from './openrouter-provider.js';
 export {
