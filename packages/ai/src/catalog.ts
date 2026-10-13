@@ -397,7 +397,7 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
       preferred: 'api-key',
       envVars: ['MINIMAX_API_KEY']
     },
-    capabilities: ['chat', 'stream', 'messages', 'image-generation'],
+    capabilities: ['chat', 'stream', 'messages', 'image-generation', 'image-edit'],
     defaultEnabled: false,
     enableEnvVar: 'ENABLE_MINIMAX_PROVIDER'
   },
@@ -418,7 +418,7 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
       preferred: 'api-key',
       envVars: ['MINIMAX_TOKEN_PLAN_API_KEY']
     },
-    capabilities: ['chat', 'stream', 'messages', 'image-generation'],
+    capabilities: ['chat', 'stream', 'messages', 'image-generation', 'image-edit'],
     defaultEnabled: false,
     enableEnvVar: 'ENABLE_MINIMAX_TOKEN_PLAN_PROVIDER'
   },

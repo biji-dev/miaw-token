@@ -14,6 +14,7 @@ import type {
   ProviderChatCompletionRequest,
   ProviderCredential,
   ProviderId,
+  ProviderImageEditRequest,
   ProviderImageGenerationRequest,
   ProviderModelListRequest,
   ProviderStreamEvent,
@@ -267,10 +268,9 @@ export class MinimaxProvider implements ProviderAdapter {
 
     const aspectRatio = request.size ? translateMinimaxImageAspectRatio(request.size) : undefined;
 
-    const response = await this.fetchFn(`${this.baseUrl}/image_generation`, {
-      method: 'POST',
-      headers: createMinimaxHeaders(credential),
-      body: JSON.stringify({
+    return this.exchangeMinimaxImage(
+      credential,
+      {
         model: request.providerModel,
         prompt: request.prompt,
         ...(request.n ? { n: request.n } : {}),
@@ -279,11 +279,101 @@ export class MinimaxProvider implements ProviderAdapter {
           : {}),
         ...(aspectRatio ? { aspect_ratio: aspectRatio } : {}),
         ...(request.outputFormat ? { output_format: request.outputFormat } : {})
-      })
+      },
+      'generation'
+    );
+  }
+
+  /**
+   * Identity-preserving image editing on the SAME /v1/image_generation
+   * endpoint (edit-campaign E2): one subject_reference [{type: 'character',
+   * image_file}] rides the generation body. Live-pinned 2026-10-13:
+   * image_file accepts a data-URL or public http(s) URL (raw base64 is
+   * rejected upstream as a URL — in-band 1000 "disallowed image url");
+   * exactly one reference (in-band 2013 "image_reference must be one");
+   * invalid reference bytes → in-band 2013 "the image format is not
+   * supported". n / response_format / aspect_ratio / output_format follow
+   * generation semantics.
+   */
+  async imageEdit(request: ProviderImageEditRequest): Promise<OpenAIImagesResponse> {
+    const credential = assertMinimaxCredential(request.credential, this.credentialHint);
+
+    if (request.quality !== undefined) {
+      throw new InvalidRequestError(
+        'Minimax image editing does not support the "quality" parameter — image-01 has no quality knob. ' +
+          'Express size as "WxH": the gateway translates it to aspect_ratio (1:1, 16:9, 4:3, 3:2, 2:3, 3:4, 9:16, 21:9) — ' +
+          'see docs/MINIMAX-GUIDE.md.'
+      );
+    }
+
+    if (request.mask !== undefined) {
+      throw new InvalidRequestError(
+        'Minimax image editing does not support the "mask" parameter — edits are identity-preserving ' +
+          'subject_reference i2i: the single reference image keeps its subject while the prompt re-imagines ' +
+          'the scene, and upstream has no region mask. See docs/MINIMAX-GUIDE.md.'
+      );
+    }
+
+    const aspectRatio = request.size
+      ? translateMinimaxImageAspectRatio(request.size, 'editing')
+      : undefined;
+
+    const references = typeof request.image === 'string' ? [request.image] : request.image;
+    if (references.length === 0) {
+      throw new InvalidRequestError(
+        'Minimax image editing needs exactly one image reference — "image" was empty. Pass base64 image ' +
+          'data (or a "data:"/"http(s)://" URL) as the single reference; its subject is preserved while the ' +
+          'prompt re-imagines the scene — see docs/MINIMAX-GUIDE.md.'
+      );
+    }
+    if (references.length > 1) {
+      throw new InvalidRequestError(
+        `Too many image references for Minimax image editing — ${references.length} provided, exactly 1 ` +
+          'accepted (upstream: "image_reference must be one"). Edit one reference per request — ' +
+          'see docs/MINIMAX-GUIDE.md.'
+      );
+    }
+
+    return this.exchangeMinimaxImage(
+      credential,
+      {
+        model: request.providerModel,
+        prompt: request.prompt,
+        subject_reference: [
+          { type: 'character', image_file: normalizeMinimaxSubjectReference(references[0]) }
+        ],
+        ...(request.n ? { n: request.n } : {}),
+        ...(request.responseFormat
+          ? { response_format: request.responseFormat === 'b64_json' ? 'base64' : 'url' }
+          : {}),
+        ...(aspectRatio ? { aspect_ratio: aspectRatio } : {}),
+        ...(request.outputFormat ? { output_format: request.outputFormat } : {})
+      },
+      'editing'
+    );
+  }
+
+  /**
+   * Shared /image_generation exchange for generation and subject_reference
+   * editing: POST, HTTP-status error, MiniMax's in-band base_resp error
+   * channel (failures arrive on HTTP 200 with status_code ≠ 0 — e.g. 1026
+   * sensitive content, 2013 invalid params, 1004 auth), then the envelope →
+   * OpenAI-images mapping (data.image_base64 / data.image_urls → data[]
+   * b64_json/url; created synthesized — MiniMax sends none).
+   */
+  private async exchangeMinimaxImage(
+    credential: ProviderCredential,
+    body: Record<string, unknown>,
+    operation: 'generation' | 'editing'
+  ): Promise<OpenAIImagesResponse> {
+    const response = await this.fetchFn(`${this.baseUrl}/image_generation`, {
+      method: 'POST',
+      headers: createMinimaxHeaders(credential),
+      body: JSON.stringify(body)
     });
 
     if (!response.ok) {
-      throw new Error(`Minimax image generation failed (${response.status}): ${await response.text()}`);
+      throw new Error(`Minimax image ${operation} failed (${response.status}): ${await response.text()}`);
     }
 
     const data = (await response.json()) as {
@@ -301,7 +391,7 @@ export class MinimaxProvider implements ProviderAdapter {
         typeof data.base_resp?.status_msg === 'string'
           ? data.base_resp.status_msg
           : JSON.stringify(data.base_resp);
-      throw new Error(`Minimax image generation failed (${statusCode}): ${statusMsg}`);
+      throw new Error(`Minimax image ${operation} failed (${statusCode}): ${statusMsg}`);
     }
 
     const base64List = Array.isArray(data.data?.image_base64)
@@ -552,11 +642,14 @@ const MINIMAX_IMAGE_ASPECT_RATIOS = [
   '1:1', '16:9', '4:3', '3:2', '2:3', '3:4', '9:16', '21:9'
 ] as const;
 
-function translateMinimaxImageAspectRatio(size: string): string {
+function translateMinimaxImageAspectRatio(
+  size: string,
+  surface: 'generation' | 'editing' = 'generation'
+): string {
   const match = /^(\d+)x(\d+)$/.exec(size.trim());
   if (!match || Number(match[1]) === 0 || Number(match[2]) === 0) {
     throw new InvalidRequestError(
-      `Invalid size "${size}" for Minimax image generation — expected "WxH" (e.g. "1024x1024"); ` +
+      `Invalid size "${size}" for Minimax image ${surface} — expected "WxH" (e.g. "1024x1024"); ` +
         'the gateway translates it to the nearest MiniMax aspect_ratio (1:1, 16:9, 4:3, 3:2, 2:3, 3:4, 9:16, 21:9) — ' +
         'see docs/MINIMAX-GUIDE.md.'
     );
@@ -571,6 +664,40 @@ function translateMinimaxImageAspectRatio(size: string): string {
       return { ratio, distance: Math.abs(Math.log(a / b) - logRatio) };
     })
     .reduce((best, candidate) => (candidate.distance < best.distance ? candidate : best)).ratio;
+}
+
+// subject_reference image_file accepts a data-URL or a public http(s) URL —
+// NOT raw base64 (treated as a URL upstream; live 2026-10-13: in-band 1000
+// "disallowed image url: localhost or private address not allowed"). The
+// gateway's `image` field carries bare base64, so the adapter wraps it,
+// sniffing the format from the leading base64 magic rather than trusting a
+// fixed mime.
+function sniffMinimaxImageMime(base64: string): string {
+  if (base64.startsWith('iVBOR')) return 'image/png';
+  if (base64.startsWith('/9j/')) return 'image/jpeg';
+  if (base64.startsWith('R0lGO')) return 'image/gif';
+  if (base64.startsWith('UklGR')) return 'image/webp';
+  return 'image/png';
+}
+
+function normalizeMinimaxSubjectReference(reference: string): string {
+  const trimmed = reference.trim();
+  if (!trimmed) {
+    throw new InvalidRequestError(
+      'Invalid image reference for Minimax image editing — expected base64 image data, a "data:" URL, ' +
+        'or an "http(s)://" URL. See docs/MINIMAX-GUIDE.md.'
+    );
+  }
+  if (trimmed.startsWith('file-')) {
+    throw new InvalidRequestError(
+      'Minimax image editing does not accept a file id as the reference — this gateway wires base64 ' +
+        'image data, "data:" URLs, and public "http(s)://" URLs only. See docs/MINIMAX-GUIDE.md.'
+    );
+  }
+  if (trimmed.startsWith('data:') || trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+    return trimmed;
+  }
+  return `data:${sniffMinimaxImageMime(trimmed)};base64,${trimmed}`;
 }
 
 export const MINIMAX_CREDENTIAL_HINT =
