@@ -134,13 +134,97 @@ Verified quirks (live 2026-10-09 unless stated):
 - **`mime_type` and `usage.cost_in_usd_ticks` are dropped** — no gateway fields; documented only here.
 - **url mode URLs are publicly fetchable** — `https://imgen.x.ai/…` answered plain curl 200 with no auth (1024×1024 JPEG on the probe).
 - **Bogus model ids** → upstream 404 `{"code":"not-found","error":"The model … does not exist or your team … does not have access to it…"}` — surfaced verbatim in the error message (the gateway wraps provider-relayed upstream failures in its generic 500 envelope, same as grok chat).
-- Image **edit** (`POST /v1/images/edits` upstream — multi-reference `<IMAGE_n>` editing) and xAI's deferred-async mode are follow-up rounds, not shipped here.
+- Image **editing** now ships — see [Image editing](#image-editing); xAI's deferred-async mode remains a non-goal.
 
 Chat completions cannot serve the Imagine family — it stays filtered from the dynamic sync — so this images endpoint is its only surface on Miaw Token.
 
+## Image editing
+
+xAI serves image editing over its dedicated endpoint, `POST https://api.x.ai/v1/images/edits` — same `XAI_API_KEY` Bearer key, `api.x.ai/v1` base, and `grok-imagine-image-2.0` model family as generation. On Miaw Token the surface is `POST /v1/images/edits` (the OpenAI images-edit shape), and its `model` field takes the same curated static `grok/grok-imagine-image-2.0` or its `imagine-fast` alias.
+
+The adapter translates the OpenAI-shaped body onto xAI's edit params (live-verified 2026-10-13 through the gateway + direct probes on our key; an unsupportable value is an honest 400 `invalid_request` before any upstream call, never a silent default):
+
+| Gateway param | Upstream | Rule |
+| --- | --- | --- |
+| `model` | `model` | `grok-imagine-image-2.0` (static + alias, same as generation) |
+| `prompt` | `prompt` | verbatim — references are addressed in-prompt as `<IMAGE_0>`, `<IMAGE_1>`, …; the gateway does NOT rewrite prompts (composing the `<IMAGE_n>` mentions is the caller's job) |
+| `image` (string) | `image` | single reference as an **ImageUrl object** `{url, type: "image_url"}` — the object envelope is mandatory upstream (a plain string is a 422 `expected struct ImageUrl`, live-found); bare base64 is auto-wrapped as a `data:` URL inside it with the mime sniffed from the leading base64 magic bytes (png / jpeg / gif / webp; png fallback); an existing `data:` URL or `http(s)://` URL rides the same `url` field verbatim |
+| `image` (array) | `images[]` | multi-reference, each element an ImageUrl object normalized like the single form; the array shape is kept even for one reference (the caller chose it); an empty array is an honest 400; **more than 5 references is an honest 400** |
+| `mask` | — | honest 400 `invalid_request` — no mask surface upstream; edits are prompt-driven |
+| `quality` | — | honest 400 `invalid_request` (xAI has no quality knob) |
+| `size` `"WxH"` | `aspect_ratio` + `resolution` | the identical translation as generation — same 15-value aspect-ratio set, same 1k/1.5k/2k snapping, shared worked snaps (see [Image generation](#image-generation)); omitted → xAI's own defaults; malformed → honest 400 `invalid_request` (the message says `Grok image editing`) |
+| `n` / `response_format` / `output_format` | same fields | generation semantics: `n` forwarded when set; `url` and `b64_json` are both native upstream (the gateway defaults to an explicit `b64_json`); `output_format` forwarded verbatim |
+
+The reply maps onto the same OpenAI images shape as generation — `data[].url` / `b64_json` per the requested format — with `created` synthesized locally (the gateway's value is always local; the field is never awaited from upstream) and no `revised_prompt` documented for this endpoint. As with generation, the upstream per-item `mime_type` and `usage.cost_in_usd_ticks` have no slot in the gateway shape and are dropped.
+
+**What "edit" means here:** an edit is reference-conditioned re-generation, not compositing. Every provided image is context the new render draws from, addressed by position (`<IMAGE_0>` is the first `image` element, `<IMAGE_1>` the second, …). It is NOT identity preservation and NOT pixel-exact inpainting: xAI re-renders the full frame, so fine detail of unedited regions can drift — the same caveat as every prompt-addressed edit model.
+
+**Reference count:** live-pinned 2026-10-13 at **5 references** — the 6th reference answers upstream 400 `"This model supports at most 5 input image(s), but 6 were provided."` (xAI's docs mention "up to 5 source images" only in passing). The gateway refuses >5 pre-flight with the same limit named, so the honest 400 arrives before any billing.
+
+**Pricing** (live-pinned 2026-10-13, `usage.cost_in_usd_ticks`, 1 USD = 10^10 ticks): edits bill **generation price + $0.03** for the first reference, **+$0.01 per additional reference**:
+
+| Resolution | 1 reference | Each additional reference |
+| --- | --- | --- |
+| `1k` | 700 000 000 ticks — $0.07 | +100 000 000 — +$0.01 |
+| `1.5k` | 800 000 000 ticks — $0.08 | +100 000 000 — +$0.01 |
+| `2k` | 900 000 000 ticks — $0.09 | +100 000 000 — +$0.01 |
+
+Observed: 1k single $0.07, 1k ×2 refs $0.08, 1k ×3 refs $0.09, 1.5k single $0.08, 2k single $0.09 — exactly linear. Latency ~8-11s per edit turn. As with generation the ticks have no gateway field and are documented only here.
+
+Try it through the gateway — a single-reference edit that feeds back the image generated above (bare base64 is wrapped for you; the gateway default is `b64_json`, decode the returned base64 into a file):
+
+```bash
+curl http://127.0.0.1:3000/v1/images/generations \
+  -H "Authorization: Bearer dev-local-key" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "grok/grok-imagine-image-2.0",
+    "prompt": "a watercolor cat napping in a sunlit window",
+    "size": "1536x1024"
+  }' | jq -r '.data[0].b64_json' | base64 --decode > image.jpg
+
+curl http://127.0.0.1:3000/v1/images/edits \
+  -H "Authorization: Bearer dev-local-key" \
+  -H "Content-Type: application/json" \
+  -d "$(jq -n --rawfile image image.jpg \
+    '{
+      "model": "grok/grok-imagine-image-2.0",
+      "prompt": "the same watercolor cat, now wearing a tiny red knitted hat",
+      "image": ($image | @base64)
+    }')" \
+  | jq -r '.data[0].b64_json' | base64 --decode > edited.jpg
+```
+
+A two-reference edit: the prompt addresses each reference by position, and the gateway forwards it verbatim:
+
+```bash
+curl http://127.0.0.1:3000/v1/images/edits \
+  -H "Authorization: Bearer dev-local-key" \
+  -H "Content-Type: application/json" \
+  -d "$(jq -n --rawfile cat cat.jpg --rawfile hat hat.jpg \
+    '{
+      "model": "grok/grok-imagine-image-2.0",
+      "prompt": "put the knitted hat from <IMAGE_1> onto the cat in <IMAGE_0>",
+      "image": [($cat | @base64), ($hat | @base64)]
+    }')" \
+  | jq -r '.data[0].b64_json' | base64 --decode > composite.jpg
+```
+
+Verified quirks (live 2026-10-13 unless stated):
+
+- **Upstream references are ImageUrl objects, not strings** — `{url, type: "image_url"}` (live-found: the research premise of a string `image` field 422s with `expected struct ImageUrl`; the adapter wraps every reference, so gateway callers never see this). xAI's own docs examples show the object form only in the SDK snippets.
+- **`mask` is an honest 400** `invalid_request`: xAI has no mask surface — edits are prompt-driven, so drop `mask` and state the change in the prompt, addressing references as `<IMAGE_0>`, `<IMAGE_1>`, … (live-verified envelope).
+- **`quality` is an honest 400** `invalid_request`: same as generation — xAI has no quality knob.
+- **A Files-API `file_id` is not accepted**: a `file-`-prefixed reference string is rejected 400 before any upstream call — this gateway wires base64 image data, `data:` URLs, and public `http(s)://` URLs only.
+- **Blank references are an honest 400** naming the offending index (`Invalid image reference at index 1 …`).
+- **More than 5 references is an honest 400** naming the limit (matches upstream's own `"This model supports at most 5 input image(s)"`).
+- **`created` is synthesized locally** — the gateway always fills it; upstream sends none (same as generation).
+- **url mode URLs are publicly fetchable** — `https://imgen.x.ai/…` answered plain curl 200 with no auth (226 KB JPEG on the live probe).
+- **Very large multi-reference bodies** can exceed the gateway's request-body limit before the 5-ref guard fires (500 `Request body is too large` — a generic gateway constraint, not edit-specific); keep total body size modest.
+
 ## Local Integration Test
 
-All of the surfaces below were crosschecked live through the gateway with a funded key on 2026-10-01: `/v1/models`, `/v1/chat/completions` (non-stream + SSE with usage), `/v1/messages` (non-stream + SSE, Anthropic event framing), the key-status route (501 as designed), and this page at `/docs/grok`. The image surface was live-verified 2026-10-09 (see [Image generation](#image-generation)): happy path b64 decode, size-translation probes at all three tiers, url mode + public fetch, `n:2`, alias routing, and both honest-400 envelopes. If a page here 404s after editing guides, rebuild the site (`npm run docs:site`) — the gateway serves the built dist.
+All of the surfaces below were crosschecked live through the gateway with a funded key on 2026-10-01: `/v1/models`, `/v1/chat/completions` (non-stream + SSE with usage), `/v1/messages` (non-stream + SSE, Anthropic event framing), the key-status route (501 as designed), and this page at `/docs/grok`. The image surface was live-verified 2026-10-09 (see [Image generation](#image-generation)): happy path b64 decode, size-translation probes at all three tiers, url mode + public fetch, `n:2`, alias routing, and both honest-400 envelopes. The image-edit surface was live-verified 2026-10-13 (see [Image editing](#image-editing)): single-ref edit with the instructed change confirmed in the output pixels, two-ref `<IMAGE_0>`/`<IMAGE_1>` composite confirmed, url mode + public fetch, mask/multi-ref honest-400 envelopes, 5-reference limit + edit pricing pinned via direct probes, and the generation surface re-regressioned (1728×1152 translation, both 400s) green. If a page here 404s after editing guides, rebuild the site (`npm run docs:site`) — the gateway serves the built dist.
 
 List models:
 
@@ -192,6 +276,12 @@ Expected: HTTP 200, the reply contains the model answer, and `model` echoes the 
 | 400 `invalid_request` "Invalid size "…" — expected "WxH"" | Malformed `size` on `/v1/images/generations`. | Use `WxH` e.g. `1024x1024`, `1536x1024`. |
 | `Grok image generation failed (4xx): <body>` on `/v1/images/generations` | Upstream rejected the request (bogus model id, param violation) — body surfaced verbatim. | Read the body; it names the failing field. |
 | Fewer images than `n` in `data[]` | Upstream may return fewer than requested. | Known quirk — `data[]` is what was returned; retry or lower `n`. |
+| 400 `invalid_request` "Grok image editing does not support the "mask" parameter" | xAI edits have no mask surface — they are prompt-driven. | Drop `mask`; state the change in the prompt and address references as `<IMAGE_0>`, `<IMAGE_1>`, … |
+| 400 `invalid_request` "Grok image editing does not support the "quality" parameter" | xAI has no quality knob on edits either. | Drop `quality`; express size as `WxH` (translated to aspect_ratio + resolution). |
+| 400 `invalid_request` "Invalid size "…" for Grok image editing — expected "WxH"" | Malformed `size` on `/v1/images/edits`. | Use `WxH` e.g. `1024x1024`, `1536x1024`. |
+| `Grok image edit failed (4xx): <body>` on `/v1/images/edits` | Upstream rejected the request (bogus model id, param violation) — body surfaced verbatim. | Read the body; it names the failing field. |
+| 400 `invalid_request` "Too many image references for Grok image editing — … provided, at most 5 accepted" | More than the 5-reference upstream limit (the gateway refuses pre-flight). | Drop to ≤5 references (address each in the prompt as `<IMAGE_n>`). |
+| 400 `invalid_request` "Grok image editing does not accept a Files API file_id (reference …)" | A `file-`-prefixed reference string was passed. | Pass base64 image data, a `data:` URL, or an `http(s)://` URL instead. |
 
 ## Automated Coverage
 

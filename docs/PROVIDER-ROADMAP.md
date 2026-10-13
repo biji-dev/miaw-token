@@ -1784,6 +1784,46 @@ live verification).
   coverage report (row + §3c + snapshot), MINIMAX-WEB-GUIDE.md "Image
   Generation" section, this run log.
 
+#### Grok image editing round (2026-10-13) — image-edit campaign E1 (Phase 5, Part C) — first edit round
+
+The edit campaign opens as the generation campaign's mirror round: the
+gateway's provider-agnostic `POST /v1/images/edits` surface gains its first
+campaign-built provider hook. Built via `/delegate-tasks` (3 Flash builders
+on specs 181-183, typecheck + full-suite gate green, own gate re-run
+1826/106).
+
+- **`imageEdit` on `GrokProvider`** — upstream `POST /v1/images/edits`,
+  same key/base/model as generation. Gateway `image` string → upstream
+  single `image`; array → `images[]` (array form kept at any length ≥1);
+  bare base64 auto-wrapped with magic-byte mime sniffing
+  (png/jpeg/gif/webp, png fallback); `data:`/`http(s)://` pass through;
+  `file-`-prefixed strings → honest 400 (Files API non-goal); mask and
+  quality → honest 400s; size translation REUSED from generation via the
+  surface-worded `translateGrokImageSize` param; response mapping shared
+  (`mapGrokImagesResponse` extraction — generation behavior byte-identical,
+  its suite green untouched). `grok` catalog gains `image-edit`.
+- **Live-found and fixed mid-round — the headline**: the roadmap's
+  researched contract (string `image` with data-URL) is WRONG upstream —
+  references ride as **ImageUrl objects `{url, type: "image_url"}`**; a
+  plain string 422s `expected struct ImageUrl` (both single and `images[]`
+  forms). Provider + tests live-corrected in the round (the R1
+  live-corrects-research precedent).
+- **Live-verified through the gateway** (2026-10-13, our key): (a) two
+  1024×1024 base generations; (b) single-ref edit 200/9.1s with the
+  instructed change confirmed in the output pixels (red scarf → navy
+  pom-pom beanie, scarf gone — vision-checked, not just byte-diffed);
+  (c) two-ref `<IMAGE_0>`/`<IMAGE_1>` composite 200/10.9s (cat from ref 0
+  placed into ref 1's desk/mug scene — both references honored by
+  position); (d) mask 400 envelope verbatim; (e) url mode → public
+  `imgen.x.ai` URL, plain fetch 200/226KB JPEG; generation regression
+  green (1728×1152 translation, quality + malformed-size 400s).
+- **Pinned facts**: reference cap **5** (upstream 400 "This model supports
+  at most 5 input image(s), but 6 were provided." — gateway honest-400s
+  >5 pre-flight); edit pricing = **generation + $0.03 first reference,
+  +$0.01 per additional** (1k $0.07 / 1.5k $0.08 / 2k $0.09; 2 refs $0.08,
+  3 refs $0.09 — exactly linear); ~8-11s per edit; `created` synthesized;
+  multi-MB bodies hit the generic gateway body-size 500 before the
+  ref-count guard (keep bodies modest — documented).
 ## Cross-cutting architecture decisions
 
 Apply these to every connector below; they are the reuse map.

@@ -219,7 +219,7 @@ with our own key/credential before implementation hard-codes them.
 
 ## Phase 1 — quick wins
 
-### 1. xAI API (`grok`) — image generation + edit — ✅ SHIPPED + LIVE-VERIFIED 2026-10-09 (generation)
+### 1. xAI API (`grok`) — image generation + edit — ✅ SHIPPED + LIVE-VERIFIED 2026-10-09 (generation) · 2026-10-13 (editing, edit-campaign E1)
 
 Shipped as image-campaign Phase 1 round 1: `imageGeneration` on `GrokProvider`
 (+ curated static `grok/grok-imagine-image-2.0` + `imagine-fast` alias +
@@ -234,9 +234,17 @@ pricing 1k $0.04 / 1.5k $0.05 / 2k $0.06 per image via
 `usage.cost_in_usd_ticks` (1 USD = 10^10 ticks); "1k"=1024 / "1.5k"=1728 /
 "2k"=2048 long-edge pixels; size-omitted default rendered 832×1248 portrait
 JPEG; bogus ids → upstream 404 `{"code":"not-found","error":"The model …
-does not have access…"}`. `imageEdit` (multi-ref `<IMAGE_n>`) and
-deferred-async remain follow-up rounds. Full write-up: GROK-GUIDE.md
-"Image generation".
+does not have access…"}`. **`imageEdit` shipped 2026-10-13 as edit-campaign
+E1** (the round that established the edit-round footprint): same endpoint
+family at `/v1/images/edits`, references as ImageUrl objects
+`{url, type:"image_url"}` (**live-corrected premise — the documented string
+form 422s `expected struct ImageUrl`**), single `image` / `images[]` ≤5
+(upstream caps at 5 — live-pinned), `<IMAGE_n>` prompt addressing with NO
+gateway rewriting, mask/quality honest 400s, generation's size translation
+and response semantics reused verbatim; edit pricing = generation + $0.03
+first reference + $0.01 per additional ref (1k $0.07 / 1.5k $0.08 / 2k $0.09),
+~8-11s/edit, url mode publicly fetchable. Full write-up: GROK-GUIDE.md
+"Image generation" + "Image editing". Deferred-async remains a non-goal.
 
 **Upstream contract** (official docs, docs.x.ai REST reference):
 
@@ -268,8 +276,10 @@ deferred-async remain follow-up rounds. Full write-up: GROK-GUIDE.md
   constants; `quality` → honest 400 (no upstream equivalent).
 - `response_format` passthrough (both modes native). `created` synthesized
   locally if absent (OR precedent).
-- `imageEdit`: follow-up round — gateway `image` (base64) → upstream
-  data-URL; multi-image via gateway edit `image` array → `images[]`.
+- `imageEdit`: **shipped 2026-10-13 (edit-campaign E1)** — gateway `image`
+  (base64) → upstream ImageUrl object `{url: data-URL, type: "image_url"}`
+  (the string form live-422s); multi-image via gateway edit `image` array →
+  `images[]` of the same objects, ≤5 references (upstream-capped).
 
 **Risks / verify live:** pricing envelope on our key; whether `n > 1`
 returns full `data[]`; b64 vs url default when `response_format` omitted.
@@ -1269,7 +1279,7 @@ carry the upstream edit facts discovered along the way.
 | --- | --- | --- | --- |
 | `openai` | gpt-image edits (image+mask) | ✅ **shipped** (pre-campaign) | — |
 | `openai-subscription` | Responses tool with `input_image` blocks | ✅ **shipped** (pre-campaign) | — |
-| `grok` | `POST /v1/images/edits` — `image` (url \| base64 data-URL \| Files `file_id`) or `images[]` multi-reference, referenced in-prompt as `<IMAGE_0>`… (spec #1 upstream contract) | wire it — documented, near-OpenAI shape | **E1** |
+| `grok` | `POST /v1/images/edits` — `image` (url \| base64 data-URL \| Files `file_id`) or `images[]` multi-reference, referenced in-prompt as `<IMAGE_0>`… (spec #1 upstream contract) | ✅ **shipped + live-verified 2026-10-13** — references ride as ImageUrl objects `{url, type}` (a plain string is a 422, live-found), 5-ref upstream cap pinned, edit pricing gen+$0.03 first ref +$0.01 each extra — GROK-GUIDE.md "Image editing" | **E1** |
 | `minimax` (+ `minimax-token-plan` twin inherits) | `subject_reference` [{type:'character', image_file: url}] — single-reference identity-preserving i2i (spec #2) | wire it — own envelope; NOTE: identity-preserving semantics, not freeform editing | **E2** |
 | `gemini` (direct) | reference-image `input` blocks (up to per-model object/character limits, spec #7); multi-turn via `previous_interaction_id` | wire it stateless (each edit = fresh request with the prior image as reference); multi-turn state = follow-up | **E3** |
 | `hunyuan` | `hy-image-v3` takes `images` 0–3 reference URLs/base64 on the SHIPPED endpoint (reference-conditioned generation); `hy-image-v3.5-preview` chat-protocol editing at `/v35-generation` (20 refs ≤20MB, 4K — spec #4) | wire it — v3 refs first, v3.5 as the stretch half of the round | **E4** |
@@ -1316,7 +1326,7 @@ controller-checked:
 
 | Round | Provider | Why this order |
 | --- | --- | --- |
-| **E1** | `grok` edits | documented near-OpenAI endpoint; establishes the edit-round footprint (R1's mirror) |
+| **E1** | `grok` edits | ✅ **shipped + live-verified 2026-10-13** — documented near-OpenAI endpoint; established the edit-round footprint (R1's mirror) |
 | **E2** | `minimax` subject_reference (+ mmtp inherits) | small envelope delta on a shipped connector |
 | **E3** | `gemini` reference-block editing | stateless design already decided in spec #7 |
 | **E4** | `hunyuan` v3 refs (+ v3.5 stretch) | v3 rides the shipped endpoint; v3.5 is new-protocol half |
