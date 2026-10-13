@@ -392,6 +392,97 @@ describe('Aggregator', () => {
     );
   });
 
+  it('routes image edits for the grok image static to the provider imageEdit', async () => {
+    // The mock supplies imageEdit: the aggregator routes on the registry
+    // entry regardless of whether the real GrokProvider method exists
+    // (task 181), so GrokProvider is not imported here.
+    const imageEdit = vi.fn(async () => ({ created: 1, data: [{ b64_json: 'x' }] }));
+    const aggregator = new Aggregator({
+      registry: createDefaultModelRegistry({ enableGrokProvider: true }),
+      gatewayApiKeys: ['local-key'],
+      providers: {
+        grok: { id: 'grok', imageEdit } as never
+      }
+    });
+
+    const response = await aggregator.createImageEdit({
+      authToken: 'local-key',
+      body: {
+        model: 'grok/grok-imagine-image-2.0',
+        prompt: 'put the hat from <IMAGE_1> onto <IMAGE_0>',
+        image: ['iVBORw0KGgo=', '/9j/4AAQSkZJRg='],
+        size: '1536x1024'
+      }
+    });
+
+    // The spy call also carries `credential` (undefined without a
+    // credentialStore) plus the optional mask/n/quality/outputFormat keys,
+    // hence objectContaining rather than exact equality.
+    expect(imageEdit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        model: 'grok-imagine-image-2.0',
+        providerModel: 'grok-imagine-image-2.0',
+        prompt: 'put the hat from <IMAGE_1> onto <IMAGE_0>',
+        image: ['iVBORw0KGgo=', '/9j/4AAQSkZJRg='],
+        size: '1536x1024',
+        responseFormat: 'b64_json'
+      })
+    );
+    expect(response).toEqual({ created: 1, data: [{ b64_json: 'x' }] });
+  });
+
+  it('routes image edits through the imagine-fast alias', async () => {
+    const imageEdit = vi.fn(async () => ({ created: 1, data: [{ b64_json: 'x' }] }));
+    const aggregator = new Aggregator({
+      registry: createDefaultModelRegistry({ enableGrokProvider: true }),
+      gatewayApiKeys: ['local-key'],
+      providers: {
+        grok: { id: 'grok', imageEdit } as never
+      }
+    });
+
+    await aggregator.createImageEdit({
+      authToken: 'local-key',
+      body: {
+        model: 'imagine-fast',
+        prompt: 'put the hat from <IMAGE_1> onto <IMAGE_0>',
+        image: ['iVBORw0KGgo=', '/9j/4AAQSkZJRg=']
+      }
+    });
+
+    expect(imageEdit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        model: 'grok-imagine-image-2.0',
+        providerModel: 'grok-imagine-image-2.0',
+        responseFormat: 'b64_json'
+      })
+    );
+  });
+
+  it('rejects image edits when the resolved provider has no imageEdit hook: 400 unsupported_operation', async () => {
+    // Without an imageEdit method (the real registration until the grok
+    // edit provider ships), the aggregator's honest gate fires before any
+    // provider code runs.
+    const aggregator = new Aggregator({
+      registry: createDefaultModelRegistry({ enableGrokProvider: true }),
+      gatewayApiKeys: ['local-key'],
+      providers: {
+        grok: { id: 'grok' } as never
+      }
+    });
+
+    const rejection = aggregator.createImageEdit({
+      authToken: 'local-key',
+      body: {
+        model: 'grok/grok-imagine-image-2.0',
+        prompt: 'put the hat from <IMAGE_1> onto <IMAGE_0>',
+        image: ['iVBORw0KGgo=', '/9j/4AAQSkZJRg=']
+      }
+    });
+    await expect(rejection).rejects.toBeInstanceOf(UnsupportedOperationError);
+    await expect(rejection).rejects.toMatchObject({ code: 'unsupported_operation', statusCode: 400 });
+  });
+
   it('adds the minimax image static and alias to the static registry when enabled', () => {
     // Curated image static + alias so the id is servable pre-sync (2026-10-10
     // image round): the minimax dynamic /models allowlist keeps image-01 out

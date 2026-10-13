@@ -808,4 +808,366 @@ describe('GrokProvider', () => {
       expect(fetchMock).not.toHaveBeenCalled();
     });
   });
+
+  describe('imageEdit', () => {
+    type ImageEditRequest = Parameters<GrokProvider['imageEdit']>[0];
+
+    const PNG_B64 = 'iVBORw0KGgo=';
+    const JPEG_B64 = '/9j/4AAQSkZJRg=';
+    const GIF_B64 = 'R0lGODlhAQABAIAAAAAAAP///yH5BAE=';
+    const WEBP_B64 = 'UklGRhIAAABXRUJQVlA4';
+
+    function createEditResponse(
+      body: unknown = { created: 1759978000, data: [{ b64_json: 'aGVsbG8=', mime_type: 'image/jpeg' }] }
+    ): Response {
+      return new Response(JSON.stringify(body), {
+        status: 200,
+        headers: { 'content-type': 'application/json' }
+      });
+    }
+
+    function createEditRequest(
+      image: ImageEditRequest['image'],
+      extra: Partial<Omit<ImageEditRequest, 'image'>> = {}
+    ): ImageEditRequest {
+      return {
+        model: 'grok/grok-imagine-image-2.0',
+        providerModel: 'grok-imagine-image-2.0',
+        credential: fixtureCredential,
+        prompt: 'add a tiny hat to <IMAGE_0>',
+        image,
+        ...extra
+      };
+    }
+
+    it('edits via /images/edits, wrapping bare base64 as a sniffed PNG data URL', async () => {
+      const fetchMock = vi.fn(async () => createEditResponse());
+      const provider = new GrokProvider({ fetch: fetchMock });
+
+      const response = await provider.imageEdit(
+        createEditRequest(PNG_B64, { responseFormat: 'b64_json' })
+      );
+
+      expect(response).toEqual({ created: 1759978000, data: [{ b64_json: 'aGVsbG8=' }] });
+      expect(response.data[0]).not.toHaveProperty('mime_type');
+      expect(response.data[0]).not.toHaveProperty('revised_prompt');
+
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(fetchMock).toHaveBeenCalledWith(
+        `${GROK_DEFAULT_BASE_URL}/images/edits`,
+        expect.objectContaining({
+          method: 'POST',
+          headers: {
+            authorization: 'Bearer grok-fixture-key',
+            'content-type': 'application/json'
+          }
+        })
+      );
+      const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+      const body = JSON.parse(String(init.body));
+      expect(body).toEqual({
+        model: 'grok-imagine-image-2.0',
+        prompt: 'add a tiny hat to <IMAGE_0>',
+        image: { url: 'data:image/png;base64,iVBORw0KGgo=', type: 'image_url' },
+        response_format: 'b64_json'
+      });
+      for (const key of ['images', 'n', 'aspect_ratio', 'resolution', 'size', 'mask', 'quality', 'output_format']) {
+        expect(body).not.toHaveProperty(key);
+      }
+    });
+
+    it.each([
+      ['JPEG', JPEG_B64, 'data:image/jpeg;base64,/9j/4AAQSkZJRg='],
+      ['GIF', GIF_B64, 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAE='],
+      ['WebP', WEBP_B64, 'data:image/webp;base64,UklGRhIAAABXRUJQVlA4'],
+      ['unknown-magic', 'notamagic', 'data:image/png;base64,notamagic']
+    ])('sniffs %s base64 references into an ImageUrl object', async (_format, reference, wrapped) => {
+      const fetchMock = vi.fn(async () => createEditResponse());
+      const provider = new GrokProvider({ fetch: fetchMock });
+
+      await provider.imageEdit(createEditRequest(reference));
+
+      const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+      expect(JSON.parse(String(init.body)).image).toEqual({ url: wrapped, type: 'image_url' });
+    });
+
+    it('passes data URLs through without re-wrapping', async () => {
+      const fetchMock = vi.fn(async () => createEditResponse());
+      const provider = new GrokProvider({ fetch: fetchMock });
+
+      await provider.imageEdit(createEditRequest('data:image/webp;base64,AAAA'));
+
+      const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+      expect(JSON.parse(String(init.body)).image).toEqual({
+        url: 'data:image/webp;base64,AAAA',
+        type: 'image_url'
+      });
+    });
+
+    it('passes public http(s) URLs through verbatim', async () => {
+      const fetchMock = vi.fn(async () => createEditResponse());
+      const provider = new GrokProvider({ fetch: fetchMock });
+
+      await provider.imageEdit(createEditRequest('https://imgen.x.ai/probe.jpeg'));
+
+      const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+      expect(JSON.parse(String(init.body)).image).toEqual({
+        url: 'https://imgen.x.ai/probe.jpeg',
+        type: 'image_url'
+      });
+    });
+
+    it('maps a multi-reference array onto upstream images[] and drops the singular image key', async () => {
+      const fetchMock = vi.fn(async () => createEditResponse());
+      const provider = new GrokProvider({ fetch: fetchMock });
+
+      await provider.imageEdit(
+        createEditRequest([PNG_B64, JPEG_B64, 'https://imgen.x.ai/probe.jpeg'])
+      );
+
+      const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+      const body = JSON.parse(String(init.body));
+      expect(body.images).toEqual([
+        { url: 'data:image/png;base64,iVBORw0KGgo=', type: 'image_url' },
+        { url: 'data:image/jpeg;base64,/9j/4AAQSkZJRg=', type: 'image_url' },
+        { url: 'https://imgen.x.ai/probe.jpeg', type: 'image_url' }
+      ]);
+      expect(body).not.toHaveProperty('image');
+    });
+
+    it('keeps the images[] array form even for a single-element array', async () => {
+      const fetchMock = vi.fn(async () => createEditResponse());
+      const provider = new GrokProvider({ fetch: fetchMock });
+
+      await provider.imageEdit(createEditRequest([PNG_B64]));
+
+      const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+      const body = JSON.parse(String(init.body));
+      expect(body.images).toEqual([{ url: 'data:image/png;base64,iVBORw0KGgo=', type: 'image_url' }]);
+      expect(body).not.toHaveProperty('image');
+    });
+
+    it('rejects a blank reference naming its index before any fetch', async () => {
+      const fetchMock = vi.fn();
+      const provider = new GrokProvider({ fetch: fetchMock });
+
+      const error = await provider
+        .imageEdit(createEditRequest([PNG_B64, '   ']))
+        .catch((caught: unknown) => caught);
+
+      expect(error).toBeInstanceOf(InvalidRequestError);
+      const requestError = error as InvalidRequestError;
+      expect(requestError.message).toContain('Invalid image reference at index 1');
+      expect(requestError.statusCode).toBe(400);
+      expect(requestError.code).toBe('invalid_request');
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('rejects Files API file_id references before any fetch', async () => {
+      const fetchMock = vi.fn();
+      const provider = new GrokProvider({ fetch: fetchMock });
+
+      const error = await provider
+        .imageEdit(createEditRequest('file-abc123notbase64'))
+        .catch((caught: unknown) => caught);
+
+      expect(error).toBeInstanceOf(InvalidRequestError);
+      const requestError = error as InvalidRequestError;
+      expect(requestError.message).toContain('Files API file_id');
+      expect(requestError.statusCode).toBe(400);
+      expect(requestError.code).toBe('invalid_request');
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('rejects an empty image array before any fetch', async () => {
+      const fetchMock = vi.fn();
+      const provider = new GrokProvider({ fetch: fetchMock });
+
+      const error = await provider
+        .imageEdit(createEditRequest([]))
+        .catch((caught: unknown) => caught);
+
+      expect(error).toBeInstanceOf(InvalidRequestError);
+      const requestError = error as InvalidRequestError;
+      expect(requestError.message).toContain('at least one image reference');
+      expect(requestError.statusCode).toBe(400);
+      expect(requestError.code).toBe('invalid_request');
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('rejects more than 5 references before any fetch, naming the limit', async () => {
+      const fetchMock = vi.fn();
+      const provider = new GrokProvider({ fetch: fetchMock });
+      const sixReferences = Array.from({ length: 6 }, (_, index) => `iVBORw0KGgo=${index}`);
+
+      const error = await provider
+        .imageEdit(createEditRequest(sixReferences))
+        .catch((caught: unknown) => caught);
+
+      expect(error).toBeInstanceOf(InvalidRequestError);
+      const requestError = error as InvalidRequestError;
+      expect(requestError.message).toContain('6 provided, at most 5 accepted');
+      expect(requestError.statusCode).toBe(400);
+      expect(requestError.code).toBe('invalid_request');
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('accepts exactly 5 references and forwards them upstream', async () => {
+      const fetchMock = vi.fn(async () => createEditResponse());
+      const provider = new GrokProvider({ fetch: fetchMock });
+      const fiveReferences = Array.from({ length: 5 }, (_, index) => `iVBORw0KGgo=${index}`);
+
+      await provider.imageEdit(createEditRequest(fiveReferences));
+
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+      expect(JSON.parse(String(init.body)).images).toHaveLength(5);
+    });
+
+    it('rejects mask before any fetch — xAI edits are prompt-driven', async () => {
+      const fetchMock = vi.fn();
+      const provider = new GrokProvider({ fetch: fetchMock });
+
+      const error = await provider
+        .imageEdit(createEditRequest(PNG_B64, { mask: PNG_B64 }))
+        .catch((caught: unknown) => caught);
+
+      expect(error).toBeInstanceOf(InvalidRequestError);
+      const requestError = error as InvalidRequestError;
+      expect(requestError.message).toContain('"mask"');
+      expect(requestError.message).toContain('<IMAGE_0>');
+      expect(requestError.statusCode).toBe(400);
+      expect(requestError.code).toBe('invalid_request');
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('rejects quality before any fetch — xAI has no quality knob on edits either', async () => {
+      const fetchMock = vi.fn();
+      const provider = new GrokProvider({ fetch: fetchMock });
+
+      const error = await provider
+        .imageEdit(createEditRequest(PNG_B64, { quality: 'high' }))
+        .catch((caught: unknown) => caught);
+
+      expect(error).toBeInstanceOf(InvalidRequestError);
+      const requestError = error as InvalidRequestError;
+      expect(requestError.message).toContain('"quality"');
+      expect(requestError.message).toContain('Grok image editing');
+      expect(requestError.statusCode).toBe(400);
+      expect(requestError.code).toBe('invalid_request');
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it.each(['1024', '1024x0'])('rejects malformed size %s with the editing wording before any fetch', async (size) => {
+      const fetchMock = vi.fn();
+      const provider = new GrokProvider({ fetch: fetchMock });
+
+      const error = await provider
+        .imageEdit(createEditRequest(PNG_B64, { size }))
+        .catch((caught: unknown) => caught);
+
+      expect(error).toBeInstanceOf(InvalidRequestError);
+      const requestError = error as InvalidRequestError;
+      expect(requestError.message).toContain('Invalid size');
+      expect(requestError.message).toContain('Grok image editing');
+      expect(requestError.message).not.toContain('Grok image generation');
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['1536x1024', '3:2', '1.5k'],
+      ['2048x2048', '1:1', '2k']
+    ])('reuses the shared size translation on edits — %s becomes %s/%s', async (size, aspectRatio, resolution) => {
+      const fetchMock = vi.fn(async () => createEditResponse());
+      const provider = new GrokProvider({ fetch: fetchMock });
+
+      await provider.imageEdit(createEditRequest(PNG_B64, { size }));
+
+      const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+      const body = JSON.parse(String(init.body));
+      expect(body.aspect_ratio).toBe(aspectRatio);
+      expect(body.resolution).toBe(resolution);
+      expect(body).not.toHaveProperty('size');
+    });
+
+    it('omits aspect_ratio and resolution when size is omitted', async () => {
+      const fetchMock = vi.fn(async () => createEditResponse());
+      const provider = new GrokProvider({ fetch: fetchMock });
+
+      await provider.imageEdit(createEditRequest(PNG_B64));
+
+      const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+      const body = JSON.parse(String(init.body));
+      expect(body).not.toHaveProperty('aspect_ratio');
+      expect(body).not.toHaveProperty('resolution');
+    });
+
+    it('forwards n, response_format url, and output_format; maps url items verbatim', async () => {
+      const fetchMock = vi.fn(
+        async () =>
+          createEditResponse({ data: [{ url: 'https://imgen.x.ai/edit_abc.jpeg', mime_type: 'image/jpeg' }] })
+      );
+      const provider = new GrokProvider({ fetch: fetchMock });
+
+      const response = await provider.imageEdit(
+        createEditRequest(PNG_B64, { n: 2, responseFormat: 'url', outputFormat: 'png' })
+      );
+
+      const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+      const body = JSON.parse(String(init.body));
+      expect(body.n).toBe(2);
+      expect(body.response_format).toBe('url');
+      expect(body.output_format).toBe('png');
+
+      expect(response.data[0]).toEqual({ url: 'https://imgen.x.ai/edit_abc.jpeg' });
+    });
+
+    it('synthesizes created from the injected clock and maps revised_prompt through', async () => {
+      const fetchMock = vi.fn(
+        async () => createEditResponse({ data: [{ b64_json: 'aGVsbG8=', revised_prompt: 'a hat added' }] })
+      );
+      const provider = new GrokProvider({ fetch: fetchMock, now: () => 1_700_000_000_000 });
+
+      const response = await provider.imageEdit(createEditRequest(PNG_B64));
+
+      expect(response.created).toBe(1_700_000_000);
+      expect(response.data[0]).toEqual({ b64_json: 'aGVsbG8=', revised_prompt: 'a hat added' });
+    });
+
+    it('passes an upstream failure through with status and body', async () => {
+      const fetchMock = vi.fn(
+        async () =>
+          new Response(JSON.stringify({ error: { message: 'invalid image' } }), {
+            status: 400,
+            headers: { 'content-type': 'application/json' }
+          })
+      );
+      const provider = new GrokProvider({ fetch: fetchMock });
+
+      const error = await provider
+        .imageEdit(createEditRequest(PNG_B64))
+        .catch((caught: unknown) => caught);
+
+      expect((error as Error).message).toContain('Grok image edit failed (400)');
+      expect((error as Error).message).toContain('invalid image');
+    });
+
+    it('throws the missing-credential error before any fetch for image editing', async () => {
+      const fetchMock = vi.fn();
+      const provider = new GrokProvider({ fetch: fetchMock });
+
+      const error = await provider
+        .imageEdit({
+          model: 'grok/grok-imagine-image-2.0',
+          providerModel: 'grok-imagine-image-2.0',
+          prompt: 'add a tiny hat to <IMAGE_0>',
+          image: PNG_B64
+        })
+        .catch((caught: unknown) => caught);
+
+      expect(error).toBeInstanceOf(ProviderCredentialMissingError);
+      expect((error as Error).message).toContain('XAI_API_KEY');
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+  });
 });

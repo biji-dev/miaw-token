@@ -167,6 +167,17 @@ describe('provider catalog', () => {
     ]);
   });
 
+  it('claims chat, stream, image-generation and image-edit for the grok catalog entry', () => {
+    // Edit-campaign round E1 (2026-10-13): the grok image static gains the
+    // edit lane, mirroring the openai descriptor's capability ordering.
+    expect(getProviderDescriptor('grok')?.capabilities).toEqual([
+      'chat',
+      'stream',
+      'image-generation',
+      'image-edit'
+    ]);
+  });
+
   it('returns undefined for unknown providers', () => {
     expect(getProviderDescriptor('not-a-provider')).toBeUndefined();
   });
