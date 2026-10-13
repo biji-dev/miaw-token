@@ -1083,6 +1083,46 @@ data: {"type":"message_stop"}
     });
   });
 
+  it('accepts multi-MB edit bodies — the body limit must not gate multi-reference edits', async () => {
+    // Live-found 2026-10-13 (gemini edit round E3): a 2-reference edit
+    // carries ~1.8MB of inline base64 and Fastify's 1MiB default rejected
+    // it with a 500 "Request body is too large" BEFORE any provider code
+    // ran. The gateway raises bodyLimit to 50MB; this pins the headroom —
+    // a 6MB payload (7 × ~890KB references) must reach the provider.
+    const app = buildServer({
+      gatewayApiKeys: ['local-key'],
+      providers: {
+        openai: {
+          id: 'openai',
+          async imageEdit(request) {
+            return {
+              created: 1_700_000_002,
+              data: [{ b64_json: (request.image as string[]).join(',').length.toString() }]
+            };
+          }
+        }
+      }
+    });
+
+    const bigReference = `iVBORw0KGgo${'A'.repeat(900_000)}`;
+    const response = await app.inject({
+      method: 'POST',
+      url: '/v1/images/edits',
+      headers: { authorization: 'Bearer local-key' },
+      payload: {
+        model: 'openai/gpt-image-2.5-flare',
+        prompt: 'blend the references',
+        image: Array.from({ length: 7 }, () => bigReference)
+      }
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({
+      created: 1_700_000_002,
+      data: [{ b64_json: (7 * (bigReference.length + 1) - 1).toString() }]
+    });
+  });
+
   it('rejects image generation when the resolved provider does not support images', async () => {
     const app = buildServer({ gatewayApiKeys: ['local-key'] });
 

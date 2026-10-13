@@ -38,7 +38,12 @@ interface AiCredentialSetBody {
 }
 
 export function buildServer(options: ServerOptions = {}): FastifyInstance {
-  const app = Fastify({ logger: options.logger ?? false });
+  // Multi-reference image edits carry inline base64 references: one 1K JPEG
+  // is ~890KB of base64, and the edit surfaces accept up to 5 (grok) or an
+  // uncapped count (gemini, live 30 refs ≈ 27MB). Fastify's default body
+  // limit is 1MiB, which a 2-reference edit already exceeds — raise it to
+  // 50MB so the edit routes gate on their own validation, not the transport.
+  const app = Fastify({ logger: options.logger ?? false, bodyLimit: 50 * 1024 * 1024 });
   const ai = new MiawAI(options);
   const aggregator = ai.getAggregator();
   // One in-flight browser sign-in per provider (see the browser-login route).
