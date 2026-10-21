@@ -605,10 +605,11 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
       'The COSY-signed client-protocol gateway the Qoder IDE/CLI speak ' +
       '(api3.qoder.sh/algo/api/v2/…): a PAT (pt-…) is exchanged for a short-lived ' +
       'job token, every request carries the RSA/AES/MD5 COSY header suite, and the ' +
-      'chat SSE rides a double envelope with usage snapshots. Full lineup on plan ' +
-      'credits (tier keys + Qwen3.8-Max, DeepSeek-V4, GLM-5.3, Kimi-K3, MiniMax ' +
-      'wire keys). Set QODER_WEB_PAT to a PAT from qoder.com/account/integrations. ' +
-      'See docs/QODER-WEB-GUIDE.md.',
+      'chat SSE rides a double envelope with reasoning deltas and usage snapshots. ' +
+      'Live-verified 2026-10-21: 13 wire keys on plan credits (tier keys + ' +
+      'Qwen3.8-Max/Flash, Qwen3.7-Plus, DeepSeek-V4-Pro/Flash, GLM-5.3(+Flash), ' +
+      'Kimi-K3/K2.8, MiniMax-M3.1-Flash). Set QODER_WEB_PAT to a PAT from ' +
+      'qoder.com/account/integrations. See docs/QODER-WEB-GUIDE.md.',
     auth: {
       methods: ['api-key'],
       preferred: 'api-key',

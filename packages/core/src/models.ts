@@ -665,10 +665,10 @@ export function createDefaultModelRegistry(
   }
 
   if (options.enableQoderWebProvider) {
-    // Wire keys pinned from the COSY client-protocol references
-    // (pi-provider-qoder statics + EchoPing07 model table — roadmap Part B
-    // §13 Surface B); the tier keys plus the frontier names hermetic-first,
-    // live-probe corrections pending the first PAT.
+    // Wire keys live-verified 2026-10-21 against api3.qoder.sh /model/list
+    // (display names + reasoning flags from the live metadata; `performance`
+    // and `qmodel_latest` are absent from the chat list — performance lives
+    // only under `inline` — and `mmodel` is MiniMax-M3.1-Flash).
     models.push(
       {
         id: 'qoder-web/auto',
@@ -683,12 +683,6 @@ export function createDefaultModelRegistry(
         displayName: 'Qoder Ultimate via Client Protocol'
       },
       {
-        id: 'qoder-web/performance',
-        provider: 'qoder-web',
-        providerModel: 'performance',
-        displayName: 'Qoder Performance via Client Protocol'
-      },
-      {
         id: 'qoder-web/efficient',
         provider: 'qoder-web',
         providerModel: 'efficient',
@@ -701,10 +695,16 @@ export function createDefaultModelRegistry(
         displayName: 'Qwen3.8 Max via Qoder'
       },
       {
-        id: 'qoder-web/qwen3.7-max',
+        id: 'qoder-web/qwen3.8-flash',
         provider: 'qoder-web',
-        providerModel: 'qmodel_latest',
-        displayName: 'Qwen3.7 Max via Qoder'
+        providerModel: 'qfmodel',
+        displayName: 'Qwen3.8 Flash via Qoder'
+      },
+      {
+        id: 'qoder-web/qwen3.7-plus',
+        provider: 'qoder-web',
+        providerModel: 'qmodel',
+        displayName: 'Qwen3.7 Plus via Qoder'
       },
       {
         id: 'qoder-web/deepseek-v4-pro',
@@ -713,10 +713,22 @@ export function createDefaultModelRegistry(
         displayName: 'DeepSeek V4 Pro via Qoder'
       },
       {
+        id: 'qoder-web/deepseek-flash',
+        provider: 'qoder-web',
+        providerModel: 'dfmodel',
+        displayName: 'DeepSeek Flash via Qoder'
+      },
+      {
         id: 'qoder-web/glm-5.3',
         provider: 'qoder-web',
         providerModel: 'gmodel',
         displayName: 'GLM 5.3 via Qoder'
+      },
+      {
+        id: 'qoder-web/glm-5.3-flash',
+        provider: 'qoder-web',
+        providerModel: 'gfmodel',
+        displayName: 'GLM 5.3 Flash via Qoder'
       },
       {
         id: 'qoder-web/kimi-k3',
@@ -725,10 +737,16 @@ export function createDefaultModelRegistry(
         displayName: 'Kimi K3 via Qoder'
       },
       {
-        id: 'qoder-web/minimax-m2.7',
+        id: 'qoder-web/kimi-k2.8-preview',
+        provider: 'qoder-web',
+        providerModel: 'kmodel',
+        displayName: 'Kimi K2.8 Preview via Qoder'
+      },
+      {
+        id: 'qoder-web/minimax-m3.1-flash',
         provider: 'qoder-web',
         providerModel: 'mmodel',
-        displayName: 'MiniMax M2.7 via Qoder'
+        displayName: 'MiniMax M3.1 Flash via Qoder'
       }
     );
   }

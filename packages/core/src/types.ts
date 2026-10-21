@@ -511,6 +511,14 @@ export interface AggregatorOptions {
   kimiWebFetch?: typeof fetch;
   /** Notified when the kimi-web refresh exchange mints a new access token (token-file write-back). */
   kimiWebOnTokenRefreshed?: (accessToken: string) => void;
+  enableQoderProvider?: boolean;
+  qoderBaseUrl?: string;
+  enableQoderWebProvider?: boolean;
+  /** COSY gateway base override (defaults to https://api3.qoder.sh). */
+  qoderWebBaseUrl?: string;
+  /** Token-exchange host override (defaults to https://openapi.qoder.sh). */
+  qoderWebOpenapiBaseUrl?: string;
+  qoderWebFetch?: typeof fetch;
   enableHunyuanProvider?: boolean;
   hunyuanBaseUrl?: string;
   enableMinimaxProvider?: boolean;

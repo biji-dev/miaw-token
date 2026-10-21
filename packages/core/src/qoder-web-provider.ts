@@ -18,7 +18,8 @@ export const QODER_WEB_PROVIDER_ID = 'qoder-web';
  * The client-protocol gateway the Qoder IDE/CLI speak (COSY-signed, plan
  * credits) — the surface every qoder2api bridges. Global host per the
  * pi-provider-qoder reference; China would ride QODER_WEB_BASE_URL
- * (gateway.qoder.com.cn).
+ * (gateway.qoder.com.cn). Live-verified 2026-10-21: api3 serves the full
+ * ladder (chat, model list) for a PAT-exchanged jobToken.
  */
 export const QODER_WEB_DEFAULT_BASE_URL = 'https://api3.qoder.sh';
 /** PAT → jobToken exchange host (Bearer, no COSY signing on this family). */
@@ -32,26 +33,30 @@ export const QODER_WEB_USERINFO_PATH = '/api/v1/userinfo';
 
 /**
  * Curated wire keys (friendly ids live in models.ts; the dynamic /model/list
- * sync is allowlisted to these families). Reasoning flags per the
- * pi-provider-qoder statics + EchoPing07 model table; live-pending until a
- * PAT lands (roadmap Part B §13 Surface B).
+ * sync is allowlisted to these families). Live-verified 2026-10-21 against
+ * api3.qoder.sh /model/list: `performance` and `qmodel_latest` are NOT in the
+ * chat list (performance survives only under `inline`), `mmodel` is
+ * MiniMax-M3.1-Flash, and is_reasoning matches each entry's live flag.
  */
 export const QODER_WEB_CURATED_MODELS: Record<string, { displayName: string; reasoning: boolean }> = {
-  auto: { displayName: 'Qoder Auto', reasoning: true },
-  ultimate: { displayName: 'Qoder Ultimate', reasoning: true },
-  performance: { displayName: 'Qoder Performance', reasoning: true },
-  efficient: { displayName: 'Qoder Efficient', reasoning: false },
-  qmodel_38max: { displayName: 'Qwen3.8 Max', reasoning: true },
-  qmodel_latest: { displayName: 'Qwen3.7 Max', reasoning: false },
-  dmodel: { displayName: 'DeepSeek V4 Pro', reasoning: true },
-  gmodel: { displayName: 'GLM 5.3', reasoning: true },
-  kmodel_latest: { displayName: 'Kimi K3', reasoning: false },
-  mmodel: { displayName: 'MiniMax M2.7', reasoning: false }
+  auto: { displayName: 'Auto', reasoning: false },
+  ultimate: { displayName: 'Ultimate', reasoning: true },
+  efficient: { displayName: 'Efficient', reasoning: false },
+  qmodel_38max: { displayName: 'Qwen3.8-Max', reasoning: true },
+  qfmodel: { displayName: 'Qwen3.8-Flash', reasoning: true },
+  qmodel: { displayName: 'Qwen3.7-Plus', reasoning: false },
+  kmodel_latest: { displayName: 'Kimi-K3', reasoning: false },
+  kmodel: { displayName: 'Kimi-K2.8-Preview', reasoning: false },
+  gmodel: { displayName: 'GLM-5.3', reasoning: true },
+  gfmodel: { displayName: 'GLM-5.3-Flash', reasoning: true },
+  dmodel: { displayName: 'DeepSeek-V4-Pro', reasoning: true },
+  dfmodel: { displayName: 'DeepSeek-Flash', reasoning: true },
+  mmodel: { displayName: 'MiniMax-M3.1-Flash', reasoning: false }
 };
 
-/** Wire keys the dynamic model-list sync may surface (prefix families). */
+/** Wire keys the dynamic model-list sync may surface — exactly the live chat list (2026-10-21). */
 export const QODER_WEB_DYNAMIC_KEY_PATTERN =
-  /^(auto|ultimate|performance|efficient|lite|qmodel_38max|qfmodel|qmodel_latest|qmodel|q37fmodel|dmodel|dfmodel|gmodel|gfmodel|gm51model|kmodel_latest|kmodel|mmodel)$/;
+  /^(auto|ultimate|efficient|qmodel_38max|qfmodel|qmodel|kmodel_latest|kmodel|gmodel|gfmodel|dmodel|dfmodel|mmodel)$/;
 
 /** The gateway's pinned RSA public key (COSY AES-key transport). */
 const QODER_RSA_PUBLIC_KEY = `-----BEGIN PUBLIC KEY-----
@@ -286,7 +291,7 @@ export class QoderWebProvider implements ProviderAdapter {
   async chatCompletion(request: ProviderChatCompletionRequest): Promise<ProviderTextResult> {
     let content = '';
     let finishReason: ProviderTextResult['finishReason'];
-    let usage: { inputTokens?: number; outputTokens?: number };
+    let usage: { inputTokens?: number; outputTokens?: number } | undefined;
     let model = request.providerModel;
     const toolFragments: unknown[] = [];
 

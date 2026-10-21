@@ -266,8 +266,9 @@ export class Aggregator {
       KIMI_PROVIDER_ID,
       QODER_PROVIDER_ID,
       // No QODER_WEB_PROVIDER_ID here on purpose (kimi-web precedent): the
-      // curated wire-key statics are the catalog; the live /model/list would
-      // surface gated/un-curated ids until a verified round widens the pin.
+      // live-verified wire-key statics are the catalog (live /model/list
+      // 2026-10-21 confirmed the set; a dynamic sync would add drift without
+      // display-name/reasoning metadata the statics already carry).
       HUNYUAN_PROVIDER_ID,
       MINIMAX_PROVIDER_ID,
       MINIMAX_TOKEN_PLAN_PROVIDER_ID,
