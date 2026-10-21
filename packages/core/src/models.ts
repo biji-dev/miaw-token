@@ -48,6 +48,7 @@ export function createDefaultModelRegistry(
     enableKimiProvider?: boolean;
     enableKimiWebProvider?: boolean;
     enableQoderProvider?: boolean;
+    enableQoderWebProvider?: boolean;
     enableHunyuanProvider?: boolean;
     enableMinimaxProvider?: boolean;
     enableMinimaxTokenPlanProvider?: boolean;
@@ -659,6 +660,75 @@ export function createDefaultModelRegistry(
         provider: 'qoder',
         providerModel: 'efficient',
         displayName: 'Qoder Efficient'
+      }
+    );
+  }
+
+  if (options.enableQoderWebProvider) {
+    // Wire keys pinned from the COSY client-protocol references
+    // (pi-provider-qoder statics + EchoPing07 model table — roadmap Part B
+    // §13 Surface B); the tier keys plus the frontier names hermetic-first,
+    // live-probe corrections pending the first PAT.
+    models.push(
+      {
+        id: 'qoder-web/auto',
+        provider: 'qoder-web',
+        providerModel: 'auto',
+        displayName: 'Qoder Auto via Client Protocol'
+      },
+      {
+        id: 'qoder-web/ultimate',
+        provider: 'qoder-web',
+        providerModel: 'ultimate',
+        displayName: 'Qoder Ultimate via Client Protocol'
+      },
+      {
+        id: 'qoder-web/performance',
+        provider: 'qoder-web',
+        providerModel: 'performance',
+        displayName: 'Qoder Performance via Client Protocol'
+      },
+      {
+        id: 'qoder-web/efficient',
+        provider: 'qoder-web',
+        providerModel: 'efficient',
+        displayName: 'Qoder Efficient via Client Protocol'
+      },
+      {
+        id: 'qoder-web/qwen3.8-max',
+        provider: 'qoder-web',
+        providerModel: 'qmodel_38max',
+        displayName: 'Qwen3.8 Max via Qoder'
+      },
+      {
+        id: 'qoder-web/qwen3.7-max',
+        provider: 'qoder-web',
+        providerModel: 'qmodel_latest',
+        displayName: 'Qwen3.7 Max via Qoder'
+      },
+      {
+        id: 'qoder-web/deepseek-v4-pro',
+        provider: 'qoder-web',
+        providerModel: 'dmodel',
+        displayName: 'DeepSeek V4 Pro via Qoder'
+      },
+      {
+        id: 'qoder-web/glm-5.3',
+        provider: 'qoder-web',
+        providerModel: 'gmodel',
+        displayName: 'GLM 5.3 via Qoder'
+      },
+      {
+        id: 'qoder-web/kimi-k3',
+        provider: 'qoder-web',
+        providerModel: 'kmodel_latest',
+        displayName: 'Kimi K3 via Qoder'
+      },
+      {
+        id: 'qoder-web/minimax-m2.7',
+        provider: 'qoder-web',
+        providerModel: 'mmodel',
+        displayName: 'MiniMax M2.7 via Qoder'
       }
     );
   }

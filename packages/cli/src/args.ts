@@ -1,4 +1,4 @@
-export const SETUP_TARGETS = ['all', 'claude', 'chatgpt', 'chatgpt-web', 'gemini-web', 'gemini', 'zai', 'zai-api', 'zai-web', 'qwen-web', 'qwencloud', 'qwencloud-web', 'deepseek', 'deepseek-web', 'mimo', 'mimo-web', 'openrouter', 'grok', 'grok-web', 'kimi', 'kimi-web', 'qoder', 'hunyuan', 'minimax', 'minimax-token-plan', 'minimax-web', 'mistral', 'nim', 'openai-compatible', 'perplexity', 'openai', 'codex'] as const;
+export const SETUP_TARGETS = ['all', 'claude', 'chatgpt', 'chatgpt-web', 'gemini-web', 'gemini', 'zai', 'zai-api', 'zai-web', 'qwen-web', 'qwencloud', 'qwencloud-web', 'deepseek', 'deepseek-web', 'mimo', 'mimo-web', 'openrouter', 'grok', 'grok-web', 'kimi', 'kimi-web', 'qoder', 'qoder-web', 'hunyuan', 'minimax', 'minimax-token-plan', 'minimax-web', 'mistral', 'nim', 'openai-compatible', 'perplexity', 'openai', 'codex'] as const;
 export type SetupTarget = (typeof SETUP_TARGETS)[number];
 
 export type CliCommand =
@@ -40,6 +40,7 @@ Setup targets:
   kimi         Moonshot Kimi API key, pay-per-token (opens platform.kimi.ai)
   kimi-web     Kimi web chat, free Connect-protocol bridge (browser login capture)
   qoder        Qoder Personal Access Token, subscription credits (opens qoder.com)
+  qoder-web    Qoder client-protocol bridge, same PAT (COSY-signed gateway)
   mimo-web     MiMo AI Studio web chat, free SSE bridge (browser login capture)
   hunyuan      Tencent Hunyuan API key, pay-per-token (opens the Hunyuan console)
   minimax      MiniMax API key, pay-as-you-go M3 flagship (opens platform.minimax.io)

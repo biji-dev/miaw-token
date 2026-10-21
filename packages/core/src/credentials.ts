@@ -32,6 +32,7 @@ import { GROK_PROVIDER_ID } from './grok-provider.js';
 import { KIMI_PROVIDER_ID } from './kimi-provider.js';
 import { KIMI_WEB_PROVIDER_ID } from './kimi-web-provider.js';
 import { QODER_PROVIDER_ID } from './qoder-provider.js';
+import { QODER_WEB_PROVIDER_ID } from './qoder-web-provider.js';
 import { HUNYUAN_PROVIDER_ID } from './hunyuan-provider.js';
 import { MINIMAX_PROVIDER_ID } from './minimax-provider.js';
 import { MINIMAX_TOKEN_PLAN_PROVIDER_ID } from './minimax-token-plan-provider.js';
@@ -356,6 +357,21 @@ export class EnvCredentialStore implements CredentialStore {
           provider,
           type: 'api-key',
           value: this.env.QODER_API_KEY
+        };
+      }
+
+      return undefined;
+    }
+
+    if (provider === QODER_WEB_PROVIDER_ID) {
+      // The COSY client-protocol bridge takes the same PAT; a dedicated env
+      // keeps the two connectors independently switchable.
+      const value = this.env.QODER_WEB_PAT ?? this.env.QODER_API_KEY;
+      if (value) {
+        return {
+          provider,
+          type: 'api-key',
+          value
         };
       }
 

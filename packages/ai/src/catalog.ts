@@ -597,6 +597,26 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
     capabilities: ['chat', 'stream'],
     defaultEnabled: false,
     enableEnvVar: 'ENABLE_QODER_PROVIDER'
+  },
+  {
+    id: 'qoder-web',
+    displayName: 'Qoder Client Protocol',
+    description:
+      'The COSY-signed client-protocol gateway the Qoder IDE/CLI speak ' +
+      '(api3.qoder.sh/algo/api/v2/…): a PAT (pt-…) is exchanged for a short-lived ' +
+      'job token, every request carries the RSA/AES/MD5 COSY header suite, and the ' +
+      'chat SSE rides a double envelope with usage snapshots. Full lineup on plan ' +
+      'credits (tier keys + Qwen3.8-Max, DeepSeek-V4, GLM-5.3, Kimi-K3, MiniMax ' +
+      'wire keys). Set QODER_WEB_PAT to a PAT from qoder.com/account/integrations. ' +
+      'See docs/QODER-WEB-GUIDE.md.',
+    auth: {
+      methods: ['api-key'],
+      preferred: 'api-key',
+      envVars: ['QODER_WEB_PAT']
+    },
+    capabilities: ['chat', 'stream'],
+    defaultEnabled: false,
+    enableEnvVar: 'ENABLE_QODER_WEB_PROVIDER'
   }
 ];
 
@@ -637,6 +657,7 @@ export function isProviderEnabled(
     enableZaiProvider?: boolean;
     enableOpenaiCompatibleProvider?: boolean;
     enableQoderProvider?: boolean;
+    enableQoderWebProvider?: boolean;
   } = {}
 ): boolean {
   if (descriptor.defaultEnabled) {
@@ -705,6 +726,8 @@ export function isProviderEnabled(
       return options.enableOpenaiCompatibleProvider === true;
     case 'qoder':
       return options.enableQoderProvider === true;
+    case 'qoder-web':
+      return options.enableQoderWebProvider === true;
     default:
       return false;
   }

@@ -926,6 +926,38 @@ export async function setupQoderPat(deps: FlowDeps): Promise<void> {
   deps.log('qoder/ultimate, qoder/performance, qoder/efficient.');
 }
 
+export async function setupQoderWebPat(deps: FlowDeps): Promise<void> {
+  const env = await readMergedEnv(deps);
+
+  if (env.QODER_WEB_PAT || env.QODER_API_KEY) {
+    const existing = env.QODER_WEB_PAT ?? env.QODER_API_KEY;
+    deps.log(`A Qoder PAT is already set for the client bridge (${maskKey(existing)}).`);
+    if (!(await deps.prompts.confirm('Replace it?', { default: false }))) {
+      return;
+    }
+  }
+
+  deps.log('The qoder-web provider bridges the client protocol the Qoder IDE/CLI');
+  deps.log('speak — the same PAT unlocks it (a pt-… from');
+  deps.log(`${QODER_PAT_URL}). The bridge exchanges the PAT for a short-lived`);
+  deps.log('job token automatically and signs every request with the COSY header');
+  deps.log('suite; no browser login is needed.');
+
+  if (await deps.prompts.confirm('Open the Qoder integrations page now?', { default: true })) {
+    deps.openBrowser(QODER_PAT_URL);
+    deps.log(`If nothing opens, visit ${QODER_PAT_URL} manually.`);
+  }
+
+  const key = await deps.prompts.password('Paste your Qoder PAT (pt-…)');
+  await updateEnvFile(deps.envFilePath, {
+    QODER_WEB_PAT: key,
+    ENABLE_QODER_WEB_PROVIDER: 'true'
+  });
+  deps.log(`Saved QODER_WEB_PAT and ENABLE_QODER_WEB_PROVIDER=true to ${deps.envFilePath}.`);
+  deps.log('Curated models: qoder-web/ultimate, qoder-web/qwen3.8-max,');
+  deps.log('qoder-web/deepseek-v4-pro, qoder-web/glm-5.3, qoder-web/kimi-k3.');
+}
+
 export const HUNYUAN_CONSOLE_URL = 'https://console.tencentcloud.com/tokenhub/apikey';
 
 export async function setupHunyuanApiKey(deps: FlowDeps): Promise<void> {

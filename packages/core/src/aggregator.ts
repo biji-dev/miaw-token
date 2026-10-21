@@ -139,6 +139,7 @@ export class Aggregator {
           enableKimiProvider: options.enableKimiProvider,
           enableKimiWebProvider: options.enableKimiWebProvider,
           enableQoderProvider: options.enableQoderProvider,
+          enableQoderWebProvider: options.enableQoderWebProvider,
           enableHunyuanProvider: options.enableHunyuanProvider,
           enableMinimaxProvider: options.enableMinimaxProvider,
           enableMinimaxTokenPlanProvider: options.enableMinimaxTokenPlanProvider,
@@ -216,6 +217,10 @@ export class Aggregator {
         kimiWebOnTokenRefreshed: options.kimiWebOnTokenRefreshed,
         enableQoderProvider: options.enableQoderProvider,
         qoderBaseUrl: options.qoderBaseUrl,
+        enableQoderWebProvider: options.enableQoderWebProvider,
+        qoderWebBaseUrl: options.qoderWebBaseUrl,
+        qoderWebOpenapiBaseUrl: options.qoderWebOpenapiBaseUrl,
+        qoderWebFetch: options.qoderWebFetch,
         enableHunyuanProvider: options.enableHunyuanProvider,
         hunyuanBaseUrl: options.hunyuanBaseUrl,
         enableMinimaxProvider: options.enableMinimaxProvider,
@@ -260,6 +265,9 @@ export class Aggregator {
       GROK_PROVIDER_ID,
       KIMI_PROVIDER_ID,
       QODER_PROVIDER_ID,
+      // No QODER_WEB_PROVIDER_ID here on purpose (kimi-web precedent): the
+      // curated wire-key statics are the catalog; the live /model/list would
+      // surface gated/un-curated ids until a verified round widens the pin.
       HUNYUAN_PROVIDER_ID,
       MINIMAX_PROVIDER_ID,
       MINIMAX_TOKEN_PLAN_PROVIDER_ID,

@@ -243,6 +243,25 @@ export {
 } from './qoder-provider.js';
 export type { QoderProviderOptions } from './qoder-provider.js';
 export {
+  QoderWebProvider,
+  QoderWebSessionExpiredError,
+  QODER_WEB_CHAT_PATH,
+  QODER_WEB_CURATED_MODELS,
+  QODER_WEB_DEFAULT_BASE_URL,
+  QODER_WEB_DEFAULT_OPENAPI_BASE_URL,
+  QODER_WEB_DYNAMIC_KEY_PATTERN,
+  QODER_WEB_EXCHANGE_PATH,
+  QODER_WEB_MODEL_LIST_PATH,
+  QODER_WEB_PROVIDER_ID,
+  QODER_WEB_REFRESH_PATH,
+  QODER_WEB_USERINFO_PATH,
+  buildQoderWebCosyHeaders,
+  isQoderWebAuthExpired,
+  parseQoderWebSse,
+  qoderWebEncodeBody
+} from './qoder-web-provider.js';
+export type { QoderWebProviderOptions, QoderCosyIdentity } from './qoder-web-provider.js';
+export {
   KIMI_WEB_PROVIDER_ID,
   KIMI_WEB_DEFAULT_BASE_URL,
   KIMI_WEB_CHAT_PATH,

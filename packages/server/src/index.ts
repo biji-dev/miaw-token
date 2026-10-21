@@ -950,6 +950,9 @@ export function readServerOptionsFromEnv(
     kimiAnthropicBaseUrl: env.KIMI_ANTHROPIC_BASE_URL,
     enableQoderProvider: env.ENABLE_QODER_PROVIDER !== 'false',
     qoderBaseUrl: env.QODER_BASE_URL,
+    enableQoderWebProvider: env.ENABLE_QODER_WEB_PROVIDER !== 'false',
+    qoderWebBaseUrl: env.QODER_WEB_BASE_URL,
+    qoderWebOpenapiBaseUrl: env.QODER_WEB_OPENAPI_BASE_URL,
     enableKimiWebProvider: env.ENABLE_KIMI_WEB_PROVIDER !== 'false',
     kimiWebBaseUrl: env.KIMI_WEB_BASE_URL,
     // Plain node fetch passes the kimi.com gateway (verified live

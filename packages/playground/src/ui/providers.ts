@@ -89,6 +89,7 @@ const META: Record<string, PlatformMeta> = {
   kimi: { displayName: 'Kimi API', company: 'moonshot', billing: 'metered', monogram: 'KM' },
   'kimi-web': { displayName: 'Kimi Web', company: 'moonshot', billing: 'subs', monogram: 'KW' },
   qoder: { displayName: 'Qoder', company: 'qoder', billing: 'subs', monogram: 'QD' },
+  'qoder-web': { displayName: 'Qoder Client', company: 'qoder', billing: 'subs', monogram: 'QC' },
   hunyuan: { displayName: 'Hunyuan API', company: 'tencent', billing: 'metered', monogram: 'HY' },
   minimax: { displayName: 'MiniMax API', company: 'minimax', billing: 'metered', monogram: 'MX' },
   'minimax-token-plan': { displayName: 'MiniMax Token Plan', company: 'minimax', billing: 'subs', monogram: 'MT' },
@@ -284,6 +285,8 @@ export function providerEnableVar(provider: ProviderId | string): string {
       return 'ENABLE_KIMI_WEB_PROVIDER';
     case 'qoder':
       return 'ENABLE_QODER_PROVIDER';
+    case 'qoder-web':
+      return 'ENABLE_QODER_WEB_PROVIDER';
     case 'mimo-web':
       return 'ENABLE_MIMO_WEB_PROVIDER';
     case 'kimi':
@@ -333,7 +336,8 @@ export function providerMethodLabel(provider: {
     provider.id === 'grok-web' ||
     provider.id === 'kimi-web' ||
     provider.id === 'mimo-web' ||
-    provider.id === 'minimax-web'
+    provider.id === 'minimax-web' ||
+    provider.id === 'qoder-web'
   ) {
     return 'Web · session';
   }
@@ -366,7 +370,8 @@ export function providerTransport(provider: ProviderId | string): 'api' | 'web' 
     provider === 'grok-web' ||
     provider === 'kimi-web' ||
     provider === 'mimo-web' ||
-    provider === 'minimax-web'
+    provider === 'minimax-web' ||
+    provider === 'qoder-web'
     ? 'web'
     : 'api';
 }
@@ -483,6 +488,11 @@ const LINKS: Record<string, ProviderLinks> = {
   qoder: {
     docs: '/docs/qoder',
     cli: 'npm run setup qoder',
+    setup: { label: 'Create a Qoder PAT', url: 'https://qoder.com/account/integrations' }
+  },
+  'qoder-web': {
+    docs: '/docs/qoder-web',
+    cli: 'npm run setup qoder-web',
     setup: { label: 'Create a Qoder PAT', url: 'https://qoder.com/account/integrations' }
   },
   'mimo-web': {

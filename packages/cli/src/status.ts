@@ -593,6 +593,18 @@ export async function collectStatus(options: StatusOptions = {}): Promise<Status
       hint: env.QODER_API_KEY ? maskCredentialValue(env.QODER_API_KEY) : undefined
     },
     {
+      id: 'qoder-web',
+      displayName: 'Qoder Client Protocol (COSY bridge, plan credits)',
+      configured: Boolean(env.QODER_WEB_PAT || env.QODER_API_KEY),
+      enabled: env.ENABLE_QODER_WEB_PROVIDER !== 'false',
+      source: env.QODER_WEB_PAT
+        ? 'env QODER_WEB_PAT'
+        : env.QODER_API_KEY
+          ? 'env QODER_API_KEY (shared PAT)'
+          : undefined,
+      hint: maskCredentialValue(env.QODER_WEB_PAT ?? env.QODER_API_KEY)
+    },
+    {
       id: 'mimo-web',
       displayName: 'MiMo Web Chat (free, AI Studio SSE bridge)',
       configured: Boolean(env.MIMO_WEB_TOKEN || env.MIMO_WEB_SESSION || mimoTokenFile?.token),
