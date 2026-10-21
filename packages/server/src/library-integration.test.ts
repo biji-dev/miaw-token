@@ -180,12 +180,14 @@ const CASES: ProviderCase[] = [
   { id: 'kimi-web', model: 'kimi-web/kimi-chat', timeoutMs: 180_000 },
   // Qoder Forward API: the official OpenAI-shaped surface at
   // api.qoder.com/v1 with the PAT as plain Bearer; ultimate is the
-  // flagship tier. Skipped until QODER_API_KEY holds a PAT (hermetic-first
-  // round — live constants pending the first PAT).
+  // flagship tier. Live-blocked for this PAT class (2026-10-21: valid PAT,
+  // 401 TOKEN_INVALID "invalid apikey" on every call) — the skip classifier
+  // below parks these cases until the surface or PAT class changes.
   { id: 'qoder', model: 'qoder/ultimate', maxTokens: 4096, timeoutMs: 120_000 },
   // Qoder client protocol (COSY gateway): the exchange → userinfo → chat
   // ladder runs before the first turn; the web surface takes max_tokens in
-  // its parameters block. Same PAT requirement as the Forward API twin.
+  // its parameters block. Live-verified 2026-10-21 (api3.qoder.sh serves
+  // the ladder; ultimate is a reasoning tier that self-reports Claude).
   { id: 'qoder-web', model: 'qoder-web/ultimate', maxTokens: 4096, timeoutMs: 240_000 },
   // MiMo AI Studio free web chat: plain JSON + named SSE events with the
   // serviceToken minted from the Xiaomi passport on demand; the web
@@ -265,7 +267,12 @@ function isAccountQuotaError(error: unknown): boolean {
     // empty turn (live twice in the 2026-10-07 M1 run, healthy minutes
     // later); the provider raises GrokWebEmptyTurnError rather than a
     // silent empty 200, and the burst pressure is account-side.
-    /grok\.com returned an empty turn/i.test(message)
+    /grok\.com returned an empty turn/i.test(message) ||
+    // Qoder's Forward API rejects this PAT class as plain Bearer with a
+    // 401 TOKEN_INVALID "invalid apikey" envelope (pinned live 2026-10-21,
+    // Surface-A verdict — docs/QODER-GUIDE.md): the surface is blocked for
+    // the account, not broken in the connector; qoder-web serves the PAT.
+    /TOKEN_INVALID|"invalid apikey"/i.test(message)
   );
 }
 
@@ -363,10 +370,11 @@ const IDENTITY_CASES: IdentityCase[] = [
   // Qoder Forward API. The tier key can land on any member family (the
   // credits serve a multi-vendor lineup) and the self-report rides whichever
   // vendor the tier picked — echo-only asserts until live runs pin them.
-  { id: 'qoder/ultimate', provider: 'qoder', providerModel: 'ultimate', family: /qwen|deepseek|glm|kimi|minimax|qoder/i, selfReportUnreliable: true, maxTokens: 4096 },
+  { id: 'qoder/ultimate', provider: 'qoder', providerModel: 'ultimate', family: /qwen|deepseek|glm|kimi|minimax|qoder|claude|anthropic/i, selfReportUnreliable: true, maxTokens: 4096 },
   // Qoder client protocol. Same multi-vendor-family logic as the Forward API
-  // twin — echo-only asserts until live runs pin the tier routing.
-  { id: 'qoder-web/ultimate', provider: 'qoder-web', providerModel: 'ultimate', family: /qwen|deepseek|glm|kimi|minimax|qoder/i, selfReportUnreliable: true, maxTokens: 4096 },
+  // twin — echo-only asserts (live 2026-10-21: the ultimate tier self-reported
+  // "I'm Claude, made by Anthropic", qwen3.8-max named Alibaba's Tongyi Lab).
+  { id: 'qoder-web/ultimate', provider: 'qoder-web', providerModel: 'ultimate', family: /qwen|deepseek|glm|kimi|minimax|qoder|claude|anthropic/i, selfReportUnreliable: true, maxTokens: 4096 },
   { id: 'qoder-web/qwen3.8-max', provider: 'qoder-web', providerModel: 'qmodel_38max', family: /qwen|tongyi|alibaba/i, selfReportUnreliable: true, maxTokens: 4096 },
   // MiMo AI Studio free web chat. Echo-only asserts like the other web
   // surfaces; the web surface takes no max_tokens.
@@ -529,6 +537,8 @@ async function prepare(): Promise<{
     enableGrokWebProvider: true,
     enableKimiWebProvider: true,
     enableKimiProvider: true,
+    enableQoderProvider: true,
+    enableQoderWebProvider: true,
     enableHunyuanProvider: true,
     enableMinimaxProvider: true,
     enableMinimaxTokenPlanProvider: true,
