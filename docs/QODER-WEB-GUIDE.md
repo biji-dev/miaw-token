@@ -23,16 +23,36 @@ short-lived job token automatically.
   refresh). Identity comes from `/api/v1/userinfo` (the COSY suite needs a
   real user id — an invented one gets an opaque gateway 500). Expired
   sessions refresh through the JRT; a rejected JRT re-exchanges from the
-  PAT exactly once before failing honestly. **The exchange leg is
-  live-verified (2026-10-21): a real PAT → 200 with `jt-…`/`jrt-…`,
-  `expires_in: 86400000` and `refresh_token_expires_in: 172800000`
-  (milliseconds), confirming the 24h/48h pins.**
-- **Live-pending (hermetic-first round):** the gateway hosts (`api1` vs
-  `api3.qoder.sh`), the wire-key lineup, thinking-effort plumbing and
-  `<think>`-tag splitting pin on the first `MIAW_INTEGRATION=1` run with a
-  PAT. (Side finding from the 2026-10-21 Surface-A probe: this PAT class
-  is plain-Bearer-rejected on api.qoder.com — this COSY surface is the
-  working path for it.)
+  PAT exactly once before failing honestly. **Live-verified 2026-10-21**:
+  the full ladder (exchange → userinfo → COSY chat/model-list) runs green
+  against `api3.qoder.sh`, and the tampered-token drill below proved the
+  expiry path end-to-end.
+- **Live pins (2026-10-21, first PAT round):**
+  - **Host `api3.qoder.sh` serves** (the provider default stands; the
+    `api1` variant from EchoPing07 needed no flip).
+  - **Reasoning arrives as `reasoning_content` deltas** — no `<think>` tags
+    inside `content` on `qmodel_38max`/`qfmodel`/`ultimate`, so no splitter
+    is needed.
+  - **The inner chunks' `model` field always echoes `auto`** regardless of
+    the requested wire key — the parser's use of the requested key is the
+    only honest echo.
+  - **Usage rides a trailing `choices: []` chunk** and carries more than
+    the token triple upstream: `{billable, prompt_tokens,
+    prompt_tokens_details.{cached_tokens,cacheable_tokens},
+    completion_tokens, completion_tokens_details.reasoning_tokens,
+    total_tokens, credits, original_credits}` — credits/original_credits
+    DO ride along (the adapter forwards the token triple only).
+  - **Expired-login arrives IN-BAND inside HTTP 200 SSE** as
+    `{"statusCodeValue":403,"statusCode":"FORBIDDEN","body":"{\"code\":\"105\",\"message\":\"Login expired\"}"}`
+    — the classifier + single re-auth retry were proven live by tampering
+    the cached jobToken (recovered transparently). Quirk: the gateway held
+    the tampered stream ~3 minutes before delivering the in-band rejection.
+  - **Plan/quota rider**: `GET openapi.qoder.sh/api/v2/quota/usage` with the
+    jobToken Bearer answers 200 — `{userType, usageType: "credits",
+    isQuotaExceeded, expiresAt, userQuota: {total, used, remaining,
+    percentage, unit: "credits"}, orgResourcePackage,
+    isPlanQuotaProrated, upgradeUrl}` (observed on a teams plan). Display
+    wiring is a follow-up; the connector does not call it.
 - **Single-user framing**, like every web-tier connector: the PAT carries
   your account's privileges and the credits it spends.
 
@@ -59,30 +79,46 @@ short-lived job token automatically.
 
 ## Models
 
-Friendly ids map onto the gateway's **wire keys**:
+Friendly ids map onto the gateway's **wire keys** (lineup + display names +
+reasoning flags live-verified 2026-10-21 against `/algo/api/v2/model/list`):
 
-| Model id | Wire key | Notes |
-| --- | --- | --- |
-| `qoder-web/auto` | `auto` | Router. |
-| `qoder-web/ultimate` | `ultimate` | Flagship tier. |
-| `qoder-web/performance` | `performance` | Balanced tier. |
-| `qoder-web/efficient` | `efficient` | Fast/cheap tier. |
-| `qoder-web/qwen3.8-max` | `qmodel_38max` | Qwen3.8-Max. |
-| `qoder-web/qwen3.7-max` | `qmodel_latest` | Qwen3.7-Max. |
-| `qoder-web/deepseek-v4-pro` | `dmodel` | DeepSeek V4 Pro. |
-| `qoder-web/glm-5.3` | `gmodel` | GLM 5.3. |
-| `qoder-web/kimi-k3` | `kmodel_latest` | Kimi K3. |
-| `qoder-web/minimax-m2.7` | `mmodel` | MiniMax M2.7. |
+| Model id | Wire key | Display name (live) | Reasoning | Thinking efforts | Free |
+| --- | --- | --- | --- | --- | --- |
+| `qoder-web/auto` | `auto` | Auto | — | — | |
+| `qoder-web/ultimate` | `ultimate` | Ultimate | ✔ | low/medium/high(default)/xhigh/max | |
+| `qoder-web/efficient` | `efficient` | Efficient | — | — | ✔ |
+| `qoder-web/qwen3.8-max` | `qmodel_38max` | Qwen3.8-Max | ✔ | low/medium/xhigh(default) | |
+| `qoder-web/qwen3.8-flash` | `qfmodel` | Qwen3.8-Flash | ✔ | low/medium(default)/xhigh | ✔ |
+| `qoder-web/qwen3.7-plus` | `qmodel` | Qwen3.7-Plus | — | — | |
+| `qoder-web/deepseek-v4-pro` | `dmodel` | DeepSeek-V4-Pro | ✔ | high/max(default) | |
+| `qoder-web/deepseek-flash` | `dfmodel` | DeepSeek-Flash | ✔ | low/high/max(default) | |
+| `qoder-web/glm-5.3` | `gmodel` | GLM-5.3 | ✔ | low/high/max(default) | |
+| `qoder-web/glm-5.3-flash` | `gfmodel` | GLM-5.3-Flash | ✔ | high/max(default) | |
+| `qoder-web/kimi-k3` | `kmodel_latest` | Kimi-K3 | —* | low/high/max(default) | |
+| `qoder-web/kimi-k2.8-preview` | `kmodel` | Kimi-K2.8-Preview | —* | low/high/max(default) | |
+| `qoder-web/minimax-m3.1-flash` | `mmodel` | MiniMax-M3.1-Flash | — | — | |
+
+\* `kmodel_latest`/`kmodel` advertise `is_reasoning: false` yet still carry a
+`thinking_config` — the two flags are independent upstream; the connector
+sends the live `is_reasoning` value per key. Live corrections vs the
+hermetic first cut: `performance` and `qmodel_latest` are NOT in the chat
+list (`performance` survives only under the `inline` autocomplete list;
+`qmodel` is Qwen3.7-**Plus**), and `mmodel` is MiniMax-**M3.1-Flash**, not
+M2.7. Identity spot-checks: `ultimate` self-reported "I'm Claude, made by
+Anthropic" (the tier currently routes to a Claude-family model);
+`qmodel_38max` named Alibaba's Tongyi Lab / Qwen family.
 
 Tools ride the protocol (OpenAI-shaped definitions pass through verbatim;
 `supportsTools` is on). The provider deliberately stays OUT of the dynamic
-model sync (kimi-web precedent): the curated wire keys are the catalog
-until a live-verified round widens the pin.
+model sync (kimi-web precedent): the live-verified statics are the catalog
+(the dynamic-key pattern matches exactly the live chat list).
 
-Streaming: the gateway's SSE is **double-enveloped** — each `data:` frame
-is `{"statusCodeValue":200,"body":"<OpenAI-ish chunk JSON>"}`; reasoning
-arrives as `reasoning_content` deltas and usage as a snapshot (carried on
-the deferred closing chunk).
+Streaming: the gateway's SSE is **double-enveloped** — each `data:` frame is
+`{"statusCodeValue":200,"statusCode":"OK","headers":{…},"body":"<OpenAI-ish
+chunk JSON>"}`; reasoning arrives as `reasoning_content` deltas and usage as
+a trailing `choices: []` snapshot (carried on the deferred closing chunk). A
+final stats frame (`firstTokenDuration`/`totalDuration`/`serverDuration`)
+rides outside the envelope and is ignored.
 
 ## Local Integration Test
 
@@ -91,7 +127,9 @@ MIAW_INTEGRATION=1 npx vitest run packages/server/src/library-integration.test.t
 ```
 
 `qoder-web` cases (generate + stream on `qoder-web/ultimate`, identity
-echoes on `ultimate` + `qwen3.8-max`) skip until the PAT is set.
+echoes on `ultimate` + `qwen3.8-max`) run once the PAT is set — green in
+the 2026-10-21 live round. The `qoder` (Surface A) cases skip cleanly on
+the pinned 401 TOKEN_INVALID verdict.
 
 ## Common Failures
 

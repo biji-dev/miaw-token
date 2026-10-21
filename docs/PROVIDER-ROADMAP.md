@@ -41,7 +41,7 @@ stubs):
 | `kimi` | API key — Moonshot official API (`api.moonshot.ai/v1`), pay-per-token | `kimi` |
 | `kimi-web` | Web HTTP — www.kimi.ai Connect-protocol bridge (`ChatService/Chat`) + refresh-token exchange | `kimi-web` |
 | `qoder` | PAT (`pt-…`) — official Forward API (`api.qoder.com/v1`), subscription credits; hermetic-first; live-probed 2026-10-21: valid PAT is **Bearer-rejected** (401 TOKEN_INVALID) — surface live-blocked, `qoder-web` is the working path | `qoder` |
-| `qoder-web` | Web HTTP — COSY-signed client-protocol gateway (`api3.qoder.sh/algo/api/v2/…`) + PAT→jobToken exchange; hermetic-first, live probe pending | `qoder-web` |
+| `qoder-web` | Web HTTP — COSY-signed client-protocol gateway (`api3.qoder.sh/algo/api/v2/…`, live-confirmed serving host) + PAT→jobToken exchange; **live-verified 2026-10-21** (13-key lineup, reasoning_content deltas, in-band 403/105 re-auth, quota/usage rider) | `qoder-web` |
 | `hunyuan` | API key — Tencent TokenHub intl (`tokenhub-intl.tencentcloudmaas.com/v1`), pay-per-token | `hunyuan` |
 | `minimax` | API key — MiniMax PAYG (`api.minimax.io/v1`), pay-per-token | `minimax` |
 | `minimax-web` | Web HTTP — MiniMax Agent (agent.minimax.io) signed-fingerprint bridge (two rotating JWTs + MD5 `x-signature`/`yy` over an ordered query; renewal on 401) | `minimax-web` |
@@ -114,7 +114,7 @@ and its web/subscription connector together, ordered by usage share.
 | 10 | NVIDIA | `nim` ✅ shipped + live-verified 2026-10-04 | Free tier NIM API; Nemotron 3 Ultra top-10 on OpenRouter |
 | 11 | Perplexity | `perplexity` ✅ shipped 2026-10-08 | **SHIPPED 2026-10-08 on the Agent API** (OpenAI Responses protocol at `api.perplexity.ai/v1`): the Router API (OpenAI chat-completions + Responses + Anthropic-Messages protocols, same vendor-slug models) was **403 limited-preview** on our key, so the connector targets the generally-available Agent API; Router surfaces are a future add-on behind preview access (api@perplexity.ai). Curated quartet `perplexity/kimi-k3`, `glm-5.3`, `glm-5.3-flash`, `nemotron-3-ultra-550b-a55b` |
 | 12 | Chinese clouds | triage | Doubao (only with CN Volcengine account; flagship `doubao-seed-2-1-pro-260915` + `doubao-seed-evolving`, Coding Plan Anthropic-compatible since 2025-11), StepFun Step Plan (subscription pattern; `step-5-preview` spotted live on Tencent TokenHub 2026-10-07); skip Baidu/Spark/01.AI |
-| 13 | Qoder (Alibaba) | `qoder` ✅ shipped (hermetic) 2026-10-21 + **live-probed 2026-10-21: PAT class Bearer-rejected on api.qoder.com — Surface A live-blocked, `qoder-web` is the working path** + `qoder-web` ✅ shipped (hermetic) 2026-10-21 — live probe pending (PAT exchange already live-verified) | New-vendor intake (M3 shape): the agentic-coding platform's subscription credits carry the full multi-vendor lineup (Qwen3.8-Max, DeepSeek-V4, GLM-5.3, Kimi-K3, MiniMax-M2.7) through **two PAT-authenticated surfaces** — the official Forward API (`api.qoder.com/v1/chat/completions`, PAT as plain Bearer, OpenAI-shaped) and the IDE/CLI client-protocol gateway (COSY-signed `api1.qoder.sh`, jobToken exchange); an MIT **TypeScript** reference exists for the hard one. Part B §13 |
+| 13 | Qoder (Alibaba) | `qoder` ✅ shipped (hermetic) 2026-10-21 + **live-probed 2026-10-21: PAT class Bearer-rejected on api.qoder.com — Surface A live-blocked, `qoder-web` is the working path** + `qoder-web` ✅ shipped (hermetic) + **live-verified 2026-10-21** (api3 serves; 13-key lineup pinned; reasoning_content not `<think>`; in-band 403/105 re-auth proven; quota/usage 200) | New-vendor intake (M3 shape): the agentic-coding platform's subscription credits carry the full multi-vendor lineup (Qwen3.8-Max, DeepSeek-V4, GLM-5.3, Kimi-K3, MiniMax-M2.7) through **two PAT-authenticated surfaces** — the official Forward API (`api.qoder.com/v1/chat/completions`, PAT as plain Bearer, OpenAI-shaped) and the IDE/CLI client-protocol gateway (COSY-signed `api1.qoder.sh`, jobToken exchange); an MIT **TypeScript** reference exists for the hard one. Part B §13 |
 | — | Watchlist | — | "Space Bunny Alpha" **confirmed real: #1 OpenRouter weekly usage (33T tokens) but hidden from the public `/models` catalog — a connector must hardcode the id**; Meta muse-spark confirmed (`meta/muse-spark-1.3` live); "Hunter Alpha" **resolved** = historical MiMo-V2-Pro — closed |
 
 ## Post-campaign maintenance queue (2026-10-06)
@@ -3774,7 +3774,7 @@ working path** and its live round owns the model-lineup pin.
     since 2026-08 (per-second while a session runs) — **parked** unless a
     use case wants managed agents.
 
-### Surface B — web/client protocol (`qoder-web`) — SHIPPED (hermetic) 2026-10-21
+### Surface B — web/client protocol (`qoder-web`) — SHIPPED + LIVE-VERIFIED 2026-10-21
 
 The surface the IDE/CLI actually speak; full lineup plus per-model usage
 frames. No browser needed — plain HTTP with a signing layer.
@@ -3801,23 +3801,29 @@ frames. No browser needed — plain HTTP with a signing layer.
   `original_credits`**; `<think>`-tagged reasoning split across chunk
   boundaries; unsolicited `<analysis>`/`<summary>` checkpoint scaffolds
   quarantined.
-- Models (internal keys, dynamic from `/algo/api/v2/model/list`; VL
-  flags ride the catalog): tier keys `auto`, `ultimate`,
-  `performance`, `efficient`, `lite`; frontier keys `qmodel_38max`
-  (Qwen3.8-Max), `qfmodel` (Qwen3.8-Flash), `qmodel_latest`
-  (Qwen3.7-Max), `qmodel` (Qwen3.7-Plus), `q37fmodel` (Qwen3.7-Flash),
-  `dmodel` (DeepSeek-V4-Pro), `dfmodel` (DeepSeek-Flash), `gmodel`
-  (GLM-5.3), `gfmodel` (GLM-5.3-Flash), `gm51model` (GLM-5.2),
-  `kmodel_latest` (Kimi-K3), `kmodel` (Kimi-K2.8-Preview), `mmodel`
-  (MiniMax-M2.7). `auto` is a router, not a model.
+- Models (internal keys, from the live `/algo/api/v2/model/list`
+  2026-10-21 — all `enable: true`, all `is_vl: true`): tier keys `auto`,
+  `ultimate`, `efficient` (**`performance` is chat-list-absent — it survives
+  only under the `inline` autocomplete list**); frontier keys `qmodel_38max`
+  (Qwen3.8-Max, reasoning), `qfmodel` (Qwen3.8-Flash, reasoning, free),
+  `qmodel` (Qwen3.7-Plus — the hermetic `qmodel_latest`/Qwen3.7-Max guess is
+  NOT live), `dmodel` (DeepSeek-V4-Pro, reasoning), `dfmodel`
+  (DeepSeek-Flash, reasoning), `gmodel` (GLM-5.3, reasoning), `gfmodel`
+  (GLM-5.3-Flash, reasoning), `kmodel_latest` (Kimi-K3), `kmodel`
+  (Kimi-K2.8-Preview), `mmodel` (**MiniMax-M3.1-Flash**, not M2.7).
+  `kmodel_latest`/`kmodel` carry `is_reasoning: false` yet expose a
+  `thinking_config` (high/low/max, default max) — the flags are independent
+  upstream. `ultimate` exposes the widest effort ladder
+  (low/medium/high-default/xhigh/max, 1M context).
 
-Status 2026-10-21: shipped hermetic-first on main. Commits 91a46cd (feat)
-→ 616175b (tests). `QoderWebProvider` ports the MIT TS reference
+Status 2026-10-21: shipped hermetic-first on main (commits 91a46cd feat →
+616175b tests), then **live-verified the same day** with the Surface-A PAT
+(same key, working surface). `QoderWebProvider` ports the MIT TS reference
 (`minglu6/pi-provider-qoder` v0.3.7) into the repo's adapter shape:
 chat path pinned as `/algo/api/v2/service/pro/sse/agent_chat_generation?
 FetchKeys=llm_model_result&AgentId=agent_common&Encode=1` on
-`api3.qoder.sh` (the pi reference's host; EchoPing07 observed
-`api1.qoder.sh` — the live probe decides), full COSY header suite
+`api3.qoder.sh` (**live-confirmed as the serving host** — the api1 variant
+needed no flip), full COSY header suite
 (AES-128-CBC self-IV key, RSA-1024 pinned public key, MD5 sig, machine-id
 headers defaulting to `~/.qoder/.auth/machine_id` then a per-process
 UUID), Encode=1 rotation cipher, PAT→jobToken exchange (`expires_in` is
@@ -3827,9 +3833,22 @@ SSE as `statusCodeValue` frames), double-envelope SSE parsing with
 `reasoning_content` forwarding + deferred usage closing chunk,
 OpenAI-shaped tool passthrough (`supportsTools=true`). Credential
 `QODER_WEB_PAT` falls back to `QODER_API_KEY`; deliberately OUT of
-`dynamicModelProviders` (kimi-web precedent). Offline gate 1982/111.
-**Live probe pending a PAT**: gateway host pin, wire-key lineup,
-thinking-effort plumbing, `<think>`-tag splitting, credits usage fields.
+`dynamicModelProviders` (kimi-web precedent — the live-verified statics
+are the catalog). **Live pins (2026-10-21):** gateway host `api3` serves;
+13-key chat lineup above (curated map + statics + dynamic pattern flipped
+to it); reasoning arrives as `reasoning_content` deltas — **no `<think>`
+tags, no splitter needed**; the inner chunks' `model` field always echoes
+`auto` (requested-key echo is the only honest one); usage rides a trailing
+`choices: []` chunk carrying credits/original_credits +
+reasoning_tokens/cached_tokens details upstream (adapter forwards the
+token triple); tampered-jobToken drill → in-band 403/code-105 inside
+HTTP 200 → single re-auth retry recovered transparently (the gateway held
+the tampered stream ~3 min before rejecting — a latency quirk, not a
+defect); `GET openapi.qoder.sh/api/v2/quota/usage` with the jobToken
+Bearer → 200 `{userQuota: {total, used, remaining, unit: "credits"},
+isQuotaExceeded, …}` (teams plan; display wiring is a follow-up).
+Identity spot-checks: `ultimate` self-reports Claude/Anthropic,
+`qmodel_38max` self-reports Alibaba Tongyi/Qwen. Offline gate 1982/111.
 
 ### Reference implementations
 
