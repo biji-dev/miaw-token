@@ -575,6 +575,28 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
     capabilities: ['chat', 'stream', 'image-generation', 'image-edit'],
     defaultEnabled: false,
     enableEnvVar: 'ENABLE_OPENAI_COMPATIBLE_PROVIDER'
+  },
+  {
+    id: 'qoder',
+    displayName: 'Qoder Forward API',
+    description:
+      "Alibaba's agentic coding platform through its official Forward API at " +
+      'api.qoder.com/v1 — OpenAI-shaped chat completions that take a Personal ' +
+      'Access Token (pt-…) as a plain Bearer and draw subscription-plan credits ' +
+      '(Free trial 300 / Lite 1k / Pro 2k / Pro+ 6k / Ultra 20k credits per month; ' +
+      'the full multi-vendor lineup — Qwen3.8-Max, DeepSeek-V4, GLM-5.3, Kimi-K3, ' +
+      'MiniMax-M2.7 — arrives from Pro up). Catalog ships hermetic-first on the ' +
+      'tier keys (auto/ultimate/performance/efficient); the live /models probe ' +
+      'widens it once a PAT lands. Set QODER_API_KEY to a PAT from ' +
+      'qoder.com/account/integrations. See docs/QODER-GUIDE.md.',
+    auth: {
+      methods: ['api-key'],
+      preferred: 'api-key',
+      envVars: ['QODER_API_KEY']
+    },
+    capabilities: ['chat', 'stream'],
+    defaultEnabled: false,
+    enableEnvVar: 'ENABLE_QODER_PROVIDER'
   }
 ];
 
@@ -614,6 +636,7 @@ export function isProviderEnabled(
     enableGeminiProvider?: boolean;
     enableZaiProvider?: boolean;
     enableOpenaiCompatibleProvider?: boolean;
+    enableQoderProvider?: boolean;
   } = {}
 ): boolean {
   if (descriptor.defaultEnabled) {
@@ -680,6 +703,8 @@ export function isProviderEnabled(
       return options.enableZaiProvider === true;
     case 'openai-compatible':
       return options.enableOpenaiCompatibleProvider === true;
+    case 'qoder':
+      return options.enableQoderProvider === true;
     default:
       return false;
   }

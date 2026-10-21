@@ -585,6 +585,14 @@ export async function collectStatus(options: StatusOptions = {}): Promise<Status
       hint: maskKimiHint(env.KIMI_WEB_TOKEN ?? kimiTokenFile?.token)
     },
     {
+      id: 'qoder',
+      displayName: 'Qoder Forward API (PAT, subscription credits)',
+      configured: Boolean(env.QODER_API_KEY),
+      enabled: env.ENABLE_QODER_PROVIDER !== 'false',
+      source: env.QODER_API_KEY ? 'env QODER_API_KEY' : undefined,
+      hint: env.QODER_API_KEY ? maskCredentialValue(env.QODER_API_KEY) : undefined
+    },
+    {
       id: 'mimo-web',
       displayName: 'MiMo Web Chat (free, AI Studio SSE bridge)',
       configured: Boolean(env.MIMO_WEB_TOKEN || env.MIMO_WEB_SESSION || mimoTokenFile?.token),

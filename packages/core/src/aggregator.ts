@@ -25,6 +25,7 @@ import { MIMO_PROVIDER_ID } from './mimo-provider.js';
 import { OPENROUTER_PROVIDER_ID } from './openrouter-provider.js';
 import { GROK_PROVIDER_ID } from './grok-provider.js';
 import { KIMI_CURATED_MODELS, KIMI_PROVIDER_ID } from './kimi-provider.js';
+import { QODER_CURATED_MODELS, QODER_PROVIDER_ID } from './qoder-provider.js';
 import { HUNYUAN_CURATED_MODELS, HUNYUAN_PROVIDER_ID } from './hunyuan-provider.js';
 import { MINIMAX_CURATED_MODELS, MINIMAX_PROVIDER_ID } from './minimax-provider.js';
 import {
@@ -137,6 +138,7 @@ export class Aggregator {
           enableGrokWebProvider: options.enableGrokWebProvider,
           enableKimiProvider: options.enableKimiProvider,
           enableKimiWebProvider: options.enableKimiWebProvider,
+          enableQoderProvider: options.enableQoderProvider,
           enableHunyuanProvider: options.enableHunyuanProvider,
           enableMinimaxProvider: options.enableMinimaxProvider,
           enableMinimaxTokenPlanProvider: options.enableMinimaxTokenPlanProvider,
@@ -212,6 +214,8 @@ export class Aggregator {
         kimiWebBaseUrl: options.kimiWebBaseUrl,
         kimiWebFetch: options.kimiWebFetch,
         kimiWebOnTokenRefreshed: options.kimiWebOnTokenRefreshed,
+        enableQoderProvider: options.enableQoderProvider,
+        qoderBaseUrl: options.qoderBaseUrl,
         enableHunyuanProvider: options.enableHunyuanProvider,
         hunyuanBaseUrl: options.hunyuanBaseUrl,
         enableMinimaxProvider: options.enableMinimaxProvider,
@@ -255,6 +259,7 @@ export class Aggregator {
       OPENROUTER_PROVIDER_ID,
       GROK_PROVIDER_ID,
       KIMI_PROVIDER_ID,
+      QODER_PROVIDER_ID,
       HUNYUAN_PROVIDER_ID,
       MINIMAX_PROVIDER_ID,
       MINIMAX_TOKEN_PLAN_PROVIDER_ID,
@@ -374,6 +379,12 @@ export class Aggregator {
           // to the curated ids so legacy/un-curated churn never routes.
           if (providerId === KIMI_PROVIDER_ID) {
             providerModels = providerModels.filter((id) => KIMI_CURATED_MODELS.includes(id));
+          }
+          // Qoder's Forward-API model surface is unprobed hermetic — keep the
+          // dynamic catalog to the curated tier keys until a live-verified
+          // round widens the set (roadmap Part B §13).
+          if (providerId === QODER_PROVIDER_ID) {
+            providerModels = providerModels.filter((id) => QODER_CURATED_MODELS.includes(id));
           }
           // TokenHub's /models mixes in translation-only (hy-mt2-*) and
           // roleplay (hy-role / hunyuan-role-*) families; keep the dynamic

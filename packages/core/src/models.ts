@@ -47,6 +47,7 @@ export function createDefaultModelRegistry(
     enableGrokWebProvider?: boolean;
     enableKimiProvider?: boolean;
     enableKimiWebProvider?: boolean;
+    enableQoderProvider?: boolean;
     enableHunyuanProvider?: boolean;
     enableMinimaxProvider?: boolean;
     enableMinimaxTokenPlanProvider?: boolean;
@@ -624,6 +625,40 @@ export function createDefaultModelRegistry(
         provider: 'kimi-web',
         providerModel: 'k3-agent',
         displayName: 'Kimi K3 via Kimi Web'
+      }
+    );
+  }
+
+  if (options.enableQoderProvider) {
+    // Hermetic-first tier keys (roadmap Part B §13): Qoder's own docs use
+    // tier-keyed model values (`model: "ultimate"` in the Cloud Agents
+    // quickstart; auto/ultimate/performance/efficient confirmed by the
+    // pi-provider reference — the `lite` MODEL tier was removed upstream).
+    // The live /models probe widens or corrects the set once a PAT lands.
+    models.push(
+      {
+        id: 'qoder/auto',
+        provider: 'qoder',
+        providerModel: 'auto',
+        displayName: 'Qoder Auto (router)'
+      },
+      {
+        id: 'qoder/ultimate',
+        provider: 'qoder',
+        providerModel: 'ultimate',
+        displayName: 'Qoder Ultimate'
+      },
+      {
+        id: 'qoder/performance',
+        provider: 'qoder',
+        providerModel: 'performance',
+        displayName: 'Qoder Performance'
+      },
+      {
+        id: 'qoder/efficient',
+        provider: 'qoder',
+        providerModel: 'efficient',
+        displayName: 'Qoder Efficient'
       }
     );
   }

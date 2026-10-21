@@ -890,6 +890,42 @@ export async function setupKimiApiKey(deps: FlowDeps): Promise<void> {
   deps.log('kimi-k3, kimi-k2.7-code, kimi-k2.7-code-highspeed.');
 }
 
+export const QODER_PAT_URL = 'https://qoder.com/account/integrations';
+
+export async function setupQoderPat(deps: FlowDeps): Promise<void> {
+  const env = await readMergedEnv(deps);
+
+  if (env.QODER_API_KEY) {
+    deps.log(`A Qoder PAT is already set (${maskKey(env.QODER_API_KEY)}).`);
+    if (!(await deps.prompts.confirm('Replace it?', { default: false }))) {
+      return;
+    }
+  }
+
+  deps.log('How to get a Qoder Personal Access Token:');
+  deps.log(`  1. Sign in at ${QODER_PAT_URL} (also reachable as Settings →`);
+  deps.log('     Personal Access Tokens in the Qoder console).');
+  deps.log('  2. Create a token — the pt-… value is shown ONCE; copy it now.');
+  deps.log('  3. Requests draw your plan credits (Free trial 300 / Lite 1k /');
+  deps.log('     Pro 2k / Pro+ 6k / Ultra 20k per month; the full model lineup');
+  deps.log('     — Qwen3.8-Max, DeepSeek-V4, GLM-5.3, Kimi-K3, MiniMax — needs');
+  deps.log('     Pro or above). Credit packs: $20 per 1,500.');
+
+  if (await deps.prompts.confirm('Open the Qoder integrations page now?', { default: true })) {
+    deps.openBrowser(QODER_PAT_URL);
+    deps.log(`If nothing opens, visit ${QODER_PAT_URL} manually.`);
+  }
+
+  const key = await deps.prompts.password('Paste your Qoder PAT (pt-…)');
+  await updateEnvFile(deps.envFilePath, {
+    QODER_API_KEY: key,
+    ENABLE_QODER_PROVIDER: 'true'
+  });
+  deps.log(`Saved QODER_API_KEY and ENABLE_QODER_PROVIDER=true to ${deps.envFilePath}.`);
+  deps.log('Requests draw plan credits. Curated tier models: qoder/auto,');
+  deps.log('qoder/ultimate, qoder/performance, qoder/efficient.');
+}
+
 export const HUNYUAN_CONSOLE_URL = 'https://console.tencentcloud.com/tokenhub/apikey';
 
 export async function setupHunyuanApiKey(deps: FlowDeps): Promise<void> {

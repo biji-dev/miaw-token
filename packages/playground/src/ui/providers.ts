@@ -23,6 +23,7 @@ export type ProviderHue =
   | 'mistral'
   | 'nvidia'
   | 'perplexity'
+  | 'qoder'
   | 'compat';
 export type ProviderBilling = 'subs' | 'metered';
 
@@ -49,6 +50,9 @@ const COMPANIES: Record<string, CompanyMeta> = {
   mistral: { displayName: 'Mistral', monogram: 'M', hue: 'mistral' },
   nvidia: { displayName: 'NVIDIA', monogram: 'NV', hue: 'nvidia' },
   perplexity: { displayName: 'Perplexity', monogram: 'P', hue: 'perplexity' },
+  // Qoder is its own group like OpenRouter: an Alibaba product, but its
+  // credits serve a multi-vendor lineup (Qwen, DeepSeek, GLM, Kimi, MiniMax).
+  qoder: { displayName: 'Qoder', monogram: 'QD', hue: 'qoder' },
   // Generic OpenAI-compatible endpoints (host presets + self-hosted) share
   // one teal company group; each configured endpoint renders as its own card.
   'openai-compatible': { displayName: 'OpenAI-compatible', monogram: 'OC', hue: 'compat' }
@@ -84,6 +88,7 @@ const META: Record<string, PlatformMeta> = {
   'grok-web': { displayName: 'Grok Web', company: 'xai', billing: 'subs', monogram: 'GW' },
   kimi: { displayName: 'Kimi API', company: 'moonshot', billing: 'metered', monogram: 'KM' },
   'kimi-web': { displayName: 'Kimi Web', company: 'moonshot', billing: 'subs', monogram: 'KW' },
+  qoder: { displayName: 'Qoder', company: 'qoder', billing: 'subs', monogram: 'QD' },
   hunyuan: { displayName: 'Hunyuan API', company: 'tencent', billing: 'metered', monogram: 'HY' },
   minimax: { displayName: 'MiniMax API', company: 'minimax', billing: 'metered', monogram: 'MX' },
   'minimax-token-plan': { displayName: 'MiniMax Token Plan', company: 'minimax', billing: 'subs', monogram: 'MT' },
@@ -144,6 +149,10 @@ const HUE_AVATAR_CLASSES: Record<ProviderHue, string> = {
   // Perplexity's brand teal (#20808D) anchors its own band — the compat teal
   // (#14b8a6) sits nearby, so the darker brand value keeps the two apart.
   perplexity: 'bg-[#20808d]/15 text-[#136e7a] dark:text-[#5cc4d1] ring-[#20808d]/30',
+  // Qoder's mark is a blue-violet gradient unpinned to a flat brand hex; the
+  // fuchsia band keeps it clear of Z.AI's violet, Kimi's blue and MiniMax's
+  // rose at chip size.
+  qoder: 'bg-[#d946ef]/15 text-[#a21caf] dark:text-[#f0abfc] ring-[#d946ef]/30',
   compat: 'bg-[#14b8a6]/15 text-[#0f766e] dark:text-[#5eead4] ring-[#14b8a6]/30'
 };
 
@@ -163,6 +172,7 @@ const HUE_CHIP_CLASSES: Record<ProviderHue, string> = {
   mistral: 'border-[#e10500]/40 bg-[#e10500]/10 text-[#b00500] dark:text-[#ff7066]',
   nvidia: 'border-[#76b900]/40 bg-[#76b900]/10 text-[#5a8f00] dark:text-[#a3d94a]',
   perplexity: 'border-[#20808d]/40 bg-[#20808d]/10 text-[#136e7a] dark:text-[#5cc4d1]',
+  qoder: 'border-[#d946ef]/40 bg-[#d946ef]/10 text-[#a21caf] dark:text-[#f0abfc]',
   compat: 'border-[#14b8a6]/40 bg-[#14b8a6]/10 text-[#0f766e] dark:text-[#5eead4]'
 };
 
@@ -272,6 +282,8 @@ export function providerEnableVar(provider: ProviderId | string): string {
       return 'ENABLE_GROK_WEB_PROVIDER';
     case 'kimi-web':
       return 'ENABLE_KIMI_WEB_PROVIDER';
+    case 'qoder':
+      return 'ENABLE_QODER_PROVIDER';
     case 'mimo-web':
       return 'ENABLE_MIMO_WEB_PROVIDER';
     case 'kimi':
@@ -336,7 +348,9 @@ export function providerMethodLabel(provider: {
   if (provider.id === 'qwencloud') {
     return 'API · plan/PAYG';
   }
-  return provider.id === 'zai-subscription' || provider.id === 'minimax-token-plan'
+  return provider.id === 'zai-subscription' ||
+    provider.id === 'minimax-token-plan' ||
+    provider.id === 'qoder'
     ? 'API · plan'
     : 'API · metered';
 }
@@ -465,6 +479,11 @@ const LINKS: Record<string, ProviderLinks> = {
     docs: '/docs/kimi-web',
     cli: 'npm run setup kimi-web',
     setup: { label: 'Log in to Kimi', url: 'https://www.kimi.com' }
+  },
+  qoder: {
+    docs: '/docs/qoder',
+    cli: 'npm run setup qoder',
+    setup: { label: 'Create a Qoder PAT', url: 'https://qoder.com/account/integrations' }
   },
   'mimo-web': {
     docs: '/docs/mimo-web',

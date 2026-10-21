@@ -83,6 +83,7 @@ type EnableOptions = Pick<
   | 'enableGrokWebProvider'
   | 'enableKimiWebProvider'
   | 'enableKimiProvider'
+  | 'enableQoderProvider'
   | 'enableHunyuanProvider'
   | 'enableMinimaxProvider'
   | 'enableMinimaxTokenPlanProvider'
@@ -137,6 +138,7 @@ export class MiawAI {
       enableGrokWebProvider: options.enableGrokWebProvider,
       enableKimiWebProvider: options.enableKimiWebProvider,
       enableKimiProvider: options.enableKimiProvider,
+      enableQoderProvider: options.enableQoderProvider,
       enableHunyuanProvider: options.enableHunyuanProvider,
       enableMinimaxProvider: options.enableMinimaxProvider,
       enableMinimaxTokenPlanProvider: options.enableMinimaxTokenPlanProvider,

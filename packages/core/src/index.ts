@@ -235,6 +235,14 @@ export {
 } from './kimi-provider.js';
 export type { KimiProviderOptions } from './kimi-provider.js';
 export {
+  QoderProvider,
+  QODER_CURATED_MODELS,
+  QODER_DEFAULT_BASE_URL,
+  QODER_PROVIDER_ID,
+  createQoderHeaders
+} from './qoder-provider.js';
+export type { QoderProviderOptions } from './qoder-provider.js';
+export {
   KIMI_WEB_PROVIDER_ID,
   KIMI_WEB_DEFAULT_BASE_URL,
   KIMI_WEB_CHAT_PATH,

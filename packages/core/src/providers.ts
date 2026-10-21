@@ -43,6 +43,7 @@ import { GrokProvider, GROK_PROVIDER_ID } from './grok-provider.js';
 import { GrokWebProvider, GROK_WEB_PROVIDER_ID } from './grok-web-provider.js';
 import { KimiProvider, KIMI_PROVIDER_ID } from './kimi-provider.js';
 import { KimiWebProvider, KIMI_WEB_PROVIDER_ID } from './kimi-web-provider.js';
+import { QoderProvider, QODER_PROVIDER_ID } from './qoder-provider.js';
 import { HunyuanProvider, HUNYUAN_PROVIDER_ID } from './hunyuan-provider.js';
 import { MinimaxProvider, MINIMAX_PROVIDER_ID } from './minimax-provider.js';
 import {
@@ -555,6 +556,8 @@ export function createDefaultProviders(
     kimiWebBaseUrl?: string;
     kimiWebFetch?: typeof fetch;
     kimiWebOnTokenRefreshed?: (accessToken: string) => void;
+    enableQoderProvider?: boolean;
+    qoderBaseUrl?: string;
     enableHunyuanProvider?: boolean;
     hunyuanBaseUrl?: string;
     enableMinimaxProvider?: boolean;
@@ -705,6 +708,12 @@ export function createDefaultProviders(
       baseUrl: options.kimiWebBaseUrl,
       fetch: options.kimiWebFetch,
       onTokenRefreshed: options.kimiWebOnTokenRefreshed
+    });
+  }
+
+  if (options.enableQoderProvider) {
+    providers[QODER_PROVIDER_ID] = new QoderProvider({
+      baseUrl: options.qoderBaseUrl
     });
   }
 
