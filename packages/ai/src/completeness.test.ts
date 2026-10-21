@@ -26,6 +26,7 @@ const ALL_FLAGS_ON = {
   enableKimiWebProvider: true,
   enableKimiProvider: true,
   enableQoderProvider: true,
+  enableQoderWebProvider: true,
   enableHunyuanProvider: true,
   enableMinimaxProvider: true,
   enableMinimaxTokenPlanProvider: true,
@@ -188,6 +189,12 @@ const PROVIDER_CASES = [
     model: 'qoder/ultimate',
     providerModel: 'ultimate',
     flags: { enableQoderProvider: true }
+  },
+  {
+    id: 'qoder-web',
+    model: 'qoder-web/qwen3.8-max',
+    providerModel: 'qmodel_38max',
+    flags: { enableQoderWebProvider: true }
   },
   {
     id: 'hunyuan',

@@ -183,6 +183,10 @@ const CASES: ProviderCase[] = [
   // flagship tier. Skipped until QODER_API_KEY holds a PAT (hermetic-first
   // round — live constants pending the first PAT).
   { id: 'qoder', model: 'qoder/ultimate', maxTokens: 4096, timeoutMs: 120_000 },
+  // Qoder client protocol (COSY gateway): the exchange → userinfo → chat
+  // ladder runs before the first turn; the web surface takes max_tokens in
+  // its parameters block. Same PAT requirement as the Forward API twin.
+  { id: 'qoder-web', model: 'qoder-web/ultimate', maxTokens: 4096, timeoutMs: 240_000 },
   // MiMo AI Studio free web chat: plain JSON + named SSE events with the
   // serviceToken minted from the Xiaomi passport on demand; the web
   // surface takes no max_tokens (ignored, like the other web bridges).
@@ -360,6 +364,10 @@ const IDENTITY_CASES: IdentityCase[] = [
   // credits serve a multi-vendor lineup) and the self-report rides whichever
   // vendor the tier picked — echo-only asserts until live runs pin them.
   { id: 'qoder/ultimate', provider: 'qoder', providerModel: 'ultimate', family: /qwen|deepseek|glm|kimi|minimax|qoder/i, selfReportUnreliable: true, maxTokens: 4096 },
+  // Qoder client protocol. Same multi-vendor-family logic as the Forward API
+  // twin — echo-only asserts until live runs pin the tier routing.
+  { id: 'qoder-web/ultimate', provider: 'qoder-web', providerModel: 'ultimate', family: /qwen|deepseek|glm|kimi|minimax|qoder/i, selfReportUnreliable: true, maxTokens: 4096 },
+  { id: 'qoder-web/qwen3.8-max', provider: 'qoder-web', providerModel: 'qmodel_38max', family: /qwen|tongyi|alibaba/i, selfReportUnreliable: true, maxTokens: 4096 },
   // MiMo AI Studio free web chat. Echo-only asserts like the other web
   // surfaces; the web surface takes no max_tokens.
   { id: 'mimo-web/mimo-v2.6-flash', provider: 'mimo-web', providerModel: 'mimo-v2.6-flash', family: /mimo|xiaomi/i, selfReportUnreliable: true, maxTokens: 0 },
@@ -588,6 +596,7 @@ async function prepare(): Promise<{
     'kimi-web': configured.get('kimi-web') === true,
     kimi: configured.get('kimi') === true,
     qoder: configured.get('qoder') === true,
+    'qoder-web': configured.get('qoder-web') === true,
     hunyuan: configured.get('hunyuan') === true,
     minimax: configured.get('minimax') === true,
     'minimax-token-plan': configured.get('minimax-token-plan') === true,
