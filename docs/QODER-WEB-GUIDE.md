@@ -23,11 +23,16 @@ short-lived job token automatically.
   refresh). Identity comes from `/api/v1/userinfo` (the COSY suite needs a
   real user id — an invented one gets an opaque gateway 500). Expired
   sessions refresh through the JRT; a rejected JRT re-exchanges from the
-  PAT exactly once before failing honestly.
-- **Live-pending (hermetic-first round):** no PAT was in `.env` when this
-  shipped — the gateway hosts (`api1` vs `api3.qoder.sh`), the wire-key
-  lineup, thinking-effort plumbing and `<think>`-tag splitting pin on the
-  first `MIAW_INTEGRATION=1` run with a PAT.
+  PAT exactly once before failing honestly. **The exchange leg is
+  live-verified (2026-10-21): a real PAT → 200 with `jt-…`/`jrt-…`,
+  `expires_in: 86400000` and `refresh_token_expires_in: 172800000`
+  (milliseconds), confirming the 24h/48h pins.**
+- **Live-pending (hermetic-first round):** the gateway hosts (`api1` vs
+  `api3.qoder.sh`), the wire-key lineup, thinking-effort plumbing and
+  `<think>`-tag splitting pin on the first `MIAW_INTEGRATION=1` run with a
+  PAT. (Side finding from the 2026-10-21 Surface-A probe: this PAT class
+  is plain-Bearer-rejected on api.qoder.com — this COSY surface is the
+  working path for it.)
 - **Single-user framing**, like every web-tier connector: the PAT carries
   your account's privileges and the credits it spends.
 

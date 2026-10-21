@@ -40,7 +40,7 @@ stubs):
 | `grok-web` | Resident Chrome — grok.com WebSocket gateway (`/ws/mgw/`) on the login profile | `grok-web` |
 | `kimi` | API key — Moonshot official API (`api.moonshot.ai/v1`), pay-per-token | `kimi` |
 | `kimi-web` | Web HTTP — www.kimi.ai Connect-protocol bridge (`ChatService/Chat`) + refresh-token exchange | `kimi-web` |
-| `qoder` | PAT (`pt-…`) — official Forward API (`api.qoder.com/v1`), subscription credits; hermetic-first, live probe pending | `qoder` |
+| `qoder` | PAT (`pt-…`) — official Forward API (`api.qoder.com/v1`), subscription credits; hermetic-first; live-probed 2026-10-21: valid PAT is **Bearer-rejected** (401 TOKEN_INVALID) — surface live-blocked, `qoder-web` is the working path | `qoder` |
 | `qoder-web` | Web HTTP — COSY-signed client-protocol gateway (`api3.qoder.sh/algo/api/v2/…`) + PAT→jobToken exchange; hermetic-first, live probe pending | `qoder-web` |
 | `hunyuan` | API key — Tencent TokenHub intl (`tokenhub-intl.tencentcloudmaas.com/v1`), pay-per-token | `hunyuan` |
 | `minimax` | API key — MiniMax PAYG (`api.minimax.io/v1`), pay-per-token | `minimax` |
@@ -114,7 +114,7 @@ and its web/subscription connector together, ordered by usage share.
 | 10 | NVIDIA | `nim` ✅ shipped + live-verified 2026-10-04 | Free tier NIM API; Nemotron 3 Ultra top-10 on OpenRouter |
 | 11 | Perplexity | `perplexity` ✅ shipped 2026-10-08 | **SHIPPED 2026-10-08 on the Agent API** (OpenAI Responses protocol at `api.perplexity.ai/v1`): the Router API (OpenAI chat-completions + Responses + Anthropic-Messages protocols, same vendor-slug models) was **403 limited-preview** on our key, so the connector targets the generally-available Agent API; Router surfaces are a future add-on behind preview access (api@perplexity.ai). Curated quartet `perplexity/kimi-k3`, `glm-5.3`, `glm-5.3-flash`, `nemotron-3-ultra-550b-a55b` |
 | 12 | Chinese clouds | triage | Doubao (only with CN Volcengine account; flagship `doubao-seed-2-1-pro-260915` + `doubao-seed-evolving`, Coding Plan Anthropic-compatible since 2025-11), StepFun Step Plan (subscription pattern; `step-5-preview` spotted live on Tencent TokenHub 2026-10-07); skip Baidu/Spark/01.AI |
-| 13 | Qoder (Alibaba) | `qoder` ✅ shipped (hermetic) 2026-10-21 + `qoder-web` ✅ shipped (hermetic) 2026-10-21 — live probe + verification pending a PAT | New-vendor intake (M3 shape): the agentic-coding platform's subscription credits carry the full multi-vendor lineup (Qwen3.8-Max, DeepSeek-V4, GLM-5.3, Kimi-K3, MiniMax-M2.7) through **two PAT-authenticated surfaces** — the official Forward API (`api.qoder.com/v1/chat/completions`, PAT as plain Bearer, OpenAI-shaped) and the IDE/CLI client-protocol gateway (COSY-signed `api1.qoder.sh`, jobToken exchange); an MIT **TypeScript** reference exists for the hard one. Part B §13 |
+| 13 | Qoder (Alibaba) | `qoder` ✅ shipped (hermetic) 2026-10-21 + **live-probed 2026-10-21: PAT class Bearer-rejected on api.qoder.com — Surface A live-blocked, `qoder-web` is the working path** + `qoder-web` ✅ shipped (hermetic) 2026-10-21 — live probe pending (PAT exchange already live-verified) | New-vendor intake (M3 shape): the agentic-coding platform's subscription credits carry the full multi-vendor lineup (Qwen3.8-Max, DeepSeek-V4, GLM-5.3, Kimi-K3, MiniMax-M2.7) through **two PAT-authenticated surfaces** — the official Forward API (`api.qoder.com/v1/chat/completions`, PAT as plain Bearer, OpenAI-shaped) and the IDE/CLI client-protocol gateway (COSY-signed `api1.qoder.sh`, jobToken exchange); an MIT **TypeScript** reference exists for the hard one. Part B §13 |
 | — | Watchlist | — | "Space Bunny Alpha" **confirmed real: #1 OpenRouter weekly usage (33T tokens) but hidden from the public `/models` catalog — a connector must hardcode the id**; Meta muse-spark confirmed (`meta/muse-spark-1.3` live); "Hunter Alpha" **resolved** = historical MiMo-V2-Pro — closed |
 
 ## Post-campaign maintenance queue (2026-10-06)
@@ -3730,12 +3730,12 @@ console Settings → Personal Access Tokens, shown once) covers both.
 - Base: `https://api.qoder.com/v1` — `POST /v1/chat/completions`
   (OpenAI chat-completions SSE). OmniRoute ≥v3.8.2 ships exactly this
   (`open-sse/executors/qoder.ts`) and the community verified it live.
-  Model listing: probe `GET /v1/models` live (scope exists; path
-  unconfirmed hermetic).
+  Model listing: `GET /v1/models` (scope exists; path unconfirmed —
+  **live-blocked**, see the verdict below).
 - Known caveat: OmniRoute ≥v3.8.3 added a COSY-auth fallback to
   `api1.qoder.sh` because **some PATs are rejected as plain Bearer** on
-  api.qoder.com — the Q1 live probe decides; Surface B is the unaffected
-  path either way.
+  api.qoder.com — **DECIDED live 2026-10-21: our PAT is in the rejected
+  class** (see the verdict below); Surface B is the working path.
 
 Status 2026-10-21: shipped hermetic-first on main (no PAT in `.env` — the
 compat-round live-pending precedent). Commits 75f6a88 (feat: core+ai+
@@ -3745,9 +3745,24 @@ shared `parseOpenAiChatSse`, `stream_options.include_usage` from the first
 call, curated tier-key statics (`auto`/`ultimate`/`performance`/
 `efficient`), allowlisted dynamic `/models` sync (`QODER_CURATED_MODELS`),
 `supportsTools=false` until a live probe proves the surface. Offline gate
-1964/108 (from 1951/106). **Live probe pending a PAT**: confirm
-PAT-as-Bearer acceptance, `/v1/models` shape + accepted ids, error
-envelopes, then flip tools/model set.
+1964/108 (from 1951/106). **Live verdict 2026-10-21 (PAT in `.env`,
+Surface-A probe round): live-blocked for this PAT class — no constant
+flips.** The PAT itself is **valid**: `POST openapi.qoder.sh/api/v1/
+jobToken/exchange` with `{personal_token}` → 200 `{token: jt-… (24h),
+refresh_token: jrt-… (48h), expires_in: 86400000,
+refresh_token_expires_in: 172800000}` — also live-confirming Surface B's
+exchange endpoint and the milliseconds-`expires_in` pin. But api.qoder.com
+rejects it on every route: PAT as plain Bearer on `GET /v1/models` and
+`POST /v1/chat/completions` → 401 `{"code":"TOKEN_INVALID","message":
+"invalid apikey","timestamp":"<epoch-ms string>"}` (tab-indented JSON) —
+byte-identical to a bogus `pt-invalid…` PAT, so a rejected-class PAT and a
+revoked one are indistinguishable from the client; the fresh jobToken
+(`jt-…`) as Bearer → the same 401; the PAT via `x-api-key` → 401
+`{"code":"UNAUTHORIZED","message":"missing authorization header"}` (the
+surface reads Authorization only). With no authenticated call possible,
+the tier-key vocabulary, `/v1/models` listing and tools verdict stay
+hermetic-pinned and unobservable here — **qoder-web (Surface B) is the
+working path** and its live round owns the model-lineup pin.
 - Verdicts on the OTHER official surfaces:
   - OpenAPI `api.qoder.com/v1/organizations/*` (members, groups, billing
     groups, usage, AI code metrics; org-admin API keys) = management
