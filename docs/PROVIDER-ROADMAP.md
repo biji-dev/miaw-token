@@ -40,6 +40,8 @@ stubs):
 | `grok-web` | Resident Chrome — grok.com WebSocket gateway (`/ws/mgw/`) on the login profile | `grok-web` |
 | `kimi` | API key — Moonshot official API (`api.moonshot.ai/v1`), pay-per-token | `kimi` |
 | `kimi-web` | Web HTTP — www.kimi.ai Connect-protocol bridge (`ChatService/Chat`) + refresh-token exchange | `kimi-web` |
+| `qoder` | PAT (`pt-…`) — official Forward API (`api.qoder.com/v1`), subscription credits; hermetic-first, live probe pending | `qoder` |
+| `qoder-web` | Web HTTP — COSY-signed client-protocol gateway (`api3.qoder.sh/algo/api/v2/…`) + PAT→jobToken exchange; hermetic-first, live probe pending | `qoder-web` |
 | `hunyuan` | API key — Tencent TokenHub intl (`tokenhub-intl.tencentcloudmaas.com/v1`), pay-per-token | `hunyuan` |
 | `minimax` | API key — MiniMax PAYG (`api.minimax.io/v1`), pay-per-token | `minimax` |
 | `minimax-web` | Web HTTP — MiniMax Agent (agent.minimax.io) signed-fingerprint bridge (two rotating JWTs + MD5 `x-signature`/`yy` over an ordered query; renewal on 401) | `minimax-web` |
@@ -112,7 +114,7 @@ and its web/subscription connector together, ordered by usage share.
 | 10 | NVIDIA | `nim` ✅ shipped + live-verified 2026-10-04 | Free tier NIM API; Nemotron 3 Ultra top-10 on OpenRouter |
 | 11 | Perplexity | `perplexity` ✅ shipped 2026-10-08 | **SHIPPED 2026-10-08 on the Agent API** (OpenAI Responses protocol at `api.perplexity.ai/v1`): the Router API (OpenAI chat-completions + Responses + Anthropic-Messages protocols, same vendor-slug models) was **403 limited-preview** on our key, so the connector targets the generally-available Agent API; Router surfaces are a future add-on behind preview access (api@perplexity.ai). Curated quartet `perplexity/kimi-k3`, `glm-5.3`, `glm-5.3-flash`, `nemotron-3-ultra-550b-a55b` |
 | 12 | Chinese clouds | triage | Doubao (only with CN Volcengine account; flagship `doubao-seed-2-1-pro-260915` + `doubao-seed-evolving`, Coding Plan Anthropic-compatible since 2025-11), StepFun Step Plan (subscription pattern; `step-5-preview` spotted live on Tencent TokenHub 2026-10-07); skip Baidu/Spark/01.AI |
-| 13 | Qoder (Alibaba) | `qoder` + `qoder-web` — spec 2026-10-21, implementation queued | New-vendor intake (M3 shape): the agentic-coding platform's subscription credits carry the full multi-vendor lineup (Qwen3.8-Max, DeepSeek-V4, GLM-5.3, Kimi-K3, MiniMax-M2.7) through **two PAT-authenticated surfaces** — the official Forward API (`api.qoder.com/v1/chat/completions`, PAT as plain Bearer, OpenAI-shaped) and the IDE/CLI client-protocol gateway (COSY-signed `api1.qoder.sh`, jobToken exchange); an MIT **TypeScript** reference exists for the hard one. Part B §13 |
+| 13 | Qoder (Alibaba) | `qoder` ✅ shipped (hermetic) 2026-10-21 + `qoder-web` ✅ shipped (hermetic) 2026-10-21 — live probe + verification pending a PAT | New-vendor intake (M3 shape): the agentic-coding platform's subscription credits carry the full multi-vendor lineup (Qwen3.8-Max, DeepSeek-V4, GLM-5.3, Kimi-K3, MiniMax-M2.7) through **two PAT-authenticated surfaces** — the official Forward API (`api.qoder.com/v1/chat/completions`, PAT as plain Bearer, OpenAI-shaped) and the IDE/CLI client-protocol gateway (COSY-signed `api1.qoder.sh`, jobToken exchange); an MIT **TypeScript** reference exists for the hard one. Part B §13 |
 | — | Watchlist | — | "Space Bunny Alpha" **confirmed real: #1 OpenRouter weekly usage (33T tokens) but hidden from the public `/models` catalog — a connector must hardcode the id**; Meta muse-spark confirmed (`meta/muse-spark-1.3` live); "Hunter Alpha" **resolved** = historical MiMo-V2-Pro — closed |
 
 ## Post-campaign maintenance queue (2026-10-06)
@@ -3714,7 +3716,7 @@ chat completions, and the private client-protocol gateway the IDE/CLI
 speak. One PAT (`pt-…`, minted at `qoder.com/account/integrations` a.k.a.
 console Settings → Personal Access Tokens, shown once) covers both.
 
-### Surface A — official Forward API (`qoder`)
+### Surface A — official Forward API (`qoder`) — SHIPPED (hermetic) 2026-10-21
 
 - Platform `qoder.com` (global; China twin `qoder.com.cn`). Plans (all
   draw Credits, expire monthly, no rollover): Free (basic models,
@@ -3734,6 +3736,18 @@ console Settings → Personal Access Tokens, shown once) covers both.
   `api1.qoder.sh` because **some PATs are rejected as plain Bearer** on
   api.qoder.com — the Q1 live probe decides; Surface B is the unaffected
   path either way.
+
+Status 2026-10-21: shipped hermetic-first on main (no PAT in `.env` — the
+compat-round live-pending precedent). Commits 75f6a88 (feat: core+ai+
+server+cli+playground) → 868c27b (tests) → 2d91360 (docs: this section +
+QODER-GUIDE.md). `QoderProvider` on the kimi precedent — thin adapter,
+shared `parseOpenAiChatSse`, `stream_options.include_usage` from the first
+call, curated tier-key statics (`auto`/`ultimate`/`performance`/
+`efficient`), allowlisted dynamic `/models` sync (`QODER_CURATED_MODELS`),
+`supportsTools=false` until a live probe proves the surface. Offline gate
+1964/108 (from 1951/106). **Live probe pending a PAT**: confirm
+PAT-as-Bearer acceptance, `/v1/models` shape + accepted ids, error
+envelopes, then flip tools/model set.
 - Verdicts on the OTHER official surfaces:
   - OpenAPI `api.qoder.com/v1/organizations/*` (members, groups, billing
     groups, usage, AI code metrics; org-admin API keys) = management
@@ -3745,7 +3759,7 @@ console Settings → Personal Access Tokens, shown once) covers both.
     since 2026-08 (per-second while a session runs) — **parked** unless a
     use case wants managed agents.
 
-### Surface B — web/client protocol (`qoder-web`)
+### Surface B — web/client protocol (`qoder-web`) — SHIPPED (hermetic) 2026-10-21
 
 The surface the IDE/CLI actually speak; full lineup plus per-model usage
 frames. No browser needed — plain HTTP with a signing layer.
@@ -3781,6 +3795,26 @@ frames. No browser needed — plain HTTP with a signing layer.
   (GLM-5.3), `gfmodel` (GLM-5.3-Flash), `gm51model` (GLM-5.2),
   `kmodel_latest` (Kimi-K3), `kmodel` (Kimi-K2.8-Preview), `mmodel`
   (MiniMax-M2.7). `auto` is a router, not a model.
+
+Status 2026-10-21: shipped hermetic-first on main. Commits 91a46cd (feat)
+→ 616175b (tests). `QoderWebProvider` ports the MIT TS reference
+(`minglu6/pi-provider-qoder` v0.3.7) into the repo's adapter shape:
+chat path pinned as `/algo/api/v2/service/pro/sse/agent_chat_generation?
+FetchKeys=llm_model_result&AgentId=agent_common&Encode=1` on
+`api3.qoder.sh` (the pi reference's host; EchoPing07 observed
+`api1.qoder.sh` — the live probe decides), full COSY header suite
+(AES-128-CBC self-IV key, RSA-1024 pinned public key, MD5 sig, machine-id
+headers defaulting to `~/.qoder/.auth/machine_id` then a per-process
+UUID), Encode=1 rotation cipher, PAT→jobToken exchange (`expires_in` is
+milliseconds, ~24h) + JRT rotation + single re-auth retry on 401 /
+400/403 code-105 "Login expired" (also arriving in-band inside HTTP 200
+SSE as `statusCodeValue` frames), double-envelope SSE parsing with
+`reasoning_content` forwarding + deferred usage closing chunk,
+OpenAI-shaped tool passthrough (`supportsTools=true`). Credential
+`QODER_WEB_PAT` falls back to `QODER_API_KEY`; deliberately OUT of
+`dynamicModelProviders` (kimi-web precedent). Offline gate 1982/111.
+**Live probe pending a PAT**: gateway host pin, wire-key lineup,
+thinking-effort plumbing, `<think>`-tag splitting, credits usage fields.
 
 ### Reference implementations
 
