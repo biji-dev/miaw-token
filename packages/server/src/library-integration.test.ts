@@ -178,6 +178,11 @@ const CASES: ProviderCase[] = [
   // runs before the first turn; the web surface takes no max_tokens
   // (ignored, like qwen-web/deepseek-web/grok-web).
   { id: 'kimi-web', model: 'kimi-web/kimi-chat', timeoutMs: 180_000 },
+  // Qoder Forward API: the official OpenAI-shaped surface at
+  // api.qoder.com/v1 with the PAT as plain Bearer; ultimate is the
+  // flagship tier. Skipped until QODER_API_KEY holds a PAT (hermetic-first
+  // round — live constants pending the first PAT).
+  { id: 'qoder', model: 'qoder/ultimate', maxTokens: 4096, timeoutMs: 120_000 },
   // MiMo AI Studio free web chat: plain JSON + named SSE events with the
   // serviceToken minted from the Xiaomi passport on demand; the web
   // surface takes no max_tokens (ignored, like the other web bridges).
@@ -351,6 +356,10 @@ const IDENTITY_CASES: IdentityCase[] = [
   { id: 'kimi-web/kimi-chat', provider: 'kimi-web', providerModel: 'k2d6-chat', family: /kimi|moonshot/i, selfReportUnreliable: true, maxTokens: 0 },
   { id: 'kimi-web/kimi-chat-thinking', provider: 'kimi-web', providerModel: 'k2d6-chat:thinking', family: /kimi|moonshot/i, selfReportUnreliable: true, maxTokens: 0 },
   { id: 'kimi-web/kimi-k3', provider: 'kimi-web', providerModel: 'k3-agent', family: /kimi|moonshot/i, selfReportUnreliable: true, maxTokens: 0 },
+  // Qoder Forward API. The tier key can land on any member family (the
+  // credits serve a multi-vendor lineup) and the self-report rides whichever
+  // vendor the tier picked — echo-only asserts until live runs pin them.
+  { id: 'qoder/ultimate', provider: 'qoder', providerModel: 'ultimate', family: /qwen|deepseek|glm|kimi|minimax|qoder/i, selfReportUnreliable: true, maxTokens: 4096 },
   // MiMo AI Studio free web chat. Echo-only asserts like the other web
   // surfaces; the web surface takes no max_tokens.
   { id: 'mimo-web/mimo-v2.6-flash', provider: 'mimo-web', providerModel: 'mimo-v2.6-flash', family: /mimo|xiaomi/i, selfReportUnreliable: true, maxTokens: 0 },
@@ -578,6 +587,7 @@ async function prepare(): Promise<{
     'grok-web': configured.get('grok-web') === true && Boolean(grokAgent),
     'kimi-web': configured.get('kimi-web') === true,
     kimi: configured.get('kimi') === true,
+    qoder: configured.get('qoder') === true,
     hunyuan: configured.get('hunyuan') === true,
     minimax: configured.get('minimax') === true,
     'minimax-token-plan': configured.get('minimax-token-plan') === true,

@@ -25,6 +25,7 @@ const ALL_FLAGS_ON = {
   enableGrokWebProvider: true,
   enableKimiWebProvider: true,
   enableKimiProvider: true,
+  enableQoderProvider: true,
   enableHunyuanProvider: true,
   enableMinimaxProvider: true,
   enableMinimaxTokenPlanProvider: true,
@@ -181,6 +182,12 @@ const PROVIDER_CASES = [
     model: 'kimi/kimi-k3',
     providerModel: 'kimi-k3',
     flags: { enableKimiProvider: true }
+  },
+  {
+    id: 'qoder',
+    model: 'qoder/ultimate',
+    providerModel: 'ultimate',
+    flags: { enableQoderProvider: true }
   },
   {
     id: 'hunyuan',

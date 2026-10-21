@@ -22,6 +22,7 @@ const ALL_FLAGS_ON = {
   enableGrokWebProvider: true,
   enableKimiWebProvider: true,
   enableKimiProvider: true,
+  enableQoderProvider: true,
   enableHunyuanProvider: true,
   enableMinimaxProvider: true,
   enableMinimaxTokenPlanProvider: true,
@@ -120,6 +121,10 @@ describe('provider catalog', () => {
     expect(getProviderDescriptor('kimi')?.auth).toMatchObject({
       preferred: 'api-key',
       envVars: ['KIMI_API_KEY']
+    });
+    expect(getProviderDescriptor('qoder')?.auth).toMatchObject({
+      preferred: 'api-key',
+      envVars: ['QODER_API_KEY']
     });
     expect(getProviderDescriptor('hunyuan')?.auth).toMatchObject({
       preferred: 'api-key',
@@ -292,6 +297,10 @@ describe('provider catalog', () => {
     const kimi = getProviderDescriptor('kimi')!;
     expect(isProviderEnabled(kimi)).toBe(false);
     expect(isProviderEnabled(kimi, { enableKimiProvider: true })).toBe(true);
+
+    const qoder = getProviderDescriptor('qoder')!;
+    expect(isProviderEnabled(qoder)).toBe(false);
+    expect(isProviderEnabled(qoder, { enableQoderProvider: true })).toBe(true);
 
     const hunyuan = getProviderDescriptor('hunyuan')!;
     expect(isProviderEnabled(hunyuan)).toBe(false);

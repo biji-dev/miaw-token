@@ -2905,3 +2905,84 @@ describe('createDefaultProviders openai-compatible registration', () => {
     );
   });
 });
+
+describe('createDefaultProviders qoder registration', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('omits the qoder provider unless enabled', () => {
+    expect(createDefaultProviders()).not.toHaveProperty('qoder');
+    expect(createDefaultProviders({ enableKimiProvider: true })).not.toHaveProperty('qoder');
+  });
+
+  it('registers qoder against the Forward API base URL when enabled', async () => {
+    const fetchMock = vi.fn(async () => {
+      return new Response(
+        JSON.stringify({
+          id: 'chatcmpl_qoder',
+          model: 'ultimate',
+          choices: [{ message: { content: 'pong' } }]
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const providers = createDefaultProviders({ enableQoderProvider: true });
+    const provider = providers['qoder'];
+    expect(provider).toBeDefined();
+    // The aggregator emulates Responses requests through chat completions.
+    expect(provider!.responses).toBeUndefined();
+    expect(provider!.chatCompletion).toBeDefined();
+    expect(provider!.streamChatCompletion).toBeDefined();
+
+    const response = await provider!.chatCompletion!({
+      model: 'qoder/ultimate',
+      providerModel: 'ultimate',
+      credential: { provider: 'qoder', type: 'api-key', value: 'pt-fixture-pat' },
+      messages: [{ role: 'user', content: 'hello' }]
+    });
+
+    expect(response.content).toBe('pong');
+    expect(fetchMock).toHaveBeenCalledWith(
+      'https://api.qoder.com/v1/chat/completions',
+      expect.objectContaining({
+        method: 'POST',
+        headers: expect.objectContaining({
+          authorization: 'Bearer pt-fixture-pat',
+          'content-type': 'application/json'
+        })
+      })
+    );
+  });
+
+  it('honors a custom qoderBaseUrl', async () => {
+    const fetchMock = vi.fn(async () => {
+      return new Response(
+        JSON.stringify({
+          id: 'chatcmpl_qoder',
+          model: 'ultimate',
+          choices: [{ message: { content: 'pong' } }]
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const providers = createDefaultProviders({
+      enableQoderProvider: true,
+      qoderBaseUrl: 'https://qoder.example/api/'
+    });
+
+    await providers['qoder']!.chatCompletion!({
+      model: 'qoder/ultimate',
+      providerModel: 'ultimate',
+      credential: { provider: 'qoder', type: 'api-key', value: 'pt-fixture-pat' },
+      messages: [{ role: 'user', content: 'hello' }]
+    });
+
+    expect(fetchMock.mock.calls[0][0]).toBe('https://qoder.example/api/chat/completions');
+  });
+});
