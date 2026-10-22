@@ -181,7 +181,11 @@ Summary of the queue (details + specs in the image roadmap):
   the `openai/*` image 401 re-check still vendor-side red), `qwencloud`
   DashScope-native probe **parked with findings** (endpoint + key GREEN,
   gated on the token-plan quota reset 10-22), NIM schnell re-checked
-  **still 504** upstream. ✅ **round 13 2026-10-12: `minimax-web` image mode
+  **still 504** upstream (504 again 2026-10-22 — hard-down 12 days and
+  counting; the OpenRouter `openai/*` image lane also re-checked
+  2026-10-22: **still 401 vendor-side** — OR forwards to OpenAI with its
+  own `sk-proj-…` key and OpenAI rejects it, `provider_name: "OpenAI"`).
+  ✅ **round 13 2026-10-12: `minimax-web` image mode
   shipped + live-verified** (discovery resolved — the composer button is
   cosmetic, images ride the chat SSE as an agentic connector tool loop;
   `minimax-web/image-01` static; grok-web url-mode e2e rider also CLOSED
@@ -1567,9 +1571,13 @@ verified post-rebuild). What shipped:
   768×1152), n=2+1024×1024 → 200/6.1 s with two 960×960 finals,
   honest-400/404 envelopes, chat regression clean; url mode
   protocol-proven (byte-identical public fetch at capture) +
-  hermetic-tested, end-to-end re-check pending the image window's reset.
+  hermetic-tested — **url-mode end-to-end CLOSED 2026-10-22 (maintenance
+  sweep): `response_format:"url"` through the live gateway → 200 with a
+  public `imagine-public.x.ai` JPEG URL; plain curl fetch → 200 / 153 KB
+  / 768×1152 Exif JPEG.**
 - Suite: 1730 passed / 106 skipped on the round's HEAD (+29 over
-  1701/106). Follow-ups: url-mode end-to-end when the window resets,
+  1701/106). Follow-ups: ~~url-mode end-to-end when the window resets~~
+  (closed 2026-10-22),
   image-window cadence measurement, imagine-2.0 only if the account ever
   upgrades, `enable_nsfw`/lite-REST lanes out of scope by design.
 
@@ -3332,8 +3340,9 @@ left"). Constants, all probed with the real Subscription Key:
   a `realUserID` that differs from the JWT user id. SSE chat streams
   to `agent-stream.minimax.io`. International endpoint reportedly
   requires an **overseas proxy exit IP**. No PoW/captcha. Models
-  behind it: `minimax-m3`, `minimax-m3-thinking`,
-  `m3.1-flash-preview`, `m2.7` variants.
+  behind it (registry re-checked 2026-10-22): `minimax-m3`,
+  `minimax-m3-thinking`, `minimax-m3.1-flash` (the -Preview id
+  graduated 2026-10-22; the M2.7 pair left the free registry).
 - This is the most fingerprint-heavy web target in the queue —
   signature extraction from a rotating JS bundle means real churn
   risk. Only build if the API + Token Plan surfaces leave demand
@@ -3361,6 +3370,12 @@ Crosscheck 7a2813b (2026-10-05): stream host now derives from the base URL
 (CN switch moves both hosts), /v1/messages bridge + renewal write-back chain
 + bare-JWT bootstrap live-proven; corrupted-header degrades to the honest
 expired error (renewal rejects it with statusInfo code 1000021).
+**Registry drift 2026-10-22 (maintenance sweep): the config listing now
+serves exactly `MiniMax-M3.1-Flash` (graduated from -Preview; same
+effort-ladder object accepted, live completion green on the new id) +
+`MiniMax-M3` — the M2.7 pair answers 1406010011 "explicit model is not
+registered" at session create and is dropped from the catalog/tests
+(`bareModel` lane removed with it).**
 
 ### Reference implementations
 

@@ -73,15 +73,13 @@ A manual fallback exists: paste the JWT from a signed-in tab's `localStorage._to
 
 ## Models
 
-Curated to what the **free (Go) tier actually completes** (live-verified 2026-10-05), pinned from the live `GET /minimax-cloud/api/v1/config` catalog:
+Curated to what the **free (Go) tier actually completes**, pinned from the live `GET /minimax-cloud/api/v1/config` catalog — **re-pinned 2026-10-22**: `MiniMax-M3.1-Flash` graduated from `-Preview` (same effort-ladder shape, live-verified on the new id) and the M2.7 pair left the registry (session create answers 1406010011 "explicit model is not registered") — both dropped.
 
 | Model id | Wire model | Thinking | Notes |
 | --- | --- | --- | --- |
-| `minimax-web/minimax-m3.1-flash-preview` | `MiniMax-M3.1-Flash-Preview` | forced on (invisible) | 512K ctx (1M option), effort ladder up to `max` |
+| `minimax-web/minimax-m3.1-flash` | `MiniMax-M3.1-Flash` | forced on (invisible) | 512K ctx (1M option), effort ladder up to `max`; `""`/`thinking` variants upstream |
 | `minimax-web/minimax-m3` | `MiniMax-M3` | off | 450K ctx — the plain variant |
 | `minimax-web/minimax-m3-thinking` | `MiniMax-M3` + `reasoning: true` | on, streams `thinking_content` | the `:thinking` suffix (kimi-web convention) |
-| `minimax-web/minimax-m2.7` | `MiniMax-M2.7` | forced on, visible | 200K ctx |
-| `minimax-web/minimax-m2.7-highspeed` | `MiniMax-M2.7-highspeed` | forced on, visible | 200K ctx |
 | `minimax-web/image-01` | connector tool (id hidden; image-01 family) | — | image generation — see the Image Generation section below |
 
 Thinking models stream their reasoning as `reasoning_content` deltas, split from the answer. The connector refuses un-curated ids instead of falling back to stale ones.
@@ -90,7 +88,7 @@ Thinking models stream their reasoning as `reasoning_content` deltas, split from
 
 `minimax-web/image-01` serves `POST /v1/images/generations` through the SAME
 signed chat bridge as the chat models — image generation is an **agentic
-tool loop**, not a dedicated endpoint: the chat model (M3.1-Flash-Preview)
+tool loop**, not a dedicated endpoint: the chat model (M3.1-Flash)
 reads the prompt, calls MiniMax's internal `connector__matrix__generate_image`
 tool in its Agent workspace, and the generated JPEG resolves through the
 Agent drive to a pre-signed public Aliyun OSS URL (~2 h validity). The
