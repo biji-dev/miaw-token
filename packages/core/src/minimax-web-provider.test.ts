@@ -148,13 +148,11 @@ describe('parseMinimaxWebCredentialValue', () => {
 });
 
 describe('model catalog pins', () => {
-  it('pins exactly the five live-verified free-tier ids', () => {
+  it('pins exactly the registry-verified free-tier ids (2026-10-22 re-pin)', () => {
     expect(Object.keys(MINIMAX_WEB_MODEL_SPECS)).toEqual([
-      'minimax-m3.1-flash-preview',
+      'minimax-m3.1-flash',
       'minimax-m3',
-      'minimax-m3:thinking',
-      'minimax-m2.7',
-      'minimax-m2.7-highspeed'
+      'minimax-m3:thinking'
     ]);
   });
 
@@ -164,9 +162,9 @@ describe('model catalog pins', () => {
   });
 
   it('builds the per-model upstream objects (shapes live-verified)', () => {
-    expect(buildMinimaxWebModelObject('minimax-m3.1-flash-preview')).toEqual({
+    expect(buildMinimaxWebModelObject('minimax-m3.1-flash')).toEqual({
       provider_id: 'minimax',
-      model_id: 'MiniMax-M3.1-Flash-Preview',
+      model_id: 'MiniMax-M3.1-Flash',
       reasoning: true,
       thinking: { effort: 'default' },
       context_limit: 512000
@@ -183,10 +181,9 @@ describe('model catalog pins', () => {
       reasoning: true,
       context_limit: 450000
     });
-    expect(buildMinimaxWebModelObject('minimax-m2.7')).toEqual({
-      provider_id: 'minimax',
-      model_id: 'MiniMax-M2.7'
-    });
+    // The M2.7 pair left the free-tier registry (1406010011 "explicit
+    // model is not registered", live 2026-10-22) — it must not resolve.
+    expect(() => buildMinimaxWebModelObject('minimax-m2.7')).toThrow(/Unknown MiniMax Agent web model/);
     expect(() => buildMinimaxWebModelObject('minimax-m1')).toThrow(/Unknown MiniMax Agent web model/);
   });
 });
@@ -288,7 +285,7 @@ describe('classifyMinimaxInStreamError', () => {
   it('maps model rejections, rate limits, and tier errors', () => {
     expect(
       classifyMinimaxInStreamError('[Error] 400 invalid reasoning_effort: default').message
-    ).toContain('minimax-m3.1-flash-preview');
+    ).toContain('minimax-m3.1-flash');
     expect(classifyMinimaxInStreamError('too many requests')).toBeInstanceOf(MinimaxWebRateLimitError);
     expect(classifyMinimaxInStreamError('insufficient credit')).toBeInstanceOf(MinimaxWebTierError);
     expect(classifyMinimaxInStreamError('[Error] boom').message).toContain('web stream failed');
@@ -817,18 +814,18 @@ describe('MinimaxWebProvider imageGeneration (roadmap spec #16)', () => {
       expect(response.data).toHaveLength(1);
       expect(response.data[0].b64_json).toBe(FAKE_JPEG.toString('base64'));
 
-      // The session is created for the M3.1-Flash-Preview driver model, and
+      // The session is created for the M3.1-Flash driver model, and
       // the message POST carries the steering preamble + the same model object.
       const create = calls.find((call) => /\/agent\/\d+\/session/.test(call.url));
       expect(JSON.parse(create!.body!).model).toEqual(
-        buildMinimaxWebModelObject('minimax-m3.1-flash-preview')
+        buildMinimaxWebModelObject('minimax-m3.1-flash')
       );
       const message = calls.find((call) => call.url.includes('/message'));
       const messageBody = JSON.parse(message!.body!);
       expect(messageBody.content).toBe(
         'Generate one image: a test cat on a mat. Use aspect ratio 1:1 and resolution 1K.'
       );
-      expect(messageBody.model).toEqual(buildMinimaxWebModelObject('minimax-m3.1-flash-preview'));
+      expect(messageBody.model).toEqual(buildMinimaxWebModelObject('minimax-m3.1-flash'));
 
       const order = calls.map(
         (call) => `${call.method} ${new URL(call.url).hostname}${new URL(call.url).pathname}`

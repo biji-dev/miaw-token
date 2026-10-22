@@ -615,9 +615,8 @@ export async function setupMinimaxWeb(deps: FlowDeps): Promise<void> {
         deps.log('Session captured into .minimax-web-token.env; the gateway picks it up on start.');
         await updateEnvFile(deps.envFilePath, { ENABLE_MINIMAX_WEB_PROVIDER: 'true' });
         deps.log('Enabled ENABLE_MINIMAX_WEB_PROVIDER=true.');
-        deps.log('MiniMax Agent web models appear as minimax-web/minimax-m3.1-flash-preview,');
-        deps.log('minimax-web/minimax-m3, minimax-web/minimax-m3-thinking, minimax-web/minimax-m2.7');
-        deps.log('and minimax-web/minimax-m2.7-highspeed after restart.');
+        deps.log('MiniMax Agent web models appear as minimax-web/minimax-m3.1-flash,');
+        deps.log('minimax-web/minimax-m3 and minimax-web/minimax-m3-thinking after restart.');
         return;
       }
       deps.log('Login capture failed. It needs a Chromium binary (MINIMAX_BROWSER_PATH helps);');
@@ -630,9 +629,8 @@ export async function setupMinimaxWeb(deps: FlowDeps): Promise<void> {
 
   await updateEnvFile(deps.envFilePath, { ENABLE_MINIMAX_WEB_PROVIDER: 'true' });
   deps.log('Enabled ENABLE_MINIMAX_WEB_PROVIDER=true.');
-  deps.log('MiniMax Agent web models appear as minimax-web/minimax-m3.1-flash-preview,');
-  deps.log('minimax-web/minimax-m3, minimax-web/minimax-m3-thinking, minimax-web/minimax-m2.7');
-  deps.log('and minimax-web/minimax-m2.7-highspeed after restart.');
+  deps.log('MiniMax Agent web models appear as minimax-web/minimax-m3.1-flash,');
+  deps.log('minimax-web/minimax-m3 and minimax-web/minimax-m3-thinking after restart.');
 }
 
 /** Pastes go to the 0600 token file rather than .env: JWTs belong in the gitignored store. */

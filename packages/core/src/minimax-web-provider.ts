@@ -37,10 +37,11 @@ export const MINIMAX_WEB_IMAGE_MODEL = 'image-01';
 /**
  * Chat model that drives the agentic image turn (the UI's default picker;
  * live-verified completing image turns on the free tier 2026-10-12 — the
- * M3.1-Flash-Preview model object works on the provider's first-agent
- * resolution AND the UI's chat-role agent).
+ * M3.1-Flash model object works on the provider's first-agent
+ * resolution AND the UI's chat-role agent; id renamed from -Preview when
+ * the registry graduated it 2026-10-22).
  */
-export const MINIMAX_WEB_IMAGE_CHAT_MODEL = 'minimax-m3.1-flash-preview';
+export const MINIMAX_WEB_IMAGE_CHAT_MODEL = 'minimax-m3.1-flash';
 /**
  * Cap for n — one agentic turn batches the requests (live: "Generate two
  * different images" → one batched tool call, 2/2 images); beyond 4 the turn
@@ -86,22 +87,22 @@ export interface MinimaxWebModelSpec {
   reasoning?: boolean;
   /** Only MiniMax-M3.1-Flash-Preview accepts thinking:{effort}. */
   effort?: boolean;
-  /** M2.7 models work with a minimal {provider_id, model_id} object. */
-  bareModel?: boolean;
   /** Whether live completions emit thinking_content chunks. */
   streamsThinking: boolean;
 }
 
 /**
  * The wire models the free (Go) tier actually completes, pinned from the
- * live /minimax-cloud/api/v1/config listing + live completions
- * (2026-10-05 — all five verified end to end). The `:thinking` suffix is
- * the kimi-web convention for the switchable reasoning variant. Never
- * fall back to un-curated ids.
+ * live /minimax-cloud/api/v1/config listing + live completions. Re-pinned
+ * 2026-10-22: the registry serves exactly MiniMax-M3.1-Flash (graduated
+ * from -Preview) and MiniMax-M3 — the M2.7 pair answers 1406010011
+ * "explicit model is not registered" at session create, so it is gone.
+ * The `:thinking` suffix is the kimi-web convention for the switchable
+ * reasoning variant. Never fall back to un-curated ids.
  */
 export const MINIMAX_WEB_MODEL_SPECS: Record<string, MinimaxWebModelSpec> = {
-  'minimax-m3.1-flash-preview': {
-    displayName: 'MiniMax M3.1 Flash Preview',
+  'minimax-m3.1-flash': {
+    displayName: 'MiniMax M3.1 Flash',
     contextLimit: 512000,
     reasoning: true,
     effort: true,
@@ -118,18 +119,6 @@ export const MINIMAX_WEB_MODEL_SPECS: Record<string, MinimaxWebModelSpec> = {
     contextLimit: 450000,
     reasoning: true,
     streamsThinking: true
-  },
-  'minimax-m2.7': {
-    displayName: 'MiniMax M2.7',
-    contextLimit: 200000,
-    bareModel: true,
-    streamsThinking: true
-  },
-  'minimax-m2.7-highspeed': {
-    displayName: 'MiniMax M2.7 HighSpeed',
-    contextLimit: 200000,
-    bareModel: true,
-    streamsThinking: true
   }
 };
 
@@ -143,10 +132,8 @@ export function splitMinimaxWebModel(model: string): { base: string; thinking: b
 
 /** Catalog base id → upstream model_id (from the live config listing). */
 const UPSTREAM_MODEL_IDS: Record<string, string> = {
-  'minimax-m3.1-flash-preview': 'MiniMax-M3.1-Flash-Preview',
-  'minimax-m3': 'MiniMax-M3',
-  'minimax-m2.7': 'MiniMax-M2.7',
-  'minimax-m2.7-highspeed': 'MiniMax-M2.7-highspeed'
+  'minimax-m3.1-flash': 'MiniMax-M3.1-Flash',
+  'minimax-m3': 'MiniMax-M3'
 };
 
 /** Builds the upstream model object for a curated id (shapes live-verified). */
@@ -163,12 +150,9 @@ export function buildMinimaxWebModelObject(model: string): Record<string, unknow
     provider_id: 'minimax',
     model_id: UPSTREAM_MODEL_IDS[base] ?? base
   };
-  if (spec.bareModel) {
-    return object;
-  }
   object.reasoning = spec.reasoning === true;
   if (spec.effort) {
-    // MiniMax-M3.1-Flash-Preview accepts the effort ladder; M3 REJECTS a
+    // MiniMax-M3.1-Flash accepts the effort ladder; M3 REJECTS a
     // thinking key outright (live-probed: in-stream invalid reasoning_effort).
     object.thinking = { effort: 'default' };
   }
