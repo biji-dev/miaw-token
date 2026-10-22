@@ -157,10 +157,12 @@ const CASES: ProviderCase[] = [
   { id: 'mimo', model: 'mimo/mimo-v2.6-flash', maxTokens: 4096, timeoutMs: 120_000 },
   // OpenRouter's :free variants cost nothing. Curated free picks must serve
   // under the provider routing default { data_collection: 'deny' } — probed
-  // live 2026-09-30: dots-3-note-preview and ling-3.0-flash-sante do, while
-  // qwen3.8-27b:free rides an exhaustible shared pool and several :free
-  // variants (nemotron/liquid/poolside) only exist on training-required
-  // endpoints and answer 404 "No endpoints found matching your data policy".
+  // live 2026-10-22: dots-3-note-preview and cohere/north-mini-code do, while
+  // the 2026-09-30 pick ling-3.0-flash-sante left the catalog entirely
+  // (404 "No endpoints found"), the gemma-4 and minimax-m3.1-flash :free
+  // variants are retiring/retired, gemma/xingchen ride exhaustible shared
+  // pools (429), and nemotron/liquid/poolside/inkling only exist on
+  // training-required or harness-only endpoints (404/403 under deny).
   { id: 'openrouter', model: 'openrouter/dots-studio/dots-3-note-preview:free', maxTokens: 4096, timeoutMs: 120_000 },
   // xAI is pay-per-token with no free tier — the flagship at $2/$6 per 1M
   // keeps this case to a fraction of a cent. Generous thinking budget like
@@ -356,7 +358,7 @@ const IDENTITY_CASES: IdentityCase[] = [
   // budget, a fraction of a cent). Echo-only asserts until more live runs
   // confirm the self-reports.
   { id: 'openrouter/dots-studio/dots-3-note-preview:free', provider: 'openrouter', providerModel: 'dots-studio/dots-3-note-preview:free', family: /dots/i, selfReportUnreliable: true, maxTokens: 4096 },
-  { id: 'openrouter/inclusionai/ling-3.0-flash-sante:free', provider: 'openrouter', providerModel: 'inclusionai/ling-3.0-flash-sante:free', family: /ling|inclusion/i, selfReportUnreliable: true, maxTokens: 4096 },
+  { id: 'openrouter/cohere/north-mini-code:free', provider: 'openrouter', providerModel: 'cohere/north-mini-code:free', family: /cohere|command/i, selfReportUnreliable: true, maxTokens: 4096 },
   { id: 'openrouter/deepseek/deepseek-v4.1-flash', provider: 'openrouter', providerModel: 'deepseek/deepseek-v4.1-flash', family: /deepseek/i, selfReportUnreliable: true, maxTokens: 4096 },
   // Direct xAI API. Echo-only asserts until live runs confirm the self-report.
   { id: 'grok/grok-4.7', provider: 'grok', providerModel: 'grok-4.7', family: /grok|xai/i, selfReportUnreliable: true, maxTokens: 4096 },
@@ -381,12 +383,12 @@ const IDENTITY_CASES: IdentityCase[] = [
   { id: 'mimo-web/mimo-v2.6-flash', provider: 'mimo-web', providerModel: 'mimo-v2.6-flash', family: /mimo|xiaomi/i, selfReportUnreliable: true, maxTokens: 0 },
   { id: 'mimo-web/mimo-v2.6-pro', provider: 'mimo-web', providerModel: 'mimo-v2.6-pro', family: /mimo|xiaomi/i, selfReportUnreliable: true, maxTokens: 0 },
   // MiniMax Agent free (Go) web tier. Echo-only asserts like the other web
-  // surfaces; the web surface takes no max_tokens.
-  { id: 'minimax-web/minimax-m3.1-flash-preview', provider: 'minimax-web', providerModel: 'minimax-m3.1-flash-preview', family: /minimax/i, selfReportUnreliable: true, maxTokens: 0 },
+  // surfaces; the web surface takes no max_tokens. Registry drift 2026-10-22:
+  // M3.1-Flash graduated from -Preview and the M2.7 pair left the config
+  // listing (1406010011 "explicit model is not registered") — cases re-pinned.
+  { id: 'minimax-web/minimax-m3.1-flash', provider: 'minimax-web', providerModel: 'minimax-m3.1-flash', family: /minimax/i, selfReportUnreliable: true, maxTokens: 0 },
   { id: 'minimax-web/minimax-m3', provider: 'minimax-web', providerModel: 'minimax-m3', family: /minimax/i, selfReportUnreliable: true, maxTokens: 0 },
   { id: 'minimax-web/minimax-m3-thinking', provider: 'minimax-web', providerModel: 'minimax-m3:thinking', family: /minimax/i, selfReportUnreliable: true, maxTokens: 0 },
-  { id: 'minimax-web/minimax-m2.7', provider: 'minimax-web', providerModel: 'minimax-m2.7', family: /minimax/i, selfReportUnreliable: true, maxTokens: 0 },
-  { id: 'minimax-web/minimax-m2.7-highspeed', provider: 'minimax-web', providerModel: 'minimax-m2.7-highspeed', family: /minimax/i, selfReportUnreliable: true, maxTokens: 0 },
   // Direct Tencent TokenHub API. Echo-only asserts until live runs confirm
   // the self-report.
   { id: 'hunyuan/hy4-preview', provider: 'hunyuan', providerModel: 'hy4-preview', family: /hunyuan|tencent/i, selfReportUnreliable: true, maxTokens: 16384 },
