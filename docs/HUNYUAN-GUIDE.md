@@ -74,6 +74,7 @@ The curated static set keeps the sidebar usable before the first live sync:
 | Tencent Hy4 Preview | `hunyuan/hy4-preview` |
 | Tencent Hy3 | `hunyuan/hy3` |
 | Tencent Hy-Image 3.0 (image) | `hunyuan/hy-image-v3` (+ `image-fast-hy` alias) |
+| Tencent Hy-Image 3.5 Preview (image) | `hunyuan/hy-image-v3.5-preview` (2026-10-24 edit round — serves generation AND editing) |
 
 The dynamic sync from `GET /models` is allowlisted to `hy4-preview`, `hy3`, and `hy3-preview` — the international docs (product/1300 Hy API Guide) list only the first two, while `hy3-preview` exists on the CN surfaces, so it routes only when the live catalog actually lists it. TokenHub's catalog also carries translation-only (`hy-mt2-*`) and roleplay (`hy-role` / `hunyuan-role-*`) families, which stay out. The curated map is swappable in `packages/core/src/models.ts` when Tencent ships new ids. The hy-image-v3 image static rides the same curated set (2026-10-10 image round) — image ids never enter the dynamic sync.
 
@@ -133,15 +134,67 @@ Notes and quirks (live-probed 2026-10-10 unless stated):
 - **Moderation rides an in-band 200 channel, not 422** — live 2026-10-10: a policy-violating prompt was rejected in ~1s (unbilled) as HTTP 200 + the `error` envelope above; the documented 422 never appeared. Same tolerance class as MiniMax's in-band `base_resp` failures.
 - **`output_format` is accepted-and-ignored** — live 2026-10-10: requested `jpeg`, got PNG (`.png` URL, `image/png`, PNG magic bytes) — same tolerance as xAI at 1k/1.5k, MiniMax image-01, and OpenRouter's nano-banana.
 - **Pricing is flat per image** — live 2026-10-10: `tokenhub_usage.total_tokens` = 20,000 identically at 1024×1024, 1448×724, and 2048×512 — hy-image-v3 has no size tiers (the pricing doc confirms: no resolution distinction, unlike v3.5's 1K/2K/4K ladder).
-- Image **edit** is a follow-up round, not shipped here: `hy-image-v3.5-preview` on `/v1/wand/hunyuan-image/v35-generation` (chat-protocol multi-turn editing, up to 20 refs ≤10MB, 4K sizes) — plus v3's own `images` reference param (0–3).
+- Image **edit** is shipped — see [Image editing](#image-editing) below: `hy-image-v3` reference-conditioned editing on this same endpoint (its `images` param, 0–3 refs) plus the `hy-image-v3.5-preview` chat-protocol lane on `/v1/wand/hunyuan-image/v35-generation` (which also serves v3.5 **generation** — the static `hunyuan/hy-image-v3.5-preview` answers both surfaces; live-verified 2026-10-24).
 - The `image` reference params, `seed`, `footnote`, and `revise` are documented upstream knobs deliberately not exposed as gateway params in v1.
-- A `HUNYUAN_BASE_URL` override moves the image path with chat — the `/wand/hunyuan-image/v3-generation` path rides the same base (CN-surface routing is hermetic-tested only; no CN key exercised).
+- A `HUNYUAN_BASE_URL` override moves the image path with chat — the `/wand/hunyuan-image/v3-generation` and `/v35-generation` paths ride the same base (CN-surface routing is hermetic-tested only; no CN key exercised).
 
 Chat completions cannot serve `hy-image-v3` — the id never enters the dynamic sync (the allowlist keeps the chat pair) — so this images endpoint is its only surface on Miaw Token.
 
+## Image editing
+
+Shipped 2026-10-24 (edit campaign E4; every fact below live-probed on our key that day). Hunyuan edits are **reference-conditioned**: every provided image conditions the render and the prompt describes the change — there is no region mask (`mask` → honest 400). Two lanes sit behind the same `POST /v1/images/edits` gateway surface, dispatched on the model id:
+
+| Lane | Static | Upstream endpoint | References | What "edit" means |
+| --- | --- | --- | --- | --- |
+| v3 | `hunyuan/hy-image-v3` (+`image-fast-hy` alias) | same `/v1/wand/hunyuan-image/v3-generation` body plus `images[]` | **≤3** (live-pinned: 4 refs → 400 `"image count should be less than 3"` — the upstream message is loosely worded; 3 refs returned 200) | the references condition the generation; identity preserved, scene follows the prompt (vision-verified live: blue-circle subject kept, red party hat added) |
+| v3.5 | `hunyuan/hy-image-v3.5-preview` | `/v1/wand/hunyuan-image/v35-generation` — chat-protocol | **≤20** (documented; live-verified at 1) | same reference-conditioning, but the v3.5 upstream is **agentic**: it reasons, calls an internal `generate` tool with its own recaption, and answers with the edited image |
+
+Gateway parameter mapping (both lanes):
+
+| Gateway param | Rule |
+| --- | --- |
+| `image` | base64 string or array; **raw base64 passes upstream verbatim** (both lanes accepted it live), `data:` URLs unwrap to the raw payload, `http(s)://` URLs pass verbatim (documented upstream). Empty/blank references → honest 400 naming the index; over the lane's ceiling → honest 400 naming the limit |
+| `mask` | honest 400 — reference-conditioned editing, no region mask upstream |
+| `quality` | honest 400 (no knob on either model) |
+| `n` | honest 400 unless 1/omitted — one image per call |
+| `response_format` | `b64_json` only. v3 links are the 12-hour signed no-ACAO COS URLs (see generation); the v3.5 links proved **single-use-ish** — a re-fetch minutes after the first download answered 403 `SignatureDoesNotMatch` while v3 links stayed fetchable (live 2026-10-24). The gateway downloads inline in the same call, so clients are unaffected either way |
+| `size` | validated then passed through verbatim — v3 rules (512–2048/side, ≤1,048,576 px) on the v3 lane; **v3.5 rules 256–8192/side, ≤16,777,216 px (4K)** on the v3.5 lane |
+| `output_format` | forwarded verbatim (accepted-and-ignored upstream — live 200 on v3.5 with `jpeg` requested, PNG returned, same tolerance as v3) |
+
+**The v3.5 response is a chat-shaped JSON.** The reply is a single JSON body shaped like one SSE chunk (`object: "image.chat.completion.chunk"`, `round: 0`): the final image rides `choices[0].delta.image` (`url`, `width`, `height`, `source`), and an `assembled_history` array carries the agentic transcript (assistant reasoning + the internal `generate` tool call with its recaption + the tool's intermediate image + a closing assistant message). The gateway maps `delta.image.url` → `data[0].b64_json` (server-side download, immediately) and drops the transcript — no `revised_prompt` field exists on this lane. The upstream `model` echo drifts across internal builds (`HY-Image-3.5-Preview-4090-Tob-v1.1` / `-v1.2` observed within one session) — cosmetic, not mapped.
+
+Errors: both lanes share generation's channels — real HTTP errors verbatim (`Hunyuan image editing failed (<status>): <body>`, the body carries `request_id`), the in-band HTTP-200 `error` envelope (moderation, code 1002) surfaced verbatim, and an image-less agentic answer (text-only refusal) surfaces as an honest `response contained no image` error instead of an empty success.
+
+**Pricing (flat per image, refs included):** v3 edits bill the same 20,000 tokens = **$0.032** as generation — 1 ref and 3 refs both billed exactly 20,000 live; v3.5 bills **15,000 tokens = $0.024** for both generation and editing (at USD 1.6/M) — the newer model is cheaper AND faster (~8–10s vs ~13–15s live). The v3.5 lane rewrites prompts intrinsically (the agentic recaption) — `revise`-style behavior without the flag; v3 keeps its `revise` constant off.
+
+**v3.5 generation note:** the same static serves `POST /v1/images/generations` — the body is the chat protocol with a single text part, the envelope mapping identical to edits. When `size` is omitted the model picks within its `generate_max_pixels` tier (default ~2.25MP; 4K needs an explicit `size`).
+
+Try an edit through the gateway (decode the returned base64 into a file):
+
+```bash
+curl http://127.0.0.1:3000/v1/images/edits \
+  -H "Authorization: Bearer dev-local-key" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "hunyuan/hy-image-v3.5-preview",
+    "prompt": "put a red party hat on the subject",
+    "image": "data:image/png;base64,<YOUR_IMAGE>",
+    "size": "1024x1024"
+  }' | jq -r '.data[0].b64_json' | base64 --decode > edited.png
+```
+
+Notes and quirks (live-probed 2026-10-24 unless stated):
+
+- **Raw base64 is the native reference dialect** — v3's `images[]` and v3.5's `image_url.url` both took unwrapped base64 live; the adapter still accepts `data:` URLs (unwrapped) and passes `http(s)` through for callers who already host images.
+- **The v3 ref-cap message is off by one in wording** — 4 refs answer `"image count should be less than 3"` yet 3 refs succeed; the real ceiling is ≤3 (docs' 0–3 confirmed).
+- **v3.5 links are not currency** — beyond the no-ACAO issue shared with v3, a v3.5 final URL 403'd (`SignatureDoesNotMatch`) on a second fetch minutes after its first download, while a v3 URL from the same session stayed fetchable. b64-only is the only honest surface; the gateway's same-call download makes this invisible to clients.
+- **The agentic transcript is droppable weight** — `assembled_history` (reasoning, recaption, intermediate tool image on an internal Guangzhou bucket) has no gateway mapping; only `choices[0].delta.image` does.
+- **Multi-turn editing exists upstream but is out of scope** — v3.5 documents feeding the response's `assembled_history` back for iterative edits; the gateway surface is stateless (single-turn reference-conditioned editing), like every other edit connector.
+- The intermediate tool image URL inside `assembled_history` points at an internal `hunyuan-image-result-tob-*.cos.ap-guangzhou.myqcloud.com` bucket — never fetched by the gateway.
+
 ## Local Integration Test
 
-All hunyuan surfaces below were crosschecked live with a funded key on 2026-10-02 (intl TokenHub, Singapore; re-verified end-to-end 2026-10-06 with the same key — catalog unchanged, integration 2/2, card Test, streamed round-trip): `GET /v1/models` (the 86-id multi-vendor TokenHub catalog; the allowlist carves out exactly the Hunyuan chat pair), `/v1/chat/completions` non-stream on hy4-preview (model echo, `reasoning_content` in the message, usage with `completion_tokens_details.reasoning_tokens` + `prompt_tokens_details.cached_tokens`), SSE on hy4-preview (role frame → `reasoning_content` deltas → content deltas → finish_reason frame → **trailing choices-empty usage chunk** — usage rides ONLY there, no inline copy like kimi's — then `data: [DONE]`), the bad-key bodies per surface, the `MIAW_INTEGRATION=1` cases (2/2), the playground Test action ("✓ works") and a real streamed chat round-trip through the web UI, and this page at `/docs/hunyuan`. The image surface was live-verified 2026-10-10 (see [Image generation](#image-generation)): service-gate probe GREEN, gateway happy path (11s → real 1024×1024 PNG), size passthrough exact at off-preset 1448×724 and extreme 2048×512, alias routing, all five honest-400 envelopes, the in-band moderation channel surfaced verbatim end-to-end, `kind` + capabilities on `/v1/ai/providers`, and a hy4-preview chat regression. If a page here 404s after editing guides, rebuild the site (`npm run docs:site`) — the gateway serves the built dist.
+All hunyuan surfaces below were crosschecked live with a funded key on 2026-10-02 (intl TokenHub, Singapore; re-verified end-to-end 2026-10-06 with the same key — catalog unchanged, integration 2/2, card Test, streamed round-trip): `GET /v1/models` (the 86-id multi-vendor TokenHub catalog; the allowlist carves out exactly the Hunyuan chat pair), `/v1/chat/completions` non-stream on hy4-preview (model echo, `reasoning_content` in the message, usage with `completion_tokens_details.reasoning_tokens` + `prompt_tokens_details.cached_tokens`), SSE on hy4-preview (role frame → `reasoning_content` deltas → content deltas → finish_reason frame → **trailing choices-empty usage chunk** — usage rides ONLY there, no inline copy like kimi's — then `data: [DONE]`), the bad-key bodies per surface, the `MIAW_INTEGRATION=1` cases (2/2), the playground Test action ("✓ works") and a real streamed chat round-trip through the web UI, and this page at `/docs/hunyuan`. The image surface was live-verified 2026-10-10 (see [Image generation](#image-generation)): service-gate probe GREEN, gateway happy path (11s → real 1024×1024 PNG), size passthrough exact at off-preset 1448×724 and extreme 2048×512, alias routing, all five honest-400 envelopes, the in-band moderation channel surfaced verbatim end-to-end, `kind` + capabilities on `/v1/ai/providers`, and a hy4-preview chat regression. The image-EDIT surface was live-verified 2026-10-24 (edit campaign E4 — see [Image editing](#image-editing)): both lanes round-tripped through the gateway (v3 200/11.5s with the `revised_prompt` echo; v3.5 200/9.2s), both edits vision-verified, all honest-400 envelopes verbatim, the `MIAW_INTEGRATION=1` suite gained two edit cases (hunyuan 4/4 with the chat regression + identity crosscheck), and the playground lists the new `hunyuan/hy-image-v3.5-preview` static (Tencent family, image classification) with the card Test action green. If a page here 404s after editing guides, rebuild the site (`npm run docs:site`) — the gateway serves the built dist.
 
 **Thinking latency scales with `max_tokens`.** Reasoning and the answer share the budget, and the model allocates thinking proportional to it: with `max_tokens: 16384` a trivial prompt ran 175-300s+; at `4096` the same prompt answers in ~3-7s. Budget tightly for short tasks. Also note each model is a **separately gated Online Inference Service**: a key with only hy4-preview enabled gets `402 401006` on hy3 until that service is enabled too.
 

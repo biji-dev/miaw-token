@@ -2080,6 +2080,84 @@ both halves and the build shipped same-session; build via
   queued runnable round; remaining live items are the E5 compat
   preset-key round and hunyuan's rerun — both user-side unblocks).
 
+#### Hunyuan reference-conditioned editing round (2026-10-24) — image-edit campaign E4 (Phase 5, Part C) — the parked round closed, both lanes
+
+The round parked 2026-10-13 at its gate probe (key-side 401 401002 on
+all TokenHub surfaces); the controller re-validated the rotated key
+2026-10-24 (/models 200 with 87 ids + hy4-preview chat 200) and the
+round reran from step 0 unchanged, on the E1/E2/E3 footprint.
+
+- **Step-0 probes (7 draws, ~$0.19, all 1024×1024)**: gate GREEN (87
+  ids, `hy-image-v3.5-preview` now listed live alongside v3 — NEW this
+  round); **v3 edit lane** — the shipped `/v3-generation` body + an
+  `images` array, **raw base64 accepted directly** (no data-URL wrap),
+  200/13.5s, envelope identical to generation (`revised_prompt` echo +
+  `tokenhub_usage` 20,000), vision-verified identity-preserving i2i
+  (blue-circle subject kept, red party hat added); ref ceiling
+  live-pinned at both boundary values — 3 refs 200/14.8s (same 20,000
+  tokens: **refs are free**), 4 refs 400
+  `"image count should be less than 3"` (the upstream message is
+  loosely worded — 3 works); **v3.5 triage GREEN on 5/5** —
+  `/v35-generation` chat-protocol (messages with parts), refs as
+  `image_url` entries where **raw b64 AND data: URLs both 200'd**,
+  edit 200/8.7s + generation 200/8.4s + output_format:'jpeg' tolerated
+  200 (PNG returned, accepted-and-ignored like v3); response is a
+  single SSE-chunk-shaped JSON (`object:"image.chat.completion.chunk"`,
+  `round:0`) with the final image at `choices[0].delta.image.url` and
+  an `assembled_history` agentic transcript (reasoning + internal
+  `generate` tool + recaption + intermediate tool image) — the lane is
+  agentic for BOTH edit and generation; 15,000 tokens flat ($0.024,
+  cheaper than v3's $0.032) and ~8-10s (faster than v3's ~13-15s).
+- **Live-found quirks pinned**: the v3.5 final COS URLs are
+  **single-use-ish** — a re-fetch minutes after the first download
+  403s `SignatureDoesNotMatch` while a v3 URL from the same session
+  stayed fetchable (the adapter downloads inline in the same call, so
+  clients never see this); the v3.5 upstream model echo drifts across
+  internal builds (`HY-Image-3.5-Preview-4090-Tob-v1.1`/`v1.2` within
+  one session); the v3.5 moderation channel is expected to share v3's
+  in-band HTTP-200 `error` envelope (same gateway family, handled
+  identically + an image-less agentic answer surfaces as an honest
+  no-image error).
+- **Shipped**: `imageEdit` on `HunyuanProvider` dispatching on
+  `providerModel` — v3 lane = same endpoint + `images[]` (≤3
+  pre-400'd, empty/blank/malformed-data-URL honest 400s), v3.5 lane =
+  chat-protocol body with text part first + `image_url` parts (≤20
+  pre-400'd); ONE reference dialect for both lanes (raw b64 verbatim,
+  `data:` unwrapped to the raw payload, http(s) verbatim);
+  `exchangeV3Image`/`exchangeV35Image` shared by generation and
+  editing (generation behavior byte-identical, its suite green
+  untouched); per-lane honest-400 wording (v3.5 names its own size
+  rules 256–8192 ≤16.7M px — 4K legal, validated + passed through);
+  v3.5 gains GENERATION too (text-part body on the same dispatch);
+  static `hunyuan/hy-image-v3.5-preview` (kind image) + `image-edit`
+  catalog capability + aggregator routing (both statics).
+- **Tests**: 26 new — 24-case hermetic suite across both lanes (body
+  shapes, dialect matrix, ref-count/dialect honest-400s, v3.5 size
+  ladder incl. 4096×4096 legal + 8192² over-cap + 256 under-min,
+  in-band 200 envelopes with editing wording, image-less agentic
+  answer, upstream + download failures, credential gate), aggregator
+  edit-routing for both statics, catalog capability row; plus TWO
+  `MIAW_INTEGRATION` edit cases (v3 base64 ref, v3.5 data-URL ref —
+  self-contained 512×512 subject PNG). Suite 2008/111 (baseline
+  1982/109).
+- **Live evidence**: `MIAW_INTEGRATION=1` hunyuan 4/4 (chat regression
+  10.2s + identity 9.1s + both edit cases 11.1s/10.9s, aggregator
+  path); gateway round-trips 200 on both statics (v3.5 9.2s/248KB PNG,
+  v3 with `revised_prompt` echo/3.15MB PNG), mask/4-ref/url honest-400s
+  verbatim; `/v1/ai/providers` shows `image-edit` (needed the known
+  ai-dist rebuild + dev restart); playground lists the new static
+  (Tencent family, image classification) and the card Test action
+  green ("✓ works · 2.5 s").
+- **Playground note (pre-existing, not E4's)**: the comparison Run
+  box routes every selected model through the chat surface
+  (`/v1/ai/generate`) — image models (hunyuan's and every other
+  connector's) 400 there by design with the vendor's model-not-exist
+  body; image calls are served by the REST images surface. Same class
+  as grok/minimax/gemini image statics — recorded, no action.
+- **Campaign bookkeeping**: with E4 closed the edit campaign is FULLY
+  drained except the E5 compat preset-key live round (user-side);
+  E1-E7 all terminal.
+
 ## Cross-cutting architecture decisions
 
 Apply these to every connector below; they are the reuse map.
