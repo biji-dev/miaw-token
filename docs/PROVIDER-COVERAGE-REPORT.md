@@ -61,8 +61,8 @@ Legend — **OC** = reachable via `/v1/chat/completions`: ✅ native streaming �
 
 | Provider | Auth | Curated models | OC | AC | Notes |
 |---|---|---|---|---|---|
-| `codex` | `codex login` owns auth | gpt-5.5 (+`coding-fast-subscription`) | ⚠️ | ✓ | Native `/v1/responses` (buffered; streams as the buffered created→delta→completed lifecycle since 2026-10-09 — no streaming method); listModels reads `~/.codex/models_cache.json` |
-| `openai-subscription` (ChatGPT) | OAuth PKCE (browser-login route ✓) | gpt-5.5 (+`coding-fast-direct-subscription`); `image-generation` behind `ENABLE_OPENAI_SUBSCRIPTION_IMAGE_PROVIDER=true` | ⚠️ | ✓ | Native `/v1/responses` (buffered SSE lifecycle on stream since 2026-10-09 — no streaming method); ⚠️ session currently env-pending re-login (M1) |
+| `codex` | `codex login` owns auth | gpt-6.1-sol (+`coding-fast-subscription`) — 2026-10-24 freshness flip (gpt-5.5 retired on Codex/ChatGPT-account surfaces) | ⚠️ | ✓ | Native `/v1/responses` (buffered; streams as the buffered created→delta→completed lifecycle since 2026-10-09 — no streaming method); listModels reads `~/.codex/models_cache.json` |
+| `openai-subscription` (ChatGPT) | OAuth PKCE (browser-login route ✓) | gpt-6.1-sol (+`coding-fast-direct-subscription`); `image-generation` behind `ENABLE_OPENAI_SUBSCRIPTION_IMAGE_PROVIDER=true` | ⚠️ | ✓ | Native `/v1/responses` (buffered SSE lifecycle on stream since 2026-10-09 — no streaming method); re-login DONE 2026-10-24 (tokens to Nov 2, gpt-6.1-sol live-verified on the fresh session) |
 
 ### Group D — Web / session-automation connectors · 11 (all free-tier riding)
 

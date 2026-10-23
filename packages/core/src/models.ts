@@ -143,15 +143,15 @@ export function createDefaultModelRegistry(
       {
         id: 'coding-fast-subscription',
         provider: 'codex',
-        providerModel: 'gpt-5.5',
-        target: 'codex/gpt-5.5',
+        providerModel: 'gpt-6.1-sol',
+        target: 'codex/gpt-6.1-sol',
         displayName: 'Coding Fast Subscription'
       },
       {
-        id: 'codex/gpt-5.5',
+        id: 'codex/gpt-6.1-sol',
         provider: 'codex',
-        providerModel: 'gpt-5.5',
-        displayName: 'GPT 5.5 via Codex'
+        providerModel: 'gpt-6.1-sol',
+        displayName: 'GPT 6.1 Sol via Codex'
       }
     );
   }
@@ -161,15 +161,15 @@ export function createDefaultModelRegistry(
       {
         id: 'coding-fast-direct-subscription',
         provider: 'openai-subscription',
-        providerModel: 'gpt-5.5',
-        target: 'chatgpt/gpt-5.5',
+        providerModel: 'gpt-6.1-sol',
+        target: 'chatgpt/gpt-6.1-sol',
         displayName: 'Coding Fast Direct Subscription'
       },
       {
-        id: 'chatgpt/gpt-5.5',
+        id: 'chatgpt/gpt-6.1-sol',
         provider: 'openai-subscription',
-        providerModel: 'gpt-5.5',
-        displayName: 'GPT 5.5 via ChatGPT Subscription'
+        providerModel: 'gpt-6.1-sol',
+        displayName: 'GPT 6.1 Sol via ChatGPT Subscription'
       }
     );
   }
@@ -178,7 +178,7 @@ export function createDefaultModelRegistry(
     models.push({
       id: 'chatgpt-image-subscription',
       provider: 'openai-subscription',
-      providerModel: 'gpt-5.5',
+      providerModel: 'gpt-6.1-sol',
       target: 'chatgpt/image-generation',
       displayName: 'ChatGPT Image Subscription',
       kind: 'image' as const

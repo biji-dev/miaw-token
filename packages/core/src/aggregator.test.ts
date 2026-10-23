@@ -92,7 +92,7 @@ describe('Aggregator', () => {
 
   it('adds Codex subscription model aliases only when enabled', () => {
     expect(createDefaultModelRegistry().list()).not.toEqual(
-      expect.arrayContaining([expect.objectContaining({ id: 'codex/gpt-5.5' })])
+      expect.arrayContaining([expect.objectContaining({ id: 'codex/gpt-6.1-sol' })])
     );
 
     expect(createDefaultModelRegistry({ enableCodexProvider: true }).list()).toEqual(
@@ -100,13 +100,13 @@ describe('Aggregator', () => {
         expect.objectContaining({
           id: 'coding-fast-subscription',
           provider: 'codex',
-          providerModel: 'gpt-5.5',
-          target: 'codex/gpt-5.5'
+          providerModel: 'gpt-6.1-sol',
+          target: 'codex/gpt-6.1-sol'
         }),
         expect.objectContaining({
-          id: 'codex/gpt-5.5',
+          id: 'codex/gpt-6.1-sol',
           provider: 'codex',
-          providerModel: 'gpt-5.5'
+          providerModel: 'gpt-6.1-sol'
         })
       ])
     );
@@ -114,21 +114,21 @@ describe('Aggregator', () => {
 
   it('adds direct ChatGPT subscription model aliases only when enabled', () => {
     expect(createDefaultModelRegistry().list()).not.toEqual(
-      expect.arrayContaining([expect.objectContaining({ id: 'chatgpt/gpt-5.5' })])
+      expect.arrayContaining([expect.objectContaining({ id: 'chatgpt/gpt-6.1-sol' })])
     );
 
     expect(createDefaultModelRegistry({ enableOpenAISubscriptionProvider: true }).list()).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
-          id: 'chatgpt/gpt-5.5',
+          id: 'chatgpt/gpt-6.1-sol',
           provider: 'openai-subscription',
-          providerModel: 'gpt-5.5'
+          providerModel: 'gpt-6.1-sol'
         }),
         expect.objectContaining({
           id: 'coding-fast-direct-subscription',
           provider: 'openai-subscription',
-          providerModel: 'gpt-5.5',
-          target: 'chatgpt/gpt-5.5'
+          providerModel: 'gpt-6.1-sol',
+          target: 'chatgpt/gpt-6.1-sol'
         })
       ])
     );
@@ -144,7 +144,7 @@ describe('Aggregator', () => {
         expect.objectContaining({
           id: 'chatgpt-image-subscription',
           provider: 'openai-subscription',
-          providerModel: 'gpt-5.5',
+          providerModel: 'gpt-6.1-sol',
           target: 'chatgpt/image-generation'
         })
       ])

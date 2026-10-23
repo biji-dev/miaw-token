@@ -46,14 +46,14 @@ When `ENABLE_CODEX_PROVIDER=true`, Miaw Token adds these model IDs:
 | Model | Provider | Notes |
 | --- | --- | --- |
 | `coding-fast-subscription` | `codex` | Friendly alias for subscription-backed local Codex routing. |
-| `codex/gpt-5.5` | `codex` | Direct Codex provider model alias. |
+| `codex/gpt-6.1-sol` | `codex` | Direct Codex provider model alias. |
 
 The normal OpenAI API aliases remain available and still use `OPENAI_API_KEY`:
 
 | Model | Provider | Notes |
 | --- | --- | --- |
 | `coding-fast` | `openai` | OpenAI API billing. |
-| `openai/gpt-5.5` | `openai` | OpenAI API billing. |
+| `openai/gpt-6.1-sol` | `openai` | OpenAI API billing. |
 
 ## Local Integration Test
 
@@ -64,7 +64,7 @@ curl http://127.0.0.1:3000/v1/models \
   -H "Authorization: Bearer dev-local-key"
 ```
 
-Expected: the response includes `coding-fast-subscription` and `codex/gpt-5.5`.
+Expected: the response includes `coding-fast-subscription` and `codex/gpt-6.1-sol`.
 
 Call the Responses-compatible endpoint:
 
@@ -73,7 +73,7 @@ curl http://127.0.0.1:3000/v1/responses \
   -H "Authorization: Bearer dev-local-key" \
   -H "Content-Type: application/json" \
   -d '{
-    "model": "codex/gpt-5.5",
+    "model": "codex/gpt-6.1-sol",
     "input": "Reply with exactly: miaw codex ok"
   }'
 ```
@@ -82,7 +82,7 @@ Expected:
 
 - HTTP 200
 - `output_text` contains the Codex final answer
-- `model` is `gpt-5.5`
+- `model` is `gpt-6.1-sol`
 
 ## Tradeoffs
 

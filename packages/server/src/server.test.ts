@@ -113,7 +113,7 @@ describe('server compatibility endpoints', () => {
     expect(response.json().data).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ id: 'coding-fast-subscription', owned_by: 'codex' }),
-        expect.objectContaining({ id: 'codex/gpt-5.5', owned_by: 'codex' })
+        expect.objectContaining({ id: 'codex/gpt-6.1-sol', owned_by: 'codex' })
       ])
     );
   });
@@ -133,7 +133,7 @@ describe('server compatibility endpoints', () => {
     expect(response.statusCode).toBe(200);
     expect(response.json().data).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ id: 'chatgpt/gpt-5.5', owned_by: 'openai-subscription' }),
+        expect.objectContaining({ id: 'chatgpt/gpt-6.1-sol', owned_by: 'openai-subscription' }),
         expect.objectContaining({
           id: 'coding-fast-direct-subscription',
           owned_by: 'openai-subscription'

@@ -66,7 +66,7 @@ When `ENABLE_OPENAI_SUBSCRIPTION_PROVIDER=true`, Miaw Token adds:
 
 | Model | Provider | Notes |
 | --- | --- | --- |
-| `chatgpt/gpt-5.5` | `openai-subscription` | Direct ChatGPT subscription backend. |
+| `chatgpt/gpt-6.1-sol` | `openai-subscription` | Direct ChatGPT subscription backend. |
 | `coding-fast-direct-subscription` | `openai-subscription` | Friendly alias for the direct provider. |
 
 The Codex CLI fallback remains separate:
@@ -74,7 +74,7 @@ The Codex CLI fallback remains separate:
 | Model | Provider | Enable with |
 | --- | --- | --- |
 | `coding-fast-subscription` | `codex` | `ENABLE_CODEX_PROVIDER=true` |
-| `codex/gpt-5.5` | `codex` | `ENABLE_CODEX_PROVIDER=true` |
+| `codex/gpt-6.1-sol` | `codex` | `ENABLE_CODEX_PROVIDER=true` |
 
 The normal OpenAI API aliases remain API-billed:
 
@@ -102,7 +102,7 @@ curl http://127.0.0.1:3000/v1/models \
   -H "Authorization: Bearer dev-local-key"
 ```
 
-Expected: the response includes `chatgpt/gpt-5.5` and `coding-fast-direct-subscription`.
+Expected: the response includes `chatgpt/gpt-6.1-sol` and `coding-fast-direct-subscription`.
 
 Call chat completions:
 
@@ -125,7 +125,7 @@ curl http://127.0.0.1:3000/v1/responses \
   -H "Authorization: Bearer dev-local-key" \
   -H "Content-Type: application/json" \
   -d '{
-    "model": "chatgpt/gpt-5.5",
+    "model": "chatgpt/gpt-6.1-sol",
     "input": "Reply with exactly: miaw direct subscription ok"
   }'
 ```

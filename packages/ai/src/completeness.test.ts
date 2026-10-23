@@ -86,11 +86,11 @@ function recordingChatAdapter(id: string): { adapter: ProviderAdapter; calls: Re
 const PROVIDER_CASES = [
   { id: 'openai', model: 'openai/gpt-6-astra', providerModel: 'gpt-6-astra', flags: {} },
   { id: 'anthropic', model: 'anthropic/claude-sonnet-5-5', providerModel: 'claude-sonnet-5-5', flags: {} },
-  { id: 'codex', model: 'codex/gpt-5.5', providerModel: 'gpt-5.5', flags: { enableCodexProvider: true } },
+  { id: 'codex', model: 'codex/gpt-6.1-sol', providerModel: 'gpt-6.1-sol', flags: { enableCodexProvider: true } },
   {
     id: 'openai-subscription',
-    model: 'chatgpt/gpt-5.5',
-    providerModel: 'gpt-5.5',
+    model: 'chatgpt/gpt-6.1-sol',
+    providerModel: 'gpt-6.1-sol',
     flags: { enableOpenAISubscriptionProvider: true }
   },
   {

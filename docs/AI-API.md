@@ -335,12 +335,12 @@ curl http://127.0.0.1:3000/v1/responses \
   -H 'authorization: Bearer dev-local-key' \
   -H 'content-type: application/json' \
   -d '{
-    "model": "openai/gpt-5.5",
+    "model": "openai/gpt-6.1-sol",
     "input": "What is the weather in Osaka?",
     "tools": [{"type":"function","name":"get_weather","description":"Current weather",
                "parameters":{"type":"object","properties":{"city":{"type":"string"}},"required":["city"]}}]
   }'
-# → {"id":"resp_…","object":"response","status":"completed","model":"openai/gpt-5.5",
+# → {"id":"resp_…","object":"response","status":"completed","model":"openai/gpt-6.1-sol",
 #    "output_text":"",
 #    "output":[{"type":"function_call","call_id":"call_…","name":"get_weather",
 #               "arguments":"{\"city\":\"Osaka\"}"}],
@@ -351,7 +351,7 @@ curl http://127.0.0.1:3000/v1/responses \
   -H 'authorization: Bearer dev-local-key' \
   -H 'content-type: application/json' \
   -d '{
-    "model": "openai/gpt-5.5",
+    "model": "openai/gpt-6.1-sol",
     "input": [
       {"role":"user","content":"What is the weather in Osaka?"},
       {"type":"function_call","call_id":"call_…","name":"get_weather","arguments":"{\"city\":\"Osaka\"}"},

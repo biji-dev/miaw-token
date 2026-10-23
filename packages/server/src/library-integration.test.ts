@@ -136,8 +136,12 @@ function openAICompatibleIntegrationModel(): string | undefined {
 const CASES: ProviderCase[] = [
   { id: 'openai', model: 'openai/gpt-6-astra', maxTokens: 64, timeoutMs: 60_000 },
   { id: 'anthropic', model: 'anthropic/claude-haiku-4-5', maxTokens: 64, timeoutMs: 60_000 },
-  { id: 'codex', model: 'codex/gpt-5.5', maxTokens: 64, timeoutMs: 180_000 },
-  { id: 'openai-subscription', model: 'chatgpt/gpt-5.5', maxTokens: 64, timeoutMs: 120_000 },
+  // 2026-10-24 freshness flip: gpt-5.5 retired on the Codex/ChatGPT-account
+  // surfaces (400 "not supported when using Codex with a ChatGPT account");
+  // gpt-6.1-sol live-verified on the re-login round (also the codex CLI's
+  // models_cache flagship since client 0.163.0).
+  { id: 'codex', model: 'codex/gpt-6.1-sol', maxTokens: 64, timeoutMs: 180_000 },
+  { id: 'openai-subscription', model: 'chatgpt/gpt-6.1-sol', maxTokens: 64, timeoutMs: 120_000 },
   // GLM flash runs thinking tokens inside the budget; 64 gets eaten before
   // any answer text, which reads as empty content.
   { id: 'zai-subscription', model: 'zai/glm-5.3-flash', maxTokens: 256, timeoutMs: 60_000 },
