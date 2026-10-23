@@ -370,7 +370,9 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
       'international gateway at tokenhub-intl.tencentcloudmaas.com/v1 serves the ' +
       'hy4-preview flagship and hy3 on pay-as-you-go keys from the TokenHub console ' +
       '(CN-account surfaces exist via HUNYUAN_BASE_URL). The catalog is curated to ' +
-      'the current chat ids (translation-only and roleplay families stay out). ' +
+      'the current chat ids (translation-only and roleplay families stay out) plus ' +
+      'the hy-image-v3 and hy-image-v3.5-preview image models — generation and ' +
+      'reference-conditioned editing on the /wand/hunyuan-image/ endpoints. ' +
       'Set HUNYUAN_API_KEY to a key from console.tencentcloud.com/tokenhub/apikey. ' +
       'See docs/HUNYUAN-GUIDE.md.',
     auth: {
@@ -378,7 +380,7 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
       preferred: 'api-key',
       envVars: ['HUNYUAN_API_KEY']
     },
-    capabilities: ['chat', 'stream', 'image-generation'],
+    capabilities: ['chat', 'stream', 'messages', 'image-generation', 'image-edit'],
     defaultEnabled: false,
     enableEnvVar: 'ENABLE_HUNYUAN_PROVIDER'
   },
