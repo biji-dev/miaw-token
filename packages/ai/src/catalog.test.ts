@@ -359,3 +359,18 @@ describe('provider catalog', () => {
     expect(isProviderEnabled(openai)).toBe(true);
   });
 });
+
+describe('hunyuan image-edit capability (E4)', () => {
+  it('claims chat, stream, messages, image-generation and image-edit for the hunyuan catalog entry', () => {
+    // Edit-campaign round E4 (2026-10-24): hy-image-v3 reference-conditioned
+    // editing + the hy-image-v3.5-preview chat-protocol lane on the same
+    // connector.
+    expect(getProviderDescriptor('hunyuan')?.capabilities).toEqual([
+      'chat',
+      'stream',
+      'messages',
+      'image-generation',
+      'image-edit'
+    ]);
+  });
+});
