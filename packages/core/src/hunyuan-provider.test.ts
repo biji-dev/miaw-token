@@ -984,3 +984,551 @@ describe('HunyuanProvider imageGeneration', () => {
     );
   });
 });
+
+describe('HunyuanProvider imageEdit (hy-image-v3 reference-conditioned lane)', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  const signedCosUrl =
+    'https://aigc-output-image-hk-fixture.cos.ap-hongkong.myqcloud.com/fixture.png?q-signature=fixture';
+
+  function imageEditResponse(): Response {
+    return new Response(
+      JSON.stringify({
+        created: 1792796347,
+        data: [{ revised_prompt: 'put a red hat on the subject', url: signedCosUrl }],
+        id: '1499322878-WandImage-fixture',
+        tokenhub_usage: { total_tokens: 20000 },
+        request_id: 'fixture-request-id'
+      }),
+      { status: 200, headers: { 'content-type': 'application/json' } }
+    );
+  }
+
+  function imageBytesResponse(bytes = 'edited'): Response {
+    return new Response(bytes, { status: 200, headers: { 'content-type': 'image/png' } });
+  }
+
+  function createEditFetchMock(bytes = 'edited') {
+    return vi.fn(async (input: RequestInfo | URL, _init?: RequestInit) =>
+      String(input).includes('.cos.') ? imageBytesResponse(bytes) : imageEditResponse()
+    );
+  }
+
+  const baseEditRequest = {
+    model: 'hunyuan/hy-image-v3',
+    providerModel: 'hy-image-v3',
+    credential: fixtureCredential,
+    prompt: 'put a red party hat on the subject',
+    image: 'aGVsbG8='
+  };
+
+  it('edits on the SAME /v3-generation endpoint with an images[] array — raw b64 passes verbatim', async () => {
+    const fetchMock = createEditFetchMock();
+    const provider = new HunyuanProvider({ fetch: fetchMock });
+
+    const response = await provider.imageEdit(baseEditRequest);
+
+    expect(fetchMock.mock.calls[0][0]).toBe(
+      `${HUNYUAN_DEFAULT_BASE_URL}${HUNYUAN_IMAGE_GENERATION_PATH}`
+    );
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(String(init.body))).toEqual({
+      model: 'hy-image-v3',
+      prompt: 'put a red party hat on the subject',
+      images: ['aGVsbG8=']
+    });
+    for (const key of ['size', 'n', 'quality', 'response_format', 'output_format', 'mask']) {
+      expect(JSON.parse(String(init.body))).not.toHaveProperty(key);
+    }
+
+    // Same envelope mapping as generation: url → server-side download → b64,
+    // revised_prompt rides along, created passes through.
+    expect(response).toEqual({
+      created: 1792796347,
+      data: [{ b64_json: Buffer.from('edited').toString('base64'), revised_prompt: 'put a red hat on the subject' }]
+    });
+    expect(fetchMock.mock.calls[1][0]).toBe(signedCosUrl);
+    const [, downloadInit] = fetchMock.mock.calls[1] as [string, RequestInit];
+    expect((downloadInit?.headers as Record<string, string>)?.authorization).toBeUndefined();
+  });
+
+  it('unwraps data: URL references to the raw payload — both /wand/ lanes take raw base64', async () => {
+    const fetchMock = createEditFetchMock();
+    const provider = new HunyuanProvider({ fetch: fetchMock });
+
+    await provider.imageEdit({
+      ...baseEditRequest,
+      image: ['data:image/png;base64,aGVsbG8=', 'https://example.com/ref.jpg']
+    });
+
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(String(init.body)).images).toEqual([
+      'aGVsbG8=',
+      'https://example.com/ref.jpg'
+    ]);
+  });
+
+  it('forwards size (validated, verbatim) and output_format on the edit body', async () => {
+    const fetchMock = createEditFetchMock();
+    const provider = new HunyuanProvider({ fetch: fetchMock });
+
+    await provider.imageEdit({ ...baseEditRequest, size: '1448x724', outputFormat: 'jpeg' });
+
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    const body = JSON.parse(String(init.body));
+    expect(body.size).toBe('1448x724');
+    expect(body.output_format).toBe('jpeg');
+  });
+
+  it('rejects mask before any fetch — no region mask upstream', async () => {
+    const fetchMock = vi.fn();
+    const provider = new HunyuanProvider({ fetch: fetchMock });
+
+    const error = await provider
+      .imageEdit({ ...baseEditRequest, mask: 'aGVsbG8=' })
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(InvalidRequestError);
+    expect((error as InvalidRequestError).message).toContain('"mask"');
+    expect((error as InvalidRequestError).message).toContain('reference-conditioned');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('rejects quality and response_format url before any fetch (editing wording, v3 size rules)', async () => {
+    const fetchMock = vi.fn();
+    const provider = new HunyuanProvider({ fetch: fetchMock });
+
+    const qualityError = await provider
+      .imageEdit({ ...baseEditRequest, quality: 'high' })
+      .catch((caught: unknown) => caught);
+    expect(qualityError).toBeInstanceOf(InvalidRequestError);
+    expect((qualityError as InvalidRequestError).message).toContain('1048576');
+
+    const urlError = await provider
+      .imageEdit({ ...baseEditRequest, responseFormat: 'url' })
+      .catch((caught: unknown) => caught);
+    expect(urlError).toBeInstanceOf(InvalidRequestError);
+    expect((urlError as InvalidRequestError).message).toContain('b64_json');
+
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('rejects n 2 before any fetch — one image per call', async () => {
+    const fetchMock = vi.fn();
+    const provider = new HunyuanProvider({ fetch: fetchMock });
+
+    const error = await provider
+      .imageEdit({ ...baseEditRequest, n: 2 })
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(InvalidRequestError);
+    expect((error as InvalidRequestError).message).toContain('one image per call');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['an empty array', [] as string[], 'at least one image reference'],
+    // An empty string is a 1-element array — it trips the blank-reference
+    // check instead, which names the offending index.
+    ['an empty string', '', 'Blank image reference at index 0']
+  ])('rejects %s with an honest 400 naming the reference dialect', async (_label, image, phrase) => {
+    const fetchMock = vi.fn();
+    const provider = new HunyuanProvider({ fetch: fetchMock });
+
+    const error = await provider
+      .imageEdit({ ...baseEditRequest, image })
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(InvalidRequestError);
+    expect((error as InvalidRequestError).message).toContain(phrase);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('rejects 4 references before any fetch — live-pinned upstream cap is 3', async () => {
+    const fetchMock = vi.fn();
+    const provider = new HunyuanProvider({ fetch: fetchMock });
+
+    const error = await provider
+      .imageEdit({ ...baseEditRequest, image: ['a', 'b', 'c', 'd'] })
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(InvalidRequestError);
+    const message = (error as InvalidRequestError).message;
+    expect(message).toContain('4 provided, at most 3 accepted');
+    expect(message).toContain('image count should be less than 3');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('accepts exactly 3 references (the live-pinned ceiling)', async () => {
+    const fetchMock = createEditFetchMock();
+    const provider = new HunyuanProvider({ fetch: fetchMock });
+
+    await provider.imageEdit({ ...baseEditRequest, image: ['a', 'b', 'c'] });
+
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(String(init.body)).images).toEqual(['a', 'b', 'c']);
+  });
+
+  it('rejects a blank reference with an honest 400 naming its index', async () => {
+    const fetchMock = vi.fn();
+    const provider = new HunyuanProvider({ fetch: fetchMock });
+
+    const error = await provider
+      .imageEdit({ ...baseEditRequest, image: ['aGVsbG8=', '   '] })
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(InvalidRequestError);
+    expect((error as InvalidRequestError).message).toContain('index 1');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('rejects a malformed data: URL with an honest 400', async () => {
+    const fetchMock = vi.fn();
+    const provider = new HunyuanProvider({ fetch: fetchMock });
+
+    const error = await provider
+      .imageEdit({ ...baseEditRequest, image: 'data:image/png;base64,' })
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(InvalidRequestError);
+    expect((error as InvalidRequestError).message).toContain('Malformed data: URL');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('reuses the v3 size validator — the area cap still applies on edits', async () => {
+    const fetchMock = vi.fn();
+    const provider = new HunyuanProvider({ fetch: fetchMock });
+
+    const error = await provider
+      .imageEdit({ ...baseEditRequest, size: '2048x1024' })
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(InvalidRequestError);
+    expect((error as InvalidRequestError).message).toContain('Invalid size');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('passes an upstream failure through with the editing wording and verbatim body', async () => {
+    const bodyText = JSON.stringify({
+      error: { code: '400', message: 'type:business, code:400, msg:image count should be less than 3' },
+      request_id: 'rid-fixture-edit'
+    });
+    const fetchMock = vi.fn(
+      async () => new Response(bodyText, { status: 400, headers: { 'content-type': 'application/json' } })
+    );
+    const provider = new HunyuanProvider({ fetch: fetchMock });
+
+    const error = await provider.imageEdit(baseEditRequest).catch((caught: unknown) => caught);
+
+    expect((error as Error).message).toContain('Hunyuan image editing failed (400)');
+    expect((error as Error).message).toContain('rid-fixture-edit');
+  });
+
+  it('surfaces the in-band HTTP-200 error envelope verbatim (moderation channel)', async () => {
+    const bodyText = JSON.stringify({
+      RequestId: 'inband-fixture-edit',
+      error: {
+        message: 'type:business, code:1002, msg:Input Prompt violates policy',
+        type: 'server_error',
+        code: 'internal_server_error'
+      }
+    });
+    const fetchMock = vi.fn(
+      async () => new Response(bodyText, { status: 200, headers: { 'content-type': 'application/json' } })
+    );
+    const provider = new HunyuanProvider({ fetch: fetchMock });
+
+    const error = await provider.imageEdit(baseEditRequest).catch((caught: unknown) => caught);
+
+    expect((error as Error).message).toContain('Hunyuan image editing failed (200)');
+    expect((error as Error).message).toContain('Input Prompt violates policy');
+  });
+
+  it('requires the credential before any fetch', async () => {
+    const fetchMock = vi.fn();
+    const provider = new HunyuanProvider({ fetch: fetchMock });
+
+    const { credential: _credential, ...withoutCredential } = baseEditRequest;
+    const error = await provider
+      .imageEdit(withoutCredential as typeof baseEditRequest)
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(ProviderCredentialMissingError);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('HunyuanProvider hy-image-v3.5-preview (chat-protocol /v35-generation lane)', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  // Live-captured envelope shape (2026-10-24): a SINGLE JSON body shaped like
+  // one SSE chunk — choices[0].delta.image carries the final render; the
+  // agentic upstream's assembled_history (reasoning + internal generate tool
+  // call + intermediate tool image) is dropped by the mapping.
+  const v35CosUrl =
+    'https://aigc-output-image-hk-fixture.cos.ap-hongkong.myqcloud.com/v35-fixture.png?q-signature=fixture';
+
+  function v35Response(overrides?: Record<string, unknown>): Response {
+    return new Response(
+      JSON.stringify({
+        assembled_history: [
+          {
+            role: 'assistant',
+            content: [{ type: 'text', text: 'I will use the generate function tool.' }],
+            reasoning: 'fixture reasoning',
+            tool_calls: [
+              {
+                id: 'generate@call_0',
+                type: 'function',
+                function: { name: 'generate', arguments: '{"recaption":"fixture recaption"}' }
+              }
+            ]
+          },
+          {
+            role: 'tool',
+            tool_call_id: 'generate@call_0',
+            content: [{ type: 'image_url', image_url: { url: 'http://intermediate-fixture.png' } }]
+          },
+          { role: 'assistant', content: [{ type: 'text', text: '你请求的图片已完成。' }] }
+        ],
+        choices: [
+          {
+            index: 0,
+            finish_reason: null,
+            delta: { type: 'image', image: { url: v35CosUrl, width: 1024, height: 1024, source: 'generate' } }
+          }
+        ],
+        created: 1792796419,
+        id: '1499322878-WandImage-fixture-v35',
+        model: 'HY-Image-3.5-Preview-4090-Tob-v1.2',
+        object: 'image.chat.completion.chunk',
+        round: 0,
+        tokenhub_usage: { total_tokens: 15000 },
+        request_id: 'fixture-request-id-v35',
+        ...overrides
+      }),
+      { status: 200, headers: { 'content-type': 'application/json' } }
+    );
+  }
+
+  function imageBytesResponse(bytes = 'v35bytes'): Response {
+    return new Response(bytes, { status: 200, headers: { 'content-type': 'image/png' } });
+  }
+
+  function createV35FetchMock(bytes = 'v35bytes') {
+    return vi.fn(async (input: RequestInfo | URL, _init?: RequestInit) =>
+      String(input).includes('.cos.') ? imageBytesResponse(bytes) : v35Response()
+    );
+  }
+
+  const baseV35Request = {
+    model: 'hunyuan/hy-image-v3.5-preview',
+    providerModel: 'hy-image-v3.5-preview',
+    credential: fixtureCredential,
+    prompt: 'a red cube on a white background'
+  };
+
+  it('generates on /v35-generation with a chat-protocol text-part body and maps the delta image to b64', async () => {
+    const fetchMock = createV35FetchMock();
+    const provider = new HunyuanProvider({ fetch: fetchMock });
+
+    const response = await provider.imageGeneration({
+      ...baseV35Request,
+      size: '1024x1024',
+      outputFormat: 'jpeg'
+    });
+
+    expect(fetchMock.mock.calls[0][0]).toBe(
+      `${HUNYUAN_DEFAULT_BASE_URL}/wand/hunyuan-image/v35-generation`
+    );
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    const body = JSON.parse(String(init.body));
+    expect(body).toEqual({
+      model: 'hy-image-v3.5-preview',
+      messages: [{ role: 'user', content: [{ type: 'text', text: 'a red cube on a white background' }] }],
+      size: '1024x1024',
+      output_format: 'jpeg'
+    });
+
+    // created passes through; the single image maps WITHOUT revised_prompt
+    // (v3.5 has no such field — the recaption lives inside assembled_history,
+    // which is dropped along with the whole agentic transcript).
+    expect(response).toEqual({
+      created: 1792796419,
+      data: [{ b64_json: Buffer.from('v35bytes').toString('base64') }]
+    });
+    expect(response.data[0]).not.toHaveProperty('revised_prompt');
+  });
+
+  it('accepts 4K sizes on the v3.5 validator (4096x4096 legal) and rejects beyond the area cap', async () => {
+    const fetchMock = createV35FetchMock();
+    const provider = new HunyuanProvider({ fetch: fetchMock });
+
+    await provider.imageGeneration({ ...baseV35Request, size: '4096x4096' });
+    let [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(String(init.body)).size).toBe('4096x4096');
+
+    const overArea = await provider
+      .imageGeneration({ ...baseV35Request, size: '8192x8192' })
+      .catch((caught: unknown) => caught);
+    expect(overArea).toBeInstanceOf(InvalidRequestError);
+    expect((overArea as InvalidRequestError).message).toContain('16777216');
+
+    const underMin = await provider
+      .imageGeneration({ ...baseV35Request, size: '255x1024' })
+      .catch((caught: unknown) => caught);
+    expect(underMin).toBeInstanceOf(InvalidRequestError);
+    expect((underMin as InvalidRequestError).message).toContain('256–8192');
+  });
+
+  it('rejects quality / n / response_format url with v3.5-worded honest 400s before any fetch', async () => {
+    const fetchMock = vi.fn();
+    const provider = new HunyuanProvider({ fetch: fetchMock });
+
+    const qualityError = await provider
+      .imageGeneration({ ...baseV35Request, quality: 'high' })
+      .catch((caught: unknown) => caught);
+    expect((qualityError as InvalidRequestError).message).toContain('16777216');
+
+    const nError = await provider
+      .imageGeneration({ ...baseV35Request, n: 2 })
+      .catch((caught: unknown) => caught);
+    expect((nError as InvalidRequestError).message).toContain('one image per call');
+
+    const urlError = await provider
+      .imageGeneration({ ...baseV35Request, responseFormat: 'url' })
+      .catch((caught: unknown) => caught);
+    expect((urlError as InvalidRequestError).message).toContain('403');
+
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  const baseV35EditRequest = {
+    ...baseV35Request,
+    prompt: 'put a red party hat on the subject',
+    image: 'aGVsbG8='
+  };
+
+  it('edits with image_url parts after the text part — raw b64 references, in order', async () => {
+    const fetchMock = createV35FetchMock();
+    const provider = new HunyuanProvider({ fetch: fetchMock });
+
+    const response = await provider.imageEdit({
+      ...baseV35EditRequest,
+      image: ['aGVsbG8=', 'data:image/png;base64,Zm9v', 'https://example.com/ref.jpg'],
+      size: '1024x1024'
+    });
+
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(String(init.body))).toEqual({
+      model: 'hy-image-v3.5-preview',
+      messages: [
+        {
+          role: 'user',
+          content: [
+            { type: 'text', text: 'put a red party hat on the subject' },
+            { type: 'image_url', image_url: { url: 'aGVsbG8=' } },
+            { type: 'image_url', image_url: { url: 'Zm9v' } },
+            { type: 'image_url', image_url: { url: 'https://example.com/ref.jpg' } }
+          ]
+        }
+      ],
+      size: '1024x1024'
+    });
+
+    expect(response).toEqual({
+      created: 1792796419,
+      data: [{ b64_json: Buffer.from('v35bytes').toString('base64') }]
+    });
+  });
+
+  it('rejects 21 references before any fetch — the v3.5 ceiling is 20', async () => {
+    const fetchMock = vi.fn();
+    const provider = new HunyuanProvider({ fetch: fetchMock });
+
+    const error = await provider
+      .imageEdit({ ...baseV35EditRequest, image: Array.from({ length: 21 }, () => 'aGVsbG8=') })
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(InvalidRequestError);
+    const message = (error as InvalidRequestError).message;
+    expect(message).toContain('21 provided, at most 20 accepted');
+    expect(message).toContain('hy-image-v3.5-preview');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('rejects mask / quality with v3.5-worded honest 400s before any fetch', async () => {
+    const fetchMock = vi.fn();
+    const provider = new HunyuanProvider({ fetch: fetchMock });
+
+    const maskError = await provider
+      .imageEdit({ ...baseV35EditRequest, mask: 'aGVsbG8=' })
+      .catch((caught: unknown) => caught);
+    expect((maskError as InvalidRequestError).message).toContain('hy-image-v3.5-preview');
+
+    const qualityError = await provider
+      .imageEdit({ ...baseV35EditRequest, quality: 'high' })
+      .catch((caught: unknown) => caught);
+    expect((qualityError as InvalidRequestError).message).toContain('16777216');
+
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('surfaces the in-band HTTP-200 error envelope and an image-less agentic answer honestly', async () => {
+    const inBand = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            RequestId: 'inband-fixture-v35',
+            error: { message: 'type:business, code:1002, msg:Input Prompt violates policy' }
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } }
+        )
+    );
+    const provider = new HunyuanProvider({ fetch: inBand });
+
+    const inBandError = await provider
+      .imageEdit(baseV35EditRequest)
+      .catch((caught: unknown) => caught);
+    expect((inBandError as Error).message).toContain('Hunyuan image editing failed (200)');
+    expect((inBandError as Error).message).toContain('Input Prompt violates policy');
+
+    // An agentic text-only answer (no choices[0].delta.image) must not map to
+    // an empty success.
+    const noImage = vi.fn(async () => v35Response({ choices: [{ index: 0, delta: { type: 'text', text: 'no' } }] }));
+    const noImageError = await new HunyuanProvider({ fetch: noImage })
+      .imageGeneration(baseV35Request)
+      .catch((caught: unknown) => caught);
+    expect((noImageError as Error).message).toContain(
+      'response contained no image (choices[0].delta.image.url missing)'
+    );
+  });
+
+  it('passes upstream failures through with the operation word and surfaces download failures', async () => {
+    const failing = vi.fn(
+      async () =>
+        new Response(JSON.stringify({ error: { code: '401' }, request_id: 'rid-v35' }), {
+          status: 401,
+          headers: { 'content-type': 'application/json' }
+        })
+    );
+    const provider = new HunyuanProvider({ fetch: failing });
+
+    const error = await provider.imageGeneration(baseV35Request).catch((caught: unknown) => caught);
+    expect((error as Error).message).toContain('Hunyuan image generation failed (401)');
+
+    const deniedDownload = vi.fn(async (input: RequestInfo | URL, _init?: RequestInit) =>
+      String(input).includes('.cos.')
+        ? new Response('denied', { status: 403, headers: { 'content-type': 'text/plain' } })
+        : v35Response()
+    );
+    const downloadError = await new HunyuanProvider({ fetch: deniedDownload })
+      .imageEdit(baseV35EditRequest)
+      .catch((caught: unknown) => caught);
+    expect((downloadError as Error).message).toContain('Hunyuan image download failed (403)');
+  });
+});

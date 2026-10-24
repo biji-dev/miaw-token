@@ -1098,6 +1098,57 @@ describe('Aggregator', () => {
     ).not.toHaveProperty('kind');
   });
 
+  it('routes image edits for both hunyuan image statics to the provider imageEdit', async () => {
+    // Edit-campaign round E4 (2026-10-24): the v3 reference-conditioned lane
+    // and the v3.5 chat-protocol lane both route through the same provider
+    // hook — dispatch on providerModel happens provider-side.
+    const imageEdit = vi.fn(async () => ({ created: 1, data: [{ b64_json: 'x' }] }));
+    const aggregator = new Aggregator({
+      registry: createDefaultModelRegistry({ enableHunyuanProvider: true }),
+      gatewayApiKeys: ['local-key'],
+      providers: {
+        hunyuan: { id: 'hunyuan', imageEdit } as never
+      }
+    });
+
+    const response = await aggregator.createImageEdit({
+      authToken: 'local-key',
+      body: {
+        model: 'hunyuan/hy-image-v3',
+        prompt: 'put a red party hat on the subject',
+        image: 'aGVsbG8='
+      }
+    });
+
+    expect(imageEdit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        model: 'hy-image-v3',
+        providerModel: 'hy-image-v3',
+        image: 'aGVsbG8=',
+        responseFormat: 'b64_json'
+      })
+    );
+    expect(response).toEqual({ created: 1, data: [{ b64_json: 'x' }] });
+
+    await aggregator.createImageEdit({
+      authToken: 'local-key',
+      body: {
+        model: 'hunyuan/hy-image-v3.5-preview',
+        prompt: 'put a red party hat on the subject',
+        image: ['aGVsbG8=', 'Zm9v']
+      }
+    });
+
+    expect(imageEdit).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        model: 'hy-image-v3.5-preview',
+        providerModel: 'hy-image-v3.5-preview',
+        image: ['aGVsbG8=', 'Zm9v'],
+        responseFormat: 'b64_json'
+      })
+    );
+  });
+
   it('routes image generations for the hunyuan image static to the provider imageGeneration', async () => {
     // The mock supplies imageGeneration: the aggregator routes on the
     // registry entry regardless of whether the real HunyuanProvider method

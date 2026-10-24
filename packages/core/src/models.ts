@@ -784,6 +784,16 @@ export function createDefaultModelRegistry(
         kind: 'image' as const
       },
       {
+        // E4 edit round (live-pinned 2026-10-24): the v3.5 chat-protocol lane
+        // on /v35-generation — agentic upstream, ≤20 refs, 4K sizes, 15,000
+        // tokens flat. Serves both generation and editing.
+        id: 'hunyuan/hy-image-v3.5-preview',
+        provider: 'hunyuan',
+        providerModel: 'hy-image-v3.5-preview',
+        displayName: 'Tencent Hy-Image 3.5 Preview via Hunyuan API',
+        kind: 'image' as const
+      },
+      {
         id: 'image-fast-hy',
         provider: 'hunyuan',
         providerModel: 'hy-image-v3',

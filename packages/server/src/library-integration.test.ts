@@ -4,6 +4,7 @@ import { existsSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { readFileSync } from 'node:fs';
+import { deflateSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { MiawAI } from '@miaw-token/ai';
 import {
@@ -1586,6 +1587,112 @@ describe.skipIf(!RUN)('tools round trip through /v1/messages (real call)', () =>
         }
         throw error;
       }
+    }
+  );
+});
+
+describe.skipIf(!RUN)('hunyuan image specifics (real calls)', () => {
+  // Edit-campaign round E4 (2026-10-24): both /wand/ edit lanes, live-verified
+  // — hy-image-v3 reference-conditioned editing (images[] on /v3-generation)
+  // and hy-image-v3.5-preview chat-protocol editing (image_url parts on
+  // /v35-generation). Each case bills one image (20k / 15k tokens ≈ $0.032 /
+  // $0.024); the tiny 512×512 subject PNG below is a blue circle on white.
+  const subjectPngBase64 = ((): string => {
+    const width = 512;
+    const height = 512;
+    const raw = Buffer.alloc(height * (1 + width * 3));
+    for (let y = 0; y < height; y++) {
+      const row = y * (1 + width * 3);
+      for (let x = 0; x < width; x++) {
+        const dx = x - 256;
+        const dy = y - 256;
+        const [r, g, b] = dx * dx + dy * dy <= 150 * 150 ? [30, 60, 220] : [245, 245, 245];
+        raw[row + 1 + x * 3] = r;
+        raw[row + 2 + x * 3] = g;
+        raw[row + 3 + x * 3] = b;
+      }
+    }
+    const crcTable = Array.from({ length: 256 }, (_, n) => {
+      let c = n;
+      for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+      return c >>> 0;
+    });
+    const crc32 = (buf: Buffer): number => {
+      let crc = 0xffffffff;
+      for (const byte of buf) crc = crcTable[(crc ^ byte) & 0xff]! ^ (crc >>> 8);
+      return (crc ^ 0xffffffff) >>> 0;
+    };
+    const chunk = (type: string, data: Buffer): Buffer => {
+      const len = Buffer.alloc(4);
+      len.writeUInt32BE(data.length);
+      const t = Buffer.from(type, 'ascii');
+      const crc = Buffer.alloc(4);
+      crc.writeUInt32BE(crc32(Buffer.concat([t, data])));
+      return Buffer.concat([len, t, data, crc]);
+    };
+    const ihdr = Buffer.alloc(13);
+    ihdr.writeUInt32BE(width, 0);
+    ihdr.writeUInt32BE(height, 4);
+    ihdr[8] = 8;
+    ihdr[9] = 2;
+    const png = Buffer.concat([
+      Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+      chunk('IHDR', ihdr),
+      chunk('IDAT', deflateSync(raw)),
+      chunk('IEND', Buffer.alloc(0))
+    ]);
+    return png.toString('base64');
+  })();
+
+  function expectRealImage(response: { created: number; data: Array<{ b64_json?: string }> }): number {
+    expect(response.created).toBeGreaterThan(1_700_000_000);
+    expect(response.data.length).toBe(1);
+    const b64 = response.data[0]?.b64_json ?? '';
+    expect(b64.length).toBeGreaterThan(10_000);
+    // PNG magic bytes in the decoded payload.
+    expect(Buffer.from(b64, 'base64').subarray(0, 8)).toEqual(
+      Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+    );
+    return b64.length;
+  }
+
+  it.skipIf(!ready['hunyuan'])(
+    'edits through hy-image-v3 with a base64 reference (reference-conditioned lane)',
+    { timeout: 120_000 },
+    async () => {
+      const started = Date.now();
+      const response = await ai!.getAggregator().createImageEdit({
+        body: {
+          model: 'hunyuan/hy-image-v3',
+          prompt: 'put a red party hat on the blue circle subject',
+          image: subjectPngBase64,
+          size: '1024x1024'
+        }
+      });
+      const bytes = expectRealImage(response);
+      console.log(
+        `[integration] hunyuan v3 image edit ok in ${Date.now() - started}ms (${bytes} b64 chars)`
+      );
+    }
+  );
+
+  it.skipIf(!ready['hunyuan'])(
+    'edits through hy-image-v3.5-preview with a data-URL reference (chat-protocol lane)',
+    { timeout: 120_000 },
+    async () => {
+      const started = Date.now();
+      const response = await ai!.getAggregator().createImageEdit({
+        body: {
+          model: 'hunyuan/hy-image-v3.5-preview',
+          prompt: 'put a red party hat on the blue circle subject',
+          image: `data:image/png;base64,${subjectPngBase64}`,
+          size: '1024x1024'
+        }
+      });
+      const bytes = expectRealImage(response);
+      console.log(
+        `[integration] hunyuan v3.5 image edit ok in ${Date.now() - started}ms (${bytes} b64 chars)`
+      );
     }
   );
 });
