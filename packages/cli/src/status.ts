@@ -602,7 +602,9 @@ export async function collectStatus(options: StatusOptions = {}): Promise<Status
         : env.QODER_API_KEY
           ? 'env QODER_API_KEY (shared PAT)'
           : undefined,
-      hint: maskCredentialValue(env.QODER_WEB_PAT ?? env.QODER_API_KEY)
+      hint: (env.QODER_WEB_PAT ?? env.QODER_API_KEY)
+        ? maskCredentialValue(env.QODER_WEB_PAT ?? env.QODER_API_KEY!)
+        : undefined
     },
     {
       id: 'mimo-web',
