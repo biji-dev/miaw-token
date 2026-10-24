@@ -126,14 +126,16 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
       "Alibaba's international QwenCloud platform (qwencloud.com) through its official " +
       'OpenAI-compatible API at maas.qwencloudapi.com — pay-as-you-go (sk-…) and Token Plan ' +
       'subscription (sk-sp-…) keys are both supported and routed to their own base URL ' +
-      'automatically. Set QWENCLOUD_API_KEY to a key from home.qwencloud.com/api-keys. ' +
+      'automatically. Image generation + reference-image editing ride the DashScope-native ' +
+      'multimodal endpoint (qwen-image-3.0-pro flagship, wan2.7-image, z-image-turbo). Set ' +
+      'QWENCLOUD_API_KEY to a key from home.qwencloud.com/api-keys. ' +
       'See docs/QWENCLOUD-GUIDE.md.',
     auth: {
       methods: ['api-key'],
       preferred: 'api-key',
       envVars: ['QWENCLOUD_API_KEY']
     },
-    capabilities: ['chat', 'stream', 'messages'],
+    capabilities: ['chat', 'stream', 'messages', 'image-generation', 'image-edit'],
     defaultEnabled: false,
     enableEnvVar: 'ENABLE_QWENCLOUD_PROVIDER'
   },

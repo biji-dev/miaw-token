@@ -407,6 +407,35 @@ export function createDefaultModelRegistry(
         displayName: 'DeepSeek V4 Pro via QwenCloud API'
       }
     );
+    // Image family rides the DashScope-native multimodal endpoint (2026-10-24
+    // image round, roadmap spec #13): flagship 3.0-pro (edit lane verified,
+    // 1K/2K tiers), wan2.7-image (n up to 12, token-billed), z-image-turbo
+    // (fast/cheap, snaps sizes to 1024*1024, n=1 only). Other listed ids
+    // (qwen-image-2.0[-pro][+dated], qwen-image-3.0, wan2.7-image-pro) work
+    // through <provider>/<id> on-the-spot resolution.
+    models.push(
+      {
+        id: 'qwencloud/qwen-image-3.0-pro',
+        provider: 'qwencloud',
+        providerModel: 'qwen-image-3.0-pro',
+        displayName: 'Qwen Image 3.0 Pro via QwenCloud API',
+        kind: 'image' as const
+      },
+      {
+        id: 'qwencloud/wan2.7-image',
+        provider: 'qwencloud',
+        providerModel: 'wan2.7-image',
+        displayName: 'Wan 2.7 Image via QwenCloud API',
+        kind: 'image' as const
+      },
+      {
+        id: 'qwencloud/z-image-turbo',
+        provider: 'qwencloud',
+        providerModel: 'z-image-turbo',
+        displayName: 'Z Image Turbo via QwenCloud API',
+        kind: 'image' as const
+      }
+    );
   }
 
   if (options.enableDeepseekProvider) {

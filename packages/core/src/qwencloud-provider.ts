@@ -1,4 +1,4 @@
-import { ProviderCredentialMissingError } from './errors.js';
+import { InvalidRequestError, ProviderCredentialMissingError } from './errors.js';
 import {
   anthropicMessagesToChatMessages,
   anthropicToolChoiceToOpenAi,
@@ -13,10 +13,14 @@ import { normalizeChatFinishReason, toProviderToolCalls } from './openai-chat-ss
 import { openaiChunksToAnthropicEvents } from './openai-to-anthropic-stream.js';
 import type {
   ChatMessage,
+  OpenAIImageData,
+  OpenAIImagesResponse,
   ProviderAdapter,
   ProviderAnthropicMessageRequest,
   ProviderChatCompletionRequest,
   ProviderCredential,
+  ProviderImageEditRequest,
+  ProviderImageGenerationRequest,
   ProviderModelListRequest,
   ProviderStreamEvent,
   ProviderTextResult
@@ -26,6 +30,11 @@ export const QWENCLOUD_PROVIDER_ID = 'qwencloud';
 export const QWENCLOUD_PAYG_BASE_URL = 'https://maas.qwencloudapi.com/compatible-mode/v1';
 export const QWENCLOUD_TOKEN_PLAN_BASE_URL = 'https://token-plan.maas.qwencloudapi.com/compatible-mode/v1';
 export const QWENCLOUD_ANTHROPIC_BASE_URL = 'https://maas.qwencloudapi.com/apps/anthropic';
+/**
+ * DashScope-native image surface (NOT the OpenAI-compatible one): rides the
+ * same per-key-type host as chat (2026-10-24 image round, roadmap spec #13).
+ */
+export const QWENCLOUD_IMAGE_GENERATION_PATH = '/api/v1/services/aigc/multimodal-generation/generation';
 const ANTHROPIC_VERSION = '2023-06-01';
 /** Token Plan subscription keys are bound to their own serving host. */
 const TOKEN_PLAN_KEY_PREFIX = 'sk-sp-';
@@ -269,6 +278,169 @@ export class QwencloudProvider implements ProviderAdapter {
       .filter((id): id is string => typeof id === 'string' && id.length > 0);
   }
 
+  /**
+   * DashScope-native image generation (2026-10-24 image round, roadmap spec
+   * #13; live-pinned on the PAYG host): output.choices[].message.content[]
+   * carries one {image: url} item per image — n>1 returns one choice per
+   * image (wan2.7-image n=2 live-capture), and z-image-turbo also mingles a
+   * {text} echo in content, so every non-image item is skipped. Per-family
+   * facts: arbitrary W*H sizes are honored exactly (2.0-pro 1023*1025
+   * verbatim) EXCEPT z-image-turbo which silently snaps to 1024*1024; n caps
+   * 1–6 (qwen-image 2.0/3.0), 1–12 (wan2.7-image), 1 (z-image-turbo) — all
+   * enforced upstream with precise InvalidParameter messages that surface
+   * verbatim, so no local range tables.
+   */
+  async imageGeneration(request: ProviderImageGenerationRequest): Promise<OpenAIImagesResponse> {
+    const credential = assertQwencloudCredential(request.credential);
+    assertNoQwencloudImageExtras(request, 'generation');
+
+    return this.exchangeImage(
+      credential,
+      {
+        model: request.providerModel,
+        input: { messages: [{ role: 'user', content: [{ text: request.prompt }] }] },
+        ...qwencloudImageParameters(request)
+      },
+      'generation',
+      request.responseFormat
+    );
+  }
+
+  /**
+   * Reference-image editing on the SAME multimodal endpoint (live-verified
+   * 2026-10-24 with data-URL references on qwen-image-2.0-pro and
+   * qwen-image-3.0-pro — identity-preserving, vision-verified): references
+   * become {image} items ahead of the prompt text on the user message. Every
+   * provided image conditions the render (qwen-image "reference editing");
+   * there is no mask lane upstream.
+   */
+  async imageEdit(request: ProviderImageEditRequest): Promise<OpenAIImagesResponse> {
+    const credential = assertQwencloudCredential(request.credential);
+
+    if (request.mask !== undefined) {
+      throw new InvalidRequestError(
+        'QwenCloud image editing does not support the "mask" parameter — qwen-image edits are reference-conditioned: ' +
+          'every provided image conditions the render and the prompt describes the change (no region mask upstream) ' +
+          '— see docs/QWENCLOUD-GUIDE.md.'
+      );
+    }
+    assertNoQwencloudImageExtras(request, 'editing');
+
+    const rawReferences = typeof request.image === 'string' ? [request.image] : request.image;
+    if (rawReferences.length === 0) {
+      throw new InvalidRequestError(
+        'QwenCloud image editing needs at least one image reference — "image" was ' +
+          (typeof request.image === 'string' && request.image.trim() === '' ? 'an empty string' : 'an empty array') +
+          '. Pass base64 image data (or a "data:"/"http(s)://" URL) per reference — see docs/QWENCLOUD-GUIDE.md.'
+      );
+    }
+    const references = rawReferences.map((reference, index) =>
+      normalizeQwencloudImageReference(reference, index)
+    );
+
+    return this.exchangeImage(
+      credential,
+      {
+        model: request.providerModel,
+        input: {
+          messages: [
+            {
+              role: 'user',
+              content: [...references.map((image) => ({ image })), { text: request.prompt }]
+            }
+          ]
+        },
+        ...qwencloudImageParameters(request)
+      },
+      'editing',
+      request.responseFormat
+    );
+  }
+
+  /**
+   * Shared multimodal-generation exchange: POST to the per-key-type host,
+   * surface HTTP-status failures verbatim (vendor InvalidParameter /
+   * Throttling / AccessDenied envelopes ride along), collect every
+   * {image} URL across choices, then map to the OpenAI-images shape. The
+   * signed dashscope-oss URLs are publicly fetchable and reusable but send
+   * no Access-Control-Allow-Origin, so b64 (the gateway default) downloads
+   * server-side while url mode passes the signed link through (the
+   * qwencloud-web connector's precedent for the same OSS family).
+   */
+  private async exchangeImage(
+    credential: ProviderCredential,
+    body: Record<string, unknown>,
+    operation: 'generation' | 'editing',
+    responseFormat: ProviderImageGenerationRequest['responseFormat']
+  ): Promise<OpenAIImagesResponse> {
+    const nativeBase = this.resolveOpenAIBaseUrl(credential).replace(/\/compatible-mode\/v1$/, '');
+    const response = await this.fetchFn(`${nativeBase}${QWENCLOUD_IMAGE_GENERATION_PATH}`, {
+      method: 'POST',
+      headers: createQwencloudHeaders(credential),
+      body: JSON.stringify(body)
+    });
+
+    if (!response.ok) {
+      throw new Error(`QwenCloud image ${operation} failed (${response.status}): ${await response.text()}`);
+    }
+
+    const text = await response.text();
+    let data: { output?: { choices?: Array<{ message?: { content?: unknown } }> } };
+    try {
+      data = JSON.parse(text) as typeof data;
+    } catch {
+      throw new Error(`QwenCloud image ${operation} returned a non-JSON body: ${text.slice(0, 200)}`);
+    }
+
+    const urls: string[] = [];
+    for (const choice of data.output?.choices ?? []) {
+      const content = choice.message?.content;
+      if (!Array.isArray(content)) {
+        continue;
+      }
+      for (const item of content) {
+        if (
+          item !== null &&
+          typeof item === 'object' &&
+          typeof (item as { image?: unknown }).image === 'string' &&
+          (item as { image: string }).image.length > 0
+        ) {
+          urls.push((item as { image: string }).image);
+        }
+      }
+    }
+    if (urls.length === 0) {
+      throw new Error(
+        `QwenCloud image ${operation} response contained no images: ${text.slice(0, 200)}`
+      );
+    }
+
+    const images: OpenAIImageData[] = [];
+    for (const url of urls) {
+      images.push(
+        responseFormat === 'url' ? { url } : { b64_json: await this.downloadImage(url, operation) }
+      );
+    }
+
+    return { created: Math.floor(this.now() / 1000), data: images };
+  }
+
+  private async downloadImage(
+    url: string,
+    operation: 'generation' | 'editing'
+  ): Promise<string> {
+    // No auth headers — the OSS signature in the query string is
+    // self-contained (live-probed 2026-10-24: bare node fetch → 200, and the
+    // links stay re-fetchable, unlike hunyuan v3.5's single-use links).
+    const download = await this.fetchFn(url);
+    if (!download.ok) {
+      throw new Error(
+        `QwenCloud image download failed (${download.status}): ${(await download.text()).slice(0, 200)}`
+      );
+    }
+    return Buffer.from(await download.arrayBuffer()).toString('base64');
+  }
+
   private resolveOpenAIBaseUrl(credential: ProviderCredential): string {
     if (this.openaiBaseUrl) {
       return this.openaiBaseUrl;
@@ -439,6 +611,69 @@ function systemPromptText(system: NonNullable<ProviderAnthropicMessageRequest['s
     .map((block) => block.text)
     .filter((text) => text.trim().length > 0)
     .join('\n\n');
+}
+
+/** quality/output_format have no upstream knob — honest 400 before any draw. */
+function assertNoQwencloudImageExtras(
+  request: ProviderImageGenerationRequest,
+  operation: 'generation' | 'editing'
+): void {
+  if (request.quality !== undefined) {
+    throw new InvalidRequestError(
+      `QwenCloud image ${operation} does not support the "quality" parameter — the multimodal-generation endpoint has no quality knob ` +
+        '(higher fidelity rides the per-model resolution tiers, e.g. qwen-image-3.0-pro 2K output, not a flag) — see docs/QWENCLOUD-GUIDE.md.'
+    );
+  }
+  if (request.outputFormat !== undefined) {
+    throw new InvalidRequestError(
+      `QwenCloud image ${operation} does not support the "output_format" parameter — images always come back as PNG ` +
+        '— see docs/QWENCLOUD-GUIDE.md.'
+    );
+  }
+}
+
+function qwencloudImageParameters(
+  request: ProviderImageGenerationRequest
+): { parameters: Record<string, unknown> } {
+  const parameters: Record<string, unknown> = {};
+  if (request.size !== undefined) {
+    // Both "WxH" (the OpenAI surface) and the native "W*H" are accepted;
+    // the vendor's per-family area bounds (512²–2048² … 2560², wan by total
+    // pixels) reject out-of-range sizes with precise messages.
+    parameters.size = normalizeQwencloudImageSize(request.size);
+  }
+  if (request.n !== undefined) {
+    parameters.n = request.n;
+  }
+  return { parameters };
+}
+
+function normalizeQwencloudImageSize(size: string): string {
+  const match = /^(\d+)[x*](\d+)$/.exec(size.trim());
+  if (!match) {
+    throw new InvalidRequestError(
+      `Invalid size "${size}" for QwenCloud image generation — expected "width*height" (or "widthxheight"), e.g. "1024*1024" ` +
+        '— see docs/QWENCLOUD-GUIDE.md.'
+    );
+  }
+  return `${match[1]}*${match[2]}`;
+}
+
+function normalizeQwencloudImageReference(reference: string, index: number): string {
+  const trimmed = reference.trim();
+  if (!trimmed) {
+    throw new InvalidRequestError(
+      `Blank image reference at index ${index} — pass base64 image data (or a "data:"/"http(s)://" URL) ` +
+        'per reference — see docs/QWENCLOUD-GUIDE.md.'
+    );
+  }
+  if (trimmed.startsWith('data:') || /^https?:\/\//i.test(trimmed)) {
+    return trimmed;
+  }
+  // Raw base64 rides as a PNG data URL — the live-verified wire form
+  // (2026-10-24: data:image/png;base64 references green on both qwen-image
+  // edit lanes).
+  return `data:image/png;base64,${trimmed}`;
 }
 
 function assertQwencloudCredential(credential: ProviderCredential | undefined): ProviderCredential {
