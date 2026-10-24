@@ -71,7 +71,7 @@ npm run auth:openai-subscription
 This adds:
 
 - `coding-fast-direct-subscription`
-- `chatgpt/gpt-5.5`
+- `chatgpt/gpt-6.1-sol`
 
 For experimental image generation through the direct ChatGPT subscription path, also set:
 
@@ -101,7 +101,7 @@ ENABLE_CODEX_PROVIDER=true
 This adds:
 
 - `coding-fast-subscription`
-- `codex/gpt-5.5`
+- `codex/gpt-6.1-sol`
 
 Miaw Token never reads or exports `~/.codex/auth.json`, `CODEX_ACCESS_TOKEN`, raw ChatGPT session cookies, or browser session tokens. The Codex CLI fallback shells out to the official `codex exec` command and reads only the final response text. Subscription paths are local-only, single-user, and not suitable for a hosted public gateway.
 
@@ -261,7 +261,7 @@ curl http://127.0.0.1:3000/v1/responses \
   -H "Authorization: Bearer dev-local-key" \
   -H "Content-Type: application/json" \
   -d '{
-    "model": "codex/gpt-5.5",
+    "model": "codex/gpt-6.1-sol",
     "input": "Reply with exactly: miaw codex ok"
   }'
 ```

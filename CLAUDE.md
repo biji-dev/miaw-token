@@ -67,9 +67,9 @@ The only package with real logic. Everything flows through one class.
 
   All four collaborators (registry, authenticator, providers, credentialStore) are injected via `AggregatorOptions` and fall back to defaults — this is the main extension seam.
 
-- **`models.ts`** — `StaticModelRegistry` + `createDefaultModelRegistry()`. A model has a public `id`, a `provider`, the upstream `providerModel`, and an optional `target` alias. `resolve()` matches on either `id` or `target`, so e.g. both `coding-fast` and `openai/gpt-5.5` route to the same upstream model. **Adding/renaming models happens here.**
+- **`models.ts`** — `StaticModelRegistry` + `createDefaultModelRegistry()`. A model has a public `id`, a `provider`, the upstream `providerModel`, and an optional `target` alias. `resolve()` matches on either `id` or `target`, so e.g. both `coding-fast` and `openai/gpt-6.1-sol` route to the same upstream model. **Adding/renaming models happens here.**
 
-- **`providers.ts`** — `OpenAIProvider` and `AnthropicProvider`, both `fetch`-based `ProviderAdapter`s. Capabilities are optional methods on the adapter (`chatCompletion`, `responses`, `messages`, `stream*`); missing capabilities surface as `UnsupportedOperationError`. The Anthropic adapter branches on `credential.type === 'oauth'`: OAuth requests use `Bearer` auth + Claude Code beta headers + a CLI user-agent, and prepend the `"You are Claude Code…"` system block (`wrapOAuthSystemPrompt`); API-key requests use the plain `x-api-key` path. Optional subscription providers live in their own files and are registered behind enable flags: `codex-provider.ts` (`codex`), `openai-subscription-provider.ts` (`openai-subscription`), and `zai-subscription-provider.ts` (`zai-subscription`, Z.AI GLM Coding Plan).
+- **`providers.ts`** — `createDefaultProviders()` assembles all 32 connectors: `OpenAIProvider` and `AnthropicProvider` plus the per-provider `*-provider.ts` adapters, all `fetch`-based `ProviderAdapter`s. Capabilities are optional methods on the adapter (`chatCompletion`, `responses`, `messages`, `stream*`, `imageGeneration`, `imageEdit`, `keyStatus`); missing capabilities surface as `UnsupportedOperationError`. The Anthropic adapter branches on `credential.type === 'oauth'`: OAuth requests use `Bearer` auth + Claude Code beta headers + a CLI user-agent, and prepend the `"You are Claude Code…"` system block (`wrapOAuthSystemPrompt`); API-key requests use the plain `x-api-key` path. Optional providers (everything beyond openai/anthropic) are registered behind their `ENABLE_*_PROVIDER` flags.
 
 - **`credentials.ts`** — `CredentialStore` implementations:
   - `EnvCredentialStore` (default): reads `OPENAI_API_KEY`; for Anthropic prefers `ANTHROPIC_AUTH_TOKEN` (oauth) → **Claude Code login credentials** → **miaw-token's own Claude OAuth store** (`~/.miaw-token/claude-oauth.json`, written by the browser sign-in; see `claude-oauth.ts`) → `ANTHROPIC_API_KEY` (api-key). Claude Code creds are read from the macOS Keychain (`security`) on darwin, or `~/.claude/.credentials.json` elsewhere; expired OAuth tokens are auto-refreshed against `console.anthropic.com` and written back to whichever source produced them.
@@ -90,7 +90,7 @@ The only package with real logic. Everything flows through one class.
 - **`oauth-login.ts`** — generalized PKCE browser sign-ins: `runOpenAISubscriptionBrowserLogin` (ChatGPT, used by the auth CLI) and `runClaudeBrowserLogin` (Anthropic OAuth, stores to miaw-token's own claude-oauth file), plus `start`/`complete…Login` pairs for the gateway's login/callback endpoints.
 
 ### `@miaw-token/server` — Fastify HTTP gateway
-- **`index.ts`** — `buildServer(options)` returns a `FastifyInstance` wrapping one `MiawAI` facade (whose `Aggregator` serves the compatibility routes). Routes: `GET /healthz`, `GET /v1/models`, `POST /v1/chat/completions`, `POST /v1/responses`, `POST /v1/messages` (Anthropic), a `501` stub for `/v1/messages/count_tokens`, plus the unified surface: `GET /v1/ai/schema`, `GET /v1/ai/providers`, `GET /v1/ai/models`, `POST /v1/ai/generate` (SSE via `encodeUnifiedSse` when `stream`), masked `GET/PUT/DELETE /v1/ai/credentials(/:provider)`, and `POST /v1/ai/providers/:provider/login` + `GET /v1/ai/auth/callback` (the gateway is its own OAuth client). Gateway tokens are extracted from `Authorization: Bearer` or, as a fallback for Anthropic-style clients, the `x-api-key` header; `stream: true` requests are collected and emitted as SSE (`encodeSse`, with `[DONE]` for OpenAI and named `event:` lines for Anthropic). `setErrorHandler` maps `AggregatorError` → OpenAI-style error JSON. `readServerOptionsFromEnv` maps env → `ServerOptions`.
+- **`index.ts`** — `buildServer(options)` returns a `FastifyInstance` wrapping one `MiawAI` facade (whose `Aggregator` serves the compatibility routes). Routes: `GET /healthz`, `GET /v1/models`, `POST /v1/chat/completions`, `POST /v1/responses`, `POST /v1/messages` (Anthropic), a `501` stub for `/v1/messages/count_tokens`, `POST /v1/images/generations` + `POST /v1/images/edits` (provider-agnostic, 50MB bodyLimit), plus the unified surface: `GET /v1/ai/schema`, `GET /v1/ai/providers`, `GET /v1/ai/models`, `POST /v1/ai/generate` (SSE via `encodeUnifiedSse` when `stream`), masked `GET/PUT/DELETE /v1/ai/credentials(/:provider)`, `GET /v1/ai/providers/:provider/key-status`, and `POST /v1/ai/providers/:provider/login` (+`/browser-login`) + `GET /v1/ai/auth/callback` (the gateway is its own OAuth client). Gateway tokens are extracted from `Authorization: Bearer` or, as a fallback for Anthropic-style clients, the `x-api-key` header; `stream: true` requests are collected and emitted as SSE (`encodeSse`, with `[DONE]` for OpenAI and named `event:` lines for Anthropic). `setErrorHandler` maps `AggregatorError` → OpenAI-style error JSON. `readServerOptionsFromEnv` maps env → `ServerOptions`.
 - **`env.ts`** — walks up from cwd to find the nearest `.env` and loads it via dotenv.
 - **`cli.ts`** — the `miaw-token-server` bin entry: load env, read `HOST`/`PORT`, `buildServer`, `listen`.
 
@@ -152,6 +152,10 @@ ENABLE_NVIDIA_PROVIDER=true              # NVIDIA NIM official API (NVIDIA_API_K
 ENABLE_GEMINI_PROVIDER=true              # Gemini direct API — Nano Banana image generation (GEMINI_API_KEY)
 ENABLE_ZAI_PROVIDER=true                 # Z.AI PAYG API — image generation (ZAI_API_KEY)
 ENABLE_PERPLEXITY_PROVIDER=true          # Perplexity Agent API, Responses protocol (PERPLEXITY_API_KEY)
+ENABLE_QODER_PROVIDER=true                # Qoder Forward API (QODER_API_KEY PAT; live-blocked for the current PAT class)
+ENABLE_QODER_WEB_PROVIDER=true            # qoder-web COSY client-protocol bridge (QODER_WEB_PAT)
+ENABLE_MIMO_WEB_PROVIDER=true             # aistudio.xiaomimimo.com free web bridge (MIMO_WEB_TOKEN)
+ENABLE_MINIMAX_WEB_PROVIDER=true          # MiniMax Agent free web bridge (MINIMAX_WEB_TOKEN)
 ENABLE_OPENAI_COMPATIBLE_PROVIDER=true   # generic OpenAI-compatible endpoints (OPENAI_COMPATIBLE_BASE_URL + OPENAI_COMPATIBLE_API_KEY, or .miaw/openai-compatible.json)
 QWENCLOUD_API_KEY=                       # sk-… pay-as-you-go or sk-sp-… Token Plan; routed by prefix
 DEEPSEEK_API_KEY=                        # pay-as-you-go; balance must be topped up (402 otherwise)
@@ -171,6 +175,8 @@ MINIMAX_WEB_TOKEN=                       # session blob from npm run auth:minima
 MISTRAL_API_KEY=                         # pay-as-you-go; console.mistral.ai (La Plateforme; Vibe Pro's $30/mo credits spend from the same key)
 NVIDIA_API_KEY=                          # nvapi-… key from build.nvidia.com (trial ~1k credits historically, migrating to PAYG)
 PERPLEXITY_API_KEY=                      # pay-as-you-go; console.perplexity.ai (Agent API at api.perplexity.ai/v1; Router API is separate limited-preview)
+QODER_API_KEY=                            # Qoder PAT (pt-…); api.qoder.com/v1 Forward API, plan credits — Bearer-rejected for this PAT class (qoder-web serves the same PAT)
+QODER_WEB_PAT=                            # same Qoder PAT driving the qoder-web client-protocol bridge (falls back to QODER_API_KEY)
 OPENAI_COMPATIBLE_API_KEY=               # key for the single OpenAI-compatible endpoint (when OPENAI_COMPATIBLE_BASE_URL is set)
 OPENAI_COMPATIBLE_BASE_URL=               # bring any OpenAI-compatible host (groq/cerebras/together/… or self-hosted vLLM); see docs/OPENAI-COMPATIBLE-GUIDE.md
 MIAW_CREDENTIALS_DB_PATH=            # default ~/.miaw-token/credentials.db
@@ -203,4 +209,8 @@ The `docs/` directory doubles as the source of the VitePress developer-guides si
 - `docs/MISTRAL-GUIDE.md` — Mistral La Plateforme official API (pay-as-you-go, Vibe credits note, deprecated Magistral/Devstral/Pixtral warning)
 - `docs/NIM-GUIDE.md` — NVIDIA NIM official API (Nemotron family, default-on reasoning, public /models catalog, 403 problem+json bad-key shape)
 - `docs/PERPLEXITY-GUIDE.md` — Perplexity Agent API (Responses protocol, curated open-weight quartet, Router preview note)
+- `docs/QODER-GUIDE.md` — Qoder Forward API (PAT, plan credits, tier vocabulary, live-block note)
+- `docs/QODER-WEB-GUIDE.md` — qoder-web COSY client-protocol bridge (live-verified statics, quota route)
+- `docs/PROVIDER-COVERAGE-REPORT.md` — the 32-connector master inventory + have/open/hold status accounting
+- `docs/IMAGE-GENERATION-ROADMAP.md` — image generation + editing campaign (18 gen / 10 edit connectors)
 - `docs/requirements.md`, `docs/research.md` — design background

@@ -51,12 +51,13 @@ The unified `/v1/ai` surface is additionally self-describing at `GET /v1/ai/sche
 - Anthropic-compatible `POST /v1/messages`.
 - Local gateway API-key auth, plus a pluggable JWT authenticator built on `jose`.
 - Official OpenAI and Anthropic API-key provider adapters, with official OpenAI image generation (`gpt-image-1-mini` as the low-cost default).
+- Image generation wired and live-verified on 18 connectors, plus reference-based image editing on 10 (`openai`, `openai-subscription`, `qwencloud`, `openrouter`, `grok`, `hunyuan`, `minimax` + Token Plan twin, `gemini`, `openai-compatible`) — all served through the provider-agnostic `POST /v1/images/generations` / `POST /v1/images/edits` routes. Campaign status: [docs/IMAGE-GENERATION-ROADMAP.md](docs/IMAGE-GENERATION-ROADMAP.md).
 - Fifteen first-party API-key connectors: OpenAI, Anthropic, QwenCloud, DeepSeek, Grok (xAI), Kimi (Moonshot), Hunyuan (Tencent TokenHub), MiniMax, MiMo (Xiaomi), Mistral, NVIDIA NIM, Gemini, Z.AI PAYG, OpenRouter, and Perplexity.
-- Subscription connectors: Z.AI GLM Coding Plan and MiniMax Token Plan keys, plus direct ChatGPT subscription routing (OAuth, with separately gated experimental image generation) and the local Codex CLI provider.
-- Ten web-session bridges riding free tiers with your logged-in sessions: ChatGPT, Gemini, Qwen, QwenCloud, Z.AI (via a local GLM-Free-API sidecar), DeepSeek, Grok, Kimi, MiMo, and MiniMax web chats.
+- Subscription connectors: Z.AI GLM Coding Plan, MiniMax Token Plan, and Qoder Forward API keys, plus direct ChatGPT subscription routing (OAuth, with separately gated experimental image generation) and the local Codex CLI provider.
+- Eleven web/client-protocol bridges riding free tiers with your logged-in sessions: ChatGPT, Gemini, Qwen, QwenCloud, Z.AI (via a local GLM-Free-API sidecar), DeepSeek, Grok, Kimi, MiMo, and MiniMax web chats, plus Qoder's COSY-signed client protocol.
 - A generic OpenAI-compatible endpoint connector with built-in presets for Groq, Cerebras, Together, Fireworks, DeepInfra, Novita, SiliconFlow, and Chutes, plus self-hosted vLLM/ollama endpoints.
 - Cross-protocol emulation: OpenAI-protocol models also serve Anthropic-compatible `/v1/messages` requests, with native Anthropic upstreams for DeepSeek, Kimi, MiniMax, QwenCloud, and the Z.AI Coding Plan — and Anthropic-native Claude models now also serve the OpenAI-compatible surface (`/v1/chat/completions` with native chunk streaming, `/v1/responses`) through local translation.
-- The full 30-connector inventory, per-provider model catalogs, and surface-coverage matrix live in [docs/PROVIDER-COVERAGE-REPORT.md](docs/PROVIDER-COVERAGE-REPORT.md).
+- The full 32-connector inventory, per-provider model catalogs, and surface-coverage matrix live in [docs/PROVIDER-COVERAGE-REPORT.md](docs/PROVIDER-COVERAGE-REPORT.md).
 - Claude OAuth-first Anthropic credentials with API-key fallback.
 - Environment credential loading and encrypted SQLite credential storage through `EncryptedSqliteCredentialStore`.
 - Async iterable stream adapters with SSE output for OpenAI-compatible chat completions.

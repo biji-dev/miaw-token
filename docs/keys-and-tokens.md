@@ -133,12 +133,12 @@ Detail: the Token Plan section of [MINIMAX-GUIDE.md](MINIMAX-GUIDE.md).
 
 ## Web-chat bridges (optional, no API keys)
 
-Nine providers bridge provider web chats natively — no sidecar except zai-web's, no API keys; usage counts against the web account's own quota. Each captures a logged-in browser session via its setup flow:
+Ten providers bridge provider web chats natively — no sidecar except zai-web's, no API keys; usage counts against the web account's own quota (qoder-web takes a PAT instead of a browser login). Each captures a logged-in browser session via its setup flow:
 
 | Provider | Session source | Setup |
 | --- | --- | --- |
 | Qwen Web (`qwen-web`) | chat.qwen.ai session token (JWT, ~30 days) | `npm run setup qwen-web` (browser-token extraction) |
-| ChatGPT Web (`chatgpt-web`) | chatgpt.com subscription session (browser capture or cookie extraction) | `npm run setup chatgpt-web` |
+| ChatGPT Web (`chatgpt-web`) | chatgpt.com subscription session — the extractor jar (bearer + cookies + bx headers) is the primary capture since 2026-10-24; resident-Chrome browser capture is the fallback | `npm run setup chatgpt-web` |
 | Gemini Web (`gemini-web`) | gemini.google.com Google session (headful browser login capture) | `npm run setup gemini-web` |
 | QwenCloud Web (`qwencloud-web`) | qwencloud.com /try-ai session (browser login capture) | `npm run setup qwencloud-web` |
 | DeepSeek Web (`deepseek-web`) | chat.deepseek.com free web chat userToken (browser login capture; local proof-of-work) | `npm run setup deepseek-web` |
@@ -170,7 +170,7 @@ Details: [QWEN-WEB-GUIDE.md](QWEN-WEB-GUIDE.md), [CHATGPT-WEB-GUIDE.md](CHATGPT-
 | MiMo web session | `.mimo-web-token.env` (mode 0600, cookie trio + Xiaomi passport) + `.mimo-web-profile/` (login profile; minted sessions are written back) |
 | MiniMax web session | `.minimax-web-token.env` (mode 0600, JWT pair + fingerprint) + `.minimax-web-profile/` (login profile; renewed tokens are written back) |
 | Qoder PAT | `.env` (`QODER_API_KEY` for the Forward API, `QODER_WEB_PAT` for the client bridge — one pt-… minted at qoder.com/account/integrations can feed both; job tokens stay in-memory, never persisted) |
-| QwenCloud API key | `.env` (`QWENCLOUD_API_KEY`) |
+| QwenCloud API key | `.env` (`QWENCLOUD_API_KEY`) — PAYG `sk-ws-…` since 2026-10-24 (the Token Plan lapsed 2026-10-22; the `sk-sp-…` routing lane stays code-supported for when a plan returns) |
 | DeepSeek API key | `.env` (`DEEPSEEK_API_KEY`) |
 | MiMo API key | `.env` (`MIMO_API_KEY`) |
 | Pay-per-token API keys — `OPENROUTER_API_KEY`, `XAI_API_KEY`, `KIMI_API_KEY`, `HUNYUAN_API_KEY`, `MINIMAX_API_KEY`, `MINIMAX_TOKEN_PLAN_API_KEY` (the MiniMax Token Plan **Subscription Key** from Billing → Token Plan — flat fee, not pay-per-token), `MISTRAL_API_KEY`, `NVIDIA_API_KEY`, `PERPLEXITY_API_KEY`, OpenAI-compatible endpoint keys (`OPENAI_COMPATIBLE_API_KEY`, or per-endpoint vars like `GROQ_API_KEY` named in `.miaw/openai-compatible.json`) | `.env` (or `npm run setup <provider>`) |

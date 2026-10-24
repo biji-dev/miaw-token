@@ -10,12 +10,13 @@ This document is the requirement source for each connector: when an
 implementation session starts for a provider, its section below is the
 spec. Connectors ship one by one — see the status paragraphs in each
 section and the Current state table for what is already implemented
-(through `mimo-web`, everything in Tiers 1-3 is shipped and live-verified;
-Tier 4 is spec-only).
+(the text queue Tiers 1-4 are ALL shipped + live-verified; the
+image-generation + image-edit campaigns are documented in
+`docs/IMAGE-GENERATION-ROADMAP.md` with run-log entries below).
 
-## Current state (2026-10-06)
+## Current state (2026-10-24)
 
-Twenty-six connectors exist; every cataloged id has a working adapter (no
+Thirty-two connectors exist; every cataloged id has a working adapter (no
 stubs):
 
 | Provider id | Transport | Guide |
@@ -166,7 +167,8 @@ loops in the automation login window). See docs/CHATGPT-WEB-GUIDE.md.
 Cross-cutting follow-on to the 2026-10-09 OpenRouter image round: bring
 image generation to every connector whose upstream offers it. **The
 requirement source is `docs/IMAGE-GENERATION-ROADMAP.md`** — capability
-matrix for all 30 connectors, phased queue, cross-cutting decisions, and
+matrix for all 30 campaign-era connectors (framing note at its top covers
+the later qoder intake), phased queue, cross-cutting decisions, and
 a per-provider spec (this file keeps owning chat-side connector specs;
 each shipped image phase adds its run-log entry here as usual).
 
@@ -207,7 +209,10 @@ Summary of the queue (details + specs in the image roadmap):
   **shipped** (seedream-5-0-flash + flux.2-klein-4b, real-generation-verified;
   the `openai/*` image 401 re-check still vendor-side red), `qwencloud`
   DashScope-native probe **parked with findings** (endpoint + key GREEN,
-  gated on the token-plan quota reset 10-22), NIM schnell re-checked
+  gated on the token-plan quota reset 10-22 — **park DISSOLVED 2026-10-24:
+  the Token Plan LAPSED and a PAYG `sk-ws-…` key serves the full family,
+  generation + reference editing SHIPPED + LIVE-VERIFIED** — run log below),
+  NIM schnell re-checked
   **still 504** upstream (504 again 2026-10-22 — hard-down 12 days and
   counting; the OpenRouter `openai/*` image lane also re-checked
   2026-10-22: **still 401 vendor-side** — OR forwards to OpenAI with its
@@ -2184,6 +2189,34 @@ round reran from step 0 unchanged, on the E1/E2/E3 footprint.
 - **Campaign bookkeeping**: with E4 closed the edit campaign is FULLY
   drained except the E5 compat preset-key live round (user-side);
   E1-E7 all terminal.
+
+#### QwenCloud image generation + reference editing round (2026-10-24) — image roadmap spec #13 reopened on a PAYG premise
+
+The Phase 4 park dissolved from under itself: the Token Plan LAPSED at
+the 2026-10-22 reset (no renewal), and a PAYG `sk-ws-…` key turned out
+to serve the FULL image family on the DashScope-native multimodal
+endpoint — generation AND reference editing, wired + live-verified
+end-to-end in one session.
+
+- **Endpoint**: `maas.qwencloudapi.com/api/v1/services/aigc/
+  multimodal-generation/generation` (the PAYG host this key-type routes
+  to — the layer separation the parked probe pinned held: auth →
+  entitlement → quota, all green on PAYG for the image family).
+- **Statics curated**: `qwen-image-3.0-pro`, `wan2.7-image`,
+  `z-image-turbo` (kind image). **Reference editing** rides the same
+  endpoint as `{image}` content items (multimodal input array) —
+  mask honest-400 (no mask lane upstream). **Edit surface now on 10
+  connectors.**
+- **Live quirks pinned**: `n` maps to choices-per-image (one call can
+  return multiple choices); z-family snaps sizes; output URLs carry no
+  ACAO → b64 default, url honest; vision-verified round-trips through
+  the gateway.
+- **Companion maintenance**: the token-plan lapse rider — `sk-sp-`
+  routing + local translation stay code-supported but unexercised (no
+  live key since the lapse); catalog row + QWENCLOUD-GUIDE + keys doc
+  updated to the PAYG premise.
+- Commits 80ee368 (feat) / 80d610e (tests) / ae8daa2 (docs); suite
+  2033/112 on the round's HEAD.
 
 ## Cross-cutting architecture decisions
 

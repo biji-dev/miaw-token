@@ -37,9 +37,9 @@ curl http://127.0.0.1:3000/v1/models \
 
 | Path | Model IDs | Enable with | Upstream billing/auth |
 | --- | --- | --- | --- |
-| OpenAI API | `coding-fast`, `openai/gpt-5.5` | `OPENAI_API_KEY` | OpenAI API billing |
-| Direct ChatGPT subscription | `coding-fast-direct-subscription`, `chatgpt/gpt-5.5` | `ENABLE_OPENAI_SUBSCRIPTION_PROVIDER=true` | Local ChatGPT/Codex subscription auth |
-| Codex CLI fallback | `coding-fast-subscription`, `codex/gpt-5.5` | `ENABLE_CODEX_PROVIDER=true` | Local Codex CLI login |
+| OpenAI API | `coding-fast`, `openai/gpt-6.1-sol` | `OPENAI_API_KEY` | OpenAI API billing |
+| Direct ChatGPT subscription | `coding-fast-direct-subscription`, `chatgpt/gpt-6.1-sol` | `ENABLE_OPENAI_SUBSCRIPTION_PROVIDER=true` | Local ChatGPT/Codex subscription auth |
+| Codex CLI fallback | `coding-fast-subscription`, `codex/gpt-6.1-sol` | `ENABLE_CODEX_PROVIDER=true` | Local Codex CLI login |
 | Z.AI GLM Coding Plan | `coding-fast-glm`, `zai/glm-5.3`, `zai/glm-5.3-flash`, `zai/glm-5.2`, `zai/glm-4.7` | `ENABLE_ZAI_SUBSCRIPTION_PROVIDER=true` + `ZAI_SUBSCRIPTION_API_KEY` | Z.AI GLM Coding Plan quota |
 | Z.AI Web Chat (sidecar) | `zai-web/glm-5.3`, `zai-web/glm-5.3-flash`, `zai-web/glm-5.2`, plus every model the sidecar reports (auto-synced; any `zai-web/<id>` resolves) | `ENABLE_ZAI_WEB_PROVIDER=true` + `ZAI_WEB_API_KEY` (sidecar setup: [ZAI-WEB-GUIDE.md](./ZAI-WEB-GUIDE.md)) | Your chat.z.ai web subscription quota |
 | Anthropic API or Claude OAuth | `anthropic/claude-fable-5-1`, `anthropic/claude-opus-5-5`, `anthropic/claude-sonnet-5-5`, `anthropic/claude-haiku-4-5` | `ANTHROPIC_AUTH_TOKEN`, Claude Code login, or `ANTHROPIC_API_KEY` | Claude OAuth first, then Anthropic API key fallback |
@@ -122,7 +122,7 @@ ANTHROPIC_API_KEY=dev-local-key \
 claude -p "hello" --model zai/glm-5.3
 ```
 
-Any model ID from the table above works, including `zai/glm-5.3` (Z.AI Coding Plan), `zai-web/glm-5.2` (Z.AI Web Chat via the sidecar — served to Anthropic-protocol clients through cross-protocol emulation), `chatgpt/gpt-5.5` (ChatGPT subscription), and `anthropic/claude-*` models. Claude Code may warn that non-Claude model IDs are not in its model catalog; the request still routes normally through Miaw Token.
+Any model ID from the table above works, including `zai/glm-5.3` (Z.AI Coding Plan), `zai-web/glm-5.2` (Z.AI Web Chat via the sidecar — served to Anthropic-protocol clients through cross-protocol emulation), `chatgpt/gpt-6.1-sol` (ChatGPT subscription), and `anthropic/claude-*` models. Claude Code may warn that non-Claude model IDs are not in its model catalog; the request still routes normally through Miaw Token.
 
 ## Zed
 
@@ -339,7 +339,7 @@ Example body:
 | --- | --- | --- |
 | `401 Missing or invalid gateway API key` | Client did not send `Authorization: Bearer <gateway-key>`. | Check the client API key/header settings. |
 | Model not found | The provider flag is disabled or the model ID is misspelled. | Call `/v1/models` and use one of the returned IDs. |
-| OpenAI API key error from upstream | You used `coding-fast` or `openai/gpt-5.5` without `OPENAI_API_KEY`. | Use a subscription alias or configure `OPENAI_API_KEY`. |
+| OpenAI API key error from upstream | You used `coding-fast` or `openai/gpt-6.1-sol` without `OPENAI_API_KEY`. | Use a subscription alias or configure `OPENAI_API_KEY`. |
 | Missing ChatGPT subscription credentials | Direct subscription auth has not been run. | Run `npm run auth:openai-subscription`. |
 | Codex CLI failure | Codex provider is enabled but Codex is missing, logged out, or quota-limited. | Run `codex login status` and retry later if quota-limited. |
 | Claude auth or quota failure | Claude OAuth credentials are expired, unavailable, or quota-limited. | Run `claude auth login` or use `ANTHROPIC_API_KEY`. |

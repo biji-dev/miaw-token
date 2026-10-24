@@ -1,20 +1,22 @@
 # Architecture
 
-miaw-token is a monorepo of four packages with a single dependency direction: **server → ai → core**, and **client → core**. All real routing logic lives in `@miaw-token/core`; everything above it is a different lens over the same engine.
+miaw-token is a monorepo of six packages with a single dependency direction: **server → ai → core**, **client → core**, **cli → ai → core**, and **playground → (a browser SPA that calls into the gateway's HTTP API only)**. All real routing logic lives in `@miaw-token/core`; everything above it is a different lens over the same engine.
 
 | Package | Responsibility |
 | --- | --- |
 | `@miaw-token/core` | The routing engine: `Aggregator` orchestration, model registry, provider adapters, credential stores, gateway auth, error taxonomy. |
 | `@miaw-token/ai` | `MiawAI` — a provider-agnostic facade over the `Aggregator`: generate/stream by model string, provider/model catalogs, runtime credentials, OAuth login. |
-| `@miaw-token/server` | Fastify gateway: `/v1` OpenAI- and Anthropic-compatible endpoints, the unified `/v1/ai` surface, SSE streaming, OpenAPI generation. |
+| `@miaw-token/server` | Fastify gateway: `/v1` OpenAI- and Anthropic-compatible endpoints (chat, responses, messages, image generation + editing), the unified `/v1/ai` surface, SSE streaming, OpenAPI generation, the docs sites and playground. |
 | `@miaw-token/client` | `MiawTokenClient` — embeddable in-process wrapper for apps that want compatibility-surface calls without HTTP. |
+| `@miaw-token/cli` | Interactive `npm run setup` / `setup:status` credential wizard (private, `miaw-token` bin). |
+| `@miaw-token/playground` | Model comparison chat UI served by the gateway at `/playground` (private; browser SPA over the `/v1/ai` endpoints). |
 
 ## The request pipeline
 
-Every generation request — chat completion, responses, Anthropic message, or unified `generate` — flows through the same `Aggregator` pipeline:
+Every generation request — chat completion, responses, Anthropic message, image generation/edit, or unified `generate` — flows through the same `Aggregator` pipeline:
 
 1. **Authenticate** — the gateway token is checked by the configured `GatewayAuthenticator` (local API keys by default, JWT optional).
-2. **Resolve the model** — the model registry maps the public `id` or `target` alias to a `ModelDefinition` naming the owning provider and upstream model. Both `coding-fast` and `openai/gpt-5.5` can point at the same upstream.
+2. **Resolve the model** — the model registry maps the public `id` or `target` alias to a `ModelDefinition` naming the owning provider and upstream model. Both `coding-fast` and `openai/gpt-6.1-sol` can point at the same upstream.
 3. **Resolve the provider** — the provider's `ProviderAdapter` is fetched by name.
 4. **Fetch the credential** — the credential store resolves the provider's secret (API-set → environment → OS sources).
 5. **Call the adapter** — only the capabilities a provider implements exist on its adapter; anything else surfaces as `UnsupportedOperationError`.

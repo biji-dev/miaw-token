@@ -1,6 +1,9 @@
 # Image-generation roadmap (internal)
 
-Working notes for the image-generation campaign across all 30 connectors.
+Working notes for the image-generation campaign across all 30 connectors
+as framed 2026-10-09 (the 2026-10-21 qoder/qoder-web intake postdates the
+campaign — both are chat-only upstream, image N/A by the same matrix
+logic, so the framing holds at 32 connectors).
 Not part of the published site. Researched 2026-10-09 against live sources
 (official vendor docs, the vendored sidecar reference, OpenRouter's catalog,
 OSS gateway projects); sources per provider in Part B and the list at the
