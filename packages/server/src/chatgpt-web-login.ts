@@ -186,10 +186,9 @@ export async function pollForSessionCookie(
     // probe until it could possibly succeed.
     const cookies = await safeCookies(context, siteUrl);
     const host = new URL(siteUrl).hostname;
-    const sessionToken = cookies.find(
-      (cookie) =>
-        cookie.name === '__Secure-next-auth.session-token' && isSiteCookie(cookie, host)
-    )?.value;
+    const sessionToken = reassembleSessionToken(
+      cookies.filter((cookie) => isSiteCookie(cookie, host))
+    );
     if (!sessionToken) {
       if (!announced) {
         announced = true;
@@ -260,7 +259,54 @@ function isSiteCookie(cookie: { domain: string }, host: string): boolean {
   return cookie.domain === host || cookie.domain.endsWith(`.${host}`);
 }
 
-async function harvestSession(
+/**
+ * NextAuth chunks the session cookie into `.0`/`.1`/… once it exceeds the
+ * 4096-byte cookie limit — the 2026-10 JWE session token always does, so the
+ * plain `__Secure-next-auth.session-token` name no longer appears at all.
+ * The value is the chunks joined in index order; the site can hold both
+ * host-only and domain copies after re-setting its cookies, so reassemble
+ * per domain and keep the longest candidate.
+ */
+export function reassembleSessionToken(
+  cookies: Array<{ name: string; value: string; domain: string }>
+): string | undefined {
+  const chunkedByDomain = new Map<string, Map<number, string>>();
+  const plain: string[] = [];
+
+  for (const cookie of cookies) {
+    if (cookie.name === '__Secure-next-auth.session-token') {
+      if (cookie.value) {
+        plain.push(cookie.value);
+      }
+      continue;
+    }
+    const chunk = /^__Secure-next-auth\.session-token\.(\d+)$/.exec(cookie.name);
+    if (!chunk || !cookie.value) {
+      continue;
+    }
+    const index = Number(chunk[1]);
+    const bucket = chunkedByDomain.get(cookie.domain) ?? new Map<number, string>();
+    bucket.set(index, cookie.value);
+    chunkedByDomain.set(cookie.domain, bucket);
+  }
+
+  const candidates = [
+    ...plain,
+    ...[...chunkedByDomain.values()].map((bucket) =>
+      [...bucket.keys()]
+        .sort((a, b) => a - b)
+        .map((index) => bucket.get(index) ?? '')
+        .join('')
+    )
+  ].filter((value) => value.length > 0);
+
+  if (candidates.length === 0) {
+    return undefined;
+  }
+  return candidates.reduce((longest, value) => (value.length > longest.length ? value : longest));
+}
+
+export async function harvestSession(
   context: BrowserContext,
   siteUrl: string,
   captured: SessionCookieCapture,
@@ -273,7 +319,9 @@ async function harvestSession(
     .evaluate(() => navigator.userAgent)
     .catch(() => undefined);
 
-  const sessionToken = cookie('__Secure-next-auth.session-token');
+  // The session cookie may arrive chunked (.0/.1 — the JWE token outgrew the
+  // cookie limit); reassemble whatever form the sign-in produced.
+  const sessionToken = reassembleSessionToken(captured.cookies);
   if (!sessionToken) {
     throw new Error(
       'The session was authenticated but the __Secure-next-auth.session-token cookie ' +

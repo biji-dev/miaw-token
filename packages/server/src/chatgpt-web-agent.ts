@@ -17,10 +17,11 @@ import { findChromiumExecutable } from './qwen-baxia-harvester.js';
  *
  * The browser launches lazily on the first request, is seeded from the
  * CHATGPT_WEB_SESSION blob (extractor or login capture) when its profile has
- * no login yet, and dies with the gateway.
+ * no login yet, presents the user agent that blob was captured under
+ * (Cloudflare challenges the headless-Chrome UA otherwise), and dies with
+ * the gateway.
  */
 
-const CHUNK_BINDING = '__miawChatgptChunk';
 const START_TIMEOUT_MS = 60_000;
 
 export interface ChatgptWebAgentOptions {
@@ -33,6 +34,8 @@ export interface ChatgptWebAgentOptions {
   siteUrl?: string;
   /** Session blob used to seed the profile's cookie jar (extractor or capture output). */
   session?: ChatgptWebSession;
+  /** Overrides the user agent the browser presents; see resolveChatgptWebUserAgent. */
+  userAgent?: string;
   log?: (message: string) => void;
   env?: NodeJS.ProcessEnv;
 }
@@ -49,6 +52,24 @@ interface PendingStream {
   startResolve?: (started: { status: number; headers: Array<[string, string]> }) => void;
   controller?: ReadableStreamDefaultController<Uint8Array>;
   finished?: boolean;
+}
+
+/**
+ * The user agent the resident browser must present. chatgpt.com's
+ * Cloudflare challenges the headless Chrome fingerprint outright (verified
+ * live 2026-10-24: `cf-mitigated: challenge` on the parked page and on
+ * /api/auth/*, while the identical seeded jar passes under the real-Chrome
+ * UA), and cf_clearance is bound to the UA it was earned under — so the
+ * browser is pinned to the UA the session jar was captured with. Priority:
+ * explicit option, then CHATGPT_WEB_USER_AGENT, then the session blob.
+ */
+export function resolveChatgptWebUserAgent(
+  options: Pick<ChatgptWebAgentOptions, 'userAgent' | 'session'>,
+  env: NodeJS.ProcessEnv = process.env
+): string | undefined {
+  const fromEnv = env.CHATGPT_WEB_USER_AGENT?.trim();
+  const fromSession = options.session?.userAgent?.trim();
+  return options.userAgent?.trim() || fromEnv || fromSession || undefined;
 }
 
 export function createChatgptWebAgent(options: ChatgptWebAgentOptions = {}) {
@@ -79,9 +100,17 @@ export function createChatgptWebAgent(options: ChatgptWebAgentOptions = {}) {
 
     const explicitBrowser =
       options.executablePath ?? env.CHATGPT_BROWSER_PATH ?? env.QWEN_BROWSER_PATH;
+    const pinnedUserAgent = resolveChatgptWebUserAgent(options, env);
 
     const launchOptions = {
       headless,
+      // 2026-10-24 drift pin: headless Chrome's natural UA says
+      // "HeadlessChrome/…", and chatgpt.com's Cloudflare challenges exactly
+      // that client (cf-mitigated: challenge on the page, /api/auth/*, and
+      // /sentinel/*) while the same jar under the real-Chrome UA the session
+      // was captured under passes instantly — the seeded cf_clearance is
+      // user-agent-bound, too. Pin the context UA whenever we know it.
+      ...(pinnedUserAgent ? { userAgent: pinnedUserAgent } : {}),
       args: [
         '--no-first-run',
         '--no-default-browser-check',
@@ -125,16 +154,30 @@ export function createChatgptWebAgent(options: ChatgptWebAgentOptions = {}) {
     }
 
     const page = context.pages()[0] ?? (await context.newPage());
+    // Stream chunks ride page console messages, NOT an exposed CDP binding:
+    // exposeFunction installs a Runtime.addBinding artifact in the page world,
+    // and chatgpt.com's Cloudflare/Turnstile fails the challenge for pages
+    // carrying it (pinned live 2026-10-24 — binding present ⇒ permanent
+    // cf-mitigated: challenge, binding absent ⇒ clears in ~2s). console.log
+    // leaves nothing behind the page script did not create itself.
     page.on('console', (message) => {
       const text = message.text();
+      if (text.startsWith(CHUNK_RELAY_PREFIX)) {
+        try {
+          const [streamId, event] = JSON.parse(text.slice(CHUNK_RELAY_PREFIX.length)) as [
+            string,
+            Record<string, unknown>
+          ];
+          handleChunk(String(streamId), event);
+        } catch {
+          // A malformed relay line never takes the transport down.
+        }
+        return;
+      }
       if (text.includes('chatgpt-web:')) {
         log(text.slice(0, 2000));
       }
     });
-
-    await page.exposeFunction(CHUNK_BINDING, (streamId: string, event: Record<string, unknown>) =>
-      handleChunk(String(streamId), event)
-    );
 
     if (options.session?.sessionToken) {
       // The recorded jar is the source of truth. Clear first: an older run
@@ -143,6 +186,22 @@ export function createChatgptWebAgent(options: ChatgptWebAgentOptions = {}) {
       // the seeded chunks.
       await context.clearCookies().catch(() => undefined);
       await seedCookies(context, options.session, siteUrl);
+      // Drift diagnostics: the chunked session-token (.0/.1 — the JWE cookie
+      // outgrew the cookie limit) must land whole, or the session is invalid.
+      const seeded = await context.cookies(`${siteUrl}/`).catch(() => []);
+      const sessionChunks = seeded
+        .filter((cookie) => /^__Secure-next-auth\.session-token(\.\d+)?$/.test(cookie.name))
+        .sort((a, b) => a.name.localeCompare(b.name))
+        .map((cookie) => cookie.name);
+      log(
+        `chatgpt-web: seeded ${seeded.length} cookies (session-token: ${sessionChunks.join(' + ') || 'MISSING'})` +
+          (pinnedUserAgent ? `, user agent pinned to the captured jar's` : '')
+      );
+    } else if (!pinnedUserAgent) {
+      log(
+        'chatgpt-web: no session blob to pin the user agent from — headless Chrome may be ' +
+          'Cloudflare-challenged; re-run the extractor or set CHATGPT_WEB_USER_AGENT'
+      );
     }
 
     log(`chatgpt-web: resident browser ready — parked on ${siteUrl} (profile ${profileDir})`);
@@ -150,6 +209,11 @@ export function createChatgptWebAgent(options: ChatgptWebAgentOptions = {}) {
     await page
       .goto(siteUrl, { waitUntil: 'domcontentloaded', timeout: 60_000 })
       .catch(() => undefined);
+    // chatgpt.com still shows its Cloudflare interstitial on the first park
+    // even under the pinned UA — it auto-clears after a couple of seconds,
+    // but any in-page fetch issued while it is up answers
+    // cf-mitigated: challenge. Let it settle before the first request.
+    await waitForCloudflareClear(page, log);
 
     // Self-removing once-listeners: they clean up synchronously and let the
     // sidecar manager's re-raise terminate the gateway (no zombification).
@@ -199,8 +263,7 @@ export function createChatgptWebAgent(options: ChatgptWebAgentOptions = {}) {
           method: init?.method ?? 'GET',
           headers,
           body,
-          streamId,
-          binding: CHUNK_BINDING
+          streamId
         })
       );
     } catch (error) {
@@ -235,14 +298,18 @@ export function createChatgptWebAgent(options: ChatgptWebAgentOptions = {}) {
 /**
  * The transport's in-page script, executed by page.evaluate. Plain
  * JavaScript in a string on purpose: it must survive serialization into the
- * page untouched. It performs the fetch, streams the body back through the
- * exposed binding, and — when chatgpt.com hands the turn off to its celsius
- * WebSocket (the *-wm codenames, gpt-6-pro) — transparently subscribes to the
- * turn's topic and keeps streaming, so callers see one continuous SSE stream.
+ * page untouched. It performs the fetch and streams the body back over
+ * page console messages (the relay prefix is parsed by the agent's console
+ * handler — no CDP binding, which Cloudflare's challenge detects; see the
+ * launch note). When chatgpt.com hands the turn off to its celsius
+ * WebSocket (the *-wm codenames, gpt-6-pro), it transparently subscribes
+ * to the turn's topic and keeps streaming, so callers see one continuous
+ * SSE stream.
  */
-const PAGE_FETCH_SCRIPT = `async ({ url, method, headers, body, streamId, binding }) => {
+const CHUNK_RELAY_PREFIX = '__miawChatgptChunk:';
+const PAGE_FETCH_SCRIPT = `async ({ url, method, headers, body, streamId }) => {
+  const emit = (id, event) => console.log('${CHUNK_RELAY_PREFIX}' + JSON.stringify([id, event]));
   const response = await fetch(url, { method, headers, body, credentials: 'include' });
-  const emit = window[binding];
   emit(streamId, { type: 'start', status: response.status, headers: [...response.headers.entries()] });
 
   if (!response.body) {
@@ -357,7 +424,6 @@ const pageFetchFunction = new Function(`return (${PAGE_FETCH_SCRIPT});`)() as (a
   headers: Record<string, string>;
   body?: string;
   streamId: string;
-  binding: string;
 }) => Promise<void>;
 
 /** One agent per gateway process; its streams are tracked here. */
@@ -389,6 +455,38 @@ async function withNavigationRetry<T>(call: () => Promise<T>, attempts = 4): Pro
 
 type ChatgptWebAgentInstance = ReturnType<typeof createChatgptWebAgent>;
 export type { ChatgptWebAgentInstance };
+
+/**
+ * Waits out Cloudflare's "Just a moment…" interstitial after park. The
+ * auto-solve takes a couple of seconds in a real-Chrome-fingerprinted
+ * browser; an empty title (page still loading) counts as waiting too. If it
+ * does not clear within the window (interactive challenge, disliked IP),
+ * give up and let the provider surface the honest cf-mitigated error
+ * instead of parking forever.
+ */
+async function waitForCloudflareClear(
+  page: Page,
+  log: (message: string) => void,
+  timeoutMs = 20_000
+): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    let title = '';
+    try {
+      title = await page.title();
+    } catch {
+      return; // Mid-navigation or closed; the first fetch reports honestly.
+    }
+    if (title && !/just a moment|attention required|checking your browser/i.test(title)) {
+      return;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 500));
+  }
+  log(
+    'chatgpt-web: Cloudflare challenge still up after park — requests will fail honestly; ' +
+      'set CHATGPT_WEB_HEADLESS=false to solve it by hand in the shown window'
+  );
+}
 
 function registerPending(streamId: string) {
   let startResolve!: (started: { status: number; headers: Array<[string, string]> }) => void;

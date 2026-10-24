@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { pollForSessionCookie } from './chatgpt-web-login.js';
+import { harvestSession, pollForSessionCookie, reassembleSessionToken } from './chatgpt-web-login.js';
 
 const SITE = 'https://chatgpt.com';
 
@@ -31,6 +31,16 @@ function fakeContext(options: FakeContextOptions) {
 
 const sessionCookie = (value: string) => [
   { name: '__Secure-next-auth.session-token', value, domain: 'chatgpt.com' },
+  { name: 'cf_clearance', value: 'clearance-fixture', domain: '.chatgpt.com' }
+];
+
+/**
+ * The 2026-10 drift shape: the session cookie is a chunked JWE — NextAuth
+ * splits it into .0/.1 (no plain-name cookie exists at all).
+ */
+const chunkedSessionCookie = (parts: [string, string]) => [
+  { name: '__Secure-next-auth.session-token.0', value: parts[0], domain: 'chatgpt.com' },
+  { name: '__Secure-next-auth.session-token.1', value: parts[1], domain: 'chatgpt.com' },
   { name: 'cf_clearance', value: 'clearance-fixture', domain: '.chatgpt.com' }
 ];
 
@@ -103,5 +113,77 @@ describe('pollForSessionCookie', () => {
     expect(captured.email).toBe('user@example.test');
     expect(probeCount.value).toBeGreaterThanOrEqual(2);
     expect(probeCount.value).toBeLessThanOrEqual(4);
+  });
+
+  it('recognizes a chunked session cookie — the plain name no longer appears', async () => {
+    vi.useFakeTimers();
+    let signedIn = false;
+    const { context, probeCount } = fakeContext({
+      cookies: () =>
+        signedIn
+          ? chunkedSessionCookie(['jwe-part-0-', 'jwe-part-1'])
+          : chunkedSessionCookie(['anon-part-0-', 'anon-part-1']),
+      responses: [
+        {},
+        { accessToken: 'token-fixture', user: { email: 'user@example.test' }, chatgpt_account_id: 'acct-fixture' }
+      ]
+    });
+    const poll = pollForSessionCookie(context as never, SITE, 60_000, () => {});
+
+    await vi.advanceTimersByTimeAsync(2_000);
+    signedIn = true;
+    await vi.advanceTimersByTimeAsync(2_000);
+    await vi.advanceTimersByTimeAsync(2_000);
+
+    const captured = await poll;
+    expect(captured.email).toBe('user@example.test');
+    expect(probeCount.value).toBeGreaterThanOrEqual(1);
+  });
+});
+
+describe('reassembleSessionToken', () => {
+  it('joins numbered chunks in index order', () => {
+    expect(
+      reassembleSessionToken(chunkedSessionCookie(['aaa.', 'bbb']))
+    ).toBe('aaa.bbb');
+  });
+
+  it('keeps the longest candidate when the site holds host-only and domain copies', () => {
+    expect(
+      reassembleSessionToken([
+        { name: '__Secure-next-auth.session-token.0', value: 'short.', domain: 'chatgpt.com' },
+        { name: '__Secure-next-auth.session-token.1', value: 'x', domain: 'chatgpt.com' },
+        { name: '__Secure-next-auth.session-token.0', value: 'the-longer-copy.', domain: '.chatgpt.com' },
+        { name: '__Secure-next-auth.session-token.1', value: 'wins', domain: '.chatgpt.com' }
+      ])
+    ).toBe('the-longer-copy.wins');
+  });
+
+  it('still reads the legacy unchunked cookie and returns undefined without any', () => {
+    expect(reassembleSessionToken(sessionCookie('plain-token'))).toBe('plain-token');
+    expect(reassembleSessionToken([{ name: 'cf_clearance', value: 'x', domain: 'chatgpt.com' }])).toBeUndefined();
+  });
+});
+
+describe('harvestSession', () => {
+  it('reassembles the chunked session token and records the chunked jar', async () => {
+    const captured = {
+      cookies: chunkedSessionCookie(['jwe-part-0-', 'jwe-part-1']),
+      email: 'user@example.test',
+      accountId: 'acct-fixture'
+    };
+    const session = await harvestSession(
+      { cookies: async () => [] } as never,
+      SITE,
+      captured,
+      { evaluate: async () => 'AgentChrome/155' } as never
+    );
+
+    expect(session.sessionToken).toBe('jwe-part-0-jwe-part-1');
+    expect(session.userAgent).toBe('AgentChrome/155');
+    expect(session.cookies).toMatchObject({
+      '__Secure-next-auth.session-token.0': 'jwe-part-0-',
+      '__Secure-next-auth.session-token.1': 'jwe-part-1'
+    });
   });
 });
