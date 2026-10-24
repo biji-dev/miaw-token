@@ -132,7 +132,34 @@ triggers. Each entry says when to run it and which session shape to use
 | M4 | **Model-freshness sweep** — probe every provider's `/models` with the local `.env` keys + the public OpenRouter catalog; diff against the curated `models.ts` lists; queue catalog updates for the next verified session; watch announced retirements (e.g. claude-haiku-4-5 ~Oct 15–19 2026) and launch waves (Mistral Large 4 + GPT-6.1 landed within a day of the first run). No script exists yet — candidate: `npm run models:check` wrapping the probe recipe from the 2026-10-07 run log. | Monthly, or right after a major launch wave. | Small read-only session; findings land in `docs/PROVIDER-COVERAGE-REPORT.md` §4 + the queue below; code edits follow the per-provider live-verify convention. |
 
 Standing prerequisite (user-side, blocks a clean M1 first run):
-re-auth `npm run auth:chatgpt-web` and `npm run auth:openai-subscription`.
+re-auth `npm run auth:openai-subscription`. The chatgpt-web half closed
+2026-10-24: fresh extractor jar (`.chatgpt-web-token.env`, primary capture
+route) plus the connector drift fix below.
+
+**chatgpt-web drift fix (2026-10-24)** — the connector 403'd on
+`/api/auth/session` after the 2026-10-09 headless-by-default flip: two
+stacked causes, both Cloudflare-side. (1) chatgpt.com's Cloudflare
+challenges the headless Chrome UA outright (`cf-mitigated: challenge` on
+the parked page + `/api/auth/*` + `/sentinel/*`, while `/backend-api/*`
+passes), and the seeded `cf_clearance` is UA-bound — fix: the resident
+browser pins its user agent to the session jar's captured UA. (2) The
+transport's Playwright `exposeFunction` chunk relay installs a CDP
+`Runtime.addBinding` artifact in the page, and the challenge's Turnstile
+fails any page carrying it (pinned by bisection: binding present ⇒
+permanent challenge even headful-pinned; absent ⇒ clears in ~2s) — fix:
+the relay rides plain page `console.log` lines. Live-verified headless:
+session 200 + accessToken, generate+stream + identity green, playground card
+Test ✓ 3.8s + streamed auto round-trip. (3) The `auto` slug now runs the
+"instant" experience: whole answers arrive as bare `{"v":{"message":…}}`
+snapshots with no `o` field or append stream, which the delta parser
+previously dropped (empty replies) — the parser treats bare message
+snapshots as adds. Riders: the
+`cf-mitigated` response header is now the authoritative challenge signal
+in error classification; the agent waits out the first-park interstitial
+before serving fetches; the login capture recognizes chunked `.0/.1`
+session cookies (the JWE token outgrew the cookie limit — plain name no
+longer exists); extractor documented as the primary capture (Google SSO
+loops in the automation login window). See docs/CHATGPT-WEB-GUIDE.md.
 
 ## Image-generation campaign (queued 2026-10-09)
 
@@ -212,7 +239,7 @@ keeps waiting otherwise). Offline baseline after the fix: 996 / 101.
 | kimi-web | healthy | refresh exchange ran; chat/chat-thinking/k3 identities + multi-turn + honest dead-token error green |
 | mimo-web | healthy | cookie trio intact (no mint needed); flash/pro identities + multi-turn green |
 | minimax-web | healthy | dual-JWT renewal + MD5 signature still accepted; 5-model identity sweep + multi-turn green |
-| chatgpt-web | env-pending | dead session + Cloudflare 403 on sentinel/auth endpoints; `/me` 200 was the *anonymous* shape — do not trust it as a session probe. Needs manual `npm run auth:chatgpt-web` sign-in (capture bug above fixed; re-run is now honest) |
+| chatgpt-web | env-pending → **fixed 2026-10-24** | dead session + Cloudflare 403 on sentinel/auth endpoints; `/me` 200 was the *anonymous* shape — do not trust it as a session probe. Resolved by the extractor jar (primary capture) + the UA-pin drift fix in the maintenance queue above |
 | gemini-web | healthy / provider-side capacity | live registry unchanged (`flash-lite, flash, pro`); all three + auto answer, but latency high (pro 30s for trivial turns; suite's 240s pro timeout was the extreme) and occasional Google-side oops turns ("Sorry, something went wrong") — free-tier load, not churn |
 | qwencloud-web | healthy | all identity cases green |
 | qwen-web (adjacent) | healthy (transient) | suite identity answer came back empty once (Alibaba WAF burst); identity prompt re-probe answers correctly |
