@@ -318,8 +318,9 @@ const IDENTITY_CASES: IdentityCase[] = [
   // this question; give v4.1 generous headroom and take whatever it reports.
   { id: 'qwencloud/deepseek-v4.1-flash', provider: 'qwencloud', providerModel: 'deepseek-v4.1-flash', family: /deepseek/i, selfReportUnreliable: true, maxTokens: 4096 },
   { id: 'qwencloud/glm-5.3', provider: 'qwencloud', providerModel: 'glm-5.3', family: /glm|zhipu|z\.ai/i, maxTokens: 1024 },
-  // The auto router picks within QwenCloud's catalog, so any member family passes.
-  { id: 'qwencloud/auto', provider: 'qwencloud', providerModel: 'auto', family: /qwen|deepseek|glm|kimi|tongyi|alibaba/i, maxTokens: 1024 },
+  // The auto router was a Token-Plan-host model; it is absent from the PAYG
+  // catalog (404 model_not_found) since the plan lapsed 2026-10-22 — row
+  // retired with the key swap (see docs/QWENCLOUD-GUIDE.md).
   { id: 'qwencloud-web/qwen3.8-max', provider: 'qwencloud-web', providerModel: 'qwen3.8-max', family: /qwen|tongyi|alibaba/i, maxTokens: 0 },
   { id: 'qwencloud-web/qwen3.8-flash', provider: 'qwencloud-web', providerModel: 'qwen3.8-flash', family: /qwen|tongyi|alibaba/i, maxTokens: 0 },
   { id: 'qwencloud-web/qwen3.7-plus', provider: 'qwencloud-web', providerModel: 'qwen3.7-plus', family: /qwen|tongyi|alibaba/i, maxTokens: 0 },
@@ -1692,6 +1693,110 @@ describe.skipIf(!RUN)('hunyuan image specifics (real calls)', () => {
       const bytes = expectRealImage(response);
       console.log(
         `[integration] hunyuan v3.5 image edit ok in ${Date.now() - started}ms (${bytes} b64 chars)`
+      );
+    }
+  );
+});
+
+describe.skipIf(!RUN)('qwencloud image specifics (real calls)', () => {
+  // Image round 2026-10-24 (roadmap spec #13, PAYG key): DashScope-native
+  // multimodal endpoint through the connector. The generation case rides
+  // z-image-turbo (≈$0.015–0.03, ~4 s); the edit case rides
+  // qwen-image-3.0-pro (input $0.003 + output ≈$0.04, ~40 s) with a
+  // data-URL reference — the live-verified reference-editing lane.
+  const subjectPngBase64 = ((): string => {
+    const width = 512;
+    const height = 512;
+    const raw = Buffer.alloc(height * (1 + width * 3));
+    for (let y = 0; y < height; y++) {
+      const row = y * (1 + width * 3);
+      for (let x = 0; x < width; x++) {
+        const dx = x - 256;
+        const dy = y - 256;
+        const [r, g, b] = dx * dx + dy * dy <= 150 * 150 ? [30, 60, 220] : [245, 245, 245];
+        raw[row + 1 + x * 3] = r;
+        raw[row + 2 + x * 3] = g;
+        raw[row + 3 + x * 3] = b;
+      }
+    }
+    const crcTable = Array.from({ length: 256 }, (_, n) => {
+      let c = n;
+      for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+      return c >>> 0;
+    });
+    const crc32 = (buf: Buffer): number => {
+      let crc = 0xffffffff;
+      for (const byte of buf) crc = crcTable[(crc ^ byte) & 0xff]! ^ (crc >>> 8);
+      return (crc ^ 0xffffffff) >>> 0;
+    };
+    const chunk = (type: string, data: Buffer): Buffer => {
+      const len = Buffer.alloc(4);
+      len.writeUInt32BE(data.length);
+      const t = Buffer.from(type, 'ascii');
+      const crc = Buffer.alloc(4);
+      crc.writeUInt32BE(crc32(Buffer.concat([t, data])));
+      return Buffer.concat([len, t, data, crc]);
+    };
+    const ihdr = Buffer.alloc(13);
+    ihdr.writeUInt32BE(width, 0);
+    ihdr.writeUInt32BE(height, 4);
+    ihdr[8] = 8;
+    ihdr[9] = 2;
+    const png = Buffer.concat([
+      Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+      chunk('IHDR', ihdr),
+      chunk('IDAT', deflateSync(raw)),
+      chunk('IEND', Buffer.alloc(0))
+    ]);
+    return png.toString('base64');
+  })();
+
+  it.skipIf(!ready['qwencloud'])(
+    'generates through z-image-turbo (b64 download lane)',
+    { timeout: 120_000 },
+    async () => {
+      const started = Date.now();
+      const response = await ai!.getAggregator().createImageGeneration({
+        body: {
+          model: 'qwencloud/z-image-turbo',
+          prompt: 'a tiny red paperclip on a white background',
+          size: '1024x1024'
+        }
+      });
+      expect(response.created).toBeGreaterThan(1_700_000_000);
+      expect(response.data.length).toBe(1);
+      const b64 = response.data[0]?.b64_json ?? '';
+      expect(b64.length).toBeGreaterThan(10_000);
+      expect(Buffer.from(b64, 'base64').subarray(0, 8)).toEqual(
+        Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+      );
+      console.log(
+        `[integration] qwencloud z-image-turbo generation ok in ${Date.now() - started}ms (${b64.length} b64 chars)`
+      );
+    }
+  );
+
+  it.skipIf(!ready['qwencloud'])(
+    'edits through qwen-image-3.0-pro with a data-URL reference',
+    { timeout: 180_000 },
+    async () => {
+      const started = Date.now();
+      const response = await ai!.getAggregator().createImageEdit({
+        body: {
+          model: 'qwencloud/qwen-image-3.0-pro',
+          prompt: 'put a red party hat on the blue circle subject',
+          image: `data:image/png;base64,${subjectPngBase64}`,
+          size: '1024x1024'
+        }
+      });
+      expect(response.data.length).toBe(1);
+      const b64 = response.data[0]?.b64_json ?? '';
+      expect(b64.length).toBeGreaterThan(10_000);
+      expect(Buffer.from(b64, 'base64').subarray(0, 8)).toEqual(
+        Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+      );
+      console.log(
+        `[integration] qwencloud 3.0-pro image edit ok in ${Date.now() - started}ms (${b64.length} b64 chars)`
       );
     }
   );

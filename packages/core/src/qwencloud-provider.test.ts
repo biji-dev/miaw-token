@@ -919,3 +919,316 @@ describe('QwencloudProvider tools', () => {
     expect(forwarded.toolChoice).toBe('required');
   });
 });
+
+describe('QwencloudProvider image generation (DashScope-native multimodal endpoint)', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  const pngBytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+  function createImageResponse(urls: string[], extraContent: unknown[] = []): Response {
+    return new Response(
+      JSON.stringify({
+        request_id: 'req_img_1',
+        output: {
+          choices: urls.map((url) => ({
+            finish_reason: 'stop',
+            message: {
+              role: 'assistant',
+              content: [{ image: url }, ...extraContent]
+            }
+          }))
+        },
+        usage: { image_count: urls.length }
+      }),
+      { status: 200, headers: { 'content-type': 'application/json' } }
+    );
+  }
+
+  function createDownloadResponse(): Response {
+    return new Response(pngBytes, { status: 200, headers: { 'content-type': 'image/png' } });
+  }
+
+  it('posts generations to the native multimodal path with size x→* conversion and downloads b64', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(createImageResponse(['https://oss.example/signed.png']))
+      .mockResolvedValueOnce(createDownloadResponse());
+    const provider = new QwencloudProvider({ fetch: fetchMock, now: () => 1_790_000_000_000 });
+
+    const response = await provider.imageGeneration({
+      model: 'qwencloud/z-image-turbo',
+      providerModel: 'z-image-turbo',
+      credential: paygCredential,
+      prompt: 'a tiny red paperclip',
+      n: 1,
+      size: '1024x1024'
+    });
+
+    expect(response).toEqual({
+      created: 1_790_000_000,
+      data: [{ b64_json: pngBytes.toString('base64') }]
+    });
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      1,
+      'https://maas.qwencloudapi.com/api/v1/services/aigc/multimodal-generation/generation',
+      {
+        method: 'POST',
+        headers: {
+          authorization: 'Bearer sk-payg-key',
+          'content-type': 'application/json'
+        },
+        body: JSON.stringify({
+          model: 'z-image-turbo',
+          input: {
+            messages: [{ role: 'user', content: [{ text: 'a tiny red paperclip' }] }]
+          },
+          parameters: { size: '1024*1024', n: 1 }
+        })
+      }
+    );
+    // No auth headers on the signed-URL download.
+    expect(fetchMock).toHaveBeenNthCalledWith(2, 'https://oss.example/signed.png');
+  });
+
+  it('collects one image per choice (wan n=2 envelope) and skips text echoes', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(createImageResponse(['https://oss.example/a.png', 'https://oss.example/b.png']))
+      .mockResolvedValueOnce(createDownloadResponse())
+      .mockResolvedValueOnce(createDownloadResponse());
+    const provider = new QwencloudProvider({ fetch: fetchMock });
+
+    const response = await provider.imageGeneration({
+      model: 'qwencloud/wan2.7-image',
+      providerModel: 'wan2.7-image',
+      credential: paygCredential,
+      prompt: 'a tiny red paperclip'
+    });
+
+    expect(response.data).toEqual([
+      { b64_json: pngBytes.toString('base64') },
+      { b64_json: pngBytes.toString('base64') }
+    ]);
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body);
+    // size/n omitted → no parameters keys.
+    expect(body.parameters).toEqual({});
+  });
+
+  it('returns signed URLs verbatim in url mode without downloading', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      createImageResponse(['https://oss.example/signed.png'])
+    );
+    const provider = new QwencloudProvider({ fetch: fetchMock });
+
+    const response = await provider.imageGeneration({
+      model: 'qwencloud/qwen-image-3.0-pro',
+      providerModel: 'qwen-image-3.0-pro',
+      credential: paygCredential,
+      prompt: 'a tiny red paperclip',
+      responseFormat: 'url'
+    });
+
+    expect(response.data).toEqual([{ url: 'https://oss.example/signed.png' }]);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('routes the native image path to the token-plan host for sk-sp- keys', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(createImageResponse(['https://oss.example/s.png']));
+    const provider = new QwencloudProvider({ fetch: fetchMock });
+
+    await provider.imageGeneration({
+      model: 'qwencloud/qwen-image-3.0-pro',
+      providerModel: 'qwen-image-3.0-pro',
+      credential: tokenPlanCredential,
+      prompt: 'p',
+      responseFormat: 'url'
+    });
+
+    expect(fetchMock.mock.calls[0][0]).toBe(
+      'https://token-plan.maas.qwencloudapi.com/api/v1/services/aigc/multimodal-generation/generation'
+    );
+  });
+
+  it('surfaces vendor InvalidParameter failures verbatim', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          request_id: 'r1',
+          code: 'InvalidParameter',
+          message: 'Input should be less than or equal to 1: parameters.n'
+        }),
+        { status: 400 }
+      )
+    );
+    const provider = new QwencloudProvider({ fetch: fetchMock });
+
+    await expect(
+      provider.imageGeneration({
+        model: 'qwencloud/z-image-turbo',
+        providerModel: 'z-image-turbo',
+        credential: paygCredential,
+        prompt: 'p',
+        n: 4
+      })
+    ).rejects.toThrow(
+      /QwenCloud image generation failed \(400\).*less than or equal to 1: parameters\.n/
+    );
+  });
+
+  it('rejects a no-images 200 envelope with the body head', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ output: { choices: [] } }), { status: 200 })
+    );
+    const provider = new QwencloudProvider({ fetch: fetchMock });
+
+    await expect(
+      provider.imageGeneration({
+        model: 'qwencloud/wan2.7-image',
+        providerModel: 'wan2.7-image',
+        credential: paygCredential,
+        prompt: 'p'
+      })
+    ).rejects.toThrow(/response contained no images/);
+  });
+
+  it.each([
+    ['quality', { quality: 'hd' } as const, /does not support the "quality" parameter/],
+    ['output_format', { outputFormat: 'jpeg' } as const, /does not support the "output_format" parameter/]
+  ])('honest-400s %s before any network call', async (_label, extra, pattern) => {
+    const fetchMock = vi.fn();
+    const provider = new QwencloudProvider({ fetch: fetchMock });
+
+    await expect(
+      provider.imageGeneration({
+        model: 'qwencloud/qwen-image-3.0-pro',
+        providerModel: 'qwen-image-3.0-pro',
+        credential: paygCredential,
+        prompt: 'p',
+        ...extra
+      })
+    ).rejects.toThrow(pattern);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['huge', /expected "width\*height"/],
+    ['1024', /expected "width\*height"/]
+  ])('honest-400s malformed size "%s" pre-network', async (size, pattern) => {
+    const fetchMock = vi.fn();
+    const provider = new QwencloudProvider({ fetch: fetchMock });
+
+    await expect(
+      provider.imageGeneration({
+        model: 'qwencloud/wan2.7-image',
+        providerModel: 'wan2.7-image',
+        credential: paygCredential,
+        prompt: 'p',
+        size
+      })
+    ).rejects.toThrow(pattern);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('QwencloudProvider image editing (reference-conditioned)', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  const pngBytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+  function createImageResponse(url: string): Response {
+    return new Response(
+      JSON.stringify({
+        output: {
+          choices: [
+            { finish_reason: 'stop', message: { role: 'assistant', content: [{ image: url }] } }
+          ]
+        }
+      }),
+      { status: 200, headers: { 'content-type': 'application/json' } }
+    );
+  }
+
+  it('sends references as {image} content items ahead of the prompt and wraps raw b64', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(createImageResponse('https://oss.example/edited.png'))
+      .mockResolvedValueOnce(new Response(pngBytes, { status: 200 }));
+    const provider = new QwencloudProvider({ fetch: fetchMock });
+
+    const response = await provider.imageEdit({
+      model: 'qwencloud/qwen-image-3.0-pro',
+      providerModel: 'qwen-image-3.0-pro',
+      credential: paygCredential,
+      prompt: 'put a red party hat on the subject',
+      image: ['data:image/png;base64,AAA', 'https://example.com/ref.png', 'BBBB'],
+      size: '1024x1024'
+    });
+
+    expect(response.data[0]?.b64_json).toBe(pngBytes.toString('base64'));
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body);
+    expect(body.model).toBe('qwen-image-3.0-pro');
+    expect(body.input.messages[0].content).toEqual([
+      { image: 'data:image/png;base64,AAA' },
+      { image: 'https://example.com/ref.png' },
+      { image: 'data:image/png;base64,BBBB' },
+      { text: 'put a red party hat on the subject' }
+    ]);
+    expect(body.parameters).toEqual({ size: '1024*1024' });
+  });
+
+  it('honest-400s mask (no region mask upstream)', async () => {
+    const fetchMock = vi.fn();
+    const provider = new QwencloudProvider({ fetch: fetchMock });
+
+    await expect(
+      provider.imageEdit({
+        model: 'qwencloud/qwen-image-3.0-pro',
+        providerModel: 'qwen-image-3.0-pro',
+        credential: paygCredential,
+        prompt: 'p',
+        image: 'AAAA',
+        mask: 'MASK'
+      })
+    ).rejects.toThrow(/does not support the "mask" parameter/);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('honest-400s an empty reference array', async () => {
+    const fetchMock = vi.fn();
+    const provider = new QwencloudProvider({ fetch: fetchMock });
+
+    await expect(
+      provider.imageEdit({
+        model: 'qwencloud/qwen-image-3.0-pro',
+        providerModel: 'qwen-image-3.0-pro',
+        credential: paygCredential,
+        prompt: 'p',
+        image: []
+      })
+    ).rejects.toThrow(/needs at least one image reference.*an empty array/);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['empty string', '', /Blank image reference at index 0/],
+    ['blank entry', ['  '], /Blank image reference at index 0/]
+  ])('honest-400s %s references', async (_label, image, pattern) => {
+    const fetchMock = vi.fn();
+    const provider = new QwencloudProvider({ fetch: fetchMock });
+
+    await expect(
+      provider.imageEdit({
+        model: 'qwencloud/qwen-image-3.0-pro',
+        providerModel: 'qwen-image-3.0-pro',
+        credential: paygCredential,
+        prompt: 'p',
+        image
+      })
+    ).rejects.toThrow(pattern);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
