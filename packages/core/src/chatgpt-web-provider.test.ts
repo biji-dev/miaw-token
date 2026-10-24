@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  ChatgptWebBlockedError,
   ChatgptWebProvider,
   ChatgptWebRateLimitError,
   ChatgptWebSessionExpiredError,
@@ -75,6 +76,35 @@ const CHATGPT_REASONING_SSE_FIXTURE = [
   `data: {"p":"/message/content/parts/0","o":"append","v":" done."}`,
   '',
   `data: {"p":"","o":"patch","v":[{"p":"/message/status","o":"replace","v":"finished_successfully"},{"p":"/message/end_turn","o":"replace","v":true}]}`,
+  '',
+  'data: {"type":"message_stream_complete","conversation_id":"conv-1"}',
+  '',
+  'data: [DONE]',
+  '',
+  ''
+].join('\n');
+
+/**
+ * The "instant" experience (auto slug, fast convo): the whole assistant
+ * message arrives as ONE bare {"v":{"message":…}} snapshot — no `o` field,
+ * no append stream (live-pinned 2026-10-24 against gpt-6 via auto).
+ */
+const CHATGPT_INSTANT_SSE_FIXTURE = [
+  'data: "v1"',
+  '',
+  `data: {"type":"resume_conversation_token","conversation_id":"conv-1"}`,
+  '',
+  `data: {"v":{"message":{"id":"m1","author":{"role":"system"},"content":{"content_type":"text","parts":[""]},"status":"finished_successfully","recipient":"all"}},"c":0}`,
+  '',
+  `data: {"v":{"message":{"id":"m2","author":{"role":"user"},"content":{"content_type":"text","parts":["Say hi in one word"]},"status":"finished_successfully","recipient":"all"}},"c":1}`,
+  '',
+  `data: {"type":"message_marker","conversation_id":"conv-1","message_id":"m3","marker":"final_channel_token","event":"first"}`,
+  '',
+  `data: {"v":{"message":{"id":"m3","author":{"role":"assistant"},"content":{"content_type":"text","parts":["Hi!"]},"status":"in_progress","recipient":"all","metadata":{"model_dil_v2":{"code":"DIL.render()"}}}},"c":2}`,
+  '',
+  `data: {"o":"patch","v":[{"p":"/message/status","o":"replace","v":"finished_successfully"},{"p":"/message/end_turn","o":"replace","v":true}]}`,
+  '',
+  `data: {"type":"message_marker","conversation_id":"conv-1","message_id":"m3","marker":"last_token","event":"last"}`,
   '',
   'data: {"type":"message_stream_complete","conversation_id":"conv-1"}',
   '',
@@ -563,6 +593,29 @@ describe('ChatgptWebProvider', () => {
     expect(deltas[4]).toEqual({ content: ' done.' });
   });
 
+  it('decodes bare message snapshots from the instant experience (auto / fast convo)', async () => {
+    const { fetchMock } = createFetchRouter({
+      session: [createSessionResponse()],
+      requirements: [createRequirementsResponse()],
+      conversation: [createSseResponse(CHATGPT_INSTANT_SSE_FIXTURE)]
+    });
+    const provider = new ChatgptWebProvider({
+      fetch: fetchMock as unknown as typeof fetch,
+      random: () => 0
+    });
+
+    const result = await provider.chatCompletion({
+      model: 'auto',
+      providerModel: 'auto',
+      credential: chatgptCredential,
+      messages: [{ role: 'user', content: 'Say hi in one word' }]
+    });
+
+    // The whole answer rides ONE bare {"v":{"message":…}} frame with no `o`
+    // field and no appends — the snapshot must still surface as content.
+    expect(result.content).toBe('Hi!');
+  });
+
   it('refreshes the access token once when the conversation answers 401', async () => {
     const rotatedToken = makeJwt({ exp: Math.floor(Date.now() / 1000) + 3600 });
     const { fetchMock, calls } = createFetchRouter({
@@ -625,6 +678,37 @@ describe('ChatgptWebProvider', () => {
         messages: [{ role: 'user', content: 'hi' }]
       })
     ).rejects.toThrow(ChatgptWebTurnstileRequiredError);
+  });
+
+  it('classifies a Cloudflare challenge by the cf-mitigated header, not just the body', async () => {
+    // The 2026-10-24 drift shape: chatgpt.com's edge answers 403 with
+    // cf-mitigated: challenge on generic HTML that never names Cloudflare —
+    // the response header is the only reliable marker (the resident-browser
+    // transport forwards it).
+    const challenge = () =>
+      new Response('<html><head><style>body{font-family:Arial}</style></head></html>', {
+        status: 403,
+        headers: { 'content-type': 'text/html; charset=UTF-8', 'cf-mitigated': 'challenge' }
+      });
+    const { fetchMock } = createFetchRouter({ session: [challenge(), challenge()] });
+    const provider = new ChatgptWebProvider({ fetch: fetchMock as unknown as typeof fetch });
+
+    await expect(
+      provider.chatCompletion({
+        model: 'auto',
+        providerModel: 'auto',
+        credential: chatgptCredential,
+        messages: [{ role: 'user', content: 'hi' }]
+      })
+    ).rejects.toThrow(ChatgptWebBlockedError);
+    await expect(
+      provider.chatCompletion({
+        model: 'auto',
+        providerModel: 'auto',
+        credential: chatgptCredential,
+        messages: [{ role: 'user', content: 'hi' }]
+      })
+    ).rejects.toThrow(/Cloudflare challenge \(cf-mitigated: challenge\)/);
   });
 
   it('maps mid-stream usage-limit errors to the rate-limit class', async () => {

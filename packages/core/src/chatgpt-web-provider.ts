@@ -324,7 +324,7 @@ export class ChatgptWebProvider implements ProviderAdapter {
     const contentType = response.headers.get('content-type') ?? '';
     if (!contentType.includes('text/event-stream')) {
       const text = await response.text();
-      throw classifyChatgptHttpFailure(response.status, text);
+      throw classifyChatgptHttpFailure(response.status, text, response.headers.get('cf-mitigated'));
     }
 
     yield* this.parseChatgptSse(response, request.providerModel);
@@ -347,7 +347,11 @@ export class ChatgptWebProvider implements ProviderAdapter {
     );
 
     if (!response.ok) {
-      throw classifyChatgptHttpFailure(response.status, await response.text());
+      throw classifyChatgptHttpFailure(
+        response.status,
+        await response.text(),
+        response.headers.get('cf-mitigated')
+      );
     }
 
     const requirements = (await response.json()) as ChatRequirementsResponse;
@@ -540,6 +544,18 @@ export class ChatgptWebProvider implements ProviderAdapter {
 
         if (typeof record.o === 'string') {
           yield* applyDelta(this, record as DeltaOp);
+        } else if (
+          record.v &&
+          typeof record.v === 'object' &&
+          typeof (record.v as { message?: unknown }).message === 'object' &&
+          (record.v as { message?: unknown }).message !== null
+        ) {
+          // The "instant" experience (the auto slug / fast convo turns,
+          // live-pinned 2026-10-24) delivers whole assistant messages as
+          // bare {"v":{"message":…}} snapshots — no `o` field, no append
+          // stream. Treat them as adds; the length-diff emission handles
+          // the full-text snapshot.
+          yield* applyDelta(this, { o: 'add', v: record.v });
         }
       }
     }
@@ -654,7 +670,11 @@ export class ChatgptWebProvider implements ProviderAdapter {
     });
 
     if (response.status === 401 || response.status === 403) {
-      throw classifyChatgptHttpFailure(response.status, await response.text());
+      throw classifyChatgptHttpFailure(
+        response.status,
+        await response.text(),
+        response.headers.get('cf-mitigated')
+      );
     }
     if (!response.ok) {
       throw new Error(`ChatGPT web session lookup failed (${response.status}): ${await response.text()}`);
@@ -1031,13 +1051,24 @@ function usageSnapshot(usage: ChatgptSseUsage | undefined): unknown {
   };
 }
 
-function classifyChatgptHttpFailure(status: number, body: string): Error {
+/**
+ * Cloudflare's edge marks its refusals with a `cf-mitigated` response header
+ * (the resident-browser transport forwards it); the challenge HTML body does
+ * not always name Cloudflare, so the header is the authoritative signal.
+ */
+function classifyChatgptHttpFailure(
+  status: number,
+  body: string,
+  cfMitigated?: string | null
+): Error {
   if (status === 401) {
     return new ChatgptWebSessionExpiredError(`HTTP ${status}`);
   }
   if (status === 403) {
-    if (/cf[-_]mitigated|cloudflare/i.test(body)) {
-      return new ChatgptWebBlockedError('Cloudflare challenge (cf_mitigated)');
+    if (cfMitigated || /cf[-_]mitigated|cloudflare/i.test(body)) {
+      return new ChatgptWebBlockedError(
+        `Cloudflare challenge (cf-mitigated${cfMitigated ? `: ${cfMitigated}` : ''})`
+      );
     }
     if (/unusual activity/i.test(body)) {
       return new ChatgptWebBlockedError(
