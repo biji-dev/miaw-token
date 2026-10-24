@@ -32,7 +32,7 @@ The gateway surface is already provider-agnostic and shipped:
   `image-generation` / `image-edit` flags exist there, currently set only
   for `openai` and `openai-subscription`.
 
-Nine connectors are wired today:
+Image-capable connectors wired through the gateway (12 rows here; the web-tier and token-plan twins are in the capability matrix below):
 
 | Provider | Models | Notes |
 | --- | --- | --- |
@@ -47,6 +47,7 @@ Nine connectors are wired today:
 | `openai-compatible` | together preset `black-forest-labs/FLUX.1-schnell-Free` + `FLUX.2-dev`, siliconflow `black-forest-labs/FLUX.1-schnell` + `FLUX.1-dev`, novita `ming-image-0.1-design` (all `kind: image` statics, per-endpoint ids `openai-compatible:<name>/<id>`; custom hosts curate via config-file `"imageModels"`); dynamic sync already strips image families — statics only | generation (no edit surface this round); generic `POST {base}/images/generations` passthrough + per-preset dialect table (together: width/height + per-model steps + OWN `response_format: "base64"\|"url"` enum + native `n` 1–4 + `output_format` jpeg/png, CDN downloads need a non-blank User-Agent; siliconflow: REQUIRED `image_size` 6-value enum snapped log-space, `batch_size` ≤4, URL-only `{images:[{url}]}` envelope ~1h expiry; novita: OpenAI-standard enums on the SPLIT image base `api.novita.ai/openai/v1` (chat preset is `/v3/openai`), `n` sequential ≤4, urls 24h; unknown/custom hosts: `size`/`n`/`response_format` verbatim passthrough, host errors verbatim); b64 default with server-side download; `quality` honest 400 on every dialect; **hermetic-verified only — no preset key in `.env`, live verification pending** (the config-`imageModels` statics lane, the verbatim host-error passthrough via the deepseek key — real 404 — and the keyless-preset credential gate were live-proven 2026-10-10); quirks in OPENAI-COMPATIBLE-GUIDE.md "Image generation" (2026-10-10) |
 | `gemini` | `gemini-nano-banana-2.1` + `gemini-3-pro-image` + `gemini-3.1-flash-lite-image` statics (+`image-fast-gm` alias); dynamic sync filters to exactly the curated trio by design | generation (edit = follow-up: reference-image input blocks / `previous_interaction_id` conversational editing; `tools` grounding also follow-up); Google Generative Language **Interactions API** `/v1beta/interactions` — image-first connector, no chat surface (`x-goog-api-key` header, not Bearer); strict schema — the adapter sends exactly `{model, input, response_format}` (any unknown param → upstream 400 "Unknown parameter 'n'."); `size` WxH → aspect_ratio log-space snap (14-value set) + image_size 1K/2K/4K from the long edge (4K live-green on our key); flash-lite 1K-only honest 400 — its upstream 2K/4K lane answers a misleading 404 "Requested entity was not found"; b64-only (url honest 400); jpeg-only (`output_format` non-jpeg honest 400 — upstream mime accepts exactly `'image/jpeg'`); quality honest 400; n sequential ≤4, partials never padded, multi-image interactions keep every image block; thinking billed by default (`total_thought_tokens`); SynthID watermark on every image; quirks in GEMINI-GUIDE.md "Image generation" (2026-10-11) |
 | `zai` | `glm-image` + `cogview-4-250304` statics (+`image-fast-zai` alias); no dynamic image sync (`/api/paas/v4/models` lists only the chat fleet — the statics are the catalog) | generation (no edit surface upstream); upstream `POST api.z.ai/api/paas/v4/images/generations` (Bearer `ZAI_API_KEY`, PAYG — the account balance must be positive: unfunded → 429 code 1113 on every call); `size` WxH snaps to the two 7-value preset tables (glm-image `1280x1280, 1568x1056, 1056x1568, 1472x1088, 1088x1472, 1728x960, 960x1728` default 1280x1280; cogview `1024x1024, 768x1344, 864x1152, 1344x768, 1152x864, 1440x720, 720x1440` default 1024x1024) — upstream's real validator is per-side 512–2880px, multiple of 32, ≤2²² px and custom legal sizes ARE honored (1472x1472 live-exact; the docs' 512–2048 is stale) but the gateway deliberately snaps; `quality` REAL on glm-image (hd\|standard forwarded verbatim — upstream 400s code 1214 otherwise) / honest 400 on cogview (upstream silently accepts it there); `response_format` both honored — `url` returns the 30-day (doc-sourced) public `mfile.z.ai` URL, b64 default downloads server-side; bytes ALWAYS JPEG behind `.png` URLs/`image/png` content-type, `_watermark` on every output; `output_format` jpeg-only honest 400; `n` sequential ≤4, partials never padded (upstream IGNORES n — even n:0 bills one image); envelope `{created, data:[{url}]}` (epoch `created` passthrough; `id`/`request_id` dropped; no usage fields — billing console-side); errors `{"error":{code,message}}` string codes; latency 7.5–90s; $0.015/$0.01 per image; quirks in ZAI-API-GUIDE.md "Image generation" (2026-10-11) |
+| `qwencloud` | `qwen-image-3.0-pro` + `wan2.7-image` + `z-image-turbo` statics (kind image); dynamic sync keeps filtering image ids by design (statics are the image catalog, `<provider>/<id>` covers the rest incl. dated snapshots) | generation **+ editing** (2026-10-24, PAYG key); DashScope-native `POST /api/v1/services/aigc/multimodal-generation/generation` on the per-key-type host (NOT compatible-mode); envelope `output.choices[].message.content[]` `{image}` items — n>1 = one choice per image, z-turbo's `{text}` echo skipped; sizes arbitrary W*H honored EXACTLY (2.0-pro 1023×1025 verbatim) except **z-turbo silently snaps to 1024×1024**; per-family area bounds + n caps (1–6 qwen-image, 1–12 wan, 1 z-turbo) enforced upstream with precise 400s surfaced verbatim; edits = reference-conditioned `{image}` content items (data-URL refs live-verified on 2.0-pro + 3.0-pro, vision-verified; mask honest-400); signed dashscope-oss URLs publicly fetchable + reusable but no ACAO → b64 default server-side download, url mode passes the link (qwencloud-web precedent); `quality`/`output_format` honest 400; watermark/prompt_extend/negative_prompt/seed accepted silently (not on the OpenAI surface); pricing 3.0-pro $0.003/in + $0.04/1K, wan $0.03, z-turbo $0.015–0.03, 2.0-pro $0.075; latency z ~4s … 3.0-pro 39–54s; quirks in QWENCLOUD-GUIDE.md "Image generation" (2026-10-24) |
 
 Carried open item from the 2026-10-09 OR round: **OpenRouter's `openai/*`
 image endpoints 401 upstream with OR's own `sk-proj-` credential** (hit on
@@ -81,7 +82,7 @@ sidecar today already works for the image path, no user action needed.
 | `grok-web` | Web (WS) | grok.com Imagine via the dedicated `/ws/imagine/listen` socket (mgw flags exist but give 1 uncontrolled image — see spec #10) | WS imagine listener: aspect_ratio + num_generations native, in-band b64 finals + public imagine-public.x.ai URLs | ✅ `GROK_WEB_SESSION` (browser transport makes it optional) | ✅ **shipped + live-verified 2026-10-11** (generation: b64 + native n=2 + aspect snap proven end-to-end). **url-mode e2e CLOSED 2026-10-12** (the R13 rider landed inside the reset window: `response_format:url` 200/12.0 s → imagine-public.x.ai URL, public byte fetch 200/360 KB JPEG 960×960 — the 2026-10-12-morning refusal was the image window, which reset within the day); no edit surface this round | **3** |
 | `qwen-web` + `qwencloud-web` | Web | chat.qwen.ai "Create Image" mode (`t2i` chat_type, `qwen-image-2.0-pro`) + qwencloud.com /try-ai "Image Generation" scene (zelda async task, `qwen-image-3.0-pro`) | qwen-web: t2i on the existing `/api/v2` SSE bridge, URL in `delta.content` (`phase:image_gen`), public cdn.qwenlm.ai byte lane; qwencloud-web: `createAsyncPredictTask` + `getAsyncPredictTask` poll on the cs-data form gateway (no cs-stream token), public dashscope-oss original byte lane | ✅ `QWEN_WEB_TOKEN` / `QWENCLOUD_WEB_SESSION` | ✅ **shipped + live-verified 2026-10-11** (both tiers: b64 + url + n honored end-to-end, honest-400s, chat regression clean — see spec #11; image edit NOT wired: chat.qwen.ai's `image_edit` chat_type and qwencloud's `qwen-image-edit` model are separate upstream surfaces, follow-up if wanted) | **3** |
 | `chatgpt-web` | Web (browser) | chatgpt.com image tool | image-tool asset extraction | ✅ (session needs re-login) | low priority — ChatGPT images already served by `openai-subscription` | 3-opt |
-| `qwencloud` | API | Qwen-Image family — DashScope-**native** protocol only (NOT compatible-mode); `wan2.7-image` seen live on token-plan /models | sync `multimodal-generation` endpoint (+ async tasks for `qwen-image-plus`) | ✅ `QWENCLOUD_API_KEY` | **probe parked 2026-10-12 (spec #13)**: endpoint + key-type GREEN, per-model entitlement + token-plan quota are the blockers — implementation waits for the quota reset (10-22) | 4 |
+| `qwencloud` | API | Qwen-Image family — DashScope-**native** protocol only (NOT compatible-mode); 11 image ids live on the PAYG /models (3.0-pro/3.0, 2.0-pro/2.0 + dated snapshots, wan2.7-image(-pro), z-image-turbo) | sync `multimodal-generation` endpoint | ✅ `QWENCLOUD_API_KEY` (PAYG `sk-ws-…` — the Token Plan lapsed 2026-10-22, old `sk-sp-` key dead) | ✅ **shipped + live-verified 2026-10-24 (generation + reference editing)** — premise flipped post-lapse: a PAYG key serves the FULL family; curated `qwen-image-3.0-pro` + `wan2.7-image` + `z-image-turbo` statics — see spec #13 | **5** |
 | `mistral` | API | no standalone images endpoint; image gen only as an **Agents API tool** (FLUX-backed, Studio) | agent create + conversations API | ✅ `MISTRAL_API_KEY` | stretch — heavyweight path for one capability | 4 |
 | `minimax-web` | Web | MiniMax Agent web image creation — **"Image Generation" mode is cosmetic; images come from an agentic `connector__matrix__generate_image` tool loop on the ordinary chat SSE, URLs via the drive download-url API (spec #16)** | same signed chat bridge + `drive/file/{node_id}/download-url` → pre-signed public OSS | ✅ `MINIMAX_WEB_TOKEN` | ✅ **shipped + live-verified 2026-10-12** (`minimax-web/image-01` static: b64 200/45.7 s 1024×1024, native n=2 batch 200/56.6 s 2×1376×768 (1280x720 snap), url mode, 5 honest-400s, chat regression clean; watermark + agent-rewrite quirks pinned — see spec #16) | 4 |
 | `minimax-token-plan` | Sub-key | **Subscription Key ACCEPTED on `/v1/image_generation` (re-verified live 2026-10-12: HTTP 200 + image; token-plan quota windows show NO draw from image turns — attribution to the PAYG balance is console-only)** | same endpoint as PAYG | ✅ | ✅ **shipped + live-verified 2026-10-12** (`minimax-token-plan/image-01` static + `image-generation` capability; gateway round-trip 200/17 s JPEG) | 4 |
@@ -93,15 +94,15 @@ sidecar today already works for the image path, no user action needed.
 | `kimi` + `kimi-web` | API/Web | none — Moonshot has no text-to-image model (platform.kimi.ai is LLM/multimodal-input only) | — | — | N/A — re-check if Moonshot ships one | — |
 | `perplexity` | API | none — Agent API is search/chat only | — | — | N/A — permanent | — |
 
-Reading of the matrix: **19 of 30 connectors can serve images** — 17
+Reading of the matrix: **20 of 30 connectors can serve images** — 18
 shipped + live-verified (openai, openai-subscription, openrouter from
 Phase 0; grok/minimax/zai-web, Phase 1 complete 2026-10-10; hunyuan, nim,
 openai-compatible, gemini, zai, Phase 2 complete 2026-10-11; gemini-web,
 grok-web, qwen-web + qwencloud-web, Phase 3 complete 2026-10-11;
 minimax-token-plan, Phase 4 cheap batch 2026-10-12; minimax-web, Phase 4
-round 13 2026-10-12 — **the generation campaign's no-prerequisites queue
-is now EMPTY**); 2 more are conditional (qwencloud — probe parked
-2026-10-12, gated on the token-plan quota reset 10-22; mistral), and the
+round 13 2026-10-12; qwencloud, Phase 4 PAYG round 2026-10-24 —
+generation **and** reference editing on the DashScope-native multimodal
+endpoint); 1 more is conditional (mistral), and the
 rest are honest 400s forever.
 "ChatGPT" from the original ask is already served (`openai` gpt-image +
 `openai-subscription` ChatGPT tool); "nano banana" is already served
@@ -120,8 +121,8 @@ first, then live round through the gateway with our own key).
 | **1 — quick wins** | ✅ **COMPLETE 2026-10-10** — `grok` (2026-10-09), `minimax` (2026-10-10), `zai-web` (2026-10-10) all shipped + live-verified | existing keys, synchronous REST, no browser protocol work; three sessions or one batched session |
 | **2 — medium API** | ✅ `hunyuan` **shipped + live-verified 2026-10-10** (round 1 of the phase, with decision #7 folded in); ✅ `nim` **shipped + live-verified 2026-10-10** (round 2 — FLUX envelope captured, schnell 504-quirk pinned); ✅ `openai-compatible` passthrough **shipped 2026-10-10** (round 3 — hermetic-verified, preset keys absent so live happy-path verification pending); ✅ `gemini` direct **shipped + live-verified 2026-10-11** (round 4 — Interactions envelope captured, 4K green on our key, flash-lite 404-quirk pre-empted); ✅ `zai` PAYG **shipped + live-verified 2026-10-11** (round 5 — the campaign's final Phase 2 round). **Phase 2 COMPLETE** — 5 of 5 rounds shipped + live-verified (hunyuan R1 / nim R2 / compat R3 / gemini R4 / zai R5); remaining open items: compat preset-key live verification + Phase 3 web tiers | custom endpoint/payload shapes but still plain REST |
 | **3 — web protocols** | ✅ `gemini-web` **shipped + live-verified 2026-10-11** (round 1) · ✅ `grok-web` **shipped + live-verified 2026-10-11** (round 2 — imagine listener, native n + aspect, in-band b64 + public urls, flat rate-limit refusal fast-fail fixed live) · ✅ `qwen-web` + `qwencloud-web` **shipped + live-verified 2026-10-11** (round 3 — BOTH tiers' image modes wired: t2i-on-the-chat-bridge + zelda async task; b64/url + n + honest-400s + chat regression all green). **Phase 3 MANDATORY WORK COMPLETE** — all three mandatory web rounds (gemini-web, grok-web, qwen-web/qwencloud-web) shipped + live-verified; `chatgpt-web` remains optional-only (ChatGPT images already served by `openai-subscription`) | browser/WS protocol capture sessions — the M1 web-bridge discipline applies |
-| **4 — conditional/stretch** | ✅ `minimax-token-plan` image static **shipped + live-verified 2026-10-12** (cheap-batch round: key re-verified, static + capability, gateway 200/17 s — see spec #15 triage + the run log). ✅ `openrouter` statics expansion **shipped 2026-10-12** (`seedream-5-0-flash` + `flux.2-klein-4b`, both real-generation-verified; the `openai/*` 401 re-check still red — vendor-side). ✅ `minimax-web` image mode **shipped + live-verified 2026-10-12** (round 13, spec #16: discovery resolved — the composer button is cosmetic, images ride the ordinary chat SSE as an agentic tool loop; `minimax-web/image-01` static end-to-end green through the gateway, grok-web url-mode rider also cleared — see spec #16 + the run log; **the no-prerequisites queue is EMPTY after this round**). ⏸ `qwencloud` DashScope-native **probe parked 2026-10-12** (spec #13: endpoint + key GREEN, gated on the token-plan quota reset 10-22 — implementation round controller-scheduled post-reset). `mistral` agent-tool remains a stretch round. NIM schnell reprovision re-checked 2026-10-12: **still 504 upstream** (dev green) | each gated on an unknown (key acceptance, workspace host, UI availability) — cheap probes first, park on red |
-| **5 — image-edit campaign** (Part C, queued 2026-10-12) | ✅ **RUNNABLE SET COMPLETE 2026-10-13, ALL ROUNDS CLOSED BY 2026-10-24** — E1 `grok` ✅ shipped + live-verified · E2 `minimax` (+ mmtp twin) ✅ shipped + live-verified · E3 `gemini` ✅ shipped + live-verified · E4 `hunyuan` ✅ shipped + live-verified 2026-10-24 (key-side park cleared — v3 refs + the v3.5 chat-protocol lane, see the matrix row) · E5 `openai-compatible` ✅ shipped hermetic (live rides the queued preset-key round) · E6 `openrouter` ✅ shipped + live-verified · E7 riders ✅ probed (nim NOT-WIREABLE, minimax-web i2i wired-upstream/future); openai + openai-subscription edits shipped pre-campaign. Edit surface now on 9 connectors (openai, openai-subscription, grok, minimax + twin, gemini, hunyuan, openai-compatible, openrouter) | generation campaign complete; edit surface + catalog flag already exist — effort-ranked API-documented first |
+| **4 — conditional/stretch** | ✅ `minimax-token-plan` image static **shipped + live-verified 2026-10-12** (cheap-batch round: key re-verified, static + capability, gateway 200/17 s — see spec #15 triage + the run log). ✅ `openrouter` statics expansion **shipped 2026-10-12** (`seedream-5-0-flash` + `flux.2-klein-4b`, both real-generation-verified; the `openai/*` 401 re-check still red — vendor-side). ✅ `minimax-web` image mode **shipped + live-verified 2026-10-12** (round 13, spec #16: discovery resolved — the composer button is cosmetic, images ride the ordinary chat SSE as an agentic tool loop; `minimax-web/image-01` static end-to-end green through the gateway, grok-web url-mode rider also cleared — see spec #16 + the run log; **the no-prerequisites queue is EMPTY after this round**). ✅ `qwencloud` DashScope-native **shipped + live-verified 2026-10-24** (spec #13 reopened on a changed premise: the Token Plan lapsed 10-22 and a PAYG `sk-ws-…` key now serves the FULL image family — generation + reference editing, curated 3.0-pro/wan/z-turbo statics; the old wan-only + sk-sp- streaming premises moot). `mistral` agent-tool remains a stretch round. NIM schnell reprovision re-checked 2026-10-12: **still 504 upstream** (dev green) | each gated on an unknown (key acceptance, workspace host, UI availability) — cheap probes first, park on red |
+| **5 — image-edit campaign** (Part C, queued 2026-10-12) | ✅ **RUNNABLE SET COMPLETE 2026-10-13, ALL ROUNDS CLOSED BY 2026-10-24** — E1 `grok` ✅ shipped + live-verified · E2 `minimax` (+ mmtp twin) ✅ shipped + live-verified · E3 `gemini` ✅ shipped + live-verified · E4 `hunyuan` ✅ shipped + live-verified 2026-10-24 (key-side park cleared — v3 refs + the v3.5 chat-protocol lane, see the matrix row) · E5 `openai-compatible` ✅ shipped hermetic (live rides the queued preset-key round) · E6 `openrouter` ✅ shipped + live-verified · E7 riders ✅ probed (nim NOT-WIREABLE, minimax-web i2i wired-upstream/future); openai + openai-subscription edits shipped pre-campaign. Edit surface now on 10 connectors (openai, openai-subscription, grok, minimax + twin, gemini, hunyuan, openai-compatible, openrouter, qwencloud) | generation campaign complete; edit surface + catalog flag already exist — effort-ranked API-documented first |
 
 **Image editing** rides as a follow-up per provider wherever upstream
 supports it (never blocks the generation round): xAI edits (multi-ref,
@@ -1075,7 +1076,7 @@ shape as #9. Session currently needs re-login (`npm run auth:chatgpt-web`)
 
 ## Phase 4 — conditional / stretch
 
-### 13. QwenCloud (`qwencloud`) — DashScope-native image API — probe parked 2026-10-12
+### 13. QwenCloud (`qwencloud`) — DashScope-native image API — ✅ shipped + live-verified 2026-10-24 (PAYG premise; generation + reference editing)
 
 Qwen-Image is **not** served on the OpenAI-compatible endpoint — it is
 DashScope-native only (official API reference): sync `POST
@@ -1114,6 +1115,62 @@ outcome, findings verbatim):**
   green-path generation probe (envelope `output.choices[0].message.
   content[0].image` URL → b64 download) rides the post-reset health
   check; full implementation is a controller-scheduled round.
+
+**Round 2026-10-24 (REOPENED on a changed premise — shipped + live-verified):**
+the Token Plan lapsed at the 10-22 reset and was never renewed (the `sk-sp-`
+key is dead, left as a comment in `.env`); the user provisioned a PAYG
+`sk-ws-…` key as `QWENCLOUD_API_KEY`, which the connector's prefix routing
+aims at `maas.qwencloudapi.com` — and the PAYG host serves the FULL image
+family (11 ids on /models), invalidating the old wan-only + sk-sp-
+streaming premises. Probe ladder (all live on the PAYG host):
+
+- **Family triage green ×5** — envelope `output.choices[].message.content[]
+  [{image: url}]` (3.0-pro also tags `{type:"image"}`, z-turbo mingles a
+  `{text}` prompt echo, 2.0-pro sends neither — parser keys on `.image`
+  only); latency z-turbo ~4 s · 2.0-pro 7–15 s · wan ~13 s · wan-pro ~30 s
+  · 3.0-pro 39–54 s; usage shapes differ (wan: input 24–32 + 2 output
+  tokens/image; 2.0-pro: image_count+HxW; z: 0 tokens; 3.0-pro: qima
+  input/output_1k counts). **n>1 = one choice per image** (wan n=2
+  live-capture: 2 choices, 48+4 tokens).
+- **Sizes are NOT preset tables** — arbitrary W*H honored EXACTLY
+  (1023×1025 verbatim on 2.0-pro, wan, 3.0-pro) within per-family area
+  bounds enforced upstream with precise 400s (2.0-pro & z: 512²–2048² ·
+  3.0-pro: 512²–2560² · wan: 589 824–16 777 216 total px); **z-turbo
+  silently SNAPS to 1024×1024** (usage reports the snapped dims). n caps:
+  1–6 (qwen-image 2.0/3.0) · 1–12 (wan) · **1 (z-turbo)** — clean
+  InvalidParameter 400s with the range in the message.
+- **URLs** — signed dashscope-oss links (24 h wan/3.0, ~7 d 2.0/z), bare
+  node fetch 200 + re-fetch 200 (reusable), **no ACAO** → b64 default
+  (server-side download) with url mode passing the link through
+  (qwencloud-web precedent for the same OSS family).
+- **watermark / prompt_extend / negative_prompt / seed silently accepted**
+  (200 on every family; watermark:true/false showed no visible difference
+  at 1024² on 2.0-pro — vision-checked) — not on the OpenAI request
+  surface, so not forwarded.
+- **Edit lane GREEN** — `{image}` content items ahead of the prompt on the
+  SAME endpoint, data-URL refs live-verified on `qwen-image-2.0-pro`
+  (14.8 s) and `qwen-image-3.0-pro` (42.9 s, `input_image_count:1`),
+  vision-verified identity-preserving (party hat on the circle subject);
+  no `qwen-image-edit` id on the API /models — reference editing IS the
+  lane.
+- **Pricing** (Model Studio international list): 3.0-pro $0.003/input +
+  $0.04 (1K) / $0.075 (2K) output · 3.0 $0.03 · 2.0-pro $0.075 · 2.0
+  $0.035 · wan2.7-image $0.03 · wan-pro $0.075 · z-turbo $0.015
+  (prompt_extend=false) / $0.03 (default rewrite); failures unbilled.
+
+Shipped: `imageGeneration()` + `imageEdit()` on the connector
+(per-key-type host derivation off the existing base resolver), curated
+statics `qwencloud/qwen-image-3.0-pro` + `qwencloud/wan2.7-image` +
+`qwencloud/z-image-turbo` (kind image; 2.0-pro un-curated at $0.075 —
+dearer than the 3.0-pro 1K tier it duplicates; other ids via
+`<provider>/<id>`), catalog `image-generation` + `image-edit`, 17 hermetic
+tests, 2 `MIAW_INTEGRATION` cases (z-turbo gen 4.6 s + 3.0-pro edit
+46.9 s through the gateway), chat regression green on the PAYG key,
+QWENCLOUD-GUIDE.md "Image generation" + Token-Plan-lapsed notes, and the
+stale `qwencloud/auto` identity row retired (`auto` was a Token-Plan-host
+model, 404 on PAYG). Rate limits are tight per minute — 429
+`Throttling.RateQuota` fires on bursts (~2 rapid calls + a 12 s
+generation); the guide notes pacing.
 
 ### 14. Mistral (`mistral`) — Agents-tool image generation
 
@@ -1291,7 +1348,8 @@ carry the upstream edit facts discovered along the way.
 | `zai` (PAYG) | `/images/generations` only; no edit endpoint documented | N/A — permanent (re-check with console changes) | — |
 | `gemini-web` | conversational editing needs the `inner[71]` conversation-state design (R9 constraint) | BLOCKED — recorded, revisit only with a designed state bridge | — |
 | `grok-web` | imagine listener is t2i-only; no edit frames observed | N/A — permanent | — |
-| `qwen-web`, `qwencloud-web` | web image modes are t2i-only; Qwen-Image-Edit exists on the API tier only | N/A for web tiers — the API-tier path rides the qwencloud post-reset round (10-22) as a noted candidate | — |
+| `qwen-web`, `qwencloud-web` | web image modes are t2i-only; Qwen-Image-Edit exists on the API tier only | N/A for web tiers — the API-tier path SHIPPED as reference editing on the `qwencloud` connector (row below) | — |
+| `qwencloud` (API) | no dedicated edit id — reference editing = `{image}` content items on the SAME `multimodal-generation` endpoint | ✅ **shipped + live-verified 2026-10-24 (spec #13 PAYG round, rode the generation round)** — data-URL refs green on `qwen-image-2.0-pro` + `qwen-image-3.0-pro` (vision-verified identity-preserving), raw gateway b64 wrapped to a PNG data-URL, `data:`/`http(s)://` passed verbatim, no enforced ref cap observed (vendor speaks), `mask` honest-400 (reference-conditioned, no region lane); catalog `image-edit` on — QWENCLOUD-GUIDE.md "Image generation" | **#13** |
 | `minimax-token-plan` (capability) | inherits whatever `minimax` ships | rides E2 | E2 |
 
 ## Edit-campaign cross-cutting notes
@@ -1347,9 +1405,9 @@ controller-checked:
 Queued behind the campaign (user-set 2026-10-12, one by one): E-rounds
 above, then `chatgpt-web` capture round (needs `npm run auth:chatgpt-web`
 re-login first — user-side), then the compat preset-key live round (needs
-a preset key in `.env` — user-side), then the qwencloud post-reset round
-(calendared 2026-10-22 16:00 UTC — curates `wan2.7-image(-pro)`; also
-notes the Qwen-Image-Edit API candidate).
+a preset key in `.env` — user-side). ~~The qwencloud post-reset round~~ —
+**SHIPPED 2026-10-24 on a changed premise** (Token Plan lapsed; PAYG key
+serves the full family — generation + editing, see spec #13).
 
 ## N/A verdicts (permanent, with reasons)
 
@@ -1371,13 +1429,13 @@ notes the Qwen-Image-Edit API candidate).
 2. ~~Hunyuan image service gate~~ — **RESOLVED 2026-10-10**: gate OPEN,
    bare probe answered 200 in ~10s (no 402 401006); drift risk stays real
    given the hy3 chat history — covered by the M1 health-check cadence.
-3. ~~QwenCloud workspace host mapping~~ (#13) — **RESOLVED 2026-10-12**:
-   the DashScope-native path rides the same per-key-type host the
-   connector already routes to (`token-plan.maas.qwencloudapi.com` for
-   `sk-sp-` keys — no workspace-host discovery needed). Remaining gate:
-   the token-plan quota reset 10-22 16:00 UTC + per-model entitlement
-   (qwen-image-2.0-pro unpurchased; wan2.7-image/-pro entitled) — see
-   spec #13.
+3. ~~QwenCloud workspace host mapping~~ (#13) — **RESOLVED 2026-10-12,
+   SUPERSEDED + SHIPPED 2026-10-24**: the native path rides the same
+   per-key-type host the connector already routes to (no workspace-host
+   discovery ever needed). The 10-12 gates (token-plan quota reset,
+   per-model entitlement) dissolved when the Token Plan LAPSED at the
+   10-22 reset — the user provisioned a PAYG `sk-ws-…` key which serves
+   the FULL image family; spec #13 shipped + live-verified on it.
 4. ~~grok-web tier gating~~ — **RESOLVED 2026-10-11**: the free session
    generates on both the mgw chat lane and the dedicated
    `/ws/imagine/listen` listener (live captures; grok2api's "Basic" is

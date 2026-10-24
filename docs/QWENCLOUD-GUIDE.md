@@ -72,18 +72,48 @@ When `ENABLE_QWENCLOUD_PROVIDER=true`, Miaw Token adds these model IDs:
 | `qwencloud/qwen3.8-flash` | `qwencloud` | Fast tier. |
 | `qwencloud/qwen3.7-max` | `qwencloud` | Previous generation flagship. |
 | `qwencloud/deepseek-v4-pro` | `qwencloud` | DeepSeek V4 Pro. |
+| `qwencloud/qwen-image-3.0-pro` | `qwencloud` | Image flagship — generation + reference editing (kind `image`). |
+| `qwencloud/wan2.7-image` | `qwencloud` | Image mid tier — `n` up to 12, token-billed (kind `image`). |
+| `qwencloud/z-image-turbo` | `qwencloud` | Image fast/cheap tier — snaps sizes to 1024×1024, `n` = 1 (kind `image`). |
 
-Only verified-live models are pinned (kimi-k3 answers 404 and stays un-pinned; qwen3.7-plus failed upstream with a serving error at curation time but is listed again on the Token Plan catalog as of 2026-10-07 — it still does not route on the PAYG host, so it stays un-pinned). The provider also refreshes the live catalog from `GET /compatible-mode/v1/models` (60s TTL, image/audio/realtime entries filtered out), so new upstream models appear as `qwencloud/<upstream-id>` automatically — `glm-5.3`, `deepseek-v4.1-flash`, and `qwencloud/auto` show up this way today.
+Only verified-live models are pinned (kimi-k3 answers 404 and stays un-pinned; qwen3.7-plus failed upstream with a serving error at curation time but is listed again on the Token Plan catalog as of 2026-10-07 — it still does not route on the PAYG host, so it stays un-pinned). The provider also refreshes the live catalog from `GET /compatible-mode/v1/models` (60s TTL, image/audio/realtime entries filtered out — the image family is served by the statics above), so new upstream models appear as `qwencloud/<upstream-id>` automatically — `glm-5.3` and `deepseek-v4.1-flash` show up this way today. (`qwencloud/auto` was one of these until the Token Plan lapsed 2026-10-22 — the `auto` router id is not on the PAYG catalog and answers 404.)
+
+> **Token Plan status (2026-10-24)**: the subscription lapsed on 2026-10-22 and was not renewed — the old `sk-sp-…` key is dead (left as a comment in `.env`); `QWENCLOUD_API_KEY` now holds a pay-as-you-go `sk-ws-…` key. The connector still routes any future `sk-sp-…` key to `token-plan.maas.qwencloudapi.com` automatically, but every Token-Plan-specific note below (local `/v1/messages` translation, streaming via OpenAI chunks) is currently unexercised — no live key.
 
 Qwen3-family requests send `enable_thinking: true` (matching the QwenCloud playground's default); reasoning arrives as `reasoning_content` deltas on the `/v1/chat/completions` streaming surface, and as Anthropic `thinking` blocks on `/v1/messages` streaming. Thinking output counts against `max_tokens`, so give reasoning models a few hundred tokens of headroom.
 
-Both `/v1/chat/completions` (OpenAI clients, `Authorization: Bearer`) and `/v1/messages` (Anthropic clients, `x-api-key`) work. `/v1/messages` also streams now (`stream: true`): pay-as-you-go keys stream natively through the `apps/anthropic` endpoint, while Token Plan `sk-sp-…` keys stream incrementally through miaw-token's local OpenAI-chunk translation (the `sk-sp-` streaming path is live-verification-pending — Token Plan quota exhausted until 2026-10-22 16:00 UTC). Either surface works for Claude Code through Miaw Token:
+Both `/v1/chat/completions` (OpenAI clients, `Authorization: Bearer`) and `/v1/messages` (Anthropic clients, `x-api-key`) work. `/v1/messages` also streams (`stream: true`): pay-as-you-go keys stream natively through the `apps/anthropic` endpoint, while Token Plan `sk-sp-…` keys would stream incrementally through miaw-token's local OpenAI-chunk translation (unexercised since the plan lapsed 2026-10-22 — no live key). Either surface works for Claude Code through Miaw Token:
 
 ```bash
 ANTHROPIC_BASE_URL=http://127.0.0.1:3000 \
 ANTHROPIC_API_KEY=dev-local-key \
 claude -p "hello" --model qwencloud/qwen3.8-max
 ```
+
+## Image generation
+
+Qwen-Image is **not** served on the OpenAI-compatible endpoint — miaw-token wires the DashScope-native `POST /api/v1/services/aigc/multimodal-generation/generation` on the same per-key-type host as chat (live-verified 2026-10-24 on the PAYG host; roadmap spec #13). Both `/v1/images/generations` and `/v1/images/edits` work:
+
+```bash
+curl http://127.0.0.1:3000/v1/images/generations \
+  -H "Authorization: Bearer dev-local-key" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "qwencloud/z-image-turbo",
+    "prompt": "a tiny red paperclip on a white background",
+    "size": "1024x1024"
+  }'
+```
+
+Curated statics are `qwencloud/qwen-image-3.0-pro`, `qwencloud/wan2.7-image`, and `qwencloud/z-image-turbo`; every other listed image id (`qwen-image-3.0`, `qwen-image-2.0[-pro]` and its dated snapshots, `wan2.7-image-pro`) works through `<provider>/<id>` on-the-spot resolution. Live-pinned facts:
+
+- **Envelope**: images ride `output.choices[].message.content[]` as `{image: url}` items — `n > 1` returns one choice per image (wan n=2 capture), and z-image-turbo mingles a `{text}` prompt echo that is skipped. URLs are signed dashscope-oss links (24 h on wan/3.0, ~7 days on 2.0/z), publicly fetchable and reusable but **without** `Access-Control-Allow-Origin` — so the default `b64_json` downloads server-side, while `response_format: "url"` passes the signed link through (same convention as the qwencloud-web connector).
+- **Size**: arbitrary `W*H` (the `x` separator is accepted and converted) is honored *exactly* on qwen-image 2.0/3.0 and wan — 1023×1025 comes back verbatim — but **z-image-turbo silently snaps to 1024×1024**. Per-family area bounds reject out-of-range sizes upstream with precise `InvalidParameter` messages that surface verbatim: 512²–2048² (2.0-pro, z-turbo), 512²–2560² (3.0-pro), 589 824–16 777 216 total pixels (wan2.7-image).
+- **n**: 1–6 (qwen-image 2.0/3.0), 1–12 (wan2.7-image), **1 only** (z-image-turbo) — enforced upstream with precise 400s.
+- **Editing** (`/v1/images/edits`): reference-conditioned, not masked — each `image` entry (raw base64 → wrapped as a PNG data URL, or a `data:`/`http(s)://` URL) becomes an `{image}` content item ahead of the prompt. Live-verified with data-URL references on `qwen-image-2.0-pro` and `qwen-image-3.0-pro` (identity-preserving, vision-verified). `mask` is an honest 400 — there is no region-mask lane upstream.
+- **Pricing** (international list, per image): qwen-image-3.0-pro $0.003/input image + $0.04 (1K) / $0.075 (2K) output; qwen-image-2.0-pro $0.075; qwen-image-2.0 $0.035; wan2.7-image $0.03; wan2.7-image-pro $0.075; z-image-turbo $0.015 with prompt rewriting disabled, $0.03 enabled (upstream default). Failed generations are not billed.
+- **Not forwarded** (honest 400 before any draw): `quality` and `output_format` — no upstream knob; images always come back as PNG. Upstream-only knobs (`watermark`, `prompt_extend`, `negative_prompt`, `seed`) are accepted silently by every family (200 live) but are not on the OpenAI request surface; watermark:true/false showed no visible difference at 1024² on 2.0-pro.
+- **Latency** (1024², n=1, live): z-image-turbo ~4 s · qwen-image-2.0-pro ~7–15 s · wan2.7-image ~13 s · wan2.7-image-pro ~30 s · qwen-image-3.0-pro ~39–54 s.
 
 ## Local Integration Test
 
@@ -126,8 +156,8 @@ Expected for both: HTTP 200, the reply contains the model answer, and `model` ec
 ## Tradeoffs
 
 - Rate limits are per account (RPM/TPM shared across keys and workspaces); 429 responses surface the upstream `Throttling.*` code verbatim.
-- The Anthropic-compatible endpoint only accepts pay-as-you-go keys — Token Plan `sk-sp-…` keys get 401 `InvalidApiKey` there. miaw-token translates `/v1/messages` through the OpenAI-compatible endpoint for Token Plan keys automatically, so the surface works either way (verified live). Both key types stream on `/v1/messages` — PAYG natively via `apps/anthropic`, `sk-sp-` incrementally via the local translation — but the `sk-sp-` streaming path is live-verification-pending (Token Plan quota exhausted until 2026-10-22 16:00 UTC).
-- Tool calls are forwarded since the 2026-10-08 tools round — PAYG keys natively via `apps/anthropic` (Anthropic tools passthrough), Token Plan `sk-sp-` keys via the local translation to OpenAI tools; hermetic-tested only so far (live round trip pending the quota reset 2026-10-22). Besides tools, only messages, system, temperature, and token limits are forwarded.
+- The Anthropic-compatible endpoint only accepts pay-as-you-go keys — Token Plan `sk-sp-…` keys get 401 `InvalidApiKey` there. miaw-token translates `/v1/messages` through the OpenAI-compatible endpoint for Token Plan keys automatically, so the surface works either way (verified live while the plan was active; the plan lapsed 2026-10-22 and the local-translation path is currently unexercised).
+- Tool calls are forwarded since the 2026-10-08 tools round — PAYG keys natively via `apps/anthropic` (Anthropic tools passthrough), Token Plan `sk-sp-…` keys via the local translation to OpenAI tools (live-verified while the plan was active). Besides tools, only messages, system, temperature, and token limits are forwarded.
 
 ## Common Failures
 
