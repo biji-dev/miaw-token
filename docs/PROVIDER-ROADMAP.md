@@ -4085,9 +4085,46 @@ round-trip; guide published at `/docs/qoder` (+ `/docs/qoder-web`).
 
 ---
 
-## 14. Anthropic direct-API tier (`anthropic` — dual-credential surfacing) — queued 2026-10-25
+## 14. Anthropic direct-API tier (`anthropic` — dual-credential surfacing) — ✅ SHIPPED + LIVE-VERIFIED 2026-10-25
 
-**Why:** the connector is dual-credential in code but single-credential
+**Outcome:** the funding gate passed (console account can spend again), so
+the round shipped complete — no rider. Dual auth surfaced on the one
+connector (Connect key form writes the runtime store and wins over OAuth
+until removed — precedence hermetic-tested both orders AND live-verified
+through the gateway: save → key tier, remove → OAuth tier);
+`claude-haiku-4-5` → `claude-haiku-5-5` swapped everywhere; the playground
+billing label reads `OAuth/API · subs/PAYG` (dual filter axis included)
+with a console **Get key ↗** link; CLAUDE-OAUTH-GUIDE retitled "Claude
+Credentials Guide" with a Console API Key section; configuration.md +
+keys-and-tokens.md resolution order updated.
+
+**Live-pinned direct-tier facts (console key, 2026-10-25):**
+
+- Battery 7/7 on the key credential: native `/v1/messages` non-stream
+  (usage parity) + native SSE lifecycle, chat bridge generate + stream,
+  two-step tool loop, listModels, bogus-key honest error, cache-token fold.
+- Bogus key: 401 `authentication_error` / `invalid x-api-key`.
+- Rate-limit headers: `anthropic-ratelimit-requests|input-tokens|
+  output-tokens|tokens`, each `-limit/-remaining/-reset`.
+- Cache accounting: flat counters authoritative; nested `cache_creation`
+  is the 5m/1h TTL breakdown; 19K system block → write 19203, read 19203.
+- **Thinking dialect drift (LIVE-FOUND, fixed):** `thinking.type.enabled`
+  is retired **fleet-wide** (400 "Use thinking.type.adaptive and
+  output_config.effort" — sonnet-5-5/opus-4-8 included). Bridge now maps
+  reasoning_effort medium/high/max → `thinking:{type:"adaptive"}` +
+  `output_config:{effort}` (enum low|medium|high|max); `/v1/messages`
+  gained verbatim `thinking` + `output_config` passthrough (schema + type +
+  aggregator). On the 5.5 family the thinking **text is server-redacted**
+  (block present, tokens billed in `output_tokens_details.thinking_tokens`
+  — 161-173 live — but deltas are empty strings), so chat-surface
+  reasoning_content stays empty by design; the integration test pins
+  redaction + billed tokens.
+- `/models` = 14 ids: haiku-5-5 present (shipped Oct 7), rolling
+  haiku-4-5 gone (dated `-20251001` snapshot only), **no mythos ids**.
+  Haiku 5.5 pricing tiered: $0.10/$0.50 up to 100K prompt tokens,
+  $0.50/$2.50 above.
+
+**Why (original queue note):** the connector is dual-credential in code but single-credential
 in product. `AnthropicProvider` already speaks the direct console API
 (`x-api-key` + `anthropic-version: 2023-06-01` on
 `api.anthropic.com/v1` — messages, native SSE, chat bridge, `/models`),

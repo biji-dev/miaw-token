@@ -26,13 +26,14 @@ Clients send it as `Authorization: Bearer <key>` (or `x-api-key` for Anthropic-s
 
 ## Claude / Anthropic
 
-miaw-token prefers a Claude OAuth session over an API key; either unlocks Claude models through `/v1/messages`.
+miaw-token prefers a Claude OAuth session over an API key; either unlocks Claude models through `/v1/messages`. Both paths are first-class: OAuth rides your Claude subscription quota, a console key bills pay-as-you-go.
 
 | Credential | Where it comes from |
 | --- | --- |
+| Key saved in the Connect screen | Paste into Connectors → Claude (runtime store) — wins over everything until removed |
 | Claude OAuth session | Browser sign-in (`npm run setup claude`) or an existing Claude Code login |
 | `ANTHROPIC_AUTH_TOKEN` | A pasted OAuth token — works, but expires and must be replaced manually |
-| `ANTHROPIC_API_KEY` | [console.anthropic.com](https://console.anthropic.com) → API Keys (pay-per-token) |
+| `ANTHROPIC_API_KEY` | [console.anthropic.com](https://console.anthropic.com) → API Keys (pay-per-token) — the fallback tier |
 
 **Recommended — browser sign-in:**
 
@@ -43,6 +44,8 @@ npm run setup claude      # choose "Browser sign-in"
 This runs an Anthropic OAuth (PKCE) flow in your browser and stores tokens in `~/.miaw-token/claude-oauth.json`, refreshed automatically. Your Claude Code keychain entry is never touched.
 
 **Already use Claude Code?** Nothing to do — miaw-token reads Claude Code's stored credentials (macOS Keychain or `~/.claude/.credentials.json`) automatically. The CLI can also run `claude auth login` for you.
+
+**Pay-as-you-go instead?** Create a key at [console.anthropic.com/settings/keys](https://console.anthropic.com/settings/keys) and paste it into the Connect screen's key form (takes over until removed), or set `ANTHROPIC_API_KEY` in `.env` (used only when no OAuth credential resolves).
 
 Resolution order and deep detail: [CLAUDE-OAUTH-GUIDE.md](CLAUDE-OAUTH-GUIDE.md).
 

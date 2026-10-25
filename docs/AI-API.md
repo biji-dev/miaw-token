@@ -174,7 +174,7 @@ always means "provider default" — nothing is sent upstream.
 | `deepseek/*` | `effort` (low/high/max, upstream default high) | `minimal`/`low` → `low`, `medium`/`high` → `high`, `max` → `max` |
 | `kimi/kimi-k3*` | `effort` (low/high/max, upstream default max; k3 thinking-only line) | same ladder — but only `kimi-k3*` ids receive the field (`kimi-k2.7*` does not think and never gets it) |
 | `nim/*` | `chat_template_kwargs: {"thinking": false}` (reasoning is ON by default) | `minimal` → thinking off (live-verified ~2.5x faster); every other level and absent → key omitted, default thinking-on |
-| `anthropic/*` | `thinking: { type: 'enabled', budget_tokens }` (extended thinking requires an explicit budget) | `medium` → 2048, `high` → 8192, `max` → 16384 (with `max_tokens` raised to at least budget + 2048); `minimal`/`low`/absent → thinking omitted |
+| `anthropic/*` | `thinking: { type: 'adaptive' }` + `output_config: { effort }` (the `enabled`+`budget_tokens` dialect retired fleet-wide 2026-10-25 — 400 "Use thinking.type.adaptive and output_config.effort") | `medium`/`high`/`max` → same effort level (with `max_tokens` floored at 2048); `minimal`/`low`/absent → thinking omitted. Note: on the 5.5 family the thinking text is server-redacted (tokens bill in usage, deltas arrive empty), so `reasoning_content` stays empty |
 
 ## Other per-request params
 

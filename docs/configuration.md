@@ -29,9 +29,9 @@ The key check is pluggable: the server ships a local API-key authenticator and a
 | --- | --- |
 | `OPENAI_API_KEY` | Official OpenAI platform key for chat, responses, and image endpoints. |
 | `ANTHROPIC_AUTH_TOKEN` | Claude OAuth bearer token — the **preferred** Anthropic credential when set. |
-| `ANTHROPIC_API_KEY` | Official Anthropic API key — used when no OAuth credential is available. |
+| `ANTHROPIC_API_KEY` | Official Anthropic console key (pay-as-you-go) — used when no OAuth credential is available. |
 
-For Anthropic, resolution order is: `ANTHROPIC_AUTH_TOKEN` → Claude Code login credentials (macOS Keychain on darwin, `~/.claude/.credentials.json` elsewhere, with automatic token refresh) → `ANTHROPIC_API_KEY`. See the [Claude OAuth guide](/claude-oauth).
+For Anthropic, resolution order is: a key saved in the playground Connect screen (runtime store; wins until removed) → `ANTHROPIC_AUTH_TOKEN` → Claude Code login credentials (macOS Keychain on darwin, `~/.claude/.credentials.json` elsewhere, with automatic token refresh) → `ANTHROPIC_API_KEY`. See the [Claude credentials guide](/claude-oauth).
 
 ## Subscription providers
 
