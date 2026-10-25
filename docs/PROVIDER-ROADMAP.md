@@ -14,7 +14,7 @@ section and the Current state table for what is already implemented
 image-generation + image-edit campaigns are documented in
 `docs/IMAGE-GENERATION-ROADMAP.md` with run-log entries below).
 
-## Current state (2026-10-24)
+## Current state (2026-10-25)
 
 Thirty-two connectors exist; every cataloged id has a working adapter (no
 stubs):
@@ -22,7 +22,7 @@ stubs):
 | Provider id | Transport | Guide |
 | --- | --- | --- |
 | `openai` | Official API key (`api.openai.com/v1`) | AI-API docs |
-| `anthropic` | API key **or** Claude OAuth (Keychain/console refresh) | `claude-oauth` |
+| `anthropic` | Dual-credential: Claude OAuth preferred (Keychain/console refresh) **or** console API key (`ANTHROPIC_API_KEY`) — the API-key path is implemented but dormant (last-resort credential; never live-verified — account credit-blocked); surfacing + verification round queued 2026-10-25 (Part B §14) | `claude-oauth` |
 | `codex` | Native bridge — local `codex` CLI binary; catalog from `~/.codex/models_cache.json` | `codex-subscription` |
 | `openai-subscription` | OAuth PKCE → `chatgpt.com/backend-api/codex` | `openai-chatgpt-subscription` |
 | `zai-subscription` | API key — GLM Coding Plan (`api.z.ai/api/coding/paas/v4` + `/api/anthropic`) | `zai-subscription` |
@@ -60,7 +60,8 @@ Everything else is a gap —
 the open-weight hosts and the rest of the queue have **zero
 occurrences in code or docs** as connectors (`deepseek`/`mimo` also appear
 as QwenCloud-hosted upstream models, but both now have direct connectors
-of their own).
+of their own). The remaining un-roadmapped landscape is triaged in the
+[Direct-API & intake queue](#direct-api--intake-queue-2026-10-25) below.
 
 ## Priority evidence (OpenRouter, week of 2026-09-21)
 
@@ -117,6 +118,38 @@ and its web/subscription connector together, ordered by usage share.
 | 12 | Chinese clouds | triage | Doubao (only with CN Volcengine account; flagship `doubao-seed-2-1-pro-260915` + `doubao-seed-evolving`, Coding Plan Anthropic-compatible since 2025-11), StepFun Step Plan (subscription pattern; `step-5-preview` spotted live on Tencent TokenHub 2026-10-07); skip Baidu/Spark/01.AI |
 | 13 | Qoder (Alibaba) | `qoder` ✅ shipped (hermetic) 2026-10-21 + **live-probed 2026-10-21: PAT class Bearer-rejected on api.qoder.com — Surface A live-blocked, `qoder-web` is the working path** + `qoder-web` ✅ shipped (hermetic) + **live-verified 2026-10-21** (api3 serves; 13-key lineup pinned; reasoning_content not `<think>`; in-band 403/105 re-auth proven; quota/usage 200) | New-vendor intake (M3 shape): the agentic-coding platform's subscription credits carry the full multi-vendor lineup (Qwen3.8-Max, DeepSeek-V4, GLM-5.3, Kimi-K3, MiniMax-M2.7) through **two PAT-authenticated surfaces** — the official Forward API (`api.qoder.com/v1/chat/completions`, PAT as plain Bearer, OpenAI-shaped) and the IDE/CLI client-protocol gateway (COSY-signed `api1.qoder.sh`, jobToken exchange); an MIT **TypeScript** reference exists for the hard one. Part B §13 |
 | — | Watchlist | — | "Space Bunny Alpha" **confirmed real: #1 OpenRouter weekly usage (33T tokens) but hidden from the public `/models` catalog — a connector must hardcode the id**; Meta muse-spark confirmed (`meta/muse-spark-1.3` live); "Hunter Alpha" **resolved** = historical MiMo-V2-Pro — closed |
+
+## Direct-API & intake queue (2026-10-25)
+
+Research round 2026-10-25 triaged everything not yet a connector. Three
+actionable items — each gets its own dedicated implementation session —
+plus recorded skip verdicts. One finding internal to an existing
+connector leads the queue: the `anthropic` connector's direct console-API
+tier is fully implemented in code but **dormant and never
+live-verified** (the credential chain prefers OAuth at every step, and
+the direct account is credit-blocked — coverage §0 Hold), so it never
+appeared as a connectable API tier in the playground.
+
+| # | Item | Shape | Spec |
+| --- | --- | --- | --- |
+| 1 | **anthropic direct-API tier** — surface the console API-key credential as a first-class path on the existing `anthropic` connector (Connect screen shows browser-login **and** API-key entry), re-curate the stale lineup (`claude-haiku-4-5` retirement window has passed; `claude-haiku-5-5` shipped Oct 7), live-verify every surface **on the key credential** (direct tier has only ever been proven via OAuth) | Dedicated session, effort **S-M** | Part B §14 |
+| 2 | **Cohere** (`cohere`) — the one remaining first-party lab API with a real self-serve surface (Command A+ flagship, OpenAI-compatible Chat v2, trial keys) | Dedicated session, effort **S** (mistral-lineage thin provider) | Part B §15 |
+| 3 | **Inference-host preset pack** — Cerebras, SambaNova, Nebius, Chutes, Baseten, DeepInfra, Fireworks (+ Hyperbolic) are all OpenAI-compatible inference hosts; they belong to the `openai-compatible` preset lane, not dedicated connectors. One session adding catalog presets + docs table rows + free-tier notes | Single session, effort **S** | Row 9 lane (no new Part B spec — the compat guide governs) |
+
+**Skip verdicts (recorded, not queued):**
+
+- **AI21** — Bedrock-first retreat; the first-party platform is
+  increasingly a side channel and Bedrock's Jamba 1.5 rides a retirement
+  schedule. No connector.
+- **Amazon Bedrock / Nova, Azure OpenAI, Vertex AI / Microsoft Foundry**
+  — enterprise IAM + deployment-ARN auth shapes, not local-first API
+  keys; out of scope for this gateway's credential model. (Claude models
+  on those clouds are covered by `anthropic`/`openrouter` anyway.)
+- **Meta** — no first-party API; weights are served by the generic hosts
+  and `openrouter` (existing watchlist entry stands).
+- Inference hosts are **not** skips, they are lane-3 presets; the
+  together/siliconflow/novita key lanes remain CLOSED-BY-CHOICE
+  (2026-10-24) — the pack only adds presets + docs, never keys.
 
 ## Post-campaign maintenance queue (2026-10-06)
 
@@ -4052,6 +4085,138 @@ round-trip; guide published at `/docs/qoder` (+ `/docs/qoder-web`).
 
 ---
 
+## 14. Anthropic direct-API tier (`anthropic` — dual-credential surfacing) — queued 2026-10-25
+
+**Why:** the connector is dual-credential in code but single-credential
+in product. `AnthropicProvider` already speaks the direct console API
+(`x-api-key` + `anthropic-version: 2023-06-01` on
+`api.anthropic.com/v1` — messages, native SSE, chat bridge, `/models`),
+yet the API key is the **last** credential fallback
+(`ANTHROPIC_AUTH_TOKEN` → Claude-Code Keychain → own claude-oauth store
+→ `ANTHROPIC_API_KEY`, `credentials.ts`), so a signed-in developer never
+exercises it, the playground bills the connector as subscription-only
+(`billing: 'subs'`, claude-oauth guide link), and the direct tier has
+**never been live-verified** — the console account is credit-blocked and
+every live proof to date rode OAuth (coverage §0 Hold). The curated
+lineup is also stale: `claude-haiku-4-5` passed its retirement window
+(~Oct 15–19 per Anthropic docs) and `claude-haiku-5-5` shipped Oct 7.
+
+### Lineup facts (researched 2026-10-25, platform.claude.com)
+
+| Model | API id | $/Mtok in/out | Context / max-out | Notes |
+| --- | --- | --- | --- | --- |
+| Opus 5.5 | `claude-opus-5-5` | $4 / $20 | 1M / 128K | retires no sooner than 2027-09-22 |
+| Sonnet 5.5 | `claude-sonnet-5-5` | $2 / $10 | 1M / 128K | cache hit $0.10 |
+| Fable 5.1 | `claude-fable-5-1` | $10 / $50 | 1M / 128K | long-horizon agentic tier |
+| Haiku 5.5 | `claude-haiku-5-5` | from $0.10 / $0.50 | 1M / 128K | tiered $0.50/$2.50 >100K-prompt band |
+| Haiku 4.5 | `claude-haiku-4-5` | $1 / $5 | — | **retirement window passed — swap out** |
+
+All share a Jun-2026 knowledge cutoff; 300K output via Batches beta.
+**Mythos 5.1** appears only in a pricing footnote (2.5% cache-read tier
+alongside Fable) — probe `/models` for ids during the round, do not
+pre-curate.
+
+### Scope
+
+- **One connector, dual auth surfaced.** The Connect screen and
+  ConnectorDetail show both credential paths on the existing
+  `anthropic` connector: browser login (unchanged) **and** an API-key
+  input writing `ANTHROPIC_API_KEY`. Precedence when both exist is
+  decided in-session (candidate: keep OAuth-priority chain, but let an
+  explicitly-saved runtime key win until removed — must match
+  `credentials.ts` semantics and be hermetic-tested for both orders).
+  A separate `anthropic-api` provider id was considered and **rejected**:
+  it would duplicate the Claude model namespace and the provider adapter
+  for zero protocol gain.
+- **Model re-curation:** swap `claude-haiku-4-5` → `claude-haiku-5-5`,
+  re-probe the live `/models` listing (13 ids at last check; dated
+  snapshots and the mythos family re-classified), keep the Opus/Sonnet
+  pair and add/keep Fable per the curation rules in Part C.
+- **Live verification on the key credential only** (the OAuth tier is
+  already proven): non-stream + native-SSE `/v1/messages`, chat bridge
+  `/v1/chat/completions` (generate + stream), tools round-trip,
+  thinking/`reasoning_content` mapping, `listModels`, honest errors on a
+  bogus key (expect 401 `authentication_error` from the direct API — pin
+  the exact shape; OAuth expiry shapes stay as already pinned).
+- **Pinning:** direct-tier rate-limit headers (retry-after /
+  anthropic-ratelimit-*), usage block parity, cache-token accounting on
+  the 5.5 family, haiku 5.5 tiered-pricing boundary behavior.
+- **Playground + docs:** billing label on the connector gains an
+  api-key tier (alongside `subs`), `CLAUDE-OAUTH-GUIDE.md` gains a
+  "Console API key" section (or the guide is retitled to cover both
+  credentials — decide in-session), `configuration.md` /
+  `keys-and-tokens.md` resolution-order text updated to match the
+  shipped precedence.
+- **Out of scope:** images (permanent N/A — Claude generates no images);
+  any OAuth-flow change; Batches API.
+
+**Effort:** **S-M** — no new upstream protocol; the work is credential
+surfacing, curation, and the verification battery. **Gate:** console
+credits (coverage §0 Hold row). If the account is still unfunded at
+session start, run hermetic-first and verify the lineage facts via
+OpenRouter `anthropic/*` (freshness-sweep precedent), leaving only the
+direct-key live battery as a rider.
+
+**Verification checklist:** offline suite green; hermetic tests for both
+credential-precedence orders and the key path headers;
+`MIAW_INTEGRATION=1` anthropic cases pinned to the API-key credential
+(generate + stream + tools + identity echo + bogus-key honest error);
+playground Connect flow shows both paths; guide + config docs updated.
+
+---
+
+## 15. Cohere (`cohere`) — Tier 5, API only — queued 2026-10-25
+
+**Why:** the last first-party lab with a self-serve API that matters.
+Command A+ (May 2026, MoE 218B-total/25B-active) is the current
+flagship; the classic Generate API and Command base models were retired
+in the 2025-09 deprecation wave and the Chat API (v2) is
+OpenAI-compatible, so this is a thin-provider round in the mistral
+lineage. Trial keys are self-serve. AI21/Bedrock/Azure/Vertex were
+triaged to skips the same day (intake queue above) — Cohere is the only
+new connector.
+
+### Surface A — official API
+
+- Base `https://api.cohere.com/compatibility/v1` (OpenAI-compatible
+  Chat; the v2 Chat API remains available as the native dialect but is
+  unnecessary). Auth: Bearer from dashboard.cohere.com. Env
+  `COHERE_API_KEY`.
+- Models at intake (re-probe live `/models` in the session; the 2025-09
+  deprecations mean anything pre-Command-A is dead): **command-a-plus**
+  flagship; curation adds/drops per the live listing — do not pre-commit
+  ids older than the 2025-09 wave.
+- RAG/tool/embed/rerank families are out of scope (chat connector only),
+  same honest-400 posture as every other connector.
+
+### Implementation shape
+
+- `CohereProvider`: thin clone from the mistral lineage (dedicated
+  class, not plain `OpenAIProvider` — expect the usual divergence:
+  `max_tokens` body, real SSE with `stream_options.include_usage` from
+  the first call, deferred closing chunk, verbatim upstream errors).
+  Final call on thin-clone vs plain reuse happens in-session against the
+  live endpoint, mistral precedent says thin clone.
+- Standard connector footprint (checklist in Cross-cutting decisions):
+  core provider + tests, models curation, credentials, aggregator +
+  barrel, ai catalog entry (kind `api`, `COHERE_API_KEY`), server
+  provider-state, playground providers.ts + hue/monogram (Cohere's brand
+  pink `#ec8ee0`-band — check clashes in-session), `.env.example`,
+  `package.json` `auth:cohere` script, CLAUDE.md env list,
+  `COHERE-GUIDE.md` + vitepress sidebar.
+
+**Effort:** **S**. **Risks:** model-id surface churn since the research
+snapshot (mitigated: live `/models` probe first, dynamic sync + curated
+statics); usage-block shape on the compat endpoint (pin live).
+
+**Verification checklist:** offline suite green; hermetic provider tests
+(auth, SSE, error envelope); `MIAW_INTEGRATION=1` cohere cases
+(generate + stream + identity echo + bogus-key honest error — pin the
+401 shape); playground card Test + streamed round-trip; guide published
+at `/docs/cohere`.
+
+---
+
 ## Watchlist (no action)
 
 - **Stealth / Space Bunny Alpha** — #3 weekly tokens (13.9T), vendor
@@ -4062,6 +4227,10 @@ round-trip; guide published at `/docs/qoder` (+ `/docs/qoder-web`).
   and 9.
 - **"Hunter Alpha"** on OpenRouter — rumored to be Xiaomi MiMo
   V2-Pro. Verify when Xiaomi ships the id publicly.
+- **Claude Mythos 5.1** — appears only in a pricing footnote alongside
+  Fable 5.1 (2.5% cache-read tier), no published model page; absent
+  from `/models` at the 2026-10-07 sweep. Re-probe during the Part B
+  §14 round; do not pre-curate.
 
 ---
 
