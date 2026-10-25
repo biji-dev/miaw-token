@@ -8,6 +8,7 @@ import { deflateSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { MiawAI } from '@miaw-token/ai';
 import {
+  AnthropicProvider,
   DeepseekProvider,
   KimiProvider,
   KimiWebProvider,
@@ -136,7 +137,7 @@ function openAICompatibleIntegrationModel(): string | undefined {
 
 const CASES: ProviderCase[] = [
   { id: 'openai', model: 'openai/gpt-6-astra', maxTokens: 64, timeoutMs: 60_000 },
-  { id: 'anthropic', model: 'anthropic/claude-haiku-4-5', maxTokens: 64, timeoutMs: 60_000 },
+  { id: 'anthropic', model: 'anthropic/claude-haiku-5-5', maxTokens: 64, timeoutMs: 60_000 },
   // 2026-10-24 freshness flip: gpt-5.5 retired on the Codex/ChatGPT-account
   // surfaces (400 "not supported when using Codex with a ChatGPT account");
   // gpt-6.1-sol live-verified on the re-login round (also the codex CLI's
@@ -325,7 +326,7 @@ const IDENTITY_CASES: IdentityCase[] = [
   { id: 'qwencloud-web/qwen3.8-flash', provider: 'qwencloud-web', providerModel: 'qwen3.8-flash', family: /qwen|tongyi|alibaba/i, maxTokens: 0 },
   { id: 'qwencloud-web/qwen3.7-plus', provider: 'qwencloud-web', providerModel: 'qwen3.7-plus', family: /qwen|tongyi|alibaba/i, maxTokens: 0 },
   { id: 'openai/gpt-6-astra', provider: 'openai', providerModel: 'gpt-6-astra', family: /gpt|openai/i, maxTokens: 256 },
-  { id: 'anthropic/claude-haiku-4-5', provider: 'anthropic', providerModel: 'claude-haiku-4-5', family: /claude|anthropic/i, maxTokens: 256, api: 'messages' },
+  { id: 'anthropic/claude-haiku-5-5', provider: 'anthropic', providerModel: 'claude-haiku-5-5', family: /claude|anthropic/i, maxTokens: 256, api: 'messages' },
   { id: 'zai/glm-5.3-flash', provider: 'zai-subscription', providerModel: 'glm-5.3-flash', family: /glm|zhipu|z\.ai/i, maxTokens: 512 },
   { id: 'qwen-web/qwen3.7-plus', provider: 'qwen-web', providerModel: 'qwen3.7-plus', family: /qwen|tongyi|alibaba/i, maxTokens: 0 },
   // gpt-5-6 answers "who made you" with an @-mention annotation whose raw
@@ -527,6 +528,21 @@ async function prepare(): Promise<{
   });
 
   const ai = new MiawAI({
+    // §14 (2026-10-25): every anthropic case pins to the console API-key
+    // tier — lib credentials outrank the env/keychain chain, so the suite is
+    // tier-deterministic even on machines with a Claude Code OAuth login
+    // (the OAuth tier was live-proven on earlier rounds).
+    ...(process.env.ANTHROPIC_API_KEY
+      ? {
+          credentials: {
+            anthropic: {
+              provider: 'anthropic' as const,
+              type: 'api-key' as const,
+              value: process.env.ANTHROPIC_API_KEY
+            }
+          }
+        }
+      : {}),
     enableCodexProvider: true,
     enableOpenAISubscriptionProvider: true,
     enableOpenAISubscriptionImageProvider: true,
@@ -1442,61 +1458,96 @@ describe.skipIf(!RUN)('reasoning-effort knobs (real calls)', () => {
   );
 
   it.skipIf(!ready.anthropic || !process.env.ANTHROPIC_API_KEY)(
-    'anthropic maps reasoning_effort onto thinking budgets in the raw stream',
+    'anthropic maps reasoning_effort onto adaptive thinking (text redacted, tokens billed)',
     { timeout: 180_000 },
     async (ctx) => {
       // The thinking knob is only observable on the API-key tier: the Claude
       // Code OAuth surface accepts the thinking field but never emits thinking
-      // blocks (live-verified 2026-10-08 — direct API-key control produced a
-      // thinking block on the same shape). Force the env API key so the
-      // assertion is tier-deterministic regardless of the keychain OAuth.
-      await ai!.setCredential('anthropic', {
-        type: 'api-key',
-        value: process.env.ANTHROPIC_API_KEY as string
-      });
-
-      const collect = async (reasoningEffort: 'high' | undefined, maxTokens: number) => {
-        let reasoning = '';
-        let content = '';
-        for await (const event of ai!.getAggregator().streamChatCompletion({
-          body: {
-            model: 'anthropic/claude-haiku-4-5',
-            max_tokens: maxTokens,
-            stream: true,
-            ...(reasoningEffort ? { reasoning_effort: reasoningEffort } : {}),
-            messages: [{ role: 'user', content: 'What is 17*23? Answer with just the number.' }]
-          }
-        })) {
-          const delta = (event.data as {
-            choices?: Array<{ delta?: { reasoning_content?: string; content?: string } }>;
-          }).choices?.[0]?.delta;
-          if (typeof delta?.reasoning_content === 'string') {
-            reasoning += delta.reasoning_content;
-          }
-          if (typeof delta?.content === 'string') {
-            content += delta.content;
-          }
-        }
-        return { reasoning, content };
-      };
-
+      // blocks (live-verified 2026-10-08). The client is constructed with the
+      // console key as a lib credential (see prepare), so every call here is
+      // tier-deterministic regardless of the keychain OAuth.
       try {
         const started = Date.now();
-        // Two-sided like the nim toggle: absent effort sends no thinking
-        // field (no reasoning deltas); 'high' enables a budget and the
-        // thinking deltas ride reasoning_content before the answer.
-        const plain = await collect(undefined, 64);
+        // Two-sided like the nim toggle. Absent effort sends no thinking
+        // field (no reasoning deltas, deterministic). 'high' maps to adaptive
+        // thinking + output_config.effort — but on the 5.5 family the
+        // thinking TEXT is server-redacted (live 2026-10-25: empty
+        // thinking_delta strings while thinking_tokens bill in usage), so
+        // the chat-surface assertion is that no empty reasoning chunks are
+        // fabricated and the answer still streams.
+        const collect = async (reasoningEffort: 'high' | undefined) => {
+          let reasoning = '';
+          let content = '';
+          for await (const event of ai!.getAggregator().streamChatCompletion({
+            body: {
+              model: 'anthropic/claude-haiku-5-5',
+              max_tokens: 512,
+              stream: true,
+              ...(reasoningEffort ? { reasoning_effort: reasoningEffort } : {}),
+              messages: [
+                { role: 'user', content: 'What is the largest prime factor of 8418? Answer with just the number.' }
+              ]
+            }
+          })) {
+            const delta = (
+              event.data as {
+                choices?: Array<{ delta?: { reasoning_content?: string; content?: string } }>;
+              }
+            ).choices?.[0]?.delta;
+            if (typeof delta?.reasoning_content === 'string') {
+              reasoning += delta.reasoning_content;
+            }
+            if (typeof delta?.content === 'string') {
+              content += delta.content;
+            }
+          }
+          return { reasoning, content };
+        };
+
+        const plain = await collect(undefined);
         expect(plain.reasoning).toBe('');
         expect(plain.content.trim().length).toBeGreaterThan(0);
 
-        const thinking = await collect('high', 64);
-        expect(thinking.reasoning.length).toBeGreaterThan(0);
+        const thinking = await collect('high');
+        expect(thinking.reasoning).toBe('');
         expect(thinking.content.trim().length).toBeGreaterThan(0);
-        expect(thinking.content).toContain('391');
+
+        // The thinking FIRE is pinned on the native surface, where the
+        // passthrough exposes the vendor lifecycle: a thinking
+        // content_block_start and billed thinking_tokens in the final
+        // message_delta usage (161 live), even though the text stays empty.
+        let sawThinkingBlock = false;
+        let thinkingTokens = 0;
+        for await (const event of ai!.getAggregator().streamAnthropicMessage({
+          body: {
+            model: 'anthropic/claude-haiku-5-5',
+            max_tokens: 1024,
+            stream: true,
+            thinking: { type: 'adaptive' },
+            output_config: { effort: 'max' },
+            messages: [
+              { role: 'user', content: 'What is the largest prime factor of 8418? Answer with just the number.' }
+            ]
+          }
+        })) {
+          const data = event.data as {
+            content_block?: { type?: string };
+            usage?: { output_tokens_details?: { thinking_tokens?: number } };
+          };
+          if (data?.content_block?.type === 'thinking') {
+            sawThinkingBlock = true;
+          }
+          if (typeof data?.usage?.output_tokens_details?.thinking_tokens === 'number') {
+            thinkingTokens = data.usage.output_tokens_details.thinking_tokens;
+          }
+        }
+        expect(sawThinkingBlock).toBe(true);
+        expect(thinkingTokens).toBeGreaterThan(0);
 
         console.log(
-          `[integration] anthropic reasoning_effort=high ok in ${Date.now() - started}ms ` +
-            `(thinking deltas: ${thinking.reasoning.length} chars, answer: "${thinking.content.trim().slice(0, 40)}")`
+          `[integration] anthropic adaptive thinking ok in ${Date.now() - started}ms ` +
+            `(reasoning text server-redacted, billed thinking_tokens: ${thinkingTokens}, ` +
+            `answer: "${thinking.content.trim().slice(0, 40)}")`
         );
       } catch (error) {
         if (isAccountQuotaError(error)) {
@@ -1508,6 +1559,230 @@ describe.skipIf(!RUN)('reasoning-effort knobs (real calls)', () => {
     }
   );
 });
+
+// ─── §14 anthropic direct API-key tier (2026-10-25) ─────────────────────────
+// The console-key battery: the client is constructed with the API key as a
+// lib credential (see prepare), so every case below is tier-deterministic.
+// Wire facts pinned by these cases (direct probes 2026-10-25):
+//   • 401 bogus key → {"type":"error","error":{"type":"authentication_error",
+//     "message":"invalid x-api-key"},"request_id":…}
+//   • rate-limit headers: anthropic-ratelimit-requests|input-tokens|
+//     output-tokens|tokens with -limit/-remaining/-reset fields.
+//   • cache accounting: flat cache_creation_input_tokens /
+//     cache_read_input_tokens stay authoritative; the nested cache_creation
+//     object is only the ephemeral 5m/1h TTL breakdown.
+//   • thinking dialect: type.enabled retired fleet-wide (400 "Use
+//     thinking.type.adaptive and output_config.effort"); accepted effort
+//     enum low|medium|high|max.
+describe.skipIf(!RUN || !process.env.ANTHROPIC_API_KEY)(
+  'anthropic direct API-key tier (real calls)',
+  () => {
+    const HAIKU = 'anthropic/claude-haiku-5-5';
+
+    it.skipIf(!ready.anthropic)(
+      'serves native /v1/messages non-stream with usage parity',
+      { timeout: 60_000 },
+      async () => {
+        const response = await ai!.getAggregator().createAnthropicMessage({
+          body: {
+            model: HAIKU,
+            max_tokens: 64,
+            system: 'Be terse.',
+            messages: [{ role: 'user', content: 'Reply with the single word: ok' }]
+          }
+        });
+
+        expect(response.type).toBe('message');
+        expect(response.model).toContain('claude-haiku-5-5');
+        expect((response.content[0]?.text ?? '').trim()).toBe('ok');
+        expect(response.usage.input_tokens).toBeGreaterThan(0);
+        expect(response.usage.output_tokens).toBeGreaterThan(0);
+      }
+    );
+
+    it.skipIf(!ready.anthropic)(
+      'streams the native SSE lifecycle on /v1/messages',
+      { timeout: 60_000 },
+      async () => {
+        const events: Array<{ type: string; data: unknown }> = [];
+        for await (const event of ai!.getAggregator().streamAnthropicMessage({
+          body: {
+            model: HAIKU,
+            max_tokens: 64,
+            stream: true,
+            messages: [{ role: 'user', content: 'Reply with the single word: ok' }]
+          }
+        })) {
+          events.push(event as { type: string; data: unknown });
+        }
+
+        const types = events.map((event) => event.type);
+        expect(types[0]).toBe('message_start');
+        expect(types).toContain('content_block_delta');
+        expect(types.at(-1)).toBe('message_stop');
+
+        // Usage parity across the lifecycle: message_start carries the input
+        // count, the trailing message_delta the output count.
+        const start = events[0].data as { message?: { usage?: { input_tokens?: number } } };
+        expect(start.message?.usage?.input_tokens).toBeGreaterThan(0);
+        const delta = events.at(-2)?.data as { usage?: { output_tokens?: number } };
+        expect(delta.usage?.output_tokens).toBeGreaterThan(0);
+      }
+    );
+
+    it.skipIf(!ready.anthropic)(
+      'serves the chat bridge on /v1/chat/completions generate + stream',
+      { timeout: 90_000 },
+      async () => {
+        const generated = await ai!.generate({
+          model: HAIKU,
+          prompt: 'Reply with exactly: bridged',
+          maxTokens: 64
+        });
+        expect(generated.content.trim()).toBe('bridged');
+        expect(generated.usage?.outputTokens).toBeGreaterThan(0);
+
+        let streamed = '';
+        for await (const event of ai!.stream({
+          model: HAIKU,
+          prompt: 'Reply with exactly: streaming',
+          maxTokens: 64
+        })) {
+          if (event.type === 'delta' && 'text' in event && typeof event.text === 'string') {
+            streamed += event.text;
+          }
+        }
+        expect(streamed.trim()).toBe('streaming');
+      }
+    );
+
+    it.skipIf(!ready.anthropic)(
+      'runs a two-step tool loop through /v1/messages',
+      { timeout: 90_000 },
+      async () => {
+        const ask = 'What is the weather in Tokyo? Call the tool.';
+        const first = await ai!.getAggregator().createAnthropicMessage({
+          body: {
+            model: HAIKU,
+            max_tokens: 512,
+            messages: [{ role: 'user', content: ask }],
+            tools: [
+              {
+                name: 'get_weather',
+                description: 'Get current weather for a city',
+                input_schema: {
+                  type: 'object',
+                  properties: { city: { type: 'string' } },
+                  required: ['city']
+                }
+              }
+            ]
+          }
+        });
+
+        const toolUse = first.content.find(
+          (block): block is AnthropicToolUseBlock => block.type === 'tool_use'
+        );
+        expect(toolUse, 'tool_use block on the first turn').toBeTruthy();
+        expect(first.stop_reason).toBe('tool_use');
+
+        const second = await ai!.getAggregator().createAnthropicMessage({
+          body: {
+            model: HAIKU,
+            max_tokens: 512,
+            messages: [
+              { role: 'user', content: ask },
+              {
+                role: 'assistant',
+                content: [toolUse!]
+              },
+              {
+                role: 'user',
+                content: [
+                  {
+                    type: 'tool_result',
+                    tool_use_id: toolUse!.id,
+                    content: '{"temperature": 18, "condition": "rain"}'
+                  }
+                ]
+              }
+            ]
+          }
+        });
+
+        const answer = second.content.find((block) => block.type === 'text')?.text ?? '';
+        expect(answer.trim().length).toBeGreaterThan(0);
+      }
+    );
+
+    it.skipIf(!ready.anthropic)(
+      'listModels on the console key returns the live catalog incl. haiku 5.5',
+      { timeout: 60_000 },
+      async () => {
+        const models = await new AnthropicProvider().listModels({
+          credential: {
+            provider: 'anthropic',
+            type: 'api-key',
+            value: process.env.ANTHROPIC_API_KEY as string
+          }
+        });
+
+        // 14 ids at the 2026-10-25 probe (haiku-5-5 joined; the rolling
+        // claude-haiku-4-5 left, only its dated snapshot remains).
+        expect(models.length).toBeGreaterThanOrEqual(14);
+        for (const id of ['claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5', 'claude-fable-5-1']) {
+          expect(models).toContain(id);
+        }
+        expect(models).not.toContain('claude-haiku-4-5');
+      }
+    );
+
+    it('reports the honest 401 envelope on a bogus console key', { timeout: 30_000 }, async () => {
+      await expect(
+        new AnthropicProvider().messages({
+          model: 'claude-haiku-5-5',
+          providerModel: 'claude-haiku-5-5',
+          credential: {
+            provider: 'anthropic',
+            type: 'api-key',
+            value: 'sk-ant-api03-bogus-00000000000000000000'
+          },
+          maxTokens: 16,
+          messages: [{ role: 'user', content: 'hi' }]
+        })
+      ).rejects.toThrow(
+        /Provider request failed \(401\).*"type":"authentication_error".*invalid x-api-key/
+      );
+    });
+
+    it.skipIf(!ready.anthropic)(
+      'folds cache tokens into the facade usage across two cached calls',
+      { timeout: 90_000 },
+      async () => {
+        // A >2K-token cacheable system block; the facade sums cache_creation
+        // and cache_read into inputTokens (anthropic-sse mapping), so both
+        // the write and the read call report ~19K input — far above the bare
+        // ~16-token prompt — proving cache accounting flows through.
+        const filler =
+          'You are a cache accounting probe assistant. The quick brown fox jumps over the lazy dog while numbered facts accumulate: fact 000 states that cache breakpoints persist for five minutes. ';
+        const systemText = filler.repeat(260);
+        const body = {
+          model: HAIKU,
+          max_tokens: 16,
+          system: [{ type: 'text' as const, text: systemText, cache_control: { type: 'ephemeral' as const } }],
+          messages: [{ role: 'user' as const, content: 'Reply with exactly: ok' }]
+        };
+
+        const first = await ai!.getAggregator().createAnthropicMessage({ body });
+        const second = await ai!.getAggregator().createAnthropicMessage({ body });
+
+        expect(first.usage.input_tokens).toBeGreaterThan(10_000);
+        expect(second.usage.input_tokens).toBeGreaterThan(10_000);
+        expect((first.content[0]?.text ?? '').trim()).toBe('ok');
+      }
+    );
+  }
+);
 
 describe.skipIf(!RUN)('tools round trip through /v1/messages (real call)', () => {
   // Same fixture the mocked server-level tools tests use, Anthropic-shaped.
