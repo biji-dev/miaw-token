@@ -9,7 +9,11 @@ import {
 import { CompanyIcon } from '../ui/brand-icons';
 import { modelKind } from '../ui/model-kind';
 import { providerCompany, providerKindBadges, type Company } from '../ui/providers';
+import { AllServices } from './AllServices';
 import { CompanyDetail, type TestState } from './CompanyDetail';
+
+/** Pseudo-company id for the aggregate view pinned above the provider cards. */
+const ALL_SERVICES_ID = '__all__';
 
 type CompanyStatus = 'setup' | 'connected' | 'off';
 
@@ -408,11 +412,43 @@ export function ConnectScreen({
       <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
         <aside
           className={`w-full shrink-0 overflow-y-auto border-b border-edge p-3 lg:w-80 lg:border-b-0 lg:border-r ${
-            selected ? 'hidden lg:block' : 'block'
+            selectedCompanyId !== undefined ? 'hidden lg:block' : 'block'
           }`}
           aria-label="Providers"
         >
           <div className="space-y-2" data-testid="connector-list">
+            <button
+              type="button"
+              onClick={() => setSelectedCompanyId(ALL_SERVICES_ID)}
+              aria-current={selectedCompanyId === ALL_SERVICES_ID ? 'true' : undefined}
+              className={`flex w-full items-center gap-3 rounded-xl border p-3 text-left transition ${
+                selectedCompanyId === ALL_SERVICES_ID
+                  ? 'border-ink-mute bg-ink/10'
+                  : 'border-edge bg-panel/40 hover:border-edge-strong hover:bg-ink/5'
+              }`}
+            >
+              <svg
+                className="h-7 w-7 shrink-0 text-ink-soft"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.6"
+              >
+                <rect x="3.5" y="3.5" width="7" height="7" rx="1.5" />
+                <rect x="13.5" y="3.5" width="7" height="7" rx="1.5" />
+                <rect x="3.5" y="13.5" width="7" height="7" rx="1.5" />
+                <rect x="13.5" y="13.5" width="7" height="7" rx="1.5" />
+              </svg>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-13 font-semibold text-ink">
+                  All services
+                </span>
+                <span className="mt-1 block text-2xs text-ink-faint">
+                  {providers.length} surfaces · {connectedTotal}/{enabledTotal} connected
+                </span>
+              </span>
+            </button>
+            <div className="h-px bg-edge" aria-hidden />
             {sortedCompanies.map(({ company, platforms }) => {
               const { status, connected, enabled } = companyStatus(platforms);
               const selectedCard = company.id === selectedCompanyId;
@@ -466,7 +502,19 @@ export function ConnectScreen({
           </div>
         </aside>
 
-        {selected ? (
+        {selectedCompanyId === ALL_SERVICES_ID ? (
+          <AllServices
+            providers={providers}
+            credentialFor={credentialFor}
+            busy={busy}
+            toggling={toggling}
+            tests={tests}
+            errors={errors}
+            onOpenProvider={setSelectedCompanyId}
+            onTest={runTest}
+            onSetEnabled={setEnabled}
+          />
+        ) : selected ? (
           <CompanyDetail
             company={selected.company}
             platforms={selected.platforms}

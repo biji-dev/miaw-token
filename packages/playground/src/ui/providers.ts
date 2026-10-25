@@ -256,6 +256,11 @@ const KIND_LABELS: Record<ProviderKind, string> = {
 
 const KIND_ORDER: ProviderKind[] = ['api', 'subscription', 'web', 'compat'];
 
+/** Short category label for a single surface card (from the server-side kind). */
+export function providerKindBadge(provider: { kind?: ProviderKind }): string {
+  return KIND_LABELS[provider.kind ?? 'api'];
+}
+
 /**
  * Deduped surface badges for a provider card — e.g. Z.AI's three connectors
  * (API, Coding Plan, Web chat) collapse to "API Plan Web".

@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { CredentialInfo, ProviderInfo } from '@miaw-token/ai';
 import { GatewayClient } from '../api/client';
 import { ConnectScreen } from './ConnectScreen';
+import { AllServices, DEFAULT_SURFACE_FILTERS, filterSurfaces } from './AllServices';
 import { CompanyDetail } from './CompanyDetail';
 
 // SSR smoke tests following the package's renderToString pattern: they run
@@ -150,6 +151,118 @@ describe('ConnectScreen render', () => {
     expect(html).toContain('OpenAI API');
     expect(html).toContain('saved here');
     expect(html).toContain('OPENAI_API_KEY');
+  });
+});
+
+describe('AllServices view', () => {
+  const allProps = {
+    credentialFor: (id: string) => credentials.find((entry) => entry.provider === id),
+    busy: new Set<string>(),
+    toggling: new Set<string>(),
+    tests: {},
+    errors: {},
+    onOpenProvider: () => undefined,
+    onTest: () => Promise.resolve(),
+    onSetEnabled: () => Promise.resolve()
+  };
+
+  it('the rail pins an All-services card with the surface summary', () => {
+    const html = renderToString(<ConnectScreen {...screenProps} />);
+
+    expect(html).toContain('All services');
+    expect(html).toMatch(/5<!-- --> surfaces/);
+    expect(html).toMatch(/3<!-- -->\/<!-- -->4<!-- --> connected/);
+  });
+
+  it('renders providers grouped alphabetically in a 2-column grid of mini cards', () => {
+    const html = renderToString(<AllServices providers={providers} {...allProps} />);
+
+    expect(html).toContain('All services');
+    // Alphabetical: OpenAI < Tencent < Z.AI.
+    const openai = html.indexOf('>OpenAI<');
+    const zai = html.indexOf('>Z.AI<');
+    const tencent = html.indexOf('>Tencent<');
+    expect(openai).toBeGreaterThan(-1);
+    expect(openai).toBeLessThan(tencent);
+    expect(tencent).toBeLessThan(zai);
+    expect(html).toContain('sm:grid-cols-2');
+    // Every surface renders as a mini card with a Test button and toggle.
+    expect((html.match(/data-surface="/g) ?? []).length).toBe(5);
+    expect((html.match(/>Test</g) ?? []).length).toBe(5);
+    expect((html.match(/role="switch"/g) ?? []).length).toBe(5);
+    // Filter bar: three labeled axes with counts.
+    expect(html).toContain('Connection');
+    expect(html).toContain('Connected');
+    expect(html).toContain('No key');
+    expect(html).toContain('Status');
+    expect(html).toContain('Active');
+    expect(html).toContain('Off');
+    expect(html).toContain('Type');
+    expect(html).toContain('Plan');
+    expect(html).toContain('Filter surfaces');
+  });
+
+  it('env-opted-out surfaces get a disabled toggle in the grid too', () => {
+    const html = renderToString(<AllServices providers={providers} {...allProps} />);
+
+    expect(html).toMatch(/<button[^>]*role="switch"[^>]*disabled/);
+  });
+});
+
+describe('filterSurfaces', () => {
+  it('connection axis splits on credentialConfigured regardless of enable state', () => {
+    const connected = filterSurfaces(providers, {
+      ...DEFAULT_SURFACE_FILTERS,
+      connection: 'connected'
+    });
+    const needsKey = filterSurfaces(providers, {
+      ...DEFAULT_SURFACE_FILTERS,
+      connection: 'needs-key'
+    });
+
+    expect(connected.map((p) => p.id).sort()).toEqual(['openai', 'openai-subscription', 'zai']);
+    // Includes the disabled, keyless hunyuan — axes are orthogonal.
+    expect(needsKey.map((p) => p.id).sort()).toEqual(['hunyuan', 'zai-subscription']);
+  });
+
+  it('activity axis splits on enabled, including env-opted-out surfaces', () => {
+    const off = filterSurfaces(providers, { ...DEFAULT_SURFACE_FILTERS, activity: 'off' });
+    const active = filterSurfaces(providers, { ...DEFAULT_SURFACE_FILTERS, activity: 'active' });
+
+    expect(off.map((p) => p.id)).toEqual(['hunyuan']);
+    expect(active).toHaveLength(4);
+  });
+
+  it('type axis filters by kind and filters combine conjunctively', () => {
+    const plans = filterSurfaces(providers, { ...DEFAULT_SURFACE_FILTERS, type: 'subscription' });
+    expect(plans.map((p) => p.id).sort()).toEqual(['openai-subscription', 'zai-subscription']);
+
+    const activePlans = filterSurfaces(providers, {
+      ...DEFAULT_SURFACE_FILTERS,
+      activity: 'active',
+      type: 'subscription'
+    });
+    expect(activePlans.map((p) => p.id).sort()).toEqual(['openai-subscription', 'zai-subscription']);
+
+    const connectedPlans = filterSurfaces(providers, {
+      ...DEFAULT_SURFACE_FILTERS,
+      connection: 'connected',
+      type: 'subscription'
+    });
+    expect(connectedPlans.map((p) => p.id)).toEqual(['openai-subscription']);
+  });
+
+  it('query matches name, connector id, provider, and env vars', () => {
+    const byEnvVar = filterSurfaces(providers, {
+      ...DEFAULT_SURFACE_FILTERS,
+      query: 'ZAI_SUBSCRIPTION_API_KEY'
+    });
+    expect(byEnvVar.map((p) => p.id)).toEqual(['zai-subscription']);
+
+    const byCompany = filterSurfaces(providers, { ...DEFAULT_SURFACE_FILTERS, query: 'z.ai' });
+    expect(byCompany.map((p) => p.id).sort()).toEqual(['zai', 'zai-subscription']);
+
+    expect(filterSurfaces(providers, { ...DEFAULT_SURFACE_FILTERS, query: 'no-such-thing' })).toEqual([]);
   });
 });
 
