@@ -1,8 +1,8 @@
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { GatewayClient } from './api/client';
 import { buildThreadMessages, runComparison, runSingleModel } from './comparison/runner';
 import type { ComparisonTurn } from './comparison/runner';
-import { ConnectPanel } from './components/ConnectPanel';
+import { ConnectScreen } from './components/ConnectScreen';
 import { ModelSidebar } from './components/ModelSidebar';
 import { PromptComposer, type GenerationParams } from './components/PromptComposer';
 import { TopBar } from './components/TopBar';
@@ -19,6 +19,34 @@ function modelSupportsEffort(modelId: string): boolean {
     modelId.startsWith('kimi/') ||
     modelId.startsWith('nim/')
   );
+}
+
+interface ConnectRoute {
+  open: boolean;
+  provider?: string;
+}
+
+/**
+ * The Connect screen is an overlay, but its state lives in the URL
+ * (?connect=<provider>) so deep links work ("Connect →" in the sidebar),
+ * browser-back closes it, and a refresh keeps it open. Parsing is guarded —
+ * history/location are absent under SSR render tests.
+ */
+function readConnectRoute(): ConnectRoute {
+  try {
+    const param = new URLSearchParams(window.location.search).get('connect');
+    return param === null ? { open: false } : { open: true, provider: param || undefined };
+  } catch {
+    return { open: false };
+  }
+}
+
+function hasConnectParam(): boolean {
+  try {
+    return new URLSearchParams(window.location.search).has('connect');
+  } catch {
+    return false;
+  }
 }
 
 export default function App() {
@@ -47,8 +75,36 @@ export default function App() {
   const [turns, setTurns] = useState<ComparisonTurn[]>([]);
   const [running, setRunning] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(true);
-  const [connectOpen, setConnectOpen] = useState(false);
+  const [connect, setConnect] = useState<ConnectRoute>(readConnectRoute);
   const turnSeq = useRef(0);
+
+  const openConnect = useCallback((provider?: string) => {
+    try {
+      window.history.pushState(null, '', provider ? `?connect=${encodeURIComponent(provider)}` : '?connect');
+    } catch {
+      // No history (SSR tests) — the overlay still opens for this render.
+    }
+    setConnect({ open: true, provider });
+  }, []);
+
+  const closeConnect = useCallback(() => {
+    setConnect({ open: false });
+    try {
+      if (hasConnectParam()) {
+        // Replace (not push) so forward can't resurrect the overlay.
+        window.history.replaceState(null, '', window.location.pathname);
+      }
+    } catch {
+      // No history — nothing to clean up.
+    }
+  }, []);
+
+  // Browser-back/forward while the overlay is open syncs it with the URL.
+  useEffect(() => {
+    const onPopState = () => setConnect(readConnectRoute());
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
 
   const applyRun = useCallback((turnId: number, run: ComparisonTurn['runs'][number]) => {
     setTurns((current) =>
@@ -184,7 +240,7 @@ export default function App() {
           onToggleModel={toggleModel}
           onSelectModels={selectVisible}
           onClear={() => setSelected([])}
-          onOpenConnect={() => setConnectOpen(true)}
+          onOpenConnect={openConnect}
         />
       )}
 
@@ -195,7 +251,7 @@ export default function App() {
           selected={selectedChips}
           onRemoveModel={toggleModel}
           onClearModels={() => setSelected([])}
-          onOpenConnect={() => setConnectOpen(true)}
+          onOpenConnect={() => openConnect()}
           unconfiguredCount={unconfiguredCount}
         />
 
@@ -225,7 +281,7 @@ export default function App() {
                   hasProviders={gateway.providers.length > 0}
                   providers={gateway.providers.filter((provider) => provider.credentialConfigured)}
                   unconfiguredCount={unconfiguredCount}
-                  onOpenConnect={() => setConnectOpen(true)}
+                  onOpenConnect={() => openConnect()}
                 />
               ) : (
                 turns.map((turn) => (
@@ -253,13 +309,14 @@ export default function App() {
         </div>
       </div>
 
-      {connectOpen && (
-        <ConnectPanel
+      {connect.open && (
+        <ConnectScreen
           client={client}
           providers={gateway.providers}
           credentials={gateway.credentials}
           persistence={gateway.persistence}
-          onClose={() => setConnectOpen(false)}
+          initialProvider={connect.provider}
+          onClose={closeConnect}
           onRefresh={() => gateway.refresh()}
         />
       )}

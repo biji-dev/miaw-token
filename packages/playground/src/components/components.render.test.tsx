@@ -20,6 +20,7 @@ const provider: ProviderInfo = {
   id: 'openai',
   displayName: 'OpenAI API',
   description: '',
+  kind: 'api',
   enabled: true,
   auth: { methods: ['api-key'], preferred: 'api-key' },
   capabilities: ['chat'],

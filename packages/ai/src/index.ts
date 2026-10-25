@@ -38,6 +38,7 @@ export type {
   ProviderAuthDescriptor,
   ProviderDescriptor,
   ProviderInfo,
+  ProviderKind,
   SchemaDocument,
   SchemaEndpointDoc
 } from './types.js';

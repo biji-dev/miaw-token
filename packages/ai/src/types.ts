@@ -17,6 +17,13 @@ export type AiCapability =
 
 export type AiAuthMethod = 'oauth' | 'api-key' | 'external';
 
+/**
+ * How a connector reaches its upstream — the stable axis clients filter by:
+ * a metered API key, a subscription/plan credential (plan key, OAuth sign-in
+ * or CLI login), a web-chat bridge session, or an OpenAI-compatible endpoint.
+ */
+export type ProviderKind = 'api' | 'subscription' | 'web' | 'compat';
+
 export interface ProviderAuthDescriptor {
   /** Credential types this provider accepts, in supported order. */
   methods: AiAuthMethod[];
@@ -36,6 +43,9 @@ export interface ProviderDescriptor {
   id: ProviderId;
   displayName: string;
   description: string;
+  /** One config-relevant line for compact UI surfaces; the full description stays for docs. */
+  summary?: string;
+  kind: ProviderKind;
   auth: ProviderAuthDescriptor;
   capabilities: AiCapability[];
   /** Whether the provider is registered without any enable flag. */
@@ -58,7 +68,14 @@ export interface ProviderInfo {
   id: ProviderId;
   displayName: string;
   description: string;
+  /** One config-relevant line for compact UI surfaces. */
+  summary?: string;
+  kind: ProviderKind;
   enabled: boolean;
+  /** Whether `enabled` comes from a runtime override vs the .env flag default. */
+  enabledOverridden?: boolean;
+  /** Env var that gates provider registration (empty when none applies). */
+  enableEnvVar?: string;
   auth: ProviderAuthDescriptor;
   capabilities: AiCapability[];
   credentialConfigured: boolean;

@@ -55,6 +55,13 @@ export interface MiawAIOptions extends AggregatorOptions {
   /** Env/OS credential source consulted last; defaults to EnvCredentialStore. */
   fallbackCredentialStore?: CredentialStore;
   /**
+   * Notified after every setProviderEnabled/clearProviderEnabled change with
+   * the full override map, so hosts can persist it (the gateway writes
+   * provider-state.json) and feed it back as providerEnabledOverrides on
+   * boot.
+   */
+  onProviderEnabledChange?: (overrides: Record<string, boolean>) => void;
+  /**
    * Defaults merged into every browser OAuth login (`login`), letting hosts
    * inject the browser opener or credential sinks — the same seam the CLI
    * flows use. The gateway passes these through from its own options.
@@ -109,6 +116,7 @@ export class MiawAI {
   private readonly runtimeManager: RuntimeCredentialManager;
   private readonly enableOptions: EnableOptions;
   private readonly defaultBrowserLogin: BrowserLoginOptions;
+  private readonly onProviderEnabledChange: ((overrides: Record<string, boolean>) => void) | undefined;
   private readonly pendingLogins = new Map<string, PendingLogin>();
   /** Configured openai-compatible endpoints, for descriptor synthesis. */
   private readonly openaiCompatibleResolution: {
@@ -117,8 +125,9 @@ export class MiawAI {
   };
 
   constructor(options: MiawAIOptions = {}) {
-    const { credentials, runtimeCredentials, fallbackCredentialStore, browserLogin, ...aggregatorOptions } =
+    const { credentials, runtimeCredentials, fallbackCredentialStore, browserLogin, onProviderEnabledChange, ...aggregatorOptions } =
       options;
+    this.onProviderEnabledChange = onProviderEnabledChange;
     this.enableOptions = {
       enableCodexProvider: options.enableCodexProvider,
       enableOpenAISubscriptionProvider: options.enableOpenAISubscriptionProvider,
@@ -321,17 +330,26 @@ export class MiawAI {
   async listProviders(): Promise<ProviderInfo[]> {
     const models = this.listModels();
     const descriptors = [...PROVIDER_CATALOG, ...this.endpointDescriptors()];
+    const overrides = this.aggregator.getProviderEnabledOverrides();
 
     return Promise.all(
       descriptors.map(async (descriptor) => {
-        const enabled = isProviderEnabled(descriptor, this.enableOptions);
+        const envEnabled = isProviderEnabled(descriptor, this.enableOptions);
+        const override = overrides[descriptor.id];
+        // A runtime "enable" cannot resurrect a provider the env opted out of
+        // (its adapter was never constructed) — enabled stays honest.
+        const enabled = envEnabled && override !== false;
         const providerModels = models.filter((entry) => entry.provider === descriptor.id);
 
         return {
           id: descriptor.id,
           displayName: descriptor.displayName,
           description: descriptor.description,
+          ...(descriptor.summary ? { summary: descriptor.summary } : {}),
+          kind: descriptor.kind,
           enabled,
+          ...(override !== undefined ? { enabledOverridden: true } : {}),
+          ...(descriptor.enableEnvVar ? { enableEnvVar: descriptor.enableEnvVar } : {}),
           auth: descriptor.auth,
           capabilities: descriptor.capabilities,
           credentialConfigured:
@@ -384,6 +402,33 @@ export class MiawAI {
 
   async deleteCredential(provider: ProviderId): Promise<void> {
     await this.runtimeManager.deleteCredential(provider);
+  }
+
+  /**
+   * Sets a runtime enable/disable override for a provider (persisted by the
+   * host through onProviderEnabledChange). Disabling hides the provider's
+   * models and refuses dispatch without tearing down its adapter; enabling
+   * cannot resurrect a provider whose env flag opted out of construction —
+   * listProviders keeps reporting those as disabled.
+   */
+  setProviderEnabled(provider: ProviderId, enabled: boolean): void {
+    this.assertKnownProvider(provider);
+    const overrides = { ...this.aggregator.getProviderEnabledOverrides(), [provider]: enabled };
+    this.aggregator.setProviderEnabledOverrides(overrides);
+    this.onProviderEnabledChange?.(overrides);
+  }
+
+  /** Clears a provider's runtime override, returning it to the env default. */
+  clearProviderEnabled(provider: ProviderId): void {
+    this.assertKnownProvider(provider);
+    const current = this.aggregator.getProviderEnabledOverrides();
+    if (!(provider in current)) {
+      return;
+    }
+    const overrides = { ...current };
+    delete overrides[provider];
+    this.aggregator.setProviderEnabledOverrides(overrides);
+    this.onProviderEnabledChange?.(overrides);
   }
 
   /**

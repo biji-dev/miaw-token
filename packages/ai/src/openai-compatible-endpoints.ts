@@ -30,6 +30,8 @@ export function openAICompatibleEndpointDescriptors(options: {
       return {
         id: endpoint.providerId,
         displayName: endpoint.label,
+        kind: 'compat',
+        summary: `OpenAI-compatible endpoint at ${endpoint.baseUrl}.`,
         description:
           `OpenAI-compatible endpoint at ${endpoint.baseUrl}. ` +
           (preset ? `${preset.notes} ` : '') +

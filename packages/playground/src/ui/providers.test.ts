@@ -2,8 +2,9 @@ import { describe, expect, it } from 'vitest';
 import {
   providerCompany,
   providerDisplayName,
-  providerEnableVar,
-  providerLinks
+  providerKindBadges,
+  providerLinks,
+  providerMethodLabel
 } from './providers.js';
 
 describe('openai-compatible playground grouping', () => {
@@ -23,9 +24,26 @@ describe('openai-compatible playground grouping', () => {
     expect(providerDisplayName('openai-compatible:work-vllm')).toBe('work-vllm');
   });
 
-  it('reports the shared enable flag for the whole family', () => {
-    expect(providerEnableVar('openai-compatible')).toBe('ENABLE_OPENAI_COMPATIBLE_PROVIDER');
-    expect(providerEnableVar('openai-compatible:groq')).toBe('ENABLE_OPENAI_COMPATIBLE_PROVIDER');
+  it('derives category and method labels from the server-side kind', () => {
+    const auth = { preferred: 'api-key' as const };
+    // A provider card collapses its connectors' kinds to deduped badges.
+    expect(
+      providerKindBadges([
+        { kind: 'subscription' },
+        { kind: 'api' },
+        { kind: 'web' },
+        { kind: 'api' }
+      ])
+    ).toEqual(['API', 'Plan', 'Web']);
+    expect(providerKindBadges([{}])).toEqual(['API']);
+    expect(providerMethodLabel({ id: 'openai-compatible:groq', kind: 'compat', auth })).toBe(
+      'API · metered'
+    );
+    expect(providerMethodLabel({ id: 'grok-web', kind: 'web', auth })).toBe('Web · session');
+    expect(providerMethodLabel({ id: 'zai-subscription', kind: 'subscription', auth })).toBe(
+      'API · plan'
+    );
+    expect(providerMethodLabel({ id: 'qwencloud', kind: 'api', auth })).toBe('API · plan/PAYG');
   });
 
   it('links every card to the shared guide, with preset signup pages', () => {

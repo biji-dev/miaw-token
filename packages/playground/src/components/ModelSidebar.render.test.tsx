@@ -32,9 +32,10 @@ const providers: ProviderInfo[] = [
     credentialConfigured: true,
     models: [model('openai/gpt-5.6', 'openai'), model('openai/gpt-image-2', 'openai')]
   }),
-  provider({ id: 'zai-subscription' }),
+  provider({ id: 'zai-subscription', kind: 'subscription' }),
   provider({
     id: 'zai-web',
+    kind: 'web',
     credentialConfigured: true,
     models: [model('zai-web/glm-5.3', 'zai-web')]
   })

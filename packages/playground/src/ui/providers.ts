@@ -1,4 +1,4 @@
-import type { ProviderId } from '@miaw-token/ai';
+import type { ProviderId, ProviderKind } from '@miaw-token/ai';
 
 /**
  * Two grouping axes: MODEL PROVIDER companies (OpenAI, Claude, Z.AI, Qwen,
@@ -246,74 +246,30 @@ export function providerBadgeClass(provider: ProviderId | string): string {
   return HUE_CHIP_CLASSES[providerCompany(provider).hue];
 }
 
-/** The .env flag that opts a provider out (providers are enabled by default). */
-export function providerEnableVar(provider: ProviderId | string): string {
-  switch (provider) {
-    case 'codex':
-      return 'ENABLE_CODEX_PROVIDER';
-    case 'openai-subscription':
-      return 'ENABLE_OPENAI_SUBSCRIPTION_PROVIDER';
-    case 'zai-subscription':
-      return 'ENABLE_ZAI_SUBSCRIPTION_PROVIDER';
-    case 'zai-web':
-      return 'ENABLE_ZAI_WEB_PROVIDER';
-    case 'zai':
-      return 'ENABLE_ZAI_PROVIDER';
-    case 'qwen-web':
-      return 'ENABLE_QWEN_WEB_PROVIDER';
-    case 'chatgpt-web':
-      return 'ENABLE_CHATGPT_WEB_PROVIDER';
-    case 'gemini-web':
-      return 'ENABLE_GEMINI_WEB_PROVIDER';
-    case 'qwencloud':
-      return 'ENABLE_QWENCLOUD_PROVIDER';
-    case 'qwencloud-web':
-      return 'ENABLE_QWENCLOUD_WEB_PROVIDER';
-    case 'deepseek':
-      return 'ENABLE_DEEPSEEK_PROVIDER';
-    case 'deepseek-web':
-      return 'ENABLE_DEEPSEEK_WEB_PROVIDER';
-    case 'mimo':
-      return 'ENABLE_MIMO_PROVIDER';
-    case 'openrouter':
-      return 'ENABLE_OPENROUTER_PROVIDER';
-    case 'grok':
-      return 'ENABLE_GROK_PROVIDER';
-    case 'grok-web':
-      return 'ENABLE_GROK_WEB_PROVIDER';
-    case 'kimi-web':
-      return 'ENABLE_KIMI_WEB_PROVIDER';
-    case 'qoder':
-      return 'ENABLE_QODER_PROVIDER';
-    case 'qoder-web':
-      return 'ENABLE_QODER_WEB_PROVIDER';
-    case 'mimo-web':
-      return 'ENABLE_MIMO_WEB_PROVIDER';
-    case 'kimi':
-      return 'ENABLE_KIMI_PROVIDER';
-    case 'hunyuan':
-      return 'ENABLE_HUNYUAN_PROVIDER';
-    case 'minimax':
-      return 'ENABLE_MINIMAX_PROVIDER';
-    case 'minimax-token-plan':
-      return 'ENABLE_MINIMAX_TOKEN_PLAN_PROVIDER';
-    case 'minimax-web':
-      return 'ENABLE_MINIMAX_WEB_PROVIDER';
-    case 'mistral':
-      return 'ENABLE_MISTRAL_PROVIDER';
-    case 'perplexity':
-      return 'ENABLE_PERPLEXITY_PROVIDER';
-    case 'nim':
-      return 'ENABLE_NVIDIA_PROVIDER';
-    case 'gemini':
-      return 'ENABLE_GEMINI_PROVIDER';
-    case 'openai-compatible':
-      return 'ENABLE_OPENAI_COMPATIBLE_PROVIDER';
-    default:
-      return String(provider).startsWith('openai-compatible:')
-        ? 'ENABLE_OPENAI_COMPATIBLE_PROVIDER'
-        : '';
-  }
+/** Short category labels for provider cards (from the server-side kind). */
+const KIND_LABELS: Record<ProviderKind, string> = {
+  api: 'API',
+  web: 'Web',
+  subscription: 'Plan',
+  compat: 'Compat'
+};
+
+const KIND_ORDER: ProviderKind[] = ['api', 'subscription', 'web', 'compat'];
+
+/** Short category label for a single surface card (from the server-side kind). */
+export function providerKindBadge(provider: { kind?: ProviderKind }): string {
+  return KIND_LABELS[provider.kind ?? 'api'];
+}
+
+/**
+ * Deduped surface badges for a provider card — e.g. Z.AI's three connectors
+ * (API, Coding Plan, Web chat) collapse to "API Plan Web".
+ */
+export function providerKindBadges(
+  platforms: Array<{ kind?: ProviderKind }>
+): string[] {
+  const kinds = new Set(platforms.map((platform) => platform.kind ?? 'api'));
+  return KIND_ORDER.filter((kind) => kinds.has(kind)).map((kind) => KIND_LABELS[kind]);
 }
 
 /**
@@ -324,21 +280,10 @@ export function providerEnableVar(provider: ProviderId | string): string {
  */
 export function providerMethodLabel(provider: {
   id: ProviderId | string;
+  kind?: ProviderKind;
   auth: { preferred: 'oauth' | 'api-key' | 'external' };
 }): string {
-  if (
-    provider.id === 'zai-web' ||
-    provider.id === 'qwen-web' ||
-    provider.id === 'chatgpt-web' ||
-    provider.id === 'gemini-web' ||
-    provider.id === 'qwencloud-web' ||
-    provider.id === 'deepseek-web' ||
-    provider.id === 'grok-web' ||
-    provider.id === 'kimi-web' ||
-    provider.id === 'mimo-web' ||
-    provider.id === 'minimax-web' ||
-    provider.id === 'qoder-web'
-  ) {
+  if (provider.kind === 'web') {
     return 'Web · session';
   }
   if (provider.auth.preferred === 'external') {
@@ -352,28 +297,7 @@ export function providerMethodLabel(provider: {
   if (provider.id === 'qwencloud') {
     return 'API · plan/PAYG';
   }
-  return provider.id === 'zai-subscription' ||
-    provider.id === 'minimax-token-plan' ||
-    provider.id === 'qoder'
-    ? 'API · plan'
-    : 'API · metered';
-}
-
-/** Transport behind a provider: real API call vs web-chat bridge. */
-export function providerTransport(provider: ProviderId | string): 'api' | 'web' {
-  return provider === 'zai-web' ||
-    provider === 'qwen-web' ||
-    provider === 'chatgpt-web' ||
-    provider === 'gemini-web' ||
-    provider === 'qwencloud-web' ||
-    provider === 'deepseek-web' ||
-    provider === 'grok-web' ||
-    provider === 'kimi-web' ||
-    provider === 'mimo-web' ||
-    provider === 'minimax-web' ||
-    provider === 'qoder-web'
-    ? 'web'
-    : 'api';
+  return provider.kind === 'subscription' ? 'API · plan' : 'API · metered';
 }
 
 export interface ProviderLinks {

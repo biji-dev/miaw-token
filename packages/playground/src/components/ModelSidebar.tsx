@@ -6,9 +6,7 @@ import { CompanyIcon, ProviderLogo } from '../ui/brand-icons';
 import {
   providerBilling,
   providerCompany,
-  providerEnableVar,
   providerMethodLabel,
-  providerTransport,
   type Company
 } from '../ui/providers';
 
@@ -19,7 +17,7 @@ export interface ModelSidebarProps {
   /** Selects exactly the given models (the "All" quick action). */
   onSelectModels: (modelIds: string[]) => void;
   onClear: () => void;
-  onOpenConnect: () => void;
+  onOpenConnect: (provider?: string) => void;
 }
 
 type KindFilter = 'chat' | 'image';
@@ -74,9 +72,9 @@ function statusDotClass(provider: ProviderInfo): string | undefined {
 
 function statusHint(provider: ProviderInfo): string {
   if (!provider.enabled) {
-    const enableVarName = providerEnableVar(provider.id);
+    const enableVarName = provider.enableEnvVar;
     return enableVarName
-      ? `Disabled in .env (${enableVarName}=false) — set it to true and restart the gateway`
+      ? `Disabled (${enableVarName}=false in .env, or switched off in connector settings)`
       : 'Disabled by the gateway configuration';
   }
   if (!provider.credentialConfigured) {
@@ -299,7 +297,7 @@ export function ModelSidebar({
   };
 
   const matchesFilters = (provider: ProviderInfo) =>
-    (typeFilter.size === 0 || typeFilter.has(providerTransport(provider.id))) &&
+    (typeFilter.size === 0 || typeFilter.has(provider.kind === 'web' ? 'web' : 'api')) &&
     (billingFilter.size === 0 || billingFilter.has(providerBilling(provider.id)));
 
   const matchesKind = (model: ModelInfo) =>
@@ -746,7 +744,7 @@ function NotConnectedSection({
   providers: ProviderInfo[];
   collapsed: boolean;
   onToggle: () => void;
-  onOpenConnect: () => void;
+  onOpenConnect: (provider?: string) => void;
 }) {
   return (
     <section className="rounded-lg border border-dashed border-edge pb-1">
@@ -772,7 +770,7 @@ function NotConnectedSection({
               </span>
               <button
                 type="button"
-                onClick={onOpenConnect}
+                onClick={() => onOpenConnect(provider.id)}
                 className="shrink-0 rounded border border-edge-strong px-1.5 py-0.5 text-xs text-ink-soft transition hover:border-ink-mute hover:text-ink"
               >
                 Connect →

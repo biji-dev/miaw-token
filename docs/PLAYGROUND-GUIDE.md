@@ -34,27 +34,34 @@ Timing is measured in the browser around `POST /v1/ai/generate`, which streams S
 
 The playground has no accounts. When `AGGREGATOR_API_KEYS` is empty (pure local use) everything just works. When the gateway requires a key, the playground shows a small banner asking for it once; the value is stored in the browser's localStorage and sent as `Authorization: Bearer`.
 
-## Getting credentials: the Connect panel
+## Getting credentials: the Connectors screen
 
-The **Connect providers** button (top right, with a badge counting enabled providers that lack a credential) opens a panel that is the browser equivalent of `npm run setup` — one card per provider with its live, masked credential status:
+The **Connect providers** button (top right, with a badge counting enabled providers that lack a credential) opens the **Connectors** screen — a full-screen settings page (the chat stays alive underneath; Esc or browser-back closes it) that is the browser equivalent of `npm run setup`:
 
-| Provider | In the panel | Detail guide |
+- **Left — one big card per provider** (Z.AI, OpenAI, DeepSeek, …): logo, a `connected/enabled` count, and the connection types it offers (API · Plan · Web). Providers with a missing credential sort to the top. No search or filters — 17 unique provider names don't need them. The pinned **All services** card above them opens an aggregate index of every surface (see below).
+- **Right — every connection surface the provider offers**, one compact card each (e.g. Z.AI's Coding Plan, Web chat, and PAYG image API): status dot, a one-line summary + model count, and a lean action row — masked key input (its placeholder shows the current state, e.g. `***abcd · from .env — paste to replace`) with copy-env and show/hide icons, OAuth **Sign in** or the CLI command for Codex-style external auth, a short **Get key ↗** console link, **Guide ↗**, a live **Test**, and the runtime **enable toggle**.
+
+**All services view** — every surface across all providers, grouped by provider in a 2-column grid of full config cards: the same card as the provider detail (key input with masked current state, OAuth sign-in, Get key/Guide links, live Test, enable toggle) minus the one-line description — the card title jumps to the provider detail. A scoped filter bar offers three orthogonal axes — **Connection** (All / Connected / No key), **Status** (All / Active / Off), **Type** (All / API / Plan / Web / Compat), each with counts — plus a name/env search; filters combine and reset when the view closes.
+
+The runtime toggle switches a surface off without a gateway restart: its models disappear from `/v1/models` and its calls answer `409 provider_disabled`. Overrides persist in `~/.miaw-token/provider-state.json` (`MIAW_PROVIDER_STATE_PATH` overrides the location); **reset** clears them. A surface opted out of construction via `ENABLE_*_PROVIDER=false` says so and shows the flag instead of a fake toggle — runtime enables cannot resurrect an unconstructed provider.
+
+| Provider | In the detail | Detail guide |
 | --- | --- | --- |
-| **Claude / Anthropic** | **Sign in with Anthropic** — the gateway opens a sign-in tab with the OAuth client's registered localhost callback (`POST /v1/ai/providers/:id/browser-login`); tokens land in `~/.miaw-token/claude-oauth.json` and refresh automatically | [CLAUDE-OAUTH-GUIDE.md](CLAUDE-OAUTH-GUIDE.md) |
-| **ChatGPT subscription** | **Sign in with ChatGPT** — same mechanism against `auth.openai.com`, stored in `~/.miaw-token/openai-subscription.json` | [OPENAI-CHATGPT-SUBSCRIPTION-GUIDE.md](OPENAI-CHATGPT-SUBSCRIPTION-GUIDE.md) |
+| **Claude / Anthropic** | **Sign in** — tokens land in `~/.miaw-token/claude-oauth.json` and refresh automatically | [CLAUDE-OAUTH-GUIDE.md](CLAUDE-OAUTH-GUIDE.md) |
+| **ChatGPT subscription** | **Sign in** — same mechanism against `auth.openai.com`, stored in `~/.miaw-token/openai-subscription.json` | [OPENAI-CHATGPT-SUBSCRIPTION-GUIDE.md](OPENAI-CHATGPT-SUBSCRIPTION-GUIDE.md) |
 | **Z.AI GLM Coding Plan** | Paste the key from [z.ai/manage-apikey/apikey-list](https://z.ai/manage-apikey/apikey-list) into the key form — takes effect immediately, no restart needed | [ZAI-SUBSCRIPTION-GUIDE.md](ZAI-SUBSCRIPTION-GUIDE.md) |
 | **OpenAI API** | Paste a [platform.openai.com](https://platform.openai.com/api-keys) key into the key form | [keys-and-tokens.md](keys-and-tokens.md) |
 | **Codex CLI** | No token to paste — run `codex login` in a terminal; the gateway reuses the CLI's own credentials | [CODEX-SUBSCRIPTION-GUIDE.md](CODEX-SUBSCRIPTION-GUIDE.md) |
 | **Z.AI web chat** | Needs the local GLM-Free-API sidecar plus your chat.z.ai session — `npm run setup zai-web` sets both up | [ZAI-WEB-GUIDE.md](ZAI-WEB-GUIDE.md) |
 
-Keys pasted into the panel are set through `PUT /v1/ai/credentials/:provider`. The panel states whether they persist — encrypted on disk when `MIAW_CREDENTIALS_DB_PASSPHRASE` is configured, or memory-only until restart otherwise (the credentials API reports which). Once configured, every card carries a **Test** button that runs a real one-token generation through the gateway and reports works-plus-latency or the actual error. The env variables (`.env`) remain the durable alternative shown on each card.
+Keys pasted into the screen are set through `PUT /v1/ai/credentials/:provider`; the header states whether they persist — encrypted on disk when `MIAW_CREDENTIALS_DB_PASSPHRASE` is configured, or memory-only until restart otherwise. The sidebar's per-provider **Connect →** shortcut and `?connect=<connector>` URLs deep-link straight to the owning provider's card.
 
 For the full credential map — including the setup CLI, which covers the same ground from the terminal — see [keys-and-tokens.md](keys-and-tokens.md).
 
 ## Under the hood
 
 - `packages/playground` — a private `@miaw-token/playground` workspace: React 19 + Vite + Tailwind, built to static files and served by the gateway at `/playground` (same arrangement as the VitePress docs at `/docs`).
-- The UI talks to the existing unified API only: `GET /v1/ai/providers` and `GET /v1/ai/credentials` for status, `POST /v1/ai/generate` for runs, `POST /v1/ai/providers/:provider/browser-login` for OAuth triggers, `PUT/DELETE /v1/ai/credentials/:provider` for keys.
+- The UI talks to the existing unified API only: `GET /v1/ai/providers` (now carrying `kind`, `enableEnvVar`, `enabledOverridden`) and `GET /v1/ai/credentials` for status, `POST /v1/ai/generate` for runs, `POST /v1/ai/providers/:provider/browser-login` for OAuth triggers, `PUT/DELETE /v1/ai/credentials/:provider` for keys, and `PUT/DELETE /v1/ai/providers/:provider/enabled` for the runtime toggle.
 - Client-measured timing wraps each generate call; retry re-sends the same per-model thread.
 
 Next: [setup-and-testing.md](setup-and-testing.md) for the CLI-driven setup walkthrough, or [AI-API.md](AI-API.md) for the unified API the playground is built on.

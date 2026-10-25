@@ -1,6 +1,11 @@
 import cors from '@fastify/cors';
 import Fastify, { type FastifyError, type FastifyInstance } from 'fastify';
-import { MiawAI, type AiGenerateRequest, type MiawAIOptions } from '@miaw-token/ai';
+import {
+  MiawAI,
+  getProviderDescriptor,
+  type AiGenerateRequest,
+  type MiawAIOptions
+} from '@miaw-token/ai';
 import {
   AggregatorError,
   InvalidRequestError,
@@ -24,11 +29,21 @@ import { createGeminiWebAgent } from './gemini-web-agent.js';
 import { getDecoratedSpec, registerApiReference, registerOpenApi } from './openapi.js';
 import { readOpenAICompatibleEndpointsFile } from './openai-compatible-endpoints-file.js';
 import { createQwenBaxiaHarvester } from './qwen-baxia-harvester.js';
+import {
+  loadProviderState,
+  resolveProviderStatePath,
+  saveProviderState
+} from './provider-state.js';
 import { registerPlayground } from './playground.js';
 import { readZaiWebTokenFile } from './zai-web-sidecar.js';
 
 export interface ServerOptions extends MiawAIOptions {
   logger?: boolean;
+  /**
+   * Where the runtime provider enable/disable overrides persist (default
+   * ~/.miaw-token/provider-state.json, MIAW_PROVIDER_STATE_PATH override).
+   */
+  providerStatePath?: string;
 }
 
 interface AiCredentialSetBody {
@@ -44,7 +59,24 @@ export function buildServer(options: ServerOptions = {}): FastifyInstance {
   // limit is 1MiB, which a 2-reference edit already exceeds — raise it to
   // 50MB so the edit routes gate on their own validation, not the transport.
   const app = Fastify({ logger: options.logger ?? false, bodyLimit: 50 * 1024 * 1024 });
-  const ai = new MiawAI(options);
+  // Runtime enable/disable overrides persist beside the credentials store;
+  // explicit options (tests) win over whatever the file says.
+  const providerStatePath = options.providerStatePath ?? resolveProviderStatePath(process.env);
+  const ai = new MiawAI({
+    ...options,
+    providerEnabledOverrides: {
+      ...loadProviderState(providerStatePath),
+      ...options.providerEnabledOverrides
+    },
+    onProviderEnabledChange: (overrides) => {
+      void saveProviderState(providerStatePath, overrides).catch((failure) => {
+        console.warn(
+          `[provider-state] could not persist ${providerStatePath}: ` +
+            `${failure instanceof Error ? failure.message : String(failure)}`
+        );
+      });
+    }
+  });
   const aggregator = ai.getAggregator();
   // One in-flight browser sign-in per provider (see the browser-login route).
   const browserLogins = new Set<string>();
@@ -416,6 +448,84 @@ export function buildServer(options: ServerOptions = {}): FastifyInstance {
         }
 
         return { provider, keyStatus: status };
+      }
+    );
+
+    gateway.put<{ Params: { provider: string }; Body: { enabled?: unknown } }>(
+      '/v1/ai/providers/:provider/enabled',
+      {
+        schema: {
+          tags: ['Unified AI'],
+          summary: 'Enable or disable a provider at runtime.',
+          description:
+            'Sets a runtime override for a provider — no gateway restart needed. Disabling hides the provider\u2019s models from /v1/models and refuses its dispatch with 409 provider_disabled (resident browsers for web bridges stay up). Enabling cannot resurrect a provider whose ENABLE_*_PROVIDER env flag opted out of construction — those keep reporting disabled. Overrides persist in provider-state.json.',
+          params: {
+            type: 'object',
+            required: ['provider'],
+            properties: {
+              provider: { type: 'string', description: 'Provider id, e.g. "deepseek".' }
+            }
+          },
+          body: {
+            type: 'object',
+            required: ['enabled'],
+            properties: { enabled: { type: 'boolean', description: 'true to enable, false to disable.' } }
+          }
+        }
+      },
+      async (request, reply) => {
+        await aggregator.assertAuthenticated(extractGatewayToken(request.headers));
+        const provider = request.params.provider;
+        if (!isKnownProvider(aggregator, provider)) {
+          return reply.code(404).send({
+            error: {
+              message: `Unknown provider: ${provider}`,
+              type: 'invalid_request_error',
+              code: 'provider_not_found'
+            }
+          });
+        }
+        if (typeof request.body?.enabled !== 'boolean') {
+          throw new InvalidRequestError('Body must be {"enabled": true|false}.');
+        }
+
+        ai.setProviderEnabled(provider, request.body.enabled);
+        return reply.code(204).send();
+      }
+    );
+
+    gateway.delete<{ Params: { provider: string } }>(
+      '/v1/ai/providers/:provider/enabled',
+      {
+        schema: {
+          tags: ['Unified AI'],
+          summary: 'Clear a provider enable/disable override.',
+          description:
+            'Removes the runtime override so the provider falls back to its ENABLE_*_PROVIDER env default. Idempotent — clearing an unoverridden provider is a no-op. Returns 204 on success.',
+          params: {
+            type: 'object',
+            required: ['provider'],
+            properties: {
+              provider: { type: 'string', description: 'Provider id.' }
+            }
+          }
+        }
+      },
+      async (request, reply) => {
+        await aggregator.assertAuthenticated(extractGatewayToken(request.headers));
+        const provider = request.params.provider;
+        if (!isKnownProvider(aggregator, provider)) {
+          return reply.code(404).send({
+            error: {
+              message: `Unknown provider: ${provider}`,
+              type: 'invalid_request_error',
+              code: 'provider_not_found'
+            }
+          });
+        }
+
+        ai.clearProviderEnabled(provider);
+        return reply.code(204).send();
       }
     );
 
@@ -1258,8 +1368,12 @@ function readGeminiWebTransport(env: NodeJS.ProcessEnv) {
   };
 }
 
-function extractGatewayToken(headers: {
-  authorization?: string;
+/** Catalog id or constructed adapter (config-file openai-compatible endpoints). */
+function isKnownProvider(aggregator: ReturnType<MiawAI['getAggregator']>, provider: string): boolean {
+  return getProviderDescriptor(provider) !== undefined || aggregator.getProvider(provider) !== undefined;
+}
+
+function extractGatewayToken(headers: {  authorization?: string;
   'x-api-key'?: string | string[];
 }): string | undefined {
   const bearerToken = extractBearerToken(headers.authorization);

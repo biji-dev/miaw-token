@@ -43,6 +43,22 @@ describe('GatewayClient error classification', () => {
     await expect(client.listModels()).rejects.toThrow('Provider unavailable.');
   });
 
+  it('setProviderEnabled PUTs the override and clearProviderEnabled DELETEs it', async () => {
+    const calls: { method: string; path: string; body?: unknown }[] = [];
+    const client = new GatewayClient(async (input, init) => {
+      calls.push({ method: init.method ?? 'GET', path: input, body: init.body && JSON.parse(String(init.body)) });
+      return new Response(null, { status: 204 });
+    });
+
+    await client.setProviderEnabled('deepseek', false);
+    await client.clearProviderEnabled('deepseek');
+
+    expect(calls).toEqual([
+      { method: 'PUT', path: '/v1/ai/providers/deepseek/enabled', body: { enabled: false } },
+      { method: 'DELETE', path: '/v1/ai/providers/deepseek/enabled' }
+    ]);
+  });
+
   it('streamGenerate consumes unified SSE and reports cumulative deltas', async () => {
     const sse =
       'data: {"type":"delta","text":"Hel"}\n\n' +
