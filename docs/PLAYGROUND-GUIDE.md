@@ -36,23 +36,23 @@ The playground has no accounts. When `AGGREGATOR_API_KEYS` is empty (pure local 
 
 ## Getting credentials: the Connectors screen
 
-The **Connect providers** button (top right, with a badge counting enabled providers that lack a credential) opens the **Connectors** screen — a full-screen settings page (the chat stays alive underneath; Esc or browser-back closes it) that is the browser equivalent of `npm run setup`. The left rail lists every connector — searchable by name or env var, filterable by category (**API** / **Web** / **Plans** / **Compatible**, from the catalog's `kind`) and status (**Connected** / **Needs setup** / **Off**, needs-setup first) — and the right pane is the selected connector's detail:
+The **Connect providers** button (top right, with a badge counting enabled providers that lack a credential) opens the **Connectors** screen — a full-screen settings page (the chat stays alive underneath; Esc or browser-back closes it) that is the browser equivalent of `npm run setup`:
 
-- **About** — what the connector is and how it reaches its upstream.
-- **Set up** — numbered steps: the console/login link, then the credential action for its auth type — a masked key form, an OAuth **Sign in with …** button (the gateway opens a sign-in tab with the OAuth client's registered localhost callback, `POST /v1/ai/providers/:id/browser-login`; tokens land in `~/.miaw-token/*.json` and refresh automatically), or the CLI command for Codex-style external auth. The `.env` variable is shown alongside as the durable alternative.
-- **Status** — live, masked credential state, plus **Test connection**, which runs a real one-token generation through the gateway and reports works-plus-latency or the actual error (per-key credit status is appended for providers that expose one).
-- **Enabled** — a runtime toggle: switching a connector off hides its models and refuses its calls with `409 provider_disabled` — no gateway restart. Overrides persist in `~/.miaw-token/provider-state.json` (`MIAW_PROVIDER_STATE_PATH` overrides the location); **reset to .env default** clears them. A connector opted out of construction via `ENABLE_*_PROVIDER=false` says so and shows the flag instead of a fake toggle — runtime enables cannot resurrect an unconstructed provider.
+- **Left — one big card per provider** (Z.AI, OpenAI, DeepSeek, …): logo, a `connected/enabled` count, and the connection types it offers (API · Plan · Web). Providers with a missing credential sort to the top. No search or filters — 17 unique provider names don't need them.
+- **Right — every connection surface the provider offers**, one compact card each (e.g. Z.AI's Coding Plan, Web chat, and PAYG image API): status with masked key hint and where it comes from (`from .env` / `saved here`), a one-line summary + model count, the credential action for its auth type (masked key form, OAuth **Sign in**, or the CLI command for Codex-style external auth), the console/login link, a live **Test** that runs a real one-token generation, and the runtime **enable toggle** with copyable `.env` alternatives.
+
+The runtime toggle switches a surface off without a gateway restart: its models disappear from `/v1/models` and its calls answer `409 provider_disabled`. Overrides persist in `~/.miaw-token/provider-state.json` (`MIAW_PROVIDER_STATE_PATH` overrides the location); **reset** clears them. A surface opted out of construction via `ENABLE_*_PROVIDER=false` says so and shows the flag instead of a fake toggle — runtime enables cannot resurrect an unconstructed provider.
 
 | Provider | In the detail | Detail guide |
 | --- | --- | --- |
-| **Claude / Anthropic** | **Sign in with Anthropic** — tokens land in `~/.miaw-token/claude-oauth.json` and refresh automatically | [CLAUDE-OAUTH-GUIDE.md](CLAUDE-OAUTH-GUIDE.md) |
-| **ChatGPT subscription** | **Sign in with ChatGPT** — same mechanism against `auth.openai.com`, stored in `~/.miaw-token/openai-subscription.json` | [OPENAI-CHATGPT-SUBSCRIPTION-GUIDE.md](OPENAI-CHATGPT-SUBSCRIPTION-GUIDE.md) |
+| **Claude / Anthropic** | **Sign in** — tokens land in `~/.miaw-token/claude-oauth.json` and refresh automatically | [CLAUDE-OAUTH-GUIDE.md](CLAUDE-OAUTH-GUIDE.md) |
+| **ChatGPT subscription** | **Sign in** — same mechanism against `auth.openai.com`, stored in `~/.miaw-token/openai-subscription.json` | [OPENAI-CHATGPT-SUBSCRIPTION-GUIDE.md](OPENAI-CHATGPT-SUBSCRIPTION-GUIDE.md) |
 | **Z.AI GLM Coding Plan** | Paste the key from [z.ai/manage-apikey/apikey-list](https://z.ai/manage-apikey/apikey-list) into the key form — takes effect immediately, no restart needed | [ZAI-SUBSCRIPTION-GUIDE.md](ZAI-SUBSCRIPTION-GUIDE.md) |
 | **OpenAI API** | Paste a [platform.openai.com](https://platform.openai.com/api-keys) key into the key form | [keys-and-tokens.md](keys-and-tokens.md) |
 | **Codex CLI** | No token to paste — run `codex login` in a terminal; the gateway reuses the CLI's own credentials | [CODEX-SUBSCRIPTION-GUIDE.md](CODEX-SUBSCRIPTION-GUIDE.md) |
 | **Z.AI web chat** | Needs the local GLM-Free-API sidecar plus your chat.z.ai session — `npm run setup zai-web` sets both up | [ZAI-WEB-GUIDE.md](ZAI-WEB-GUIDE.md) |
 
-Keys pasted into the screen are set through `PUT /v1/ai/credentials/:provider`; the header states whether they persist — encrypted on disk when `MIAW_CREDENTIALS_DB_PASSPHRASE` is configured, or memory-only until restart otherwise. The sidebar's per-provider **Connect →** shortcut and `?connect=<provider>` URLs deep-link straight to a connector's detail.
+Keys pasted into the screen are set through `PUT /v1/ai/credentials/:provider`; the header states whether they persist — encrypted on disk when `MIAW_CREDENTIALS_DB_PASSPHRASE` is configured, or memory-only until restart otherwise. The sidebar's per-provider **Connect →** shortcut and `?connect=<connector>` URLs deep-link straight to the owning provider's card.
 
 For the full credential map — including the setup CLI, which covers the same ground from the terminal — see [keys-and-tokens.md](keys-and-tokens.md).
 
