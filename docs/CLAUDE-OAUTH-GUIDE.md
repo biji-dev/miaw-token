@@ -1,25 +1,70 @@
-# Claude OAuth Integration Guide
+# Claude Credentials Guide (OAuth + Console API Key)
 
-This guide explains how Miaw Token authenticates Anthropic requests with Claude OAuth tokens from Claude Code, while still falling back to normal Anthropic API keys.
+This guide explains both ways Miaw Token authenticates Anthropic requests: Claude OAuth tokens from Claude Code (subscription quota) **and** pay-as-you-go console API keys — plus how the two interact when both are present.
 
 Claude OAuth is for local, single-user use. Hosted or multi-user deployments should use `ANTHROPIC_API_KEY`.
 
 ## Credential Precedence
 
-Miaw Token resolves Anthropic credentials in this order:
+The full chain, highest first:
 
-1. `ANTHROPIC_AUTH_TOKEN`
-2. Claude Code credentials from macOS Keychain service `Claude Code-credentials`
-3. Claude Code credentials from `~/.claude/.credentials.json` on non-macOS platforms
-4. Miaw Token's own Claude OAuth session from `~/.miaw-token/claude-oauth.json`
-5. `ANTHROPIC_API_KEY`
+1. A key pasted into the playground Connect screen (runtime store, persisted encrypted with `MIAW_CREDENTIALS_DB_PASSPHRASE`) — **wins over everything until removed**
+2. `ANTHROPIC_AUTH_TOKEN`
+3. Claude Code credentials from macOS Keychain service `Claude Code-credentials`
+4. Claude Code credentials from `~/.claude/.credentials.json` on non-macOS platforms
+5. Miaw Token's own Claude OAuth session from `~/.miaw-token/claude-oauth.json`
+6. `ANTHROPIC_API_KEY`
+
+Within the env/OS layer (2–6) OAuth sources always outrank the API key, so a
+signed-in developer never spends console credits by accident. The runtime
+layer (1) is the deliberate override: saving a console key in the Connect
+screen says "bill this key until I remove it" (live-verified through the
+gateway 2026-10-25: save → key tier, remove → OAuth tier again).
 
 The implementation lives in:
 
 - [packages/core/src/credentials.ts](https://github.com/mdedirudianto/miaw-token/blob/main/packages/core/src/credentials.ts)
+- [packages/ai/src/credentials.ts](https://github.com/mdedirudianto/miaw-token/blob/main/packages/ai/src/credentials.ts) (the lib → runtime → env chain)
 - [packages/core/src/claude-oauth.ts](https://github.com/mdedirudianto/miaw-token/blob/main/packages/core/src/claude-oauth.ts)
 - [packages/core/src/providers.ts](https://github.com/mdedirudianto/miaw-token/blob/main/packages/core/src/providers.ts)
 - [packages/core/src/types.ts](https://github.com/mdedirudianto/miaw-token/blob/main/packages/core/src/types.ts)
+
+## Console API Key (pay-as-you-go tier)
+
+The same connector also speaks the direct console API
+(`x-api-key` + `anthropic-version: 2023-06-01` on `api.anthropic.com/v1`).
+Two ways to enable it:
+
+- **Playground:** Connectors → Claude — paste the key into the key form
+  (writes the runtime store; wins over OAuth until removed). The **Get key ↗**
+  link opens [console.anthropic.com/settings/keys](https://console.anthropic.com/settings/keys).
+- **.env:** set `ANTHROPIC_API_KEY` — the fallback tier, used only when no
+  OAuth credential resolves.
+
+Live-pinned direct-tier facts (2026-10-25):
+
+- Bad key: 401 `{"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"},"request_id":…}`.
+- Rate-limit headers on every response: `anthropic-ratelimit-requests`,
+  `anthropic-ratelimit-input-tokens`, `anthropic-ratelimit-output-tokens`,
+  `anthropic-ratelimit-tokens`, each with `-limit`/`-remaining`/`-reset`.
+- Prompt caching bills through the flat `cache_creation_input_tokens` /
+  `cache_read_input_tokens` usage counters (the nested `cache_creation`
+  object is only the ephemeral 5m/1h TTL breakdown); a 19K-token cached
+  system block writes 19203 then reads 19203 for ~$0.002.
+- **Thinking dialect (fleet-wide):** `thinking: {"type":"enabled","budget_tokens":…}`
+  is retired — every current model answers 400 *"Use thinking.type.adaptive
+  and output_config.effort"*. The gateway maps `reasoning_effort`
+  medium/high/max onto `thinking: {"type":"adaptive"}` +
+  `output_config.effort` (accepted enum `low|medium|high|max`). On the 5.5
+  family the thinking **text is server-redacted**: the block exists and
+  tokens bill in `usage.output_tokens_details.thinking_tokens`, but the
+  deltas carry empty strings — so `/v1/chat/completions` reasoning stays
+  empty and the native `/v1/messages` stream shows the thinking block with
+  no visible content. `/v1/messages` also accepts `thinking` +
+  `output_config` directly (passed through verbatim).
+- `/v1/models` lists 14 ids (haiku-5-5 joined Oct 7 2026; the rolling
+  `claude-haiku-4-5` id is gone, only its dated `-20251001` snapshot
+  remains). No mythos ids as of 2026-10-25.
 
 ## Setup
 

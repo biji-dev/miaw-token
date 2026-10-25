@@ -55,6 +55,41 @@ describe('ChainedCredentialStore', () => {
     expect(await chain.getCredential('codex')).toBeUndefined();
   });
 
+  // anthropic is the one dual-credential connector: the env fallback resolves
+  // OAuth (browser sign-in / Claude Code / ANTHROPIC_AUTH_TOKEN) ahead of
+  // ANTHROPIC_API_KEY, yet a key pasted into the Connect screen must take
+  // over until it is removed again.
+  it('lets a runtime-saved anthropic API key beat OAuth until removed', async () => {
+    const oauthCredential: ProviderCredential = {
+      provider: 'anthropic',
+      type: 'oauth',
+      value: 'sk-ant-oat01-signed-in'
+    };
+    const chain = new ChainedCredentialStore({
+      runtime: memoryManager(),
+      fallback: fakeStore({ anthropic: oauthCredential })
+    });
+
+    expect(await chain.getCredential('anthropic')).toEqual(oauthCredential);
+
+    await chain.runtimeManager.setCredential(apiKey('anthropic', 'sk-ant-api03-console'));
+    expect(await chain.getCredential('anthropic')).toMatchObject({
+      type: 'api-key',
+      value: 'sk-ant-api03-console'
+    });
+    expect(await chain.describe('anthropic')).toEqual({
+      provider: 'anthropic',
+      configured: true,
+      type: 'api-key',
+      hint: '***sole',
+      source: 'api'
+    });
+
+    await chain.runtimeManager.deleteCredential('anthropic');
+    expect(await chain.getCredential('anthropic')).toEqual(oauthCredential);
+    expect((await chain.describe('anthropic')).source).toBe('env');
+  });
+
   it('describes the winning source with a masked hint', async () => {
     const chain = new ChainedCredentialStore({
       libCredentials: { openai: apiKey('openai', 'sk-lib-1234') },

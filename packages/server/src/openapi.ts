@@ -511,7 +511,36 @@ const anthropicMessageRequestSchema: SharedSchema = {
       ],
       description: 'System prompt as plain text or as an array of text blocks.'
     },
-    stream: { type: 'boolean', description: 'When true, respond with an SSE stream of named Anthropic events.' }
+    stream: { type: 'boolean', description: 'When true, respond with an SSE stream of named Anthropic events.' },
+    thinking: {
+      anyOf: [
+        {
+          type: 'object',
+          required: ['type'],
+          properties: {
+            type: { type: 'string', enum: ['adaptive'] }
+          },
+          description: 'Adaptive thinking (the only live dialect, 2026-10-25+: enabled+budget_tokens retired).'
+        },
+        {
+          type: 'object',
+          required: ['type', 'budget_tokens'],
+          properties: {
+            type: { type: 'string', enum: ['enabled'] },
+            budget_tokens: { type: 'integer', minimum: 1024, description: 'Legacy dialect; rejected by current models.' }
+          }
+        }
+      ],
+      description: 'Extended thinking control, passed through to Anthropic-protocol providers.'
+    },
+    output_config: {
+      type: 'object',
+      required: ['effort'],
+      properties: {
+        effort: { type: 'string', enum: ['low', 'medium', 'high', 'max'] }
+      },
+      description: 'Effort knob accompanying adaptive thinking.'
+    }
   }
 };
 

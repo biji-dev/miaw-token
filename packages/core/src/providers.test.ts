@@ -2470,7 +2470,7 @@ describe('AnthropicProvider chat bridge', () => {
     expect(body.max_tokens).toBe(512);
   });
 
-  it('maps the reasoning-effort ladder onto thinking budgets with max_tokens headroom', async () => {
+  it('maps the reasoning-effort ladder onto adaptive thinking + output_config.effort', async () => {
     const fetchMock = vi.fn(async () => messageResponse());
     vi.stubGlobal('fetch', fetchMock);
     const provider = new AnthropicProvider();
@@ -2481,20 +2481,26 @@ describe('AnthropicProvider chat bridge', () => {
       messages: [{ role: 'user', content: 'hello' }]
     };
 
+    // thinking.type.enabled + budget_tokens retired fleet-wide (live
+    // 2026-10-25); every model demands adaptive + output_config.effort.
     await provider.chatCompletion({ ...base, reasoningEffort: 'high' });
-    expect(sentBody(fetchMock).thinking).toEqual({ type: 'enabled', budget_tokens: 8192 });
-    expect(sentBody(fetchMock).max_tokens).toBe(10240);
+    expect(sentBody(fetchMock).thinking).toEqual({ type: 'adaptive' });
+    expect(sentBody(fetchMock).output_config).toEqual({ effort: 'high' });
+    expect(sentBody(fetchMock).max_tokens).toBe(4096);
 
     await provider.chatCompletion({ ...base, reasoningEffort: 'medium' });
-    expect(sentBody(fetchMock, 1).thinking).toEqual({ type: 'enabled', budget_tokens: 2048 });
+    expect(sentBody(fetchMock, 1).thinking).toEqual({ type: 'adaptive' });
+    expect(sentBody(fetchMock, 1).output_config).toEqual({ effort: 'medium' });
     expect(sentBody(fetchMock, 1).max_tokens).toBe(4096);
 
     await provider.chatCompletion({ ...base, reasoningEffort: 'max', maxTokens: 100 });
-    expect(sentBody(fetchMock, 2).thinking).toEqual({ type: 'enabled', budget_tokens: 16384 });
-    expect(sentBody(fetchMock, 2).max_tokens).toBe(18432);
+    expect(sentBody(fetchMock, 2).output_config).toEqual({ effort: 'max' });
+    // Adaptive thinking spends inside max_tokens — trivial caps get floored.
+    expect(sentBody(fetchMock, 2).max_tokens).toBe(2048);
 
     await provider.chatCompletion({ ...base, reasoningEffort: 'low' });
     expect(sentBody(fetchMock, 3)).not.toHaveProperty('thinking');
+    expect(sentBody(fetchMock, 3)).not.toHaveProperty('output_config');
     expect(sentBody(fetchMock, 3).max_tokens).toBe(4096);
 
     await provider.chatCompletion({ ...base, reasoningEffort: 'minimal', maxTokens: 512 });

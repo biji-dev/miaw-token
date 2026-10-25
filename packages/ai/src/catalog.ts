@@ -24,18 +24,23 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
     id: 'anthropic',
     displayName: 'Anthropic (Claude)',
     kind: 'api',
-    summary: 'Claude on the Messages API via OAuth sign-in or an API key.',
+    summary: 'Claude on the Messages API via OAuth sign-in or a console API key.',
     description:
-      'Anthropic Messages API. Prefers Claude OAuth credentials (browser sign-in, Claude Code login, or ANTHROPIC_AUTH_TOKEN); falls back to an API key.',
+      'Anthropic Messages API with two credential paths: a console API key (ANTHROPIC_API_KEY, ' +
+      'pay-as-you-go) or Claude OAuth (browser sign-in, Claude Code login, or ANTHROPIC_AUTH_TOKEN, ' +
+      'subscription quota). An explicitly saved runtime key wins over OAuth until removed; otherwise ' +
+      'OAuth sources outrank ANTHROPIC_API_KEY.',
     auth: {
       methods: ['oauth', 'api-key'],
       preferred: 'oauth',
-      envVars: ['ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_API_KEY'],
+      envVars: ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN'],
       oauth: {
         flow: 'authorization-code-pkce',
         note:
           'Sign in through the browser login (PKCE with Claude Code\u2019s public OAuth client). ' +
-          'miaw-token also reuses Claude Code stored credentials or ANTHROPIC_AUTH_TOKEN.'
+          'miaw-token also reuses Claude Code stored credentials or ANTHROPIC_AUTH_TOKEN. For the ' +
+          'direct console tier, paste an API key instead (writes the runtime store; wins over OAuth ' +
+          'until removed) or set ANTHROPIC_API_KEY.'
       }
     },
     capabilities: ['chat', 'stream', 'messages'],

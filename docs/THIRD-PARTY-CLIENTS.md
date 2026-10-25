@@ -42,7 +42,7 @@ curl http://127.0.0.1:3000/v1/models \
 | Codex CLI fallback | `coding-fast-subscription`, `codex/gpt-6.1-sol` | `ENABLE_CODEX_PROVIDER=true` | Local Codex CLI login |
 | Z.AI GLM Coding Plan | `coding-fast-glm`, `zai/glm-5.3`, `zai/glm-5.3-flash`, `zai/glm-5.2`, `zai/glm-4.7` | `ENABLE_ZAI_SUBSCRIPTION_PROVIDER=true` + `ZAI_SUBSCRIPTION_API_KEY` | Z.AI GLM Coding Plan quota |
 | Z.AI Web Chat (sidecar) | `zai-web/glm-5.3`, `zai-web/glm-5.3-flash`, `zai-web/glm-5.2`, plus every model the sidecar reports (auto-synced; any `zai-web/<id>` resolves) | `ENABLE_ZAI_WEB_PROVIDER=true` + `ZAI_WEB_API_KEY` (sidecar setup: [ZAI-WEB-GUIDE.md](./ZAI-WEB-GUIDE.md)) | Your chat.z.ai web subscription quota |
-| Anthropic API or Claude OAuth | `anthropic/claude-fable-5-1`, `anthropic/claude-opus-5-5`, `anthropic/claude-sonnet-5-5`, `anthropic/claude-haiku-4-5` | `ANTHROPIC_AUTH_TOKEN`, Claude Code login, or `ANTHROPIC_API_KEY` | Claude OAuth first, then Anthropic API key fallback |
+| Anthropic API or Claude OAuth | `anthropic/claude-fable-5-1`, `anthropic/claude-opus-5-5`, `anthropic/claude-sonnet-5-5`, `anthropic/claude-haiku-5-5` | `ANTHROPIC_AUTH_TOKEN`, Claude Code login, or `ANTHROPIC_API_KEY` | Runtime-saved key wins until removed; otherwise Claude OAuth first, then ANTHROPIC_API_KEY |
 
 Subscription-backed upstream paths are local and single-user. They are not suitable for a hosted multi-user gateway.
 

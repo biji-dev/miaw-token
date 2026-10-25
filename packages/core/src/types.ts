@@ -239,6 +239,10 @@ export interface AnthropicMessageRequest {
   tools?: AnthropicToolDef[];
   tool_choice?: AnthropicToolChoice;
   stream?: boolean;
+  /** Extended thinking. `adaptive` is the only live dialect (2026-10-25+). */
+  thinking?: { type: 'enabled'; budget_tokens: number } | { type: 'adaptive' };
+  /** Effort knob accompanying adaptive thinking. */
+  output_config?: { effort: 'low' | 'medium' | 'high' | 'max' };
 }
 
 export interface AnthropicSystemTextBlock {
@@ -332,7 +336,9 @@ export interface ProviderAnthropicMessageRequest extends ProviderRequestBase {
   system?: AnthropicSystemPrompt;
   maxTokens: number;
   temperature?: number;
-  thinking?: { type: 'enabled'; budget_tokens: number };
+  thinking?: { type: 'enabled'; budget_tokens: number } | { type: 'adaptive' };
+  /** Companion knob for adaptive thinking (direct API 2026-10-25+). */
+  outputConfig?: { effort: 'low' | 'medium' | 'high' | 'max' };
   tools?: AnthropicToolDef[];
   toolChoice?: AnthropicToolChoice;
 }

@@ -65,6 +65,18 @@ const providers: ProviderInfo[] = [
       oauth: { flow: 'authorization-code-pkce', note: 'Browser sign-in.' }
     }
   }),
+  // The dual-credential connector: browser login AND a console API key on
+  // one surface (§14).
+  providerFixture({
+    id: 'anthropic',
+    displayName: 'Claude',
+    auth: {
+      methods: ['oauth', 'api-key'],
+      preferred: 'oauth',
+      envVars: ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN'],
+      oauth: { flow: 'authorization-code-pkce', note: 'Browser sign-in.' }
+    }
+  }),
   providerFixture({
     id: 'hunyuan',
     displayName: 'Hunyuan API',
@@ -157,6 +169,19 @@ describe('ConnectScreen render', () => {
     expect(html).toContain('***abcd · saved here — paste to replace');
     expect(html).toContain('aria-label="Copy OPENAI_API_KEY"');
   });
+
+  it('shows both credential paths on the dual-credential anthropic surface', () => {
+    const html = renderToString(
+      <ConnectScreen {...screenProps} initialProvider="anthropic" />
+    );
+
+    // Browser login AND the console-key input render on the one card, with
+    // the dual billing label and the console link.
+    expect(html).toContain('Sign in');
+    expect(html).toContain('ANTHROPIC_API_KEY');
+    expect(html).toContain('OAuth/API · subs/PAYG');
+    expect(html).toContain('https://console.anthropic.com/settings/keys');
+  });
 });
 
 describe('AllServices view', () => {
@@ -180,8 +205,8 @@ describe('AllServices view', () => {
     const html = renderToString(<ConnectScreen {...screenProps} />);
 
     expect(html).toContain('All services');
-    expect(html).toMatch(/5<!-- --> surfaces/);
-    expect(html).toMatch(/3<!-- -->\/<!-- -->4<!-- --> connected/);
+    expect(html).toMatch(/6<!-- --> surfaces/);
+    expect(html).toMatch(/3<!-- -->\/<!-- -->5<!-- --> connected/);
   });
 
   it('renders providers grouped alphabetically in a 2-column grid of full config cards', () => {
@@ -197,10 +222,10 @@ describe('AllServices view', () => {
     expect(tencent).toBeLessThan(zai);
     expect(html).toContain('lg:grid-cols-2');
     // Every surface renders as a full card: Test + toggle + key form…
-    expect((html.match(/data-surface="/g) ?? []).length).toBe(5);
-    expect((html.match(/>Test</g) ?? []).length).toBe(5);
-    expect((html.match(/role="switch"/g) ?? []).length).toBe(5);
-    expect((html.match(/type="password"/g) ?? []).length).toBe(4);
+    expect((html.match(/data-surface="/g) ?? []).length).toBe(6);
+    expect((html.match(/>Test</g) ?? []).length).toBe(6);
+    expect((html.match(/role="switch"/g) ?? []).length).toBe(6);
+    expect((html.match(/type="password"/g) ?? []).length).toBe(5);
     // …OAuth sign-in for the ChatGPT surface, short key links everywhere.
     expect(html).toContain('Sign in');
     expect(html).toContain('Get key ↗');
@@ -240,8 +265,9 @@ describe('filterSurfaces', () => {
     });
 
     expect(connected.map((p) => p.id).sort()).toEqual(['openai', 'openai-subscription', 'zai']);
-    // Includes the disabled, keyless hunyuan — axes are orthogonal.
-    expect(needsKey.map((p) => p.id).sort()).toEqual(['hunyuan', 'zai-subscription']);
+    // Includes the disabled, keyless hunyuan — axes are orthogonal — and the
+    // dual-credential anthropic surface awaiting either of its two paths.
+    expect(needsKey.map((p) => p.id).sort()).toEqual(['anthropic', 'hunyuan', 'zai-subscription']);
   });
 
   it('activity axis splits on enabled, including env-opted-out surfaces', () => {
@@ -249,7 +275,7 @@ describe('filterSurfaces', () => {
     const active = filterSurfaces(providers, { ...DEFAULT_SURFACE_FILTERS, activity: 'active' });
 
     expect(off.map((p) => p.id)).toEqual(['hunyuan']);
-    expect(active).toHaveLength(4);
+    expect(active).toHaveLength(5);
   });
 
   it('type axis filters by kind and filters combine conjunctively', () => {
@@ -322,9 +348,11 @@ describe('CompanyDetail render variants', () => {
   });
 
   it('env-opted-out surfaces disable the toggle and name the env flag', () => {
-    const html = renderToString(
-      <CompanyDetail company={tencent} platforms={[providers[4]]} {...detailProps} />
-    );
+    const hunyuan = providers.find((provider) => provider.id === 'hunyuan');
+    if (!hunyuan) {
+      throw new Error('hunyuan fixture missing');
+    }
+    const html = renderToString(<CompanyDetail company={tencent} platforms={[hunyuan]} {...detailProps} />);
 
     expect(html).toContain('off in .env');
     expect(html).toContain('ENABLE_HUNYUAN_PROVIDER=true');

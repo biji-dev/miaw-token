@@ -119,7 +119,7 @@ export {
 } from './anthropic-sse.js';
 export type { VendorAnthropicMessageResponse } from './anthropic-sse.js';
 export {
-  ANTHROPIC_THINKING_BUDGET_BY_REASONING_EFFORT,
+  ANTHROPIC_EFFORT_BY_REASONING_EFFORT,
   anthropicMessagesToChatMessages,
   anthropicSseToChatChunks,
   anthropicStopReasonToFinishReason,

@@ -26,14 +26,19 @@ import type {
  */
 
 /**
- * Anthropic extended thinking requires an explicit token budget. One shared
- * truth mapping the gateway's five-level ladder (deepseek effort-map
- * precedent); minimal/low stay unmapped so no `thinking` field is sent.
+ * Thinking dialect (live 2026-10-25, direct API): `thinking.type.enabled` +
+ * `budget_tokens` is retired across the whole current fleet — every model
+ * answers 400 "Use thinking.type.adaptive and output_config.effort". The
+ * gateway's five-level ladder maps onto the accepted effort enum
+ * (low|medium|high|max); minimal/low stay unmapped so no `thinking` field is
+ * sent and the model's adaptive default (usually no thinking block) applies.
  */
-export const ANTHROPIC_THINKING_BUDGET_BY_REASONING_EFFORT: Partial<Record<ReasoningEffort, number>> = {
-  medium: 2048,
-  high: 8192,
-  max: 16384
+export const ANTHROPIC_EFFORT_BY_REASONING_EFFORT: Partial<
+  Record<ReasoningEffort, 'medium' | 'high' | 'max'>
+> = {
+  medium: 'medium',
+  high: 'high',
+  max: 'max'
 };
 
 // ─── Shared tool mapping helpers ─────────────────────────────────────────────
@@ -277,14 +282,13 @@ export function openAiChatRequestToAnthropic(
   // Anthropic rejects temperature above 1 (clamping, deepseek temperature passthrough).
   const temperature = request.temperature !== undefined ? Math.min(request.temperature, 1) : undefined;
 
-  const budgetTokens = request.reasoningEffort
-    ? ANTHROPIC_THINKING_BUDGET_BY_REASONING_EFFORT[request.reasoningEffort]
+  const effort = request.reasoningEffort
+    ? ANTHROPIC_EFFORT_BY_REASONING_EFFORT[request.reasoningEffort]
     : undefined;
-  // Thinking consumes completion budget; keep maxTokens above budget + headroom.
+  // Adaptive thinking still spends inside max_tokens, so trivial caps can
+  // starve the answer — keep a modest floor when an effort is requested.
   const maxTokens =
-    budgetTokens !== undefined
-      ? Math.max(request.maxTokens ?? 4096, budgetTokens + 2048)
-      : (request.maxTokens ?? 4096);
+    effort !== undefined ? Math.max(request.maxTokens ?? 4096, 2048) : (request.maxTokens ?? 4096);
 
   // tool_choice 'none' suppresses BOTH fields — Anthropic has no "tools
   // present but unusable" representation.
@@ -302,8 +306,8 @@ export function openAiChatRequestToAnthropic(
     ...(system !== undefined ? { system } : {}),
     maxTokens,
     ...(temperature !== undefined ? { temperature } : {}),
-    ...(budgetTokens !== undefined
-      ? { thinking: { type: 'enabled' as const, budget_tokens: budgetTokens } }
+    ...(effort !== undefined
+      ? { thinking: { type: 'adaptive' as const }, outputConfig: { effort } }
       : {}),
     ...(tools !== undefined ? { tools } : {}),
     ...(toolChoice !== undefined ? { toolChoice } : {})

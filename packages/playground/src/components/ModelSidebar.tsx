@@ -298,7 +298,12 @@ export function ModelSidebar({
 
   const matchesFilters = (provider: ProviderInfo) =>
     (typeFilter.size === 0 || typeFilter.has(provider.kind === 'web' ? 'web' : 'api')) &&
-    (billingFilter.size === 0 || billingFilter.has(providerBilling(provider.id)));
+    // Dual-billing platforms (anthropic: OAuth subs or console PAYG key)
+    // answer to either chip.
+    (billingFilter.size === 0 ||
+      (providerBilling(provider.id) === 'both'
+        ? billingFilter.has('subs') || billingFilter.has('metered')
+        : billingFilter.has(providerBilling(provider.id))));
 
   const matchesKind = (model: ModelInfo) =>
     kindFilter.size === 0 || kindFilter.has(modelKind(model));
