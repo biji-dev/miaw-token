@@ -510,9 +510,14 @@ export function ConnectScreen({
             toggling={toggling}
             tests={tests}
             errors={errors}
+            manualLogin={manualLogin}
             onOpenProvider={setSelectedCompanyId}
+            onStartOAuth={startOAuth}
+            onSaveKey={saveApiKey}
+            onRemoveKey={removeApiKey}
             onTest={runTest}
             onSetEnabled={setEnabled}
+            onResetEnabled={resetEnabled}
           />
         ) : selected ? (
           <CompanyDetail

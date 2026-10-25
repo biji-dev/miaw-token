@@ -2,8 +2,7 @@ import { useMemo, useState } from 'react';
 import type { CredentialInfo, ProviderId, ProviderInfo, ProviderKind } from '@miaw-token/ai';
 import { CompanyIcon } from '../ui/brand-icons';
 import { providerCompany, providerKindBadge, type Company } from '../ui/providers';
-import { Toggle } from './Toggle';
-import type { TestState } from './CompanyDetail';
+import { SurfaceCard, type TestState } from './SurfaceCard';
 
 export type ConnectionFilter = 'all' | 'connected' | 'needs-key';
 export type ActivityFilter = 'all' | 'active' | 'off';
@@ -70,9 +69,14 @@ export interface AllServicesProps {
   toggling: Set<string>;
   tests: Record<string, TestState>;
   errors: Record<string, string>;
+  manualLogin: { provider: string; url: string } | undefined;
   onOpenProvider: (companyId: string) => void;
+  onStartOAuth: (provider: ProviderInfo) => Promise<void>;
+  onSaveKey: (provider: ProviderInfo, value: string) => Promise<void>;
+  onRemoveKey: (provider: ProviderInfo) => Promise<void>;
   onTest: (provider: ProviderInfo) => Promise<void>;
   onSetEnabled: (provider: ProviderInfo, enabled: boolean) => Promise<void>;
+  onResetEnabled: (provider: ProviderInfo) => Promise<void>;
 }
 
 function Chip({
@@ -120,11 +124,10 @@ function FilterGroup({
 
 /**
  * The "All services" view: every connection surface across providers, grouped
- * by provider in a 2-column grid of compact cards, with scoped filters —
- * connection (credential), active (enable state), and surface type, plus a
- * name/env search. Smaller than the provider rail cards by design: this is
- * the aggregate index; configuring a surface happens in its provider detail
- * (click a card to jump there).
+ * by provider in a 2-column grid of full config cards (the same SurfaceCard
+ * as the provider detail, minus the one-line summary — the title jumps to the
+ * provider detail instead), with scoped filters: connection (credential),
+ * active (enable state), surface type, and a name/env search.
  */
 export function AllServices({
   providers,
@@ -133,9 +136,14 @@ export function AllServices({
   toggling,
   tests,
   errors,
+  manualLogin,
   onOpenProvider,
+  onStartOAuth,
+  onSaveKey,
+  onRemoveKey,
   onTest,
-  onSetEnabled
+  onSetEnabled,
+  onResetEnabled
 }: AllServicesProps) {
   // Not persisted — opening "All" must always show everything rather than a
   // stale filtered subset.
@@ -276,7 +284,7 @@ export function AllServices({
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto max-w-4xl space-y-4 px-4 py-4 lg:px-6" data-testid="all-services-list">
+        <div className="mx-auto max-w-5xl space-y-5 px-4 py-4 lg:px-6" data-testid="all-services-list">
           {groups.length === 0 ? (
             <p className="px-2 py-8 text-center text-xs text-ink-faint">
               No surface matches these filters.
@@ -284,7 +292,7 @@ export function AllServices({
           ) : (
             groups.map(({ company, platforms, total }) => (
               <section key={company.id}>
-                <div className="flex items-center gap-2 px-0.5 pb-1.5">
+                <div className="flex items-center gap-2 px-0.5 pb-2">
                   <CompanyIcon company={company.id} className="h-4 w-4 shrink-0 text-ink-soft" />
                   <h3 className="text-2xs font-semibold uppercase tracking-wide text-ink-mute">
                     {company.displayName}
@@ -293,9 +301,9 @@ export function AllServices({
                     {platforms.length === total ? total : `${platforms.length}/${total}`}
                   </span>
                 </div>
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
                   {platforms.map((provider) => (
-                    <MiniSurfaceCard
+                    <SurfaceCard
                       key={provider.id}
                       provider={provider}
                       credential={credentialFor(provider.id)}
@@ -303,9 +311,15 @@ export function AllServices({
                       toggling={toggling.has(provider.id)}
                       test={tests[provider.id]}
                       error={errors[provider.id]}
-                      onOpen={() => onOpenProvider(providerCompany(provider.id).id)}
+                      manualLogin={manualLogin?.provider === provider.id ? manualLogin.url : undefined}
+                      showSummary={false}
+                      onTitleClick={() => onOpenProvider(providerCompany(provider.id).id)}
+                      onStartOAuth={onStartOAuth}
+                      onSaveKey={onSaveKey}
+                      onRemoveKey={onRemoveKey}
                       onTest={onTest}
                       onSetEnabled={onSetEnabled}
+                      onResetEnabled={onResetEnabled}
                     />
                   ))}
                 </div>
@@ -318,114 +332,3 @@ export function AllServices({
   );
 }
 
-function elapsedText(ms: number | undefined): string {
-  if (ms === undefined) {
-    return '—';
-  }
-  return ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000).toFixed(1)} s`;
-}
-
-function MiniSurfaceCard({
-  provider,
-  credential,
-  busy,
-  toggling,
-  test,
-  error,
-  onOpen,
-  onTest,
-  onSetEnabled
-}: {
-  provider: ProviderInfo;
-  credential: CredentialInfo | undefined;
-  busy: boolean;
-  toggling: boolean;
-  test: TestState | undefined;
-  error: string | undefined;
-  onOpen: () => void;
-  onTest: (provider: ProviderInfo) => Promise<void>;
-  onSetEnabled: (provider: ProviderInfo, enabled: boolean) => Promise<void>;
-}) {
-  const envOptedOut = !provider.enabled && !provider.enabledOverridden;
-
-  const status = !provider.enabled ? (
-    <span className="flex min-w-0 items-center gap-1 text-2xs text-ink-faint">
-      <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-zinc-500" />
-      off
-    </span>
-  ) : provider.credentialConfigured ? (
-    <span
-      className="flex min-w-0 items-center gap-1 text-2xs text-emerald-700 dark:text-emerald-300"
-      title={credential ? `${credential.hint ?? 'configured'} · ${credential.source ?? ''}` : 'configured'}
-    >
-      <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-500" />
-      <span className="truncate">{credential?.hint ?? 'configured'}</span>
-    </span>
-  ) : (
-    <span className="flex min-w-0 items-center gap-1 text-2xs text-amber-700 dark:text-amber-300">
-      <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-amber-500" />
-      no key
-    </span>
-  );
-
-  return (
-    <div className="rounded-xl border border-edge bg-panel/40 p-2.5" data-surface={provider.id}>
-      <div className="flex items-center gap-2">
-        <button
-          type="button"
-          onClick={onOpen}
-          title={`Open ${provider.displayName} in its provider detail`}
-          className="min-w-0 flex-1 truncate text-left text-xs font-semibold text-ink underline-offset-2 transition hover:text-ink-soft hover:underline"
-        >
-          {provider.displayName}
-        </button>
-        <span className="shrink-0 rounded-full bg-ink/10 px-1.5 py-px text-2xs font-medium text-ink-mute">
-          {providerKindBadge(provider)}
-        </span>
-        <Toggle
-          checked={provider.enabled}
-          disabled={toggling || envOptedOut}
-          onChange={(next) => void onSetEnabled(provider, next)}
-          label={`${provider.displayName} enabled`}
-        />
-      </div>
-      <div className="mt-1.5 flex min-w-0 items-center gap-2">
-        {status}
-        <button
-          type="button"
-          onClick={() => void onTest(provider)}
-          disabled={test?.status === 'testing' || !provider.enabled || busy}
-          title={
-            provider.enabled
-              ? 'Runs a tiny real generation through this surface'
-              : 'Enable this surface first'
-          }
-          className="ml-auto shrink-0 rounded-md border border-edge-strong bg-ink/10 px-2 py-0.5 text-2xs font-medium text-ink transition hover:border-ink-mute disabled:cursor-wait disabled:opacity-50"
-        >
-          {test?.status === 'testing' ? '…' : 'Test'}
-        </button>
-        {test?.status === 'ok' && (
-          <span
-            className="shrink-0 text-2xs text-emerald-600 dark:text-emerald-400"
-            title={test.message}
-          >
-            ✓ {elapsedText(test.elapsedMs)}
-          </span>
-        )}
-        {test?.status === 'error' && (
-          <span
-            className="min-w-0 flex-1 truncate text-2xs text-red-600 dark:text-red-300"
-            title={test.message}
-          >
-            ✗ {test.message}
-          </span>
-        )}
-      </div>
-      {error && (
-        <p className="mt-1 truncate text-2xs text-red-600 dark:text-red-300" title={error}>
-          {error}
-        </p>
-      )}
-    </div>
-  );
-}

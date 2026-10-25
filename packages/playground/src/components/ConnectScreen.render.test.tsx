@@ -161,9 +161,14 @@ describe('AllServices view', () => {
     toggling: new Set<string>(),
     tests: {},
     errors: {},
+    manualLogin: undefined,
     onOpenProvider: () => undefined,
+    onStartOAuth: () => Promise.resolve(),
+    onSaveKey: () => Promise.resolve(),
+    onRemoveKey: () => Promise.resolve(),
     onTest: () => Promise.resolve(),
-    onSetEnabled: () => Promise.resolve()
+    onSetEnabled: () => Promise.resolve(),
+    onResetEnabled: () => Promise.resolve()
   };
 
   it('the rail pins an All-services card with the surface summary', () => {
@@ -174,7 +179,7 @@ describe('AllServices view', () => {
     expect(html).toMatch(/3<!-- -->\/<!-- -->4<!-- --> connected/);
   });
 
-  it('renders providers grouped alphabetically in a 2-column grid of mini cards', () => {
+  it('renders providers grouped alphabetically in a 2-column grid of full config cards', () => {
     const html = renderToString(<AllServices providers={providers} {...allProps} />);
 
     expect(html).toContain('All services');
@@ -185,11 +190,17 @@ describe('AllServices view', () => {
     expect(openai).toBeGreaterThan(-1);
     expect(openai).toBeLessThan(tencent);
     expect(tencent).toBeLessThan(zai);
-    expect(html).toContain('sm:grid-cols-2');
-    // Every surface renders as a mini card with a Test button and toggle.
+    expect(html).toContain('lg:grid-cols-2');
+    // Every surface renders as a full card: Test + toggle + key form…
     expect((html.match(/data-surface="/g) ?? []).length).toBe(5);
     expect((html.match(/>Test</g) ?? []).length).toBe(5);
     expect((html.match(/role="switch"/g) ?? []).length).toBe(5);
+    expect((html.match(/type="password"/g) ?? []).length).toBe(4);
+    // …OAuth sign-in for the ChatGPT surface, and env chips elsewhere.
+    expect(html).toContain('Sign in');
+    expect(html).toContain('ZAI_SUBSCRIPTION_API_KEY');
+    // The one-line summary is deliberately hidden in this view.
+    expect(html).not.toContain('GLM models on a Z.AI GLM Coding Plan subscription key.');
     // Filter bar: three labeled axes with counts.
     expect(html).toContain('Connection');
     expect(html).toContain('Connected');
