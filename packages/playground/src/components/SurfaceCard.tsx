@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import type { CredentialInfo, ProviderInfo } from '@miaw-token/ai';
+import { copyText } from '../utils/clipboard';
 import { providerLinks, providerMethodLabel } from '../ui/providers';
 import { CommandChip, EnvVarChip } from './CommandChip';
 import { Toggle } from './Toggle';
@@ -82,6 +83,7 @@ export function SurfaceCard({
 }: SurfaceCardProps) {
   const [keyValue, setKeyValue] = useState('');
   const [showKey, setShowKey] = useState(false);
+  const [copiedEnv, setCopiedEnv] = useState(false);
   const supportsOAuth = provider.auth.oauth?.flow === 'authorization-code-pkce';
   const supportsApiKey = provider.auth.methods.includes('api-key');
   const runtimeCredential = credential?.source === 'api';
@@ -99,13 +101,22 @@ export function SurfaceCard({
       off
     </span>
   ) : configured ? (
-    <span className="flex min-w-0 items-center gap-1 text-2xs text-emerald-700 dark:text-emerald-300">
-      <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-500" />
-      <span className="truncate">
-        {credential?.hint ? `${credential.hint} · ` : ''}
-        {credentialSourceText(provider, credential)}
+    // Key surfaces carry the masked hint inside the input; only OAuth/CLI
+    // surfaces (no input) keep it here.
+    supportsApiKey ? (
+      <span className="flex shrink-0 items-center gap-1 text-2xs text-emerald-700 dark:text-emerald-300">
+        <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+        connected
       </span>
-    </span>
+    ) : (
+      <span className="flex min-w-0 items-center gap-1 text-2xs text-emerald-700 dark:text-emerald-300">
+        <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-500" />
+        <span className="truncate">
+          {credential?.hint ? `${credential.hint} · ` : ''}
+          {credentialSourceText(provider, credential)}
+        </span>
+      </span>
+    )
   ) : (
     <span className="flex shrink-0 items-center gap-1 text-2xs text-amber-700 dark:text-amber-300">
       <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
@@ -203,13 +214,38 @@ export function SurfaceCard({
               onChange={(event) => setKeyValue(event.target.value)}
               placeholder={
                 configured
-                  ? 'Paste key to replace…'
+                  ? `${credential?.hint ?? 'configured'} · ${credentialSourceText(provider, credential)} — paste to replace`
                   : primaryEnvVar
                     ? `${primaryEnvVar} value`
                     : 'API key / session token'
               }
               className="min-w-0 flex-1 rounded-md border border-edge bg-canvas px-2.5 py-1.5 font-mono text-xs text-ink-soft placeholder:text-ink-faint focus:border-edge-strong"
             />
+            {primaryEnvVar && (
+              <button
+                type="button"
+                aria-label={`Copy ${primaryEnvVar}`}
+                title={`Copy ${primaryEnvVar}`}
+                onClick={async () => {
+                  if (await copyText(primaryEnvVar)) {
+                    setCopiedEnv(true);
+                    window.setTimeout(() => setCopiedEnv(false), 1500);
+                  }
+                }}
+                className="shrink-0 rounded-md p-1.5 text-ink-mute transition hover:bg-ink/5 hover:text-ink"
+              >
+                {copiedEnv ? (
+                  <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+                  </svg>
+                ) : (
+                  <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+                    <rect x="9" y="9" width="11" height="11" rx="2" />
+                    <path strokeLinecap="round" d="M5 15V5a2 2 0 012-2h10" />
+                  </svg>
+                )}
+              </button>
+            )}
             <button
               type="button"
               aria-label={showKey ? 'Hide the pasted value' : 'Show the pasted value'}
@@ -256,9 +292,21 @@ export function SurfaceCard({
             href={setup.url}
             target="_blank"
             rel="noreferrer"
+            title={setup.label}
             className="shrink-0 text-xs text-ink-mute underline-offset-2 transition hover:text-ink hover:underline"
           >
-            {setup.label} ↗
+            Get key ↗
+          </a>
+        )}
+        {docs && (
+          <a
+            href={docs}
+            target="_blank"
+            rel="noreferrer"
+            title={`${provider.displayName} setup guide`}
+            className="shrink-0 text-xs text-ink-mute underline-offset-2 transition hover:text-ink hover:underline"
+          >
+            Guide ↗
           </a>
         )}
       </div>
@@ -279,33 +327,10 @@ export function SurfaceCard({
         </p>
       )}
 
-      {envOptedOut ? (
+      {envOptedOut && (
         <p className="mt-2 flex flex-wrap items-center gap-1.5 text-2xs text-ink-faint">
           off in .env{enableVar ? <> · set <EnvVarChip name={`${enableVar}=true`} /> and restart</> : null}
         </p>
-      ) : (
-        (supportsApiKey || docs) && (
-          <p className="mt-2 flex flex-wrap items-center gap-1.5 text-2xs text-ink-faint">
-            {supportsApiKey && provider.auth.envVars && provider.auth.envVars.length > 0 && (
-              <>
-                <span>env:</span>
-                {provider.auth.envVars.map((name) => (
-                  <EnvVarChip key={name} name={name} />
-                ))}
-              </>
-            )}
-            {docs && (
-              <a
-                href={docs}
-                target="_blank"
-                rel="noreferrer"
-                className="ml-auto shrink-0 underline-offset-2 transition hover:text-ink-soft hover:underline"
-              >
-                Guide ↗
-              </a>
-            )}
-          </p>
-        )
       )}
 
       {runtimeCredential && (

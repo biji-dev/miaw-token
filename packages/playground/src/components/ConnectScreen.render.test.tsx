@@ -133,15 +133,20 @@ describe('ConnectScreen render', () => {
     expect(html).toContain('Z.AI GLM Coding Plan');
     expect(html).toContain('Z.AI API (PAYG Images)');
     expect(html).toContain('GLM models on a Z.AI GLM Coding Plan subscription key.');
-    // Connected surface: masked hint with human source phrasing.
-    expect(html).toContain('***U201');
-    expect(html).toContain('from .env');
+    // The masked key state lives inside the input placeholder now.
+    expect(html).toContain('***U201 · from .env — paste to replace');
+    // Short links only; no long setup label as visible text, no env-chip footer.
+    expect(html).toContain('Get key ↗');
+    expect(html).toContain('Guide ↗');
+    expect(html).not.toContain('>Create a');
+    expect(html).not.toContain('>env:</span');
+    expect(html).not.toContain('title="Copy: ZAI_API_KEY"');
     // React SSR separates dynamic text with comment markers.
     expect(html).toMatch(/surface<!-- -->s/);
     expect(html).toMatch(/1<!-- --> model/);
   });
 
-  it('renders an OAuth sign-in for OAuth surfaces and env chips for key surfaces', () => {
+  it('renders an OAuth sign-in for OAuth surfaces and the copy-env icon for key surfaces', () => {
     const html = renderToString(
       <ConnectScreen {...screenProps} initialProvider="openai-subscription" />
     );
@@ -149,8 +154,8 @@ describe('ConnectScreen render', () => {
     expect(html).toContain('Sign in');
     expect(html).toContain('ChatGPT Subscription');
     expect(html).toContain('OpenAI API');
-    expect(html).toContain('saved here');
-    expect(html).toContain('OPENAI_API_KEY');
+    expect(html).toContain('***abcd · saved here — paste to replace');
+    expect(html).toContain('aria-label="Copy OPENAI_API_KEY"');
   });
 });
 
@@ -196,9 +201,12 @@ describe('AllServices view', () => {
     expect((html.match(/>Test</g) ?? []).length).toBe(5);
     expect((html.match(/role="switch"/g) ?? []).length).toBe(5);
     expect((html.match(/type="password"/g) ?? []).length).toBe(4);
-    // …OAuth sign-in for the ChatGPT surface, and env chips elsewhere.
+    // …OAuth sign-in for the ChatGPT surface, short key links everywhere.
     expect(html).toContain('Sign in');
-    expect(html).toContain('ZAI_SUBSCRIPTION_API_KEY');
+    expect(html).toContain('Get key ↗');
+    expect(html).toContain('aria-label="Copy ZAI_SUBSCRIPTION_API_KEY"');
+    // The env-chip footer is gone.
+    expect(html).not.toContain('>env:</span');
     // The one-line summary is deliberately hidden in this view.
     expect(html).not.toContain('GLM models on a Z.AI GLM Coding Plan subscription key.');
     // Filter bar: three labeled axes with counts.
