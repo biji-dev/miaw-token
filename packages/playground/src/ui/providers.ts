@@ -25,7 +25,7 @@ export type ProviderHue =
   | 'perplexity'
   | 'qoder'
   | 'compat';
-export type ProviderBilling = 'subs' | 'metered';
+export type ProviderBilling = 'subs' | 'metered' | 'both';
 
 interface CompanyMeta {
   displayName: string;
@@ -70,7 +70,9 @@ const META: Record<string, PlatformMeta> = {
   codex: { displayName: 'Codex CLI', company: 'openai', billing: 'subs', monogram: 'CX' },
   'openai-subscription': { displayName: 'ChatGPT', company: 'openai', billing: 'subs', monogram: 'CG' },
   'chatgpt-web': { displayName: 'ChatGPT Web', company: 'openai', billing: 'subs', monogram: 'CW' },
-  anthropic: { displayName: 'Claude', company: 'anthropic', billing: 'subs', monogram: 'CL' },
+  // The one dual-credential connector: OAuth subscription quota or a
+  // pay-as-you-go console API key, both live on this surface.
+  anthropic: { displayName: 'Claude', company: 'anthropic', billing: 'both', monogram: 'CL' },
   'zai-subscription': { displayName: 'Z.AI Plan', company: 'zai', billing: 'subs', monogram: 'ZP' },
   'zai-web': { displayName: 'Z.AI Web', company: 'zai', billing: 'subs', monogram: 'ZW' },
   zai: { displayName: 'Z.AI API', company: 'zai', billing: 'metered', monogram: 'ZA' },
@@ -289,6 +291,11 @@ export function providerMethodLabel(provider: {
   if (provider.auth.preferred === 'external') {
     return 'CLI · subs';
   }
+  // The anthropic connector is dual-credential: OAuth subscription quota or
+  // a pay-as-you-go console key on the same surface.
+  if (provider.id === 'anthropic') {
+    return 'OAuth/API · subs/PAYG';
+  }
   if (provider.auth.preferred === 'oauth') {
     return 'OAuth · subs';
   }
@@ -317,7 +324,11 @@ const LINKS: Record<string, ProviderLinks> = {
     cli: 'npm run setup openai',
     setup: { label: 'Get an OpenAI API key', url: 'https://platform.openai.com/api-keys' }
   },
-  anthropic: { docs: '/docs/claude-oauth', cli: 'npm run setup claude' },
+  anthropic: {
+    docs: '/docs/claude-oauth',
+    cli: 'npm run setup claude',
+    setup: { label: 'Create a console API key', url: 'https://console.anthropic.com/settings/keys' }
+  },
   codex: { docs: '/docs/codex-subscription', cli: 'npm run setup codex' },
   'openai-subscription': {
     docs: '/docs/openai-chatgpt-subscription',

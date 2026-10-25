@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  providerBilling,
   providerCompany,
   providerDisplayName,
   providerKindBadges,
@@ -44,6 +45,18 @@ describe('openai-compatible playground grouping', () => {
       'API · plan'
     );
     expect(providerMethodLabel({ id: 'qwencloud', kind: 'api', auth })).toBe('API · plan/PAYG');
+  });
+
+  it('marks the dual-credential anthropic connector with both tiers', () => {
+    // OAuth subscription quota AND a pay-as-you-go console key, one surface.
+    expect(providerBilling('anthropic')).toBe('both');
+    expect(
+      providerMethodLabel({ id: 'anthropic', kind: 'api', auth: { preferred: 'oauth' } })
+    ).toBe('OAuth/API · subs/PAYG');
+    expect(providerLinks('anthropic')).toMatchObject({
+      docs: '/docs/claude-oauth',
+      setup: { url: 'https://console.anthropic.com/settings/keys' }
+    });
   });
 
   it('links every card to the shared guide, with preset signup pages', () => {
