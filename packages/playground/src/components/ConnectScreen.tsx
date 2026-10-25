@@ -2,101 +2,37 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { CredentialInfo, ProviderId, ProviderInfo } from '@miaw-token/ai';
 import {
   GatewayClient,
+  GatewayError,
   type CredentialsPersistence,
   type ProviderKeyStatus
 } from '../api/client';
-import { GatewayError } from '../api/client';
-import { ProviderLogo } from '../ui/brand-icons';
+import { CompanyIcon } from '../ui/brand-icons';
 import { modelKind } from '../ui/model-kind';
-import { providerCompany, providerKindLabel } from '../ui/providers';
-import { ConnectorDetail, type TestState } from './ConnectorDetail';
+import { providerCompany, providerKindBadges, type Company } from '../ui/providers';
+import { CompanyDetail, type TestState } from './CompanyDetail';
 
-const FILTERS_STORAGE = 'miaw.playground.connectFilters';
+type CompanyStatus = 'setup' | 'connected' | 'off';
 
-type KindFilter = 'all' | 'api' | 'web' | 'subscription' | 'compat';
-type StatusFilter = 'all' | 'connected' | 'setup' | 'off';
-
-interface StoredFilters {
-  kind?: KindFilter;
-  status?: StatusFilter;
+interface CompanyGroup {
+  company: Company;
+  platforms: ProviderInfo[];
 }
 
-/** localStorage is absent under SSR render tests. */
-function peekStored(key: string): string | null {
-  try {
-    return localStorage.getItem(key);
-  } catch {
-    return null;
-  }
+function companyStatus(platforms: ProviderInfo[]): {
+  status: CompanyStatus;
+  connected: number;
+  enabled: number;
+} {
+  const enabled = platforms.filter((platform) => platform.enabled);
+  const connected = enabled.filter((platform) => platform.credentialConfigured).length;
+  return {
+    status: enabled.length === 0 ? 'off' : connected < enabled.length ? 'setup' : 'connected',
+    connected,
+    enabled: enabled.length
+  };
 }
 
-function readStoredFilters(): StoredFilters {
-  try {
-    return JSON.parse(peekStored(FILTERS_STORAGE) ?? '{}') as StoredFilters;
-  } catch {
-    return {};
-  }
-}
-
-function writeStoredFilters(filters: StoredFilters): void {
-  try {
-    localStorage.setItem(FILTERS_STORAGE, JSON.stringify(filters));
-  } catch {
-    // Storage unavailable — filters apply for this session only.
-  }
-}
-
-const KIND_FILTERS: { value: KindFilter; label: string }[] = [
-  { value: 'all', label: 'All' },
-  { value: 'api', label: 'API' },
-  { value: 'web', label: 'Web' },
-  { value: 'subscription', label: 'Plans' },
-  { value: 'compat', label: 'Compatible' }
-];
-
-const STATUS_FILTERS: { value: StatusFilter; label: string }[] = [
-  { value: 'all', label: 'All' },
-  { value: 'connected', label: 'Connected' },
-  { value: 'setup', label: 'Needs setup' },
-  { value: 'off', label: 'Off' }
-];
-
-function FilterChip({
-  active,
-  count,
-  onClick,
-  children
-}: {
-  active: boolean;
-  count?: number;
-  onClick: () => void;
-  children: React.ReactNode;
-}) {
-  return (
-    <button
-      type="button"
-      aria-pressed={active}
-      onClick={onClick}
-      className={`shrink-0 rounded-full border px-2 py-0.5 text-xs font-medium transition ${
-        active
-          ? 'border-ink-mute bg-ink/15 text-ink'
-          : 'border-edge bg-transparent text-ink-mute hover:border-edge-strong hover:text-ink-soft'
-      }`}
-    >
-      {children}
-      {count !== undefined && <span className="ml-1 tabular-nums opacity-70">{count}</span>}
-    </button>
-  );
-}
-
-type ProviderStatus = 'connected' | 'setup' | 'off';
-
-function statusOf(provider: ProviderInfo): ProviderStatus {
-  if (!provider.enabled) {
-    return 'off';
-  }
-  return provider.credentialConfigured ? 'connected' : 'setup';
-}
+const STATUS_RANK: Record<CompanyStatus, number> = { setup: 0, connected: 1, off: 2 };
 
 /**
  * Test-state detail line for a per-key credit/usage snapshot; a
@@ -115,23 +51,37 @@ function formatKeyStatus(status: ProviderKeyStatus): string {
   return status.isFreeTier ? `${core} · free tier` : core;
 }
 
+/** Company to land on when the screen opens: the deep-linked connector's, else the first needing setup. */
+function initialSelection(providers: ProviderInfo[], initialProvider?: string): string | undefined {
+  if (providers.length === 0) {
+    return undefined;
+  }
+  if (initialProvider) {
+    const linked = providers.find((provider) => provider.id === initialProvider);
+    if (linked) {
+      return providerCompany(linked.id).id;
+    }
+  }
+  const setup = providers.find((provider) => provider.enabled && !provider.credentialConfigured);
+  return providerCompany((setup ?? providers[0]).id).id;
+}
+
 export interface ConnectScreenProps {
   client: GatewayClient;
   providers: ProviderInfo[];
   credentials: CredentialInfo[];
   persistence: CredentialsPersistence;
-  /** Provider id deep-linked from outside (sidebar "Connect →", ?connect=…). */
+  /** Connector id deep-linked from outside (sidebar "Connect →", ?connect=…). */
   initialProvider?: string;
   onClose: () => void;
   onRefresh: () => void | Promise<void>;
 }
 
 /**
- * Full-screen connector settings: a searchable, filterable list of every
- * connector on the left and the selected connector's detail on the right
- * (setup steps, credential form, live test, runtime enable toggle). Replaces
- * the old right drawer — the width is the point: 40 connectors with real
- * setup guidance don't fit a 448px column.
+ * Full-screen connector settings: one big card per provider (company) on the
+ * left, and on the right every connection surface that provider offers —
+ * API key, subscription/OAuth plan, CLI or web bridge — as compact config
+ * cards. No search or filters: 17 unique provider names don't need them.
  */
 export function ConnectScreen({
   client,
@@ -142,18 +92,9 @@ export function ConnectScreen({
   onClose,
   onRefresh
 }: ConnectScreenProps) {
-  const stored = useMemo(readStoredFilters, []);
-  const [query, setQuery] = useState('');
-  const [kindFilter, setKindFilter] = useState<KindFilter>(stored.kind ?? 'all');
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>(stored.status ?? 'all');
-  const [selectedId, setSelectedId] = useState<string | undefined>(() => {
-    if (initialProvider && providers.some((provider) => provider.id === initialProvider)) {
-      return initialProvider;
-    }
-    // Land on the first thing that needs attention; a fully-connected setup
-    // starts on the first connector.
-    return providers.find((provider) => statusOf(provider) === 'setup')?.id ?? providers[0]?.id;
-  });
+  const [selectedCompanyId, setSelectedCompanyId] = useState<string | undefined>(() =>
+    initialSelection(providers, initialProvider)
+  );
   const [busy, setBusy] = useState<Set<string>>(new Set());
   const [toggling, setToggling] = useState<Set<string>>(new Set());
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -161,10 +102,9 @@ export function ConnectScreen({
   const [manualLogin, setManualLogin] = useState<{ provider: string; url: string }>();
   const [tests, setTests] = useState<Record<string, TestState>>({});
   const pollRef = useRef<number | undefined>(undefined);
-  // The useState initializer covers the click-in path (providers already
-  // loaded); this flag guards the once-only effect below, which covers the
-  // ?connect deep-link path where the overlay mounts before the provider
-  // fetch resolves and the initializer sees an empty list.
+  // The deep-link mount races the provider fetch; this once-only effect
+  // picks the company when the list lands (later refreshes must not re-select
+  // after the user deliberately went back to the bare list).
   const initialPickDone = useRef(false);
 
   useEffect(() => {
@@ -179,29 +119,52 @@ export function ConnectScreen({
 
   useEffect(() => () => window.clearInterval(pollRef.current), []);
 
-  useEffect(() => {
-    writeStoredFilters({ kind: kindFilter, status: statusFilter });
-  }, [kindFilter, statusFilter]);
+  // Providers grouped under their company, in registry order.
+  const companies = useMemo(() => {
+    const map = new Map<string, CompanyGroup>();
+    for (const provider of providers) {
+      const company = providerCompany(provider.id);
+      const entry = map.get(company.id);
+      if (entry) {
+        entry.platforms.push(provider);
+      } else {
+        map.set(company.id, { company, platforms: [provider] });
+      }
+    }
+    return [...map.values()];
+  }, [providers]);
 
-  // Apply the initial selection once the provider list has landed (deep-link
-  // mount races the fetch; later provider refreshes must not re-select after
-  // the user deliberately went back to the bare list).
+  // Providers that need attention sort ahead of settled ones.
+  const sortedCompanies = useMemo(
+    () =>
+      [...companies].sort(
+        (a, b) =>
+          STATUS_RANK[companyStatus(a.platforms).status] -
+            STATUS_RANK[companyStatus(b.platforms).status] ||
+          a.company.displayName.localeCompare(b.company.displayName)
+      ),
+    [companies]
+  );
+
   useEffect(() => {
-    if (initialPickDone.current || providers.length === 0) {
+    if (initialPickDone.current || companies.length === 0) {
       return;
     }
     initialPickDone.current = true;
-    if (selectedId !== undefined) {
+    if (selectedCompanyId !== undefined) {
       return;
     }
-    const target =
-      initialProvider && providers.some((provider) => provider.id === initialProvider)
-        ? initialProvider
-        : (providers.find((provider) => statusOf(provider) === 'setup')?.id ?? providers[0]?.id);
-    if (target) {
-      setSelectedId(target);
+    const linked = initialProvider
+      ? companies.find((group) => group.platforms.some((platform) => platform.id === initialProvider))
+      : undefined;
+    const pick =
+      linked ??
+      companies.find((group) => companyStatus(group.platforms).status === 'setup') ??
+      companies[0];
+    if (pick) {
+      setSelectedCompanyId(pick.company.id);
     }
-  }, [providers, selectedId, initialProvider]);
+  }, [companies, selectedCompanyId, initialProvider]);
 
   const setBusyFor = (id: string, on: boolean) => {
     setBusy((current) => {
@@ -276,11 +239,7 @@ export function ConnectScreen({
       if (popup && !popup.closed) {
         popup.close();
       }
-      failFor(
-        provider,
-        failure,
-        `Could not start the ${provider.displayName} sign-in.`
-      );
+      failFor(provider, failure, `Could not start the ${provider.displayName} sign-in.`);
       setBusyFor(provider.id, false);
     }
   };
@@ -404,48 +363,9 @@ export function ConnectScreen({
 
   const credentialFor = (id: ProviderId) => credentials.find((entry) => entry.provider === id);
 
-  const statusCounts = useMemo(() => {
-    const counts = { connected: 0, setup: 0, off: 0 };
-    for (const provider of providers) {
-      counts[statusOf(provider)] += 1;
-    }
-    return counts;
-  }, [providers]);
-
-  const visible = useMemo(() => {
-    const normalized = query.trim().toLowerCase();
-    const filtered = providers.filter((provider) => {
-      if (kindFilter !== 'all' && (provider.kind ?? 'api') !== kindFilter) {
-        return false;
-      }
-      if (statusFilter !== 'all' && statusOf(provider) !== statusFilter) {
-        return false;
-      }
-      if (!normalized) {
-        return true;
-      }
-      const haystack = [
-        provider.displayName,
-        provider.id,
-        providerCompany(provider.id).displayName,
-        ...(provider.auth.envVars ?? []),
-        ...(provider.enableEnvVar ? [provider.enableEnvVar] : [])
-      ]
-        .join(' ')
-        .toLowerCase();
-      return haystack.includes(normalized);
-    });
-
-    const rank: Record<ProviderStatus, number> = { setup: 0, connected: 1, off: 2 };
-    return filtered.sort(
-      (a, b) =>
-        rank[statusOf(a)] - rank[statusOf(b)] ||
-        a.displayName.localeCompare(b.displayName)
-    );
-  }, [providers, query, kindFilter, statusFilter]);
-
-  const selected = providers.find((provider) => provider.id === selectedId);
-  const connectedTotal = statusCounts.connected;
+  const selected = companies.find((group) => group.company.id === selectedCompanyId);
+  const connectedTotal = providers.filter((p) => p.enabled && p.credentialConfigured).length;
+  const enabledTotal = providers.filter((p) => p.enabled).length;
 
   return (
     <div
@@ -467,7 +387,7 @@ export function ConnectScreen({
         <div className="min-w-0">
           <h2 className="text-sm font-semibold tracking-tight text-ink">Connectors</h2>
           <p className="truncate text-2xs text-ink-faint">
-            {connectedTotal} of {providers.length} connected ·{' '}
+            {connectedTotal} of {enabledTotal} connected ·{' '}
             {persistence.persistent
               ? 'keys set here are saved encrypted on this machine'
               : 'keys set here live in memory until MIAW_CREDENTIALS_DB_PASSPHRASE is set'}
@@ -487,126 +407,90 @@ export function ConnectScreen({
 
       <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
         <aside
-          className={`w-full shrink-0 flex-col border-b border-edge lg:flex lg:w-80 lg:border-b-0 lg:border-r ${
-            selected ? 'hidden lg:flex' : 'flex'
+          className={`w-full shrink-0 overflow-y-auto border-b border-edge p-3 lg:w-80 lg:border-b-0 lg:border-r ${
+            selected ? 'hidden lg:block' : 'block'
           }`}
-          aria-label="Connector list"
+          aria-label="Providers"
         >
-          <div className="shrink-0 space-y-2 border-b border-edge px-3 py-2.5">
-            <div className="relative">
-              <svg
-                className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-faint"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-              >
-                <path strokeLinecap="round" d="M21 21l-4.5-4.5M17 10.5a6.5 6.5 0 11-13 0 6.5 6.5 0 0113 0z" />
-              </svg>
-              <input
-                type="search"
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-                placeholder="Search connectors, env vars…"
-                aria-label="Search connectors"
-                className="w-full rounded-md border border-edge bg-panel/60 py-1.5 pl-8 pr-2 text-xs text-ink placeholder:text-ink-faint focus:border-edge-strong"
-              />
-            </div>
-            <div className="flex flex-wrap gap-1" role="group" aria-label="Filter by category">
-              {KIND_FILTERS.map((filter) => (
-                <FilterChip
-                  key={filter.value}
-                  active={kindFilter === filter.value}
-                  onClick={() => setKindFilter(filter.value)}
+          <div className="space-y-2" data-testid="connector-list">
+            {sortedCompanies.map(({ company, platforms }) => {
+              const { status, connected, enabled } = companyStatus(platforms);
+              const selectedCard = company.id === selectedCompanyId;
+              const countClass =
+                status === 'setup'
+                  ? 'text-amber-600 dark:text-amber-400'
+                  : status === 'connected'
+                    ? 'text-emerald-600 dark:text-emerald-400'
+                    : 'text-ink-faint';
+              return (
+                <button
+                  key={company.id}
+                  type="button"
+                  onClick={() => setSelectedCompanyId(company.id)}
+                  aria-current={selectedCard ? 'true' : undefined}
+                  className={`flex w-full items-center gap-3 rounded-xl border p-3 text-left transition ${
+                    selectedCard
+                      ? 'border-ink-mute bg-ink/10'
+                      : 'border-edge bg-panel/40 hover:border-edge-strong hover:bg-ink/5'
+                  }`}
                 >
-                  {filter.label}
-                </FilterChip>
-              ))}
-            </div>
-            <div className="flex flex-wrap gap-1" role="group" aria-label="Filter by status">
-              {STATUS_FILTERS.map((filter) => (
-                <FilterChip
-                  key={filter.value}
-                  active={statusFilter === filter.value}
-                  count={filter.value === 'all' ? undefined : statusCounts[filter.value]}
-                  onClick={() => setStatusFilter(filter.value)}
-                >
-                  {filter.label}
-                </FilterChip>
-              ))}
-            </div>
-          </div>
-
-          <div className="min-h-0 flex-1 overflow-y-auto p-2" data-testid="connector-list">
-            {visible.length === 0 ? (
-              <p className="px-2 py-6 text-center text-xs text-ink-faint">
-                No connector matches “{query.trim()}” with these filters.
-              </p>
-            ) : (
-              visible.map((provider) => {
-                const status = statusOf(provider);
-                const selectedRow = provider.id === selectedId;
-                return (
-                  <button
-                    key={provider.id}
-                    type="button"
-                    onClick={() => setSelectedId(provider.id)}
-                    aria-current={selectedRow ? 'true' : undefined}
-                    className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition ${
-                      selectedRow ? 'bg-ink/10' : 'hover:bg-ink/5'
-                    }`}
-                  >
-                    <ProviderLogo provider={provider.id} box="h-6 w-6 rounded-md" />
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-13 font-medium text-ink">
-                        {provider.displayName}
+                  <CompanyIcon company={company.id} className="h-8 w-8 shrink-0 text-ink-soft" />
+                  <span className="min-w-0 flex-1">
+                    <span className="flex items-baseline gap-2">
+                      <span className="truncate text-13 font-semibold text-ink">
+                        {company.displayName}
                       </span>
-                      <span className="block truncate text-2xs text-ink-faint">
-                        {providerKindLabel(provider)}
+                      <span className={`ml-auto shrink-0 text-2xs font-medium tabular-nums ${countClass}`}>
+                        {status === 'off' ? 'off' : `${connected}/${enabled}`}
                       </span>
                     </span>
-                    <span
-                      title={status}
-                      className={`h-1.5 w-1.5 shrink-0 rounded-full ${
-                        status === 'connected'
-                          ? 'bg-emerald-500'
-                          : status === 'setup'
-                            ? 'bg-amber-500'
-                            : 'bg-zinc-500'
-                      }`}
-                    />
-                  </button>
-                );
-              })
-            )}
+                    <span className="mt-1 flex flex-wrap items-center gap-1">
+                      {providerKindBadges(platforms).map((badge) => (
+                        <span
+                          key={badge}
+                          className="rounded-full bg-ink/10 px-1.5 py-px text-2xs font-medium text-ink-mute"
+                        >
+                          {badge}
+                        </span>
+                      ))}
+                      {status === 'setup' && (
+                        <span className="text-2xs font-medium text-amber-600 dark:text-amber-400">
+                          needs setup
+                        </span>
+                      )}
+                    </span>
+                  </span>
+                </button>
+              );
+            })}
           </div>
         </aside>
 
         {selected ? (
-          <ConnectorDetail
-            provider={selected}
-            credential={credentialFor(selected.id)}
-            busy={busy.has(selected.id)}
-            toggling={toggling.has(selected.id)}
-            manualLogin={manualLogin?.provider === selected.id ? manualLogin.url : undefined}
-            test={tests[selected.id]}
-            error={errors[selected.id]}
-            onBack={() => setSelectedId(undefined)}
-            onStartOAuth={() => void startOAuth(selected)}
-            onSaveKey={(value) => void saveApiKey(selected, value)}
-            onRemoveKey={() => void removeApiKey(selected)}
-            onTest={() => void runTest(selected)}
-            onSetEnabled={(enabled) => void setEnabled(selected, enabled)}
-            onResetEnabled={() => void resetEnabled(selected)}
+          <CompanyDetail
+            company={selected.company}
+            platforms={selected.platforms}
+            credentialFor={credentialFor}
+            busy={busy}
+            toggling={toggling}
+            tests={tests}
+            errors={errors}
+            manualLogin={manualLogin}
+            onBack={() => setSelectedCompanyId(undefined)}
+            onStartOAuth={startOAuth}
+            onSaveKey={saveApiKey}
+            onRemoveKey={removeApiKey}
+            onTest={runTest}
+            onSetEnabled={setEnabled}
+            onResetEnabled={resetEnabled}
           />
         ) : (
           <div className="hidden min-w-0 flex-1 items-center justify-center lg:flex">
             <div className="max-w-sm space-y-2 text-center">
-              <p className="text-sm font-medium text-ink-mute">Pick a connector</p>
+              <p className="text-sm font-medium text-ink-mute">Pick a provider</p>
               <p className="text-xs leading-relaxed text-ink-faint">
-                {statusCounts.setup > 0
-                  ? `${statusCounts.setup} connector${statusCounts.setup === 1 ? '' : 's'} still need${statusCounts.setup === 1 ? 's' : ''} a credential — they're listed first.`
-                  : 'Everything connected. Search or filter the list to review or reconfigure any of them.'}
+                Every connection surface it offers — API key, plan, web session — is configured
+                on the right.
               </p>
             </div>
           </div>

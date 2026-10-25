@@ -246,16 +246,25 @@ export function providerBadgeClass(provider: ProviderId | string): string {
   return HUE_CHIP_CLASSES[providerCompany(provider).hue];
 }
 
-/** Short category label for the Connect screen (from the server-side kind). */
+/** Short category labels for provider cards (from the server-side kind). */
 const KIND_LABELS: Record<ProviderKind, string> = {
   api: 'API',
-  web: 'Web session',
-  subscription: 'Plan / subs',
-  compat: 'Compatible'
+  web: 'Web',
+  subscription: 'Plan',
+  compat: 'Compat'
 };
 
-export function providerKindLabel(provider: { kind?: ProviderKind }): string {
-  return provider.kind ? KIND_LABELS[provider.kind] : 'API';
+const KIND_ORDER: ProviderKind[] = ['api', 'subscription', 'web', 'compat'];
+
+/**
+ * Deduped surface badges for a provider card — e.g. Z.AI's three connectors
+ * (API, Coding Plan, Web chat) collapse to "API Plan Web".
+ */
+export function providerKindBadges(
+  platforms: Array<{ kind?: ProviderKind }>
+): string[] {
+  const kinds = new Set(platforms.map((platform) => platform.kind ?? 'api'));
+  return KIND_ORDER.filter((kind) => kinds.has(kind)).map((kind) => KIND_LABELS[kind]);
 }
 
 /**

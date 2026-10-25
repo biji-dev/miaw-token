@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   providerCompany,
   providerDisplayName,
-  providerKindLabel,
+  providerKindBadges,
   providerLinks,
   providerMethodLabel
 } from './providers.js';
@@ -26,12 +26,16 @@ describe('openai-compatible playground grouping', () => {
 
   it('derives category and method labels from the server-side kind', () => {
     const auth = { preferred: 'api-key' as const };
-    expect(providerKindLabel({ kind: 'compat' })).toBe('Compatible');
-    expect(providerKindLabel({ kind: 'web' })).toBe('Web session');
-    expect(providerKindLabel({ kind: 'subscription' })).toBe('Plan / subs');
-    expect(providerKindLabel({ kind: 'api' })).toBe('API');
-    // Legacy shapes without a kind fall back to the API bucket.
-    expect(providerKindLabel({})).toBe('API');
+    // A provider card collapses its connectors' kinds to deduped badges.
+    expect(
+      providerKindBadges([
+        { kind: 'subscription' },
+        { kind: 'api' },
+        { kind: 'web' },
+        { kind: 'api' }
+      ])
+    ).toEqual(['API', 'Plan', 'Web']);
+    expect(providerKindBadges([{}])).toEqual(['API']);
     expect(providerMethodLabel({ id: 'openai-compatible:groq', kind: 'compat', auth })).toBe(
       'API · metered'
     );
