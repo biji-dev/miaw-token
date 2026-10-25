@@ -131,10 +131,13 @@ export function createDefaultModelRegistry(
       displayName: 'Claude Sonnet 5.5'
     },
     {
-      id: 'anthropic/claude-haiku-4-5',
+      id: 'anthropic/claude-haiku-5-5',
       provider: 'anthropic',
-      providerModel: 'claude-haiku-4-5',
-      displayName: 'Claude Haiku 4.5' // Retires ~2026-10-15..19 per Anthropic docs; swap when a successor is announced.
+      providerModel: 'claude-haiku-5-5',
+      displayName: 'Claude Haiku 5.5'
+      // Haiku 4.5 retired ~Oct 2026: the rolling id left /models (only the
+      // dated -20251001 snapshot lingers) and 5.5 replaced it at tiered
+      // $0.10/$0.50 up to 100K prompt tokens, $0.50/$2.50 above.
     }
   ];
 

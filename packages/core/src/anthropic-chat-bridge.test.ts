@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  ANTHROPIC_THINKING_BUDGET_BY_REASONING_EFFORT,
+  ANTHROPIC_EFFORT_BY_REASONING_EFFORT,
   anthropicMessagesToChatMessages,
   anthropicSseToChatChunks,
   anthropicStopReasonToFinishReason,
@@ -497,12 +497,12 @@ describe('toProviderTextResult (vendor /anthropic non-stream mapping)', () => {
   });
 });
 
-describe('ANTHROPIC_THINKING_BUDGET_BY_REASONING_EFFORT', () => {
+describe('ANTHROPIC_EFFORT_BY_REASONING_EFFORT', () => {
   it('stays the shared five-level ladder (minimal/low unmapped)', () => {
-    expect(ANTHROPIC_THINKING_BUDGET_BY_REASONING_EFFORT).toEqual({
-      medium: 2048,
-      high: 8192,
-      max: 16384
+    expect(ANTHROPIC_EFFORT_BY_REASONING_EFFORT).toEqual({
+      medium: 'medium',
+      high: 'high',
+      max: 'max'
     });
   });
 });

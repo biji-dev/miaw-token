@@ -880,7 +880,11 @@ export class Aggregator {
           messages: request.body.messages,
           system: request.body.system,
           tools: request.body.tools,
-          toolChoice: request.body.tool_choice
+          toolChoice: request.body.tool_choice,
+          ...(request.body.thinking !== undefined ? { thinking: request.body.thinking } : {}),
+          ...(request.body.output_config !== undefined
+            ? { outputConfig: request.body.output_config }
+            : {})
         })
       : await this.createAnthropicMessageViaChat(model, provider, request.body, credential);
 
@@ -931,7 +935,11 @@ export class Aggregator {
         messages: request.body.messages,
         system: request.body.system,
         tools: request.body.tools,
-        toolChoice: request.body.tool_choice
+        toolChoice: request.body.tool_choice,
+        ...(request.body.thinking !== undefined ? { thinking: request.body.thinking } : {}),
+        ...(request.body.output_config !== undefined
+          ? { outputConfig: request.body.output_config }
+          : {})
       });
       return;
     }

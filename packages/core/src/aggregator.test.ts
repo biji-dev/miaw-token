@@ -68,7 +68,7 @@ describe('Aggregator', () => {
         expect.objectContaining({ id: 'anthropic/claude-fable-5-1', provider: 'anthropic' }),
         expect.objectContaining({ id: 'anthropic/claude-opus-5-5', provider: 'anthropic' }),
         expect.objectContaining({ id: 'anthropic/claude-sonnet-5-5', provider: 'anthropic' }),
-        expect.objectContaining({ id: 'anthropic/claude-haiku-4-5', provider: 'anthropic' })
+        expect.objectContaining({ id: 'anthropic/claude-haiku-5-5', provider: 'anthropic' })
       ])
     );
   });
@@ -2862,7 +2862,7 @@ describe('Aggregator', () => {
     for await (const event of aggregator.streamAnthropicMessage({
       authToken: 'local-key',
       body: {
-        model: 'anthropic/claude-haiku-4-5',
+        model: 'anthropic/claude-haiku-5-5',
         max_tokens: 256,
         stream: true,
         messages: [{ role: 'user', content: 'hello' }]
@@ -2872,7 +2872,7 @@ describe('Aggregator', () => {
     }
 
     expect(events).toEqual([expect.objectContaining({ type: 'content_block_delta' })]);
-    expect(events[0]?.data).toEqual(expect.objectContaining({ model: 'claude-haiku-4-5' }));
+    expect(events[0]?.data).toEqual(expect.objectContaining({ model: 'claude-haiku-5-5' }));
   });
 
   it('rejects unknown models before calling providers', async () => {
