@@ -54,8 +54,7 @@ describe('provider catalog', () => {
     });
   });
 
-  it('classifies every connector with the kind clients filter by', () => {
-    const byKind: Record<string, string[]> = {};
+  it('classifies every connector with the kind clients filter by', () => {    const byKind: Record<string, string[]> = {};
     for (const provider of PROVIDER_CATALOG) {
       (byKind[provider.kind] ??= []).push(provider.id);
     }
@@ -76,6 +75,16 @@ describe('provider catalog', () => {
       ])
     );
     expect(byKind.compat).toEqual(['openai-compatible']);
+  });
+
+  it('ships a short config-relevant summary for every connector', () => {
+    for (const provider of PROVIDER_CATALOG) {
+      expect(provider.summary, `${provider.id} summary`).toBeDefined();
+      expect((provider.summary ?? '').length, `${provider.id} summary length`).toBeGreaterThan(20);
+      // Compact UI surfaces — one line, not a paragraph.
+      expect((provider.summary ?? '').length, `${provider.id} summary length`).toBeLessThanOrEqual(90);
+      expect(provider.summary).not.toMatch(/\.\s+[A-Z]/);
+    }
   });
 
   it('uses API-key auth for providers without OAuth support', () => {

@@ -621,6 +621,7 @@ const providerInfoSchema: SharedSchema = {
     id: { type: 'string' },
     displayName: { type: 'string' },
     description: { type: 'string' },
+    summary: { type: 'string', description: 'One config-relevant line for compact UI surfaces.' },
     kind: { type: 'string', enum: ['api', 'subscription', 'web', 'compat'] },
     enabled: { type: 'boolean' },
     enabledOverridden: { type: 'boolean' },

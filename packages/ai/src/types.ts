@@ -43,6 +43,8 @@ export interface ProviderDescriptor {
   id: ProviderId;
   displayName: string;
   description: string;
+  /** One config-relevant line for compact UI surfaces; the full description stays for docs. */
+  summary?: string;
   kind: ProviderKind;
   auth: ProviderAuthDescriptor;
   capabilities: AiCapability[];
@@ -66,6 +68,8 @@ export interface ProviderInfo {
   id: ProviderId;
   displayName: string;
   description: string;
+  /** One config-relevant line for compact UI surfaces. */
+  summary?: string;
   kind: ProviderKind;
   enabled: boolean;
   /** Whether `enabled` comes from a runtime override vs the .env flag default. */

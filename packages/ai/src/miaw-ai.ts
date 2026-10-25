@@ -345,6 +345,7 @@ export class MiawAI {
           id: descriptor.id,
           displayName: descriptor.displayName,
           description: descriptor.description,
+          ...(descriptor.summary ? { summary: descriptor.summary } : {}),
           kind: descriptor.kind,
           enabled,
           ...(override !== undefined ? { enabledOverridden: true } : {}),
