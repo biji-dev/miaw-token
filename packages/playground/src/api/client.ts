@@ -195,6 +195,16 @@ export class GatewayClient {
     return this.request<void>('DELETE', `/v1/ai/credentials/${provider}`);
   }
 
+  /** Sets a runtime enable/disable override (no gateway restart needed). */
+  setProviderEnabled(provider: ProviderId, enabled: boolean): Promise<void> {
+    return this.request<void>('PUT', `/v1/ai/providers/${provider}/enabled`, { enabled });
+  }
+
+  /** Clears a provider's runtime override, returning it to the env default. */
+  clearProviderEnabled(provider: ProviderId): Promise<void> {
+    return this.request<void>('DELETE', `/v1/ai/providers/${provider}/enabled`);
+  }
+
   /**
    * Per-key credit/usage for providers that expose one (currently OpenRouter).
    * Unsupported providers answer 501, which surfaces as a GatewayError.

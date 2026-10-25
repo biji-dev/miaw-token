@@ -9,6 +9,7 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
   {
     id: 'openai',
     displayName: 'OpenAI API',
+    kind: 'api',
     description: 'Official OpenAI platform API for chat, responses, and images.',
     auth: {
       methods: ['api-key'],
@@ -21,6 +22,7 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
   {
     id: 'anthropic',
     displayName: 'Anthropic (Claude)',
+    kind: 'api',
     description:
       'Anthropic Messages API. Prefers Claude OAuth credentials (browser sign-in, Claude Code login, or ANTHROPIC_AUTH_TOKEN); falls back to an API key.',
     auth: {
@@ -40,6 +42,7 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
   {
     id: 'codex',
     displayName: 'Codex CLI',
+    kind: 'subscription',
     description: 'Shells out to the local Codex CLI; authentication is owned by `codex login`.',
     auth: {
       methods: ['external'],
@@ -56,6 +59,7 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
   {
     id: 'openai-subscription',
     displayName: 'ChatGPT Subscription',
+    kind: 'subscription',
     description: 'Routes through the ChatGPT Codex backend using an OAuth sign-in (PKCE browser flow).',
     auth: {
       methods: ['oauth'],
@@ -73,6 +77,7 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
   {
     id: 'zai-subscription',
     displayName: 'Z.AI GLM Coding Plan',
+    kind: 'subscription',
     description: 'Z.AI GLM Coding Plan endpoints using a subscription API key.',
     auth: {
       methods: ['api-key'],
@@ -86,6 +91,7 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
   {
     id: 'zai-web',
     displayName: 'Z.AI Web Chat (sidecar)',
+    kind: 'web',
     description:
       'GLM models through the chat.z.ai web session via a local GLM-Free-API sidecar. ' +
       'Set ZAI_WEB_API_KEY to the sidecar AUTH_TOKEN and ZAI_WEB_BASE_URL when the sidecar ' +
@@ -102,6 +108,7 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
   {
     id: 'qwen-web',
     displayName: 'Qwen Web Chat',
+    kind: 'web',
     description:
       'Qwen models through the chat.qwen.ai web session, natively bridged by the gateway ' +
       '(no sidecar). Set QWEN_WEB_TOKEN to the session token from a logged-in browser; ' +
@@ -122,6 +129,7 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
   {
     id: 'qwencloud',
     displayName: 'QwenCloud API',
+    kind: 'api',
     description:
       "Alibaba's international QwenCloud platform (qwencloud.com) through its official " +
       'OpenAI-compatible API at maas.qwencloudapi.com — pay-as-you-go (sk-…) and Token Plan ' +
@@ -142,6 +150,7 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
   {
     id: 'chatgpt-web',
     displayName: 'ChatGPT Web',
+    kind: 'web',
     description:
       'ChatGPT models through the chatgpt.com web session (subscription), natively bridged ' +
       'by the gateway (no sidecar). Set CHATGPT_WEB_SESSION to the session JSON captured by ' +
@@ -159,6 +168,7 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
   {
     id: 'gemini-web',
     displayName: 'Gemini Web',
+    kind: 'web',
     description:
       'Gemini models through the gemini.google.com web session, natively bridged by the ' +
       'gateway (no sidecar). Set GEMINI_WEB_SESSION to the session JSON captured by ' +
@@ -176,6 +186,7 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
   {
     id: 'qwencloud-web',
     displayName: 'QwenCloud Web',
+    kind: 'web',
     description:
       'QwenCloud models through the qwencloud.com /try-ai web session, natively bridged by ' +
       'the gateway (no sidecar). Set QWENCLOUD_WEB_SESSION to the session JSON captured by ' +
@@ -196,6 +207,7 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
   {
     id: 'deepseek',
     displayName: 'DeepSeek API',
+    kind: 'api',
     description:
       "DeepSeek's official OpenAI-compatible API at api.deepseek.com — pay-as-you-go keys " +
       'from platform.deepseek.com serve deepseek-flash (V4.1-Flash, vision, thinking on by ' +
@@ -213,6 +225,7 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
   {
     id: 'deepseek-web',
     displayName: 'DeepSeek Web Chat',
+    kind: 'web',
     description:
       'The free chat.deepseek.com web chat bridged natively — a hand-signed-in session token ' +
       '(npm run auth:deepseek-web) serves deepseek-chat and deepseek-reasoner (thinking) with ' +
@@ -230,6 +243,7 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
   {
     id: 'grok-web',
     displayName: 'Grok Web Chat',
+    kind: 'web',
     description:
       'The free grok.com web chat bridged through a resident Chrome — a hand-signed-in ' +
       'session (npm run auth:grok-web) serves the account tier\u2019s modes over the live ' +
@@ -253,6 +267,7 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
   {
     id: 'kimi-web',
     displayName: 'Kimi Web Chat',
+    kind: 'web',
     description:
       'The free kimi.com web chat bridged natively over its Connect protocol — a hand-signed-in ' +
       'session (npm run auth:kimi-web) serves the account tier\u2019s live models with the refresh ' +
@@ -272,6 +287,7 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
   {
     id: 'mimo',
     displayName: 'MiMo API',
+    kind: 'api',
     description:
       "Xiaomi MiMo's official OpenAI-compatible API at api.xiaomimimo.com — pay-as-you-go keys " +
       'from platform.xiaomimimo.com serve the V2.6 series (mimo-v2.6-flash, mimo-v2.6-pro and ' +
@@ -289,6 +305,7 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
   {
     id: 'mimo-web',
     displayName: 'MiMo Web Chat',
+    kind: 'web',
     description:
       'The free MiMo AI Studio web chat (aistudio.xiaomimimo.com) bridged natively — a ' +
       'hand-signed-in Xiaomi session (npm run auth:mimo-web) serves the live V2.6 models ' +
@@ -310,6 +327,7 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
   {
     id: 'openrouter',
     displayName: 'OpenRouter',
+    kind: 'api',
     description:
       'The OpenRouter aggregator — one OpenAI-compatible API (openrouter.ai/api/v1) routing to ' +
       '500+ models across 60+ vendors (DeepSeek, Z.AI, OpenAI, Anthropic, Google, Qwen, ' +
@@ -331,6 +349,7 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
   {
     id: 'grok',
     displayName: 'Grok API',
+    kind: 'api',
     description:
       "xAI's official OpenAI-compatible API at api.x.ai/v1 — pay-as-you-go keys from " +
       'console.x.ai serve grok-4.7, the current flagship (500k-token context; a fast ' +
@@ -348,6 +367,7 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
   {
     id: 'kimi',
     displayName: 'Kimi API',
+    kind: 'api',
     description:
       "Moonshot AI's official OpenAI-compatible API at api.moonshot.ai/v1 — pay-as-you-go " +
       'keys from platform.kimi.ai serve kimi-k3 (the current open-weight flagship; ' +
@@ -367,6 +387,7 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
   {
     id: 'hunyuan',
     displayName: 'Hunyuan API',
+    kind: 'api',
     description:
       "Tencent's official OpenAI-compatible Hunyuan API (TokenHub) — the " +
       'international gateway at tokenhub-intl.tencentcloudmaas.com/v1 serves the ' +
@@ -389,6 +410,7 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
   {
     id: 'minimax',
     displayName: 'MiniMax API',
+    kind: 'api',
     description:
       "MiniMax's official OpenAI-compatible API at api.minimax.io/v1 — pay-as-you-go " +
       'API keys from platform.minimax.io serve the M3 thinking flagship (tiered ' +
@@ -409,6 +431,7 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
   {
     id: 'minimax-token-plan',
     displayName: 'MiniMax Token Plan',
+    kind: 'subscription',
     description:
       "MiniMax's Token Plan subscription — one flat fee (Plus $22 / Max $55 / Ultra " +
       '$132 per month) against 5-hour rolling + weekly quota windows, usage metered ' +
@@ -430,6 +453,7 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
   {
     id: 'minimax-web',
     displayName: 'MiniMax Agent Web Chat',
+    kind: 'web',
     description:
       'The free MiniMax Agent consumer chat (agent.minimax.io — a SEPARATE login from ' +
       'the platform API) bridged natively over its signed-fingerprint HTTP dialect: a ' +
@@ -456,6 +480,7 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
   {
     id: 'mistral',
     displayName: 'Mistral API',
+    kind: 'api',
     description:
       "Mistral AI's official OpenAI-compatible API at api.mistral.ai/v1 (La Plateforme) — " +
       'pay-as-you-go API keys from console.mistral.ai serve the open-weight Large 3 ' +
@@ -476,6 +501,7 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
   {
     id: 'perplexity',
     displayName: 'Perplexity Agent API',
+    kind: 'api',
     description:
       "Perplexity's Agent API at api.perplexity.ai/v1 — an OpenAI Responses-protocol " +
       'endpoint hosting open-weight models under vendor-slug ids (the catalog also lists ' +
@@ -495,6 +521,7 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
   {
     id: 'nim',
     displayName: 'NVIDIA NIM API',
+    kind: 'api',
     description:
       "NVIDIA's official NIM API at integrate.api.nvidia.com/v1 — OpenAI-compatible " +
       'chat completions for the Nemotron model family, keyed with nvapi- keys from ' +
@@ -517,6 +544,7 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
   {
     id: 'gemini',
     displayName: 'Gemini API (Google AI)',
+    kind: 'api',
     description:
       "Google's Generative Language API at generativelanguage.googleapis.com — an image-first " +
       'connector over the Interactions API (/v1beta/interactions) serving the Nano Banana family: ' +
@@ -538,6 +566,7 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
   {
     id: 'zai',
     displayName: 'Z.AI API (PAYG Images)',
+    kind: 'api',
     description:
       'Z.AI pay-as-you-go open platform at api.z.ai — an image-only connector over ' +
       '/api/paas/v4/images/generations serving glm-image (quality hd/standard forwarded ' +
@@ -560,6 +589,7 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
   {
     id: 'openai-compatible',
     displayName: 'OpenAI-compatible Endpoint',
+    kind: 'compat',
     description:
       'Bring any OpenAI-compatible endpoint: Groq, Cerebras, Together, Fireworks, ' +
       'DeepInfra, Novita, SiliconFlow, Chutes (host presets ship built in) or a ' +
@@ -583,6 +613,7 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
   {
     id: 'qoder',
     displayName: 'Qoder Forward API',
+    kind: 'subscription',
     description:
       "Alibaba's agentic coding platform through its official Forward API at " +
       'api.qoder.com/v1 — OpenAI-shaped chat completions that take a Personal ' +
@@ -605,6 +636,7 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
   {
     id: 'qoder-web',
     displayName: 'Qoder Client Protocol',
+    kind: 'web',
     description:
       'The COSY-signed client-protocol gateway the Qoder IDE/CLI speak ' +
       '(api3.qoder.sh/algo/api/v2/…): a PAT (pt-…) is exchanged for a short-lived ' +

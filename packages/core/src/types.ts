@@ -441,6 +441,15 @@ export interface AggregatorOptions {
   gatewayAuthenticator?: GatewayAuthenticator;
   providers?: Partial<Record<ProviderId, ProviderAdapter>>;
   credentialStore?: CredentialStore;
+  /**
+   * Runtime enable/disable overrides, keyed by provider id — a `false` hides
+   * the provider's models and refuses dispatch without tearing down its
+   * adapter (resident browsers for web bridges stay up). Wins over the
+   * env-flag default either direction; absent = env default. Mutable at
+   * runtime via setProviderEnabledOverrides (the gateway persists this map
+   * and feeds it back).
+   */
+  providerEnabledOverrides?: Record<string, boolean>;
   enableExperimentalPersonalTokens?: boolean;
   enableCodexProvider?: boolean;
   enableOpenAISubscriptionProvider?: boolean;

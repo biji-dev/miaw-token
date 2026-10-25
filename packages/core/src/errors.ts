@@ -37,6 +37,16 @@ export class ProviderUnavailableError extends AggregatorError {
   }
 }
 
+export class ProviderDisabledError extends AggregatorError {
+  constructor(provider: string) {
+    super(
+      `Provider disabled: ${provider} is switched off at runtime — ` +
+        `re-enable it via PUT /v1/ai/providers/${provider}/enabled`,
+      { code: 'provider_disabled', statusCode: 409 }
+    );
+  }
+}
+
 export class UnsupportedOperationError extends AggregatorError {
   constructor(operation: string) {
     super(`Unsupported operation: ${operation}`, {

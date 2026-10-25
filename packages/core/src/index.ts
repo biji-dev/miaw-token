@@ -6,6 +6,7 @@ export {
   InvalidRequestError,
   ModelNotFoundError,
   ProviderCredentialMissingError,
+  ProviderDisabledError,
   ProviderUnavailableError,
   UnsupportedOperationError
 } from './errors.js';

@@ -54,6 +54,30 @@ describe('provider catalog', () => {
     });
   });
 
+  it('classifies every connector with the kind clients filter by', () => {
+    const byKind: Record<string, string[]> = {};
+    for (const provider of PROVIDER_CATALOG) {
+      (byKind[provider.kind] ??= []).push(provider.id);
+    }
+
+    expect(new Set(byKind.api ?? [])).toEqual(
+      new Set([
+        'openai', 'anthropic', 'gemini', 'deepseek', 'grok', 'kimi', 'hunyuan', 'minimax',
+        'mistral', 'perplexity', 'nim', 'qwencloud', 'zai', 'openrouter', 'mimo'
+      ])
+    );
+    expect(new Set(byKind.subscription ?? [])).toEqual(
+      new Set(['codex', 'openai-subscription', 'zai-subscription', 'minimax-token-plan', 'qoder'])
+    );
+    expect(new Set(byKind.web ?? [])).toEqual(
+      new Set([
+        'zai-web', 'qwen-web', 'chatgpt-web', 'gemini-web', 'qwencloud-web', 'deepseek-web',
+        'grok-web', 'kimi-web', 'mimo-web', 'minimax-web', 'qoder-web'
+      ])
+    );
+    expect(byKind.compat).toEqual(['openai-compatible']);
+  });
+
   it('uses API-key auth for providers without OAuth support', () => {
     expect(getProviderDescriptor('openai')?.auth).toMatchObject({
       preferred: 'api-key',

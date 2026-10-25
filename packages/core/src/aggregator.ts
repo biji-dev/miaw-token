@@ -1,4 +1,10 @@
-import { AuthError, ModelNotFoundError, ProviderUnavailableError, UnsupportedOperationError } from './errors.js';
+import {
+  AuthError,
+  ModelNotFoundError,
+  ProviderDisabledError,
+  ProviderUnavailableError,
+  UnsupportedOperationError
+} from './errors.js';
 import { LocalApiKeyAuthenticator } from './auth.js';
 import { EnvCredentialStore } from './credentials.js';
 import { createDefaultModelRegistry, StaticModelRegistry } from './models.js';
@@ -113,6 +119,8 @@ export class Aggregator {
   private readonly dynamicModelSnapshots = new Map<ProviderId, ModelDefinition[]>();
   private dynamicModelsFetchedAt = 0;
   private dynamicModelsRefresh?: Promise<void>;
+  /** Runtime enable/disable overrides; absent entry = env-flag default. */
+  private providerEnabledOverrides: Map<string, boolean>;
 
   constructor(options: AggregatorOptions = {}) {
     this.registry = Array.isArray(options.registry)
@@ -287,6 +295,9 @@ export class Aggregator {
       'openai-subscription'
     ];
     this.dynamicModelsNow = options.now ?? Date.now;
+    this.providerEnabledOverrides = new Map(
+      Object.entries(options.providerEnabledOverrides ?? {})
+    );
 
     if (this.dynamicModelProviders.length > 0) {
       void this.refreshDynamicModels().catch(() => {});
@@ -303,7 +314,29 @@ export class Aggregator {
       (entry) => !overlapsCuratedModel(registryModels, entry)
     );
 
-    return [...registryModels, ...extras];
+    return this.filterDisabledProviders([...registryModels, ...extras]);
+  }
+
+  /** Replaces the full runtime override map (the caller owns persistence). */
+  setProviderEnabledOverrides(overrides: Record<string, boolean>): void {
+    this.providerEnabledOverrides = new Map(Object.entries(overrides));
+  }
+
+  /** Snapshot of the current runtime overrides, keyed by provider id. */
+  getProviderEnabledOverrides(): Record<string, boolean> {
+    return Object.fromEntries(this.providerEnabledOverrides);
+  }
+
+  /** Whether a provider is switched off at runtime (env-opted-out ≠ this). */
+  isProviderRuntimeDisabled(provider: string): boolean {
+    return this.providerEnabledOverrides.get(provider) === false;
+  }
+
+  private filterDisabledProviders(models: ModelDefinition[]): ModelDefinition[] {
+    if (this.providerEnabledOverrides.size === 0) {
+      return models;
+    }
+    return models.filter((model) => !this.isProviderRuntimeDisabled(model.provider));
   }
 
   findModel(model: string): ModelDefinition | undefined {
@@ -1012,6 +1045,10 @@ export class Aggregator {
   }
 
   private resolveProvider(model: ModelDefinition): ProviderAdapter {
+    if (this.isProviderRuntimeDisabled(model.provider)) {
+      throw new ProviderDisabledError(model.provider);
+    }
+
     const provider = this.providers[model.provider];
 
     if (!provider) {

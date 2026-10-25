@@ -616,12 +616,15 @@ const modelInfoSchema: SharedSchema = {
 const providerInfoSchema: SharedSchema = {
   $id: 'ProviderInfo',
   type: 'object',
-  required: ['id', 'displayName', 'description', 'enabled', 'auth', 'capabilities', 'credentialConfigured', 'models'],
+  required: ['id', 'displayName', 'description', 'kind', 'enabled', 'auth', 'capabilities', 'credentialConfigured', 'models'],
   properties: {
     id: { type: 'string' },
     displayName: { type: 'string' },
     description: { type: 'string' },
+    kind: { type: 'string', enum: ['api', 'subscription', 'web', 'compat'] },
     enabled: { type: 'boolean' },
+    enabledOverridden: { type: 'boolean' },
+    enableEnvVar: { type: 'string' },
     auth: {
       type: 'object',
       required: ['methods', 'preferred'],
