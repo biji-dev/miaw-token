@@ -2492,6 +2492,27 @@ connector commits so a stall never blocks the rest.
   No audio models-listing endpoints (404 — unlike the images lane):
   curation is statics-only against live probes. Gateway battery: 188KB
   pcm/4.4s at Kore, whisper 0.56s, chirp 2.5s.
+- **`mistral` SHIPPED + LIVE-VERIFIED (spec #4)**: Voxtral TTS on
+  /v1/audio/speech — reply is JSON `{"audio_data":"<b64>"}` (the ⚠ pinned:
+  NOT raw bytes), unwrapped provider-side to bytes with the content-type
+  derived from the requested format. **Voices: only the six `en_paul_*`
+  ivc presets serve on speech v1** (GET /v1/audio/voices → 10 presets; the
+  four voice_* pvc presets 400 code 3051 "voice is not supported for
+  speech v1") — the roadmap's "~30 voices" was the studio's cross-product
+  count. alloy→en_paul_neutral default mapping; bogus voice = 404
+  invalid_voice 1902. **Strict body schema** (422 extra_forbidden on
+  speed, live-pinned) → speed AND instructions honest-400 pre-wire.
+  mp3 = ID3v2.4 + MPEG III 96kbps 22.05kHz mono (17KB/1.4s), wav = RIFF
+  PCM16 24kHz (88.4KB/1.75s). ASR on /v1/audio/transcriptions (multipart,
+  works first try): mistral's own envelope `{model, text, language:null,
+  segments:[], usage:{prompt_audio_seconds, prompt_tokens_details:
+  {audio_tokens}, …}}` passed through; **upstream IGNORES response_format
+  and provides NO timestamps** (segments always []) → text extracts
+  {text}, srt/vtt honest-400; language/prompt/temperature forwarded (the
+  prompt lands in prompt_tokens). Statics: voxtral-mini-tts-latest/-3 +
+  voxtral-mini/small-transcribe-3 (all live; 17 voxtral ids upstream,
+  realtime variants = WS non-goals). Fun pin: first probe heard Voxtral's
+  own TTS as "Vox Troll Lane".
 
 ## Cross-cutting architecture decisions
 

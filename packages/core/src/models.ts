@@ -1060,6 +1060,38 @@ export function createDefaultModelRegistry(
         provider: 'mistral',
         providerModel: 'mistral-medium-3.5',
         displayName: 'Mistral Medium 3.5 via Mistral API'
+      },
+      // Audio statics (2026-10-26 audio Phase 1): the Voxtral TTS pair +
+      // both transcribe tiers, all live-verified on our key. Voices are the
+      // six en_paul_* ivc presets only (GET /v1/audio/voices; the pvc
+      // voice_* presets 400 on speech v1 with code 3051).
+      {
+        id: 'mistral/voxtral-mini-tts-latest',
+        provider: 'mistral',
+        providerModel: 'voxtral-mini-tts-latest',
+        displayName: 'Voxtral Mini TTS via Mistral API',
+        kind: 'audio' as const
+      },
+      {
+        id: 'mistral/voxtral-mini-tts-3',
+        provider: 'mistral',
+        providerModel: 'voxtral-mini-tts-3',
+        displayName: 'Voxtral Mini TTS 3 via Mistral API',
+        kind: 'audio' as const
+      },
+      {
+        id: 'mistral/voxtral-mini-transcribe-3',
+        provider: 'mistral',
+        providerModel: 'voxtral-mini-transcribe-3',
+        displayName: 'Voxtral Mini Transcribe 3 via Mistral API',
+        kind: 'audio' as const
+      },
+      {
+        id: 'mistral/voxtral-small-transcribe-3',
+        provider: 'mistral',
+        providerModel: 'voxtral-small-transcribe-3',
+        displayName: 'Voxtral Small Transcribe 3 via Mistral API',
+        kind: 'audio' as const
       }
     );
   }

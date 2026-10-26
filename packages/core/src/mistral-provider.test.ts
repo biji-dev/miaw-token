@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { InvalidRequestError, ProviderCredentialMissingError } from './errors.js';
 import {
   MISTRAL_DEFAULT_BASE_URL,
   MistralProvider,
@@ -633,5 +634,266 @@ describe('MistralProvider', () => {
     const body = JSON.parse(String(init.body));
     expect(body.tools).toEqual([fixtureTool]);
     expect(body.tool_choice).toBe('auto');
+  });
+
+  describe('speechGeneration', () => {
+    // A real b64 payload (ID3-tagged MP3 header) so the unwrap is exercised.
+    const MP3_B64 = Buffer.from(
+      new Uint8Array([0x49, 0x44, 0x33, 0x04, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00])
+    ).toString('base64');
+
+    it('posts the Voxtral speech dialect, unwraps audio_data b64 to bytes, derives the content-type', async () => {
+      const fetchMock = vi.fn(
+        async () =>
+          new Response(JSON.stringify({ audio_data: MP3_B64 }), {
+            status: 200,
+            headers: { 'content-type': 'application/json' }
+          })
+      );
+      const provider = new MistralProvider({ fetch: fetchMock });
+
+      const response = await provider.speechGeneration({
+        model: 'mistral/voxtral-mini-tts-latest',
+        providerModel: 'voxtral-mini-tts-latest',
+        credential: fixtureCredential,
+        input: 'hello there',
+        voice: 'en_paul_happy',
+        responseFormat: 'mp3'
+      });
+
+      expect(response.contentType).toBe('audio/mp3');
+      expect(Array.from(response.audio)).toEqual([0x49, 0x44, 0x33, 0x04, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]);
+      const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+      expect(url).toBe(`${MISTRAL_DEFAULT_BASE_URL}/audio/speech`);
+      expect(JSON.parse(String(init.body))).toEqual({
+        model: 'voxtral-mini-tts-latest',
+        input: 'hello there',
+        voice_id: 'en_paul_happy',
+        response_format: 'mp3'
+      });
+    });
+
+    it('maps the gateway default voice "alloy" to en_paul_neutral and defaults the format to mp3', async () => {
+      const fetchMock = vi.fn(
+        async () =>
+          new Response(JSON.stringify({ audio_data: MP3_B64 }), {
+            status: 200,
+            headers: { 'content-type': 'application/json' }
+          })
+      );
+      const provider = new MistralProvider({ fetch: fetchMock });
+
+      await provider.speechGeneration({
+        model: 'mistral/voxtral-mini-tts-latest',
+        providerModel: 'voxtral-mini-tts-latest',
+        credential: fixtureCredential,
+        input: 'hello',
+        voice: 'alloy',
+        responseFormat: 'mp3'
+      });
+
+      const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+      expect(JSON.parse(String(init.body))).toMatchObject({
+        voice_id: 'en_paul_neutral',
+        response_format: 'mp3'
+      });
+    });
+
+    it('honest-400s speed and instructions (strict upstream schema, 422 extra_forbidden live-pinned)', async () => {
+      const fetchMock = vi.fn();
+      const provider = new MistralProvider({ fetch: fetchMock });
+
+      for (const extra of [{ speed: 1.2 }, { instructions: 'whisper' }]) {
+        const error = await provider
+          .speechGeneration({
+            model: 'mistral/voxtral-mini-tts-latest',
+            providerModel: 'voxtral-mini-tts-latest',
+            credential: fixtureCredential,
+            input: 'hi',
+            voice: 'en_paul_neutral',
+            responseFormat: 'mp3',
+            ...extra
+          })
+          .catch((caught: unknown) => caught);
+
+        expect(error).toBeInstanceOf(InvalidRequestError);
+      }
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('honest-400s response formats outside the Voxtral enum, naming the set', async () => {
+      const fetchMock = vi.fn();
+      const provider = new MistralProvider({ fetch: fetchMock });
+
+      const error = await provider
+        .speechGeneration({
+          model: 'mistral/voxtral-mini-tts-latest',
+          providerModel: 'voxtral-mini-tts-latest',
+          credential: fixtureCredential,
+          input: 'hi',
+          voice: 'en_paul_neutral',
+          responseFormat: 'aac'
+        })
+        .catch((caught: unknown) => caught);
+
+      expect(error).toBeInstanceOf(InvalidRequestError);
+      expect((error as Error).message).toContain('pcm, wav, mp3, flac, opus');
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('surfaces upstream voice failures verbatim (404 invalid_voice 1902)', async () => {
+      const fetchMock = vi.fn(
+        async () =>
+          new Response(
+            JSON.stringify({
+              object: 'error',
+              message: "Voice 'not-a-voice' not found.",
+              type: 'invalid_voice',
+              code: '1902'
+            }),
+            { status: 404, headers: { 'content-type': 'application/json' } }
+          )
+      );
+      const provider = new MistralProvider({ fetch: fetchMock });
+
+      const error = await provider
+        .speechGeneration({
+          model: 'mistral/voxtral-mini-tts-latest',
+          providerModel: 'voxtral-mini-tts-latest',
+          credential: fixtureCredential,
+          input: 'hi',
+          voice: 'not-a-voice',
+          responseFormat: 'mp3'
+        })
+        .catch((caught: unknown) => caught);
+
+      expect((error as Error).message).toContain('Mistral TTS failed (404)');
+      expect((error as Error).message).toContain("Voice 'not-a-voice' not found.");
+    });
+
+    it('throws the missing-credential error before any fetch for TTS', async () => {
+      const fetchMock = vi.fn();
+      const provider = new MistralProvider({ fetch: fetchMock });
+
+      const error = await provider
+        .speechGeneration({
+          model: 'mistral/voxtral-mini-tts-latest',
+          providerModel: 'voxtral-mini-tts-latest',
+          input: 'hi',
+          voice: 'en_paul_neutral',
+          responseFormat: 'mp3'
+        })
+        .catch((caught: unknown) => caught);
+
+      expect(error).toBeInstanceOf(ProviderCredentialMissingError);
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('speechTranscription', () => {
+    const ENVELOPE = {
+      model: 'voxtral-mini-transcribe-3',
+      text: 'Hello from the Vox Troll Lane.',
+      language: null,
+      segments: [],
+      usage: {
+        prompt_audio_seconds: 2,
+        prompt_tokens: 3,
+        total_tokens: 388,
+        completion_tokens: 10,
+        prompt_tokens_details: { cached_tokens: 0, audio_tokens: 375 },
+        service_tier: 'standard'
+      },
+      finish_reason: null
+    };
+
+    it('posts multipart and passes the mistral envelope through on json (response_format not sent)', async () => {
+      const fetchMock = vi.fn(
+        async () => new Response(JSON.stringify(ENVELOPE), { status: 200, headers: { 'content-type': 'application/json' } })
+      );
+      const provider = new MistralProvider({ fetch: fetchMock });
+
+      const response = await provider.speechTranscription({
+        model: 'mistral/voxtral-mini-transcribe-3',
+        providerModel: 'voxtral-mini-transcribe-3',
+        credential: fixtureCredential,
+        file: { data: new Uint8Array([1, 2, 3, 4]), filename: 'clip.mp3', contentType: 'audio/mpeg' },
+        language: 'en',
+        prompt: 'greeting words',
+        temperature: 0,
+        responseFormat: 'json'
+      });
+
+      expect(response).toEqual(ENVELOPE);
+      const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+      expect(url).toBe(`${MISTRAL_DEFAULT_BASE_URL}/audio/transcriptions`);
+      expect(init.headers).toEqual({ authorization: 'Bearer mistral-fixture-key' });
+      const form = init.body as FormData;
+      expect([...form.keys()]).toEqual(['model', 'language', 'prompt', 'temperature', 'file']);
+      expect(form.get('model')).toBe('voxtral-mini-transcribe-3');
+      const blob = form.get('file') as File;
+      expect(blob.name).toBe('clip.mp3');
+      expect(new Uint8Array(await blob.arrayBuffer())).toEqual(new Uint8Array([1, 2, 3, 4]));
+    });
+
+    it('extracts {text} for the text format (upstream ignores response_format anyway)', async () => {
+      const fetchMock = vi.fn(
+        async () => new Response(JSON.stringify(ENVELOPE), { status: 200, headers: { 'content-type': 'application/json' } })
+      );
+      const provider = new MistralProvider({ fetch: fetchMock });
+
+      const response = await provider.speechTranscription({
+        model: 'mistral/voxtral-mini-transcribe-3',
+        providerModel: 'voxtral-mini-transcribe-3',
+        credential: fixtureCredential,
+        file: { data: new Uint8Array([9]) },
+        responseFormat: 'text'
+      });
+
+      expect(response).toEqual({ text: ENVELOPE.text });
+    });
+
+    it('honest-400s srt/vtt — voxtral provides no timestamps (segments always empty upstream)', async () => {
+      const fetchMock = vi.fn();
+      const provider = new MistralProvider({ fetch: fetchMock });
+
+      for (const format of ['srt', 'vtt']) {
+        const error = await provider
+          .speechTranscription({
+            model: 'mistral/voxtral-mini-transcribe-3',
+            providerModel: 'voxtral-mini-transcribe-3',
+            credential: fixtureCredential,
+            file: { data: new Uint8Array([9]) },
+            responseFormat: format
+          })
+          .catch((caught: unknown) => caught);
+
+        expect(error).toBeInstanceOf(InvalidRequestError);
+        expect((error as Error).message).toContain('no timestamps');
+      }
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('surfaces upstream failures with status and body', async () => {
+      const fetchMock = vi.fn(
+        async () =>
+          new Response(JSON.stringify({ object: 'error', message: 'model not found', code: '1901' }), {
+            status: 404,
+            headers: { 'content-type': 'application/json' }
+          })
+      );
+      const provider = new MistralProvider({ fetch: fetchMock });
+
+      const error = await provider
+        .speechTranscription({
+          model: 'mistral/voxtral-small-transcribe-3',
+          providerModel: 'voxtral-small-transcribe-3',
+          credential: fixtureCredential,
+          file: { data: new Uint8Array([9]) }
+        })
+        .catch((caught: unknown) => caught);
+
+      expect((error as Error).message).toContain('Mistral transcription failed (404)');
+    });
   });
 });

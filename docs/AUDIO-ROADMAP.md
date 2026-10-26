@@ -56,7 +56,7 @@ Live-probe evidence is from this round unless noted.
 | `openai` | API | full suite — TTS (`tts-1`, `tts-1-hd`, `gpt-4o-mini-tts`; 13 voices + custom), ASR (`whisper-1`, `gpt-4o-transcribe(-diarize)`, `gpt-4o-mini-transcribe`, `gpt-transcribe`, `gpt-live-transcribe`), chat-audio (`gpt-audio-1.5`/`gpt-audio-mini`), realtime family | `POST /v1/audio/speech` + `/v1/audio/transcriptions` on api.openai.com — the protocol reference | ✅ | ✅ **WIRED + LIVE-VERIFIED 2026-10-26 (Phase 0, spec #1)** — the reference round: TTS trio + ASR trio statics, both directions through the gateway, all 6 formats + all 5 response formats probed | **0 ✅** |
 | `grok` (xAI) | API | **TTS + ASR both** (invisible to /models — endpoint APIs, no catalog ids): TTS `POST /v1/tts` (text ≤60k chars, voice_id eve/ara/rex + voices-list endpoint, required BCP-47 `language` 20 langs, codec mp3/wav/pcm/mulaw/alaw, speed 0.7–1.5, replace-map respellings, raw-byte response; `with_timestamps` JSON variant); ASR `POST /v1/stt` multipart (model `grok-voice-transcribe-2.0`, file ≤500MB or url, diarize per-word speaker, keyterms ≤100, filler_words, multichannel, words[] timestamps) | api.x.ai/v1/tts + /v1/stt, same `XAI_API_KEY` | ✅ | ✅ **WIRED + LIVE-VERIFIED 2026-10-26 (Phase 1, spec #2)** — statics `grok/grok-tts` + `grok/grok-voice-transcribe-2.0`; voice-less requests map alloy→eve; mp3/wav/pcm honored; per-word words[]/segments/srt/vtt | **1 ✅** |
 | `openrouter` | API | **Audio APIs announced**: `/api/v1/audio/speech` (TTS: `openai/gpt-4o-mini-tts-2025-12-15`, `google/gemini-3.1-flash-tts-preview`, `mistralai/voxtral-mini-tts-2603`; raw byte stream; response_format mp3\|PCM only) + `/api/v1/audio/transcriptions` (STT: `openai/whisper-large-v3` served via Groq, `openai/gpt-4o-transcribe`, `openai/gpt-4o-mini-transcribe`, `google/chirp-3`; `input_audio` JSON or multipart); plus audio-INPUT chat models in catalog (gpt-audio, voxtral-small, qwen3.8-omni-flash, nemotron-omni — 5 of 467 ids, already correctly filtered from chat sync) | openrouter.ai/api/v1/audio/* — same connector/`OPENROUTER_API_KEY`, path analog of the /api/v1/images lane | ✅ | ✅ **WIRED + LIVE-VERIFIED 2026-10-26 (Phase 1, spec #3 — announced set DRIFTED: only gemini tts + whisper/chirp ASR serve)** | **1 ✅** |
-| `mistral` | API | **Voxtral = TTS + ASR + audio-input chat** (17 voxtral ids live on our key): TTS `POST /v1/audio/speech` (input, voice_id, response_format pcm\|wav\|mp3\|flac\|opus, stream SSE, `ref_audio` zero-shot cloning, phoneme_hints; response JSON `audio_data` b64) — `voxtral-mini-tts-3/-latest`, ~30 voices, **$0.016/1k chars**; ASR voxtral transcription endpoint + voxtral-small audio-input chat | api.mistral.ai/v1/audio/*, same `MISTRAL_API_KEY` | ✅ | ✅ **wireable** (TTS + ASR; realtime variants + voice cloning = non-goals v1) | **1** |
+| `mistral` | API | **Voxtral = TTS + ASR + audio-input chat** (17 voxtral ids live on our key): TTS `POST /v1/audio/speech` (input, voice_id, response_format pcm\|wav\|mp3\|flac\|opus, stream SSE, `ref_audio` zero-shot cloning, phoneme_hints; response JSON `audio_data` b64) — `voxtral-mini-tts-3/-latest`, ~30 voices, **$0.016/1k chars**; ASR voxtral transcription endpoint + voxtral-small audio-input chat | api.mistral.ai/v1/audio/*, same `MISTRAL_API_KEY` | ✅ | ✅ **WIRED + LIVE-VERIFIED 2026-10-26 (Phase 1, spec #4 — voices = 6 ivc paul presets only, pvc 400s 3051; strict schema 422s speed; ASR ignores response_format, no timestamps)** | **1 ✅** |
 | `minimax` | API | **TTS only**: `t2a_v2` (+ `t2a_pro`, + async long-TTS guide) — **route live-proven on our key 2026-10-26** (model-only body → in-band 2013 "missing required parameter: text" = past auth on both the PAYG and Subscription keys); `speech-02-hd`/`-turbo` (2.6/2.8 exist as products — TokenHub even hosts speech-2.8; ⚠ whether the t2a_v2 model enum accepts 2.x ids, pin live); voice_setting{voice_id,speed,vol,pitch} + audio_setting{sample_rate,bitrate,format,channel}; `output_format: url\|hex` with **hex the default**; streaming = hex PCM chunks. **No ASR** (live 404 on /v1/audio/transcriptions; /models carries no speech ids) | api.minimax.io/v1/t2a_v2, same `MINIMAX_API_KEY` | ✅ | ✅ **wireable** (TTS; voice-clone/design flows + async long-TTS = non-goals v1) | **1** |
 | `minimax-token-plan` | Sub-key | same t2a_v2 — **Subscription Key ACCEPTED live 2026-10-26** (same past-auth param error as PAYG); inherits the minimax audio method like it inherited images | same endpoint | ✅ | ✅ **wireable** (twin inherits; watch which balance side draws — the image precedent says neither token-plan window) | **1** (rides the minimax round) |
 | `gemini` | API | **TTS on the Interactions API — the SAME surface our image-first connector already speaks** (`POST /v1beta/interactions`): `response_format:{type:'audio'}` + `generation_config.speech_config` (single `[{voice}]` / multi `{speakers:[...]}`), unary → WAV (RIFF 24kHz mono 16-bit), streaming → raw PCM; models `gemini-3.8-flash-tts` + `gemini-3.8-flash-lite-tts` (+3.1-flash-tts-preview, 2.5 pair) — all live on our key; 30 prebuilt voices + Extended Voice Library + voice design/replication (non-goals). Audio-INPUT: interactions `{type:'audio', data\|uri, mime_type}` blocks, 32 tokens/sec, 20MB inline — the ASR-via-chat stretch. `gemini-omni-1.1-flash` is VIDEO-with-audio generation (out of scope, not an audio-chat model) | generativelanguage.googleapis.com/v1beta/interactions, same `GEMINI_API_KEY` | ✅ | ✅ **wireable** (TTS — cheapest architectural win of the campaign: same connector, same endpoint, new response_format; audio-in = Part C stretch) | **2** |
@@ -438,7 +438,37 @@ envelopes, pricing notes for the guide.
 public /models catalog 2026-10-26 (467 ids, 5 audio-chat ids stay
 filtered).
 
-### 4. Mistral (`mistral`) — Voxtral TTS + ASR
+### 4. Mistral (`mistral`) — Voxtral TTS + ASR — ✅ SHIPPED + LIVE-VERIFIED 2026-10-26
+
+**Shipped as specced, with these live-verified pins (gateway battery on our
+funded key, 2026-10-26):**
+
+- Statics: TTS pair `voxtral-mini-tts-latest` + `-3`, ASR pair
+  `voxtral-mini-transcribe-3` + `voxtral-small-transcribe-3` (all four
+  live-verified; 17 voxtral ids in /models, realtime variants = WS non-goals).
+- TTS: the reply is **JSON `{"audio_data":"<b64>"}`** — unwrapped to bytes
+  provider-side, content-type derived from the requested format (upstream
+  sends no audio headers). mp3 = ID3v2.4 + MPEG layer III 96kbps 22.05kHz
+  mono (17KB/1.4s on 51 chars); wav = RIFF PCM16 mono 24kHz (88.4KB/1.75s).
+  **Voices: only the six `en_paul_*` ivc presets serve on speech v1** (10
+  presets at GET /v1/audio/voices `{items:[…]}`; the four `voice_*` pvc
+  presets — James/Sheila/Margaret/Rob — 400 with code 3051 "voice is not
+  supported for speech v1"). Gateway default voice alloy →
+  `en_paul_neutral`. Bogus voice = upstream 404 `invalid_voice` code 1902.
+  **Strict body schema** (live-pinned): `speed` → 422 extra_forbidden, so
+  speed AND instructions honest-400 pre-wire. response_format enum
+  pcm/wav/mp3/flac/opus.
+- ASR: multipart happy path first try; envelope = mistral's own
+  `{model, text, language:null, segments:[], usage:{prompt_audio_seconds,
+  prompt_tokens, prompt_tokens_details:{audio_tokens}, service_tier},
+  finish_reason}` passed through on json/verbose_json. **Upstream IGNORES
+  response_format** (json/text/verbose_json/srt all answered the identical
+  JSON envelope; live-pinned) and provides NO timestamps (segments always
+  []) → text extracts `{text}` locally, srt/vtt honest-400 naming the gap.
+  language/prompt/temperature accepted + forwarded (the prompt measurably
+  lands in prompt_tokens). 0.5s latency.
+- Fun pin: the first ASR probe transcribed Voxtral's own TTS output as
+  "Vox **Troll** Lane"; the gateway round-trip heard it right.
 
 **Upstream contract** (docs.mistral.ai + live /models 2026-10-26 — 17
 voxtral ids):

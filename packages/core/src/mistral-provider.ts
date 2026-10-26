@@ -1,12 +1,16 @@
 import { normalizeChatFinishReason, toProviderToolCalls } from './openai-chat-sse.js';
-import { ProviderCredentialMissingError } from './errors.js';
+import { InvalidRequestError, ProviderCredentialMissingError } from './errors.js';
 import type {
+  OpenAITranscriptionResponse,
   ProviderAdapter,
   ProviderChatCompletionRequest,
   ProviderCredential,
   ProviderModelListRequest,
+  ProviderSpeechRequest,
+  ProviderSpeechResult,
   ProviderStreamEvent,
-  ProviderTextResult
+  ProviderTextResult,
+  ProviderTranscriptionRequest
 } from './types.js';
 
 export const MISTRAL_PROVIDER_ID = 'mistral';
@@ -146,6 +150,129 @@ export class MistralProvider implements ProviderAdapter {
     return (data.data ?? [])
       .map((model) => model.id)
       .filter((id): id is string => typeof id === 'string' && id.length > 0);
+  }
+
+  /**
+   * Voxtral TTS (audio Phase 1, roadmap spec #4): POST /v1/audio/speech —
+   * OpenAI-shaped-ish with a JSON+b64 twist: the reply is `{audio_data:
+   * <b64>}` (live-pinned 2026-10-26), unwrapped to raw bytes provider-side
+   * (roadmap decision #4) with the content-type derived from the requested
+   * format (upstream sends no audio headers on the JSON envelope). The body
+   * schema is STRICT — `speed` answers 422 extra_forbidden (live-pinned) and
+   * `instructions` would too, so both honest-400 pre-wire. Voices: only the
+   * six `en_paul_*` **ivc** presets of GET /v1/audio/voices serve on speech
+   * v1 (the four `voice_*` **pvc** presets 400 with code 3051 "voice is not
+   * supported for speech v1"); the gateway's injected default voice `alloy`
+   * maps to `en_paul_neutral`; unknown ids 404 upstream
+   * (`invalid_voice` code 1902) verbatim.
+   */
+  async speechGeneration(request: ProviderSpeechRequest): Promise<ProviderSpeechResult> {
+    const credential = assertMistralCredential(request.credential);
+
+    if (request.speed !== undefined) {
+      throw new InvalidRequestError(
+        'Mistral TTS does not support the "speed" parameter — Voxtral speech has no speed knob (the upstream ' +
+          'schema is strict and rejects extra fields). See docs/MISTRAL-GUIDE.md.'
+      );
+    }
+    if (request.instructions !== undefined) {
+      throw new InvalidRequestError(
+        'Mistral TTS does not support the "instructions" parameter — Voxtral speech takes plain text only ' +
+          '(the upstream schema is strict and rejects extra fields). See docs/MISTRAL-GUIDE.md.'
+      );
+    }
+
+    const format = validateMistralTtsFormat(request.responseFormat);
+
+    const response = await this.fetchFn(`${this.baseUrl}/audio/speech`, {
+      method: 'POST',
+      headers: createMistralHeaders(credential),
+      body: JSON.stringify({
+        model: request.providerModel,
+        input: request.input,
+        voice_id: request.voice === 'alloy' ? MISTRAL_TTS_DEFAULT_VOICE : request.voice,
+        response_format: format
+      })
+    });
+
+    if (!response.ok) {
+      throw new Error(`Mistral TTS failed (${response.status}): ${await response.text()}`);
+    }
+
+    const data = (await response.json()) as { audio_data?: unknown };
+    if (typeof data.audio_data !== 'string' || data.audio_data.length === 0) {
+      throw new Error(`Mistral TTS returned no audio_data: ${JSON.stringify(data).slice(0, 200)}`);
+    }
+
+    return {
+      audio: decodeBase64Bytes(data.audio_data),
+      contentType: `audio/${format}`
+    };
+  }
+
+  /**
+   * Voxtral ASR (audio Phase 1, roadmap spec #4): POST
+   * /v1/audio/transcriptions, multipart — OpenAI-ish envelope with Mistral's
+   * own usage block (live-pinned 2026-10-26: `{model, text, language,
+   * segments:[], usage:{prompt_audio_seconds, prompt_tokens,
+   * prompt_tokens_details:{audio_tokens}, …}, finish_reason}`). Upstream
+   * IGNORES response_format (json/text/verbose_json/srt all answered the
+   * same JSON envelope) and provides NO timestamps (`segments` always
+   * empty), so srt/vtt honest-400 naming the gap; `text` extracts `{text}`
+   * locally. `language`/`prompt`/`temperature` are accepted and forwarded
+   * (live-pinned — the prompt shows up in prompt_tokens).
+   */
+  async speechTranscription(request: ProviderTranscriptionRequest): Promise<OpenAITranscriptionResponse> {
+    const credential = assertMistralCredential(request.credential);
+
+    const format = request.responseFormat ?? 'json';
+    if (format === 'srt' || format === 'vtt') {
+      throw new InvalidRequestError(
+        `Mistral transcription cannot produce "${format}" — Voxtral transcription provides no timestamps ` +
+          '(segments are always empty upstream; response_format is ignored entirely). Use json or text. ' +
+          'See docs/MISTRAL-GUIDE.md.'
+      );
+    }
+
+    const form = new FormData();
+    form.append('model', request.providerModel);
+    if (request.language !== undefined) {
+      form.append('language', request.language);
+    }
+    if (request.prompt !== undefined) {
+      form.append('prompt', request.prompt);
+    }
+    if (request.temperature !== undefined) {
+      form.append('temperature', String(request.temperature));
+    }
+    // Copy-wrapped so the Blob part is Uint8Array<ArrayBuffer> (the hub
+    // type's buffer is ArrayBufferLike, which Blob rejects).
+    form.append(
+      'file',
+      new Blob([new Uint8Array(request.file.data)], {
+        type: request.file.contentType ?? 'application/octet-stream'
+      }),
+      request.file.filename ?? 'audio'
+    );
+
+    const response = await this.fetchFn(`${this.baseUrl}/audio/transcriptions`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${credential.value}` },
+      body: form
+    });
+
+    if (!response.ok) {
+      throw new Error(`Mistral transcription failed (${response.status}): ${await response.text()}`);
+    }
+
+    const data = (await response.json()) as { text?: unknown };
+    if (typeof data.text !== 'string') {
+      throw new Error(`Mistral transcription returned no text: ${JSON.stringify(data).slice(0, 200)}`);
+    }
+    if (format === 'text') {
+      return { text: data.text };
+    }
+    return data as OpenAITranscriptionResponse;
   }
 
   private async *parseMistralSse(
@@ -330,4 +457,28 @@ function assertMistralCredential(credential: ProviderCredential | undefined): Pr
       'console.mistral.ai (La Plateforme) before using this provider ' +
       '(see docs/MISTRAL-GUIDE.md).'
   );
+}
+
+// Voxtral TTS dialect constants (audio Phase 1; live-pinned 2026-10-26). The
+// response_format enum is the documented set — mp3 and wav live-verified
+// (mp3 = ID3v2.4 + MPEG layer III 96kbps 22.05kHz mono; wav = RIFF), the
+// rest pass through on the same code path. The default-voice mapping target
+// is the neutral preset of the six en_paul_* ivc voices (the only kind that
+// serves on speech v1 — the pvc voice_* presets 400 with code 3051).
+const MISTRAL_TTS_FORMATS = ['pcm', 'wav', 'mp3', 'flac', 'opus'] as const;
+const MISTRAL_TTS_DEFAULT_VOICE = 'en_paul_neutral';
+
+function validateMistralTtsFormat(responseFormat: string | undefined): string {
+  const format = responseFormat ?? 'mp3';
+  if ((MISTRAL_TTS_FORMATS as readonly string[]).includes(format)) {
+    return format;
+  }
+  throw new InvalidRequestError(
+    `Invalid response_format "${format}" for Mistral TTS — Voxtral speech speaks ${MISTRAL_TTS_FORMATS.join(', ')} ` +
+      '(no server-side transcoding). See docs/MISTRAL-GUIDE.md.'
+  );
+}
+
+function decodeBase64Bytes(value: string): Uint8Array {
+  return new Uint8Array(Buffer.from(value, 'base64'));
 }

@@ -72,6 +72,68 @@ The curated static set keeps the sidebar usable before the first live sync:
 
 Neither curated model **thinks by default**: Large 3 advertises `reasoning: false`, and Medium 3.5's `reasoning: true` capability does not fire on plain chat completions — both stream plain content with no `reasoning_content` field (live-verified on trivial and identity prompts). Usage reports `prompt_tokens`/`completion_tokens`/`total_tokens` with `prompt_tokens_details.cached_tokens` and a `service_tier` field.
 
+## Audio (Voxtral TTS + ASR)
+
+Mistral serves the Voxtral audio family on the same `api.mistral.ai/v1` base with the `MISTRAL_API_KEY` key (live-verified 2026-10-26 on our funded key; 17 voxtral ids in `/models` — the realtime `*-realtime-*` variants are WebSocket non-goals):
+
+| Static | Lane | Notes |
+| --- | --- | --- |
+| `mistral/voxtral-mini-tts-latest` | TTS | rolling id (+ `voxtral-mini-tts-3` pinned sibling also curated) |
+| `mistral/voxtral-mini-transcribe-3` | ASR | the small tier `voxtral-small-transcribe-3` also curated — both live-verified, identical observed usage |
+
+TTS — `POST /v1/audio/speech`, **OpenAI-shaped-ish with a JSON+b64 twist**: the reply is `{"audio_data": "<base64>"}` (no audio headers), which the gateway unwraps to **raw bytes** and serves with the content-type derived from the requested format. Param translation:
+
+| Gateway param | Upstream | Rule |
+| --- | --- | --- |
+| `input` | `input` | verbatim |
+| `voice` | `voice_id` | verbatim against the voice list; the gateway's campaign default `alloy` maps to `en_paul_neutral`; unknown ids → upstream **404** `{"object":"error","message":"Voice '…' not found.","type":"invalid_voice","code":"1902"}` verbatim |
+| `response_format` | `response_format` | `pcm`/`wav`/`mp3` (default)/`flac`/`opus` — the documented Voxtral enum; anything else honest-400 naming the set. Live pins: mp3 = **ID3v2.4 + MPEG layer III 96 kbps 22.05 kHz mono** (17 KB / 1.4 s on a 51-char sentence, voice-less default), wav = **RIFF PCM16 mono 24 kHz** (88.4 KB / 1.75 s, `en_paul_excited`) |
+| `speed` | — | honest 400 — the upstream schema is **strict** (live-pinned: `speed` → 422 `{"detail":[{"type":"extra_forbidden","loc":["body","speed"]}]}`) |
+| `instructions` | — | honest 400 — same strict schema |
+
+**Voices (live-pinned 2026-10-26 via `GET /v1/audio/voices` → `{items:[…]}`):** 10 presets, but only the **six `en_paul_*` ivc voices serve on speech v1** — Paul in six emotions (neutral/happy/sad/frustrated/excited/confident, all `en_us` male). The four `voice_*` **pvc** presets (James, Sheila, Margaret, Rob) 400 with code 3051 `"voice is not supported for speech v1"`. SSE streaming (`stream:true`), zero-shot cloning (`ref_audio`) and phoneme hints are non-goals v1. Pricing: the announcement's **$0.016/1k characters**.
+
+ASR — `POST /v1/audio/transcriptions`, multipart; the envelope is Mistral's own (passed through):
+
+```json
+{
+  "model": "voxtral-mini-transcribe-3",
+  "text": "Hello from the Vox Troll Lane.",
+  "language": null,
+  "segments": [],
+  "usage": {
+    "prompt_audio_seconds": 2, "prompt_tokens": 3, "total_tokens": 388,
+    "completion_tokens": 10,
+    "prompt_tokens_details": { "cached_tokens": 0, "audio_tokens": 375 },
+    "service_tier": "standard"
+  },
+  "finish_reason": null
+}
+```
+
+Quirks (live-pinned 2026-10-26): upstream **ignores `response_format` entirely** (json/text/verbose_json/srt all answered the same JSON envelope) and provides **no timestamps** (`segments` always `[]`) — so the gateway serves `json`/`verbose_json` as the passthrough envelope, `text` as `{text}`, and honest-400s `srt`/`vtt` naming the gap. `language`/`prompt`/`temperature` are accepted and forwarded (the prompt measurably lands in `prompt_tokens`). Latency ~0.5–0.6 s on short clips. (Yes, the ASR round-trip transcribed Voxtral's own TTS as "Vox **Troll** Lane" — 96 kbps mono does that.)
+
+Try it through the gateway:
+
+```bash
+curl http://127.0.0.1:3000/v1/audio/speech \
+  -H "Authorization: Bearer dev-local-key" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "mistral/voxtral-mini-tts-latest",
+    "input": "Hello from the Voxtral lane.",
+    "voice": "en_paul_happy",
+    "response_format": "mp3"
+  }' -o voxtral.mp3
+
+curl http://127.0.0.1:3000/v1/audio/transcriptions \
+  -H "Authorization: Bearer dev-local-key" \
+  -F model=mistral/voxtral-mini-transcribe-3 \
+  -F file=@voxtral.mp3
+```
+
+Audio-input chat on `voxtral-small` (input_audio parts) is Part C of the audio campaign — not wired here.
+
 ## Local Integration Test
 
 **All Mistral surfaces below were crosschecked live with a funded key on 2026-10-03, when the flagship was the dated `mistral-large-2512` (it is now `mistral-large-4`):** `GET /v1/models` (the alias-heavy catalog; the allowlist carves out exactly the curated pair), `/v1/chat/completions` non-stream on both curated ids (exact model echo, plain content, usage with `prompt_tokens_details.cached_tokens` + `service_tier`), SSE on `mistral-large-2512` (role frame → fine-grained content deltas → **usage rides INLINE on the finish_reason chunk** → `data: [DONE]`; chunks carry an undocumented rolling `"p"` field, ignored — the trailing choices-empty and missing-`[DONE]` shapes from the kimi/minimax lineage are handled defensively), the bad-key 401 body, the `MIAW_INTEGRATION=1` cases (generate 0.8s + stream 7 deltas + the identity crosscheck: echo `mistral-large-2512` exact, self-report "created by Mistral AI, Mistral model family"), the playground Test action ("✓ works · 1.1 s · ok"), and real streamed compare round-trips through the web UI on both curated ids (1.05s / 16.2 tok/s and 1.17s / 14.5 tok/s) plus the gateway's non-stream, SSE, and `/v1/messages` (Anthropic translation) paths. If a page here 404s after editing guides, rebuild the site (`npm run docs:site`) — the gateway serves the built dist.

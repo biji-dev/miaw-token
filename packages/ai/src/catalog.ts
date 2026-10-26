@@ -540,14 +540,18 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
       'flagship and Medium 3.5. The catalog is curated to the current generalist pair ' +
       '(the deprecated Magistral/Devstral/Pixtral families stay out). A Vibe Pro ' +
       "subscription ($14.99/mo) includes $30/mo of API credits that spend from the same " +
-      'key. Set MISTRAL_API_KEY to an API key from console.mistral.ai. ' +
+      'key. Audio (2026-10-26): Voxtral TTS on /v1/audio/speech (JSON+b64 envelope, ' +
+      'six en_paul_* ivc voices, pcm/wav/mp3/flac/opus, no speed/instructions — strict ' +
+      'schema) + transcription on /v1/audio/transcriptions (mistral usage block with ' +
+      'audio_tokens; no timestamps — json/text only). ' +
+      'Set MISTRAL_API_KEY to an API key from console.mistral.ai. ' +
       'See docs/MISTRAL-GUIDE.md.',
     auth: {
       methods: ['api-key'],
       preferred: 'api-key',
       envVars: ['MISTRAL_API_KEY']
     },
-    capabilities: ['chat', 'stream'],
+    capabilities: ['chat', 'stream', 'speech-generation', 'speech-transcription'],
     defaultEnabled: false,
     enableEnvVar: 'ENABLE_MISTRAL_PROVIDER'
   },
