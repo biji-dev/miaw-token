@@ -153,21 +153,23 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
     id: 'qwencloud',
     displayName: 'QwenCloud API',
     kind: 'api',
-    summary: 'QwenCloud API — pay-as-you-go or Token Plan key, chat + images.',
+    summary: 'QwenCloud API — pay-as-you-go or Token Plan key, chat + images + audio.',
     description:
       "Alibaba's international QwenCloud platform (qwencloud.com) through its official " +
       'OpenAI-compatible API at maas.qwencloudapi.com — pay-as-you-go (sk-…) and Token Plan ' +
       'subscription (sk-sp-…) keys are both supported and routed to their own base URL ' +
       'automatically. Image generation + reference-image editing ride the DashScope-native ' +
-      'multimodal endpoint (qwen-image-3.0-pro flagship, wan2.7-image, z-image-turbo). Set ' +
-      'QWENCLOUD_API_KEY to a key from home.qwencloud.com/api-keys. ' +
-      'See docs/QWENCLOUD-GUIDE.md.',
+      'multimodal endpoint (qwen-image-3.0-pro flagship, wan2.7-image, z-image-turbo). ' +
+      'Audio (2026-10-27, audio Phase 2): qwen3-tts-flash TTS on the same multimodal path ' +
+      '(17 system voices, WAV via signed OSS url, ≤600 chars) and qwen3-asr-flash ASR on ' +
+      'the chat lane (data-URL input_audio dialect). Set QWENCLOUD_API_KEY to a key from ' +
+      'home.qwencloud.com/api-keys. See docs/QWENCLOUD-GUIDE.md.',
     auth: {
       methods: ['api-key'],
       preferred: 'api-key',
       envVars: ['QWENCLOUD_API_KEY']
     },
-    capabilities: ['chat', 'stream', 'messages', 'image-generation', 'image-edit'],
+    capabilities: ['chat', 'stream', 'messages', 'image-generation', 'image-edit', 'speech-generation', 'speech-transcription'],
     defaultEnabled: false,
     enableEnvVar: 'ENABLE_QWENCLOUD_PROVIDER'
   },

@@ -2327,4 +2327,40 @@ describe.skipIf(!RUN)('audio lanes (real calls)', () => {
       console.log(`[integration] mimo audio ok in ${Date.now() - started}ms`, asr.usage);
     }
   );
+
+  it.skipIf(!ready.qwencloud)(
+    'qwencloud: multimodal TTS wav via OSS url + qwen3-asr-flash chat lane',
+    { timeout: 180_000 },
+    async (ctx) => {
+      if (!asrFixture) {
+        ctx.skip();
+      }
+      const started = Date.now();
+      const tts = await ai!.getAggregator().createSpeechGeneration({
+        body: {
+          model: 'qwencloud/qwen3-tts-flash',
+          input: 'Hello from the Qwen audio lane.',
+          voice: 'Cherry',
+          response_format: 'wav'
+        }
+      });
+      expect(tts.contentType).toBe('audio/wav');
+      // RIFF magic on the downloaded OSS bytes.
+      expect(tts.audio.subarray(0, 4)).toEqual(new Uint8Array([0x52, 0x49, 0x46, 0x46]));
+      expect(tts.audio.length).toBeGreaterThan(50_000);
+
+      const asr = await ai!.getAggregator().createSpeechTranscription({
+        body: {
+          model: 'qwencloud/qwen3-asr-flash',
+          file: asrFixture!,
+          response_format: 'json'
+        }
+      });
+      expect(asr.text.toLowerCase()).toContain('fox');
+      expect(asr.usage).toMatchObject({
+        prompt_tokens_details: { audio_tokens: expect.any(Number) }
+      });
+      console.log(`[integration] qwencloud audio ok in ${Date.now() - started}ms`, asr.usage);
+    }
+  );
 });

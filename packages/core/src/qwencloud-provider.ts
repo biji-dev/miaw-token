@@ -15,6 +15,7 @@ import type {
   ChatMessage,
   OpenAIImageData,
   OpenAIImagesResponse,
+  OpenAITranscriptionResponse,
   ProviderAdapter,
   ProviderAnthropicMessageRequest,
   ProviderChatCompletionRequest,
@@ -22,8 +23,11 @@ import type {
   ProviderImageEditRequest,
   ProviderImageGenerationRequest,
   ProviderModelListRequest,
+  ProviderSpeechRequest,
+  ProviderSpeechResult,
   ProviderStreamEvent,
-  ProviderTextResult
+  ProviderTextResult,
+  ProviderTranscriptionRequest
 } from './types.js';
 
 export const QWENCLOUD_PROVIDER_ID = 'qwencloud';
@@ -35,6 +39,22 @@ export const QWENCLOUD_ANTHROPIC_BASE_URL = 'https://maas.qwencloudapi.com/apps/
  * same per-key-type host as chat (2026-10-24 image round, roadmap spec #13).
  */
 export const QWENCLOUD_IMAGE_GENERATION_PATH = '/api/v1/services/aigc/multimodal-generation/generation';
+/**
+ * DashScope-native TTS surface (audio Phase 2, roadmap spec #8): the SAME
+ * multimodal-generation path family as images — non-streaming answers a
+ * signed OSS `output.audio.url` (complete WAV, ~24h) which the provider
+ * downloads server-side; `output.audio.data` fills only in the SSE streaming
+ * mode (non-goal).
+ */
+export const QWENCLOUD_TTS_PATH = '/api/v1/services/aigc/multimodal-generation/generation';
+/** TTS input hard cap (docs; InvalidParameter upstream). */
+export const QWENCLOUD_TTS_MAX_CHARS = 600;
+/**
+ * ASR on the chat-compatible lane (audio Phase 2, spec #8; live-pinned
+ * 2026-10-27): qwen3-asr-flash takes a single input_audio part whose `data`
+ * must be a **data URL** (`data:audio/mpeg;base64,…`) — bare base64 400s
+ * upstream with "The provided URL does not appear to be valid".
+ */
 const ANTHROPIC_VERSION = '2023-06-01';
 /** Token Plan subscription keys are bound to their own serving host. */
 const TOKEN_PLAN_KEY_PREFIX = 'sk-sp-';
@@ -355,6 +375,166 @@ export class QwencloudProvider implements ProviderAdapter {
       'editing',
       request.responseFormat
     );
+  }
+
+  /**
+   * TTS on the DashScope-native multimodal-generation endpoint (audio
+   * Phase 2, roadmap spec #8; live-pinned on the PAYG key 2026-10-27):
+   * `{model, input:{text ≤600, voice}}` → non-streaming answers a signed
+   * OSS `output.audio.url` holding the COMPLETE WAV (RIFF PCM16 mono 24kHz,
+   * ~24h validity) — downloaded server-side to raw bytes (roadmap decision
+   * #4). `output.audio.data` fills only in X-DashScope-SSE streaming mode
+   * (non-goal v1). `usage.characters` is the meter (tokens always 0) —
+   * dropped by the gateway, documented in the guide. response_format wav
+   * only (the OSS asset is a WAV; no transcoding — the route's format-less
+   * mp3 default honest-400s the same way); speed/instructions have no knob;
+   * voice is the 17-system-voice set with the injected gateway default
+   * `alloy` mapping to Cherry.
+   */
+  async speechGeneration(request: ProviderSpeechRequest): Promise<ProviderSpeechResult> {
+    const credential = assertQwencloudCredential(request.credential);
+
+    if (request.responseFormat !== undefined && request.responseFormat !== 'wav') {
+      throw new InvalidRequestError(
+        `Invalid response_format "${request.responseFormat}" for QwenCloud speech — qwen3-tts answers a complete ` +
+          'WAV asset (RIFF PCM16 mono 24kHz) on the OSS url and the gateway does not transcode. Request "wav" ' +
+          'explicitly — see docs/QWENCLOUD-GUIDE.md.'
+      );
+    }
+
+    if (request.input.length > QWENCLOUD_TTS_MAX_CHARS) {
+      throw new InvalidRequestError(
+        `QwenCloud speech input is ${request.input.length} characters — qwen3-tts caps input at ` +
+          `${QWENCLOUD_TTS_MAX_CHARS} (upstream InvalidParameter). Split the text or use the async long-TTS ` +
+          'guide upstream — see docs/QWENCLOUD-GUIDE.md.'
+      );
+    }
+
+    if (request.speed !== undefined) {
+      throw new InvalidRequestError(
+        'QwenCloud speech does not support the "speed" parameter — the multimodal-generation dialect exposes no ' +
+          'speed knob — see docs/QWENCLOUD-GUIDE.md.'
+      );
+    }
+
+    if (request.instructions !== undefined) {
+      throw new InvalidRequestError(
+        'QwenCloud speech does not support the "instructions" parameter — the dialect has no style-instruction ' +
+          'lane (language steering rides input.language_type, which the gateway does not expose) — ' +
+          'see docs/QWENCLOUD-GUIDE.md.'
+      );
+    }
+
+    const nativeBase = this.resolveOpenAIBaseUrl(credential).replace(/\/compatible-mode\/v1$/, '');
+    const response = await this.fetchFn(`${nativeBase}${QWENCLOUD_TTS_PATH}`, {
+      method: 'POST',
+      headers: createQwencloudHeaders(credential),
+      body: JSON.stringify({
+        model: request.providerModel,
+        input: {
+          text: request.input,
+          voice: request.voice === 'alloy' ? QWENCLOUD_TTS_DEFAULT_VOICE : request.voice
+        }
+      })
+    });
+
+    if (!response.ok) {
+      throw new Error(`QwenCloud TTS failed (${response.status}): ${await response.text()}`);
+    }
+
+    const text = await response.text();
+    let data: { output?: { audio?: { url?: unknown; data?: unknown } }; code?: unknown; message?: unknown };
+    try {
+      data = JSON.parse(text) as typeof data;
+    } catch {
+      throw new Error(`QwenCloud TTS returned a non-JSON body: ${text.slice(0, 200)}`);
+    }
+
+    const url = data.output?.audio?.url;
+    if (typeof url !== 'string' || url.length === 0) {
+      throw new Error(`QwenCloud TTS response contained no audio url: ${text.slice(0, 200)}`);
+    }
+
+    // No auth headers — the OSS signature in the query string is
+    // self-contained (the image-lane downloadImage precedent).
+    const download = await this.fetchFn(url);
+    if (!download.ok) {
+      throw new Error(
+        `QwenCloud TTS audio download failed (${download.status}): ${(await download.text()).slice(0, 200)}`
+      );
+    }
+
+    return {
+      audio: new Uint8Array(await download.arrayBuffer()),
+      contentType: 'audio/wav'
+    };
+  }
+
+  /**
+   * ASR on the chat-compatible lane (audio Phase 2, roadmap spec #8;
+   * live-pinned 2026-10-27): `qwen3-asr-flash` over
+   * compatible-mode/v1/chat/completions with a SINGLE user message whose
+   * content is one `{type:"input_audio", input_audio:{data}}` part — `data`
+   * must be a **data URL** (`data:<mime>;base64,…`; bare base64 400s
+   * upstream "The provided URL does not appear to be valid"). The
+   * transcript rides `choices[0].message.content` → `{text}`; usage meters
+   * audio_tokens + audio `seconds` and passes through on json. The async
+   * filetrans surface (X-DashScope-Async + task polling) stays unwired —
+   * non-goal v1.
+   */
+  async speechTranscription(request: ProviderTranscriptionRequest): Promise<OpenAITranscriptionResponse> {
+    const credential = assertQwencloudCredential(request.credential);
+
+    const format = request.responseFormat ?? 'json';
+    if (format === 'srt' || format === 'vtt') {
+      throw new InvalidRequestError(
+        `QwenCloud transcription cannot produce "${format}" — qwen3-asr-flash answers a plain transcript with no ` +
+          'timestamps. Use json or text — see docs/QWENCLOUD-GUIDE.md.'
+      );
+    }
+
+    if (request.language !== undefined || request.prompt !== undefined || request.temperature !== undefined) {
+      throw new InvalidRequestError(
+        'QwenCloud transcription does not support "language", "prompt", or "temperature" — qwen3-asr-flash takes ' +
+          'the input_audio part alone on the chat lane (context biasing rides the upstream SDK dialect, not wired) ' +
+          '— see docs/QWENCLOUD-GUIDE.md.'
+      );
+    }
+
+    const dataUrl = `data:${qwencloudAsrMime(request.file)};base64,${Buffer.from(
+      new Uint8Array(request.file.data)
+    ).toString('base64')}`;
+
+    const response = await this.fetchFn(`${this.resolveOpenAIBaseUrl(credential)}/chat/completions`, {
+      method: 'POST',
+      headers: createQwencloudHeaders(credential),
+      body: JSON.stringify({
+        model: request.providerModel,
+        messages: [
+          {
+            role: 'user',
+            content: [{ type: 'input_audio', input_audio: { data: dataUrl } }]
+          }
+        ]
+      })
+    });
+
+    if (!response.ok) {
+      throw new Error(`QwenCloud transcription failed (${response.status}): ${await response.text()}`);
+    }
+
+    const data = (await response.json()) as {
+      choices?: Array<{ message?: { content?: unknown } }>;
+      usage?: Record<string, unknown>;
+    };
+    const content = data.choices?.[0]?.message?.content;
+    if (typeof content !== 'string') {
+      throw new Error(`QwenCloud transcription returned no text: ${JSON.stringify(data).slice(0, 200)}`);
+    }
+    if (format === 'text') {
+      return { text: content };
+    }
+    return { text: content, ...(data.usage !== undefined ? { usage: data.usage } : {}) };
   }
 
   /**
@@ -683,6 +863,46 @@ function assertQwencloudCredential(credential: ProviderCredential | undefined): 
 
   throw new ProviderCredentialMissingError(
     'QwenCloud credentials are missing. Set QWENCLOUD_API_KEY to an API key from ' +
-      'home.qwencloud.com/api-keys before using this provider (see docs/QWENCLOUD-GUIDE.md).'
+    'home.qwencloud.com/api-keys before using this provider (see docs/QWENCLOUD-GUIDE.md).'
+  );
+}
+
+// Audio dialect constants (audio Phase 2, spec #8; live-pinned 2026-10-27).
+// The 17 system voices live on the docs' voices page; Cherry is the probe
+// voice the injected gateway default `alloy` maps to. The ASR data-URL mime
+// comes from the upload's content-type (filename extension fallback) —
+// upstream validates the audio format itself.
+const QWENCLOUD_TTS_DEFAULT_VOICE = 'Cherry';
+
+function qwencloudAsrMime(file: {
+  data: Uint8Array;
+  filename?: string;
+  contentType?: string;
+}): string {
+  const mime = (file.contentType ?? '').toLowerCase();
+  if (mime.startsWith('audio/') || mime === 'video/mp4') {
+    return mime;
+  }
+  const extensionToMime: Record<string, string> = {
+    mp3: 'audio/mpeg',
+    wav: 'audio/wav',
+    m4a: 'audio/mp4',
+    mp4: 'video/mp4',
+    aac: 'audio/aac',
+    opus: 'audio/opus',
+    ogg: 'audio/ogg',
+    flac: 'audio/flac',
+    webm: 'audio/webm',
+    amr: 'audio/amr'
+  };
+  const extension = (file.filename ?? '').toLowerCase().split('.').pop() ?? '';
+  const derived = extensionToMime[extension];
+  if (derived) {
+    return derived;
+  }
+  throw new InvalidRequestError(
+    `QwenCloud transcription could not determine the audio format (content-type "${file.contentType ?? 'none'}", ` +
+      `filename "${file.filename ?? 'none'}") — pass a file part with an audio/* content-type or a recognized ` +
+      'extension (mp3/wav/m4a/aac/opus/ogg/flac/webm) — see docs/QWENCLOUD-GUIDE.md.'
   );
 }

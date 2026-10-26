@@ -484,6 +484,26 @@ export function createDefaultModelRegistry(
         providerModel: 'z-image-turbo',
         displayName: 'Z Image Turbo via QwenCloud API',
         kind: 'image' as const
+      },
+      // Audio statics (2026-10-27 audio Phase 2, roadmap spec #8): TTS on
+      // the same multimodal-generation path family (qwen3-tts-flash, the
+      // route live-proven at intake) + ASR on the chat lane (qwen3-asr-flash
+      // — live-proven 2026-10-27 with the data-URL input_audio dialect). The
+      // realtime/filetrans variants are non-goals; dynamic sync stays
+      // filtered (audio|tts|realtime).
+      {
+        id: 'qwencloud/qwen3-tts-flash',
+        provider: 'qwencloud',
+        providerModel: 'qwen3-tts-flash',
+        displayName: 'Qwen3 TTS Flash via QwenCloud API',
+        kind: 'audio' as const
+      },
+      {
+        id: 'qwencloud/qwen3-asr-flash',
+        provider: 'qwencloud',
+        providerModel: 'qwen3-asr-flash',
+        displayName: 'Qwen3 ASR Flash via QwenCloud API',
+        kind: 'audio' as const
       }
     );
   }
