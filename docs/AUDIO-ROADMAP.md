@@ -1,0 +1,700 @@
+# Audio roadmap (internal)
+
+Working notes for the audio campaign across all 33 connectors as framed
+2026-10-26. Audio is the last unwired modality (coverage report §0 Open +
+§3b). Not part of the published site. Researched 2026-10-26 against live
+sources: authenticated `/models` probes with our own `.env` keys (ground
+truth for id existence), zero-cost route-existence probes (empty-body POSTs
+that stop at param validation), and official vendor docs. Companion to
+`PROVIDER-ROADMAP.md` (chat) and `IMAGE-GENERATION-ROADMAP.md` (images) —
+this file owns everything speech: `POST /v1/audio/speech` (TTS),
+`POST /v1/audio/transcriptions` (ASR), and the chat-with-audio lanes.
+
+**Update this file when live verification during implementation changes any
+constant** — same discipline as the other roadmaps. Each provider section
+below is the spec for its implementation session; facts marked ⚠ *verify
+live* come from third-party sources or undocumented surfaces and must be
+confirmed with our own key before being treated as truth.
+
+## Current state (2026-10-26)
+
+Nothing audio exists anywhere in the gateway: no `/v1/audio/*` routes, no
+audio content-part handling on chat, no adapter audio methods, no
+`kind:'audio'` models. The aggregator's dynamic-sync filters deliberately
+drop audio/tts/realtime/voice families from the chat catalogs
+(`packages/core/src/aggregator.ts:383-421`: qwencloud, deepseek, openrouter,
+grok filter `audio|tts|realtime|voice`; mimo allowlists its 3 curated chat
+ids; mistral's curated list keeps chat only — `models.ts:984`). Those
+filters stay exactly as they are: **audio models enter the catalog as
+curated statics, never via filter loosening** (image-campaign decision #6,
+unchanged here).
+
+Scope taxonomy used throughout: **TTS** (text→speech synthesis) / **ASR**
+(speech→text transcription) / **audio-input chat** (voice as a chat content
+part) / **audio-output chat** (model emits speech in a chat turn) /
+**music** (song generation) / **realtime** (bidirectional streaming voice
+sessions — WebSocket/WebRTC; a *deliberate non-goal* for this gateway's
+HTTP surface, see decision #9).
+
+## Capability matrix — all 33 connectors
+
+Verdicts researched 2026-10-26. "Key in hand" = a credential in `.env` /
+sidecar today already works for the audio path, no user action needed.
+Live-probe evidence is from this round unless noted.
+
+| Provider | Tier | Upstream audio capability | Path | Key in hand | Verdict | Phase |
+| --- | --- | --- | --- | --- | --- | --- |
+| `openai` | API | full suite — TTS (`tts-1`, `tts-1-hd`, `gpt-4o-mini-tts`; 13 voices + custom), ASR (`whisper-1`, `gpt-4o-transcribe(-diarize)`, `gpt-4o-mini-transcribe`, `gpt-transcribe`, `gpt-live-transcribe`), chat-audio (`gpt-audio-1.5`/`gpt-audio-mini`), realtime family | `POST /v1/audio/speech` + `/v1/audio/transcriptions` on api.openai.com — the protocol reference | ✅ | ✅ **wireable — the reference round** (33 audio ids live on our key's /models today) | **0** |
+| `grok` (xAI) | API | **TTS + ASR both** (invisible to /models — endpoint APIs, no catalog ids): TTS `POST /v1/tts` (text ≤60k chars, voice_id eve/ara/rex + voices-list endpoint, required BCP-47 `language` 20 langs, codec mp3/wav/pcm/mulaw/alaw, speed 0.7–1.5, replace-map respellings, raw-byte response; `with_timestamps` JSON variant); ASR `POST /v1/stt` multipart (model `grok-voice-transcribe-2.0`, file ≤500MB or url, diarize per-word speaker, keyterms ≤100, filler_words, multichannel, words[] timestamps) | api.x.ai/v1/tts + /v1/stt, same `XAI_API_KEY` | ✅ | ✅ **wireable** (TTS + ASR; WS streaming + custom-voices APIs = non-goals) | **1** |
+| `openrouter` | API | **Audio APIs announced**: `/api/v1/audio/speech` (TTS: `openai/gpt-4o-mini-tts-2025-12-15`, `google/gemini-3.1-flash-tts-preview`, `mistralai/voxtral-mini-tts-2603`; raw byte stream; response_format mp3\|PCM only) + `/api/v1/audio/transcriptions` (STT: `openai/whisper-large-v3` served via Groq, `openai/gpt-4o-transcribe`, `openai/gpt-4o-mini-transcribe`, `google/chirp-3`; `input_audio` JSON or multipart); plus audio-INPUT chat models in catalog (gpt-audio, voxtral-small, qwen3.8-omni-flash, nemotron-omni — 5 of 467 ids, already correctly filtered from chat sync) | openrouter.ai/api/v1/audio/* — same connector/`OPENROUTER_API_KEY`, path analog of the /api/v1/images lane | ✅ | ✅ **wireable** (TTS + ASR; chat audio-input = Part C) | **1** |
+| `mistral` | API | **Voxtral = TTS + ASR + audio-input chat** (17 voxtral ids live on our key): TTS `POST /v1/audio/speech` (input, voice_id, response_format pcm\|wav\|mp3\|flac\|opus, stream SSE, `ref_audio` zero-shot cloning, phoneme_hints; response JSON `audio_data` b64) — `voxtral-mini-tts-3/-latest`, ~30 voices, **$0.016/1k chars**; ASR voxtral transcription endpoint + voxtral-small audio-input chat | api.mistral.ai/v1/audio/*, same `MISTRAL_API_KEY` | ✅ | ✅ **wireable** (TTS + ASR; realtime variants + voice cloning = non-goals v1) | **1** |
+| `minimax` | API | **TTS only**: `t2a_v2` (+ `t2a_pro`, + async long-TTS guide) — **route live-proven on our key 2026-10-26** (model-only body → in-band 2013 "missing required parameter: text" = past auth on both the PAYG and Subscription keys); `speech-02-hd`/`-turbo` (2.6/2.8 exist as products — TokenHub even hosts speech-2.8; ⚠ whether the t2a_v2 model enum accepts 2.x ids, pin live); voice_setting{voice_id,speed,vol,pitch} + audio_setting{sample_rate,bitrate,format,channel}; `output_format: url\|hex` with **hex the default**; streaming = hex PCM chunks. **No ASR** (live 404 on /v1/audio/transcriptions; /models carries no speech ids) | api.minimax.io/v1/t2a_v2, same `MINIMAX_API_KEY` | ✅ | ✅ **wireable** (TTS; voice-clone/design flows + async long-TTS = non-goals v1) | **1** |
+| `minimax-token-plan` | Sub-key | same t2a_v2 — **Subscription Key ACCEPTED live 2026-10-26** (same past-auth param error as PAYG); inherits the minimax audio method like it inherited images | same endpoint | ✅ | ✅ **wireable** (twin inherits; watch which balance side draws — the image precedent says neither token-plan window) | **1** (rides the minimax round) |
+| `gemini` | API | **TTS on the Interactions API — the SAME surface our image-first connector already speaks** (`POST /v1beta/interactions`): `response_format:{type:'audio'}` + `generation_config.speech_config` (single `[{voice}]` / multi `{speakers:[...]}`), unary → WAV (RIFF 24kHz mono 16-bit), streaming → raw PCM; models `gemini-3.8-flash-tts` + `gemini-3.8-flash-lite-tts` (+3.1-flash-tts-preview, 2.5 pair) — all live on our key; 30 prebuilt voices + Extended Voice Library + voice design/replication (non-goals). Audio-INPUT: interactions `{type:'audio', data\|uri, mime_type}` blocks, 32 tokens/sec, 20MB inline — the ASR-via-chat stretch. `gemini-omni-1.1-flash` is VIDEO-with-audio generation (out of scope, not an audio-chat model) | generativelanguage.googleapis.com/v1beta/interactions, same `GEMINI_API_KEY` | ✅ | ✅ **wireable** (TTS — cheapest architectural win of the campaign: same connector, same endpoint, new response_format; audio-in = Part C stretch) | **2** |
+| `mimo` | API | **TTS + ASR on a chat-completions dialect** (4 ids live on our key today — the whole audio family rides the V2.5 series): TTS `mimo-v2.5-tts` on `/v1/chat/completions` — text goes in an **assistant**-role message, style in a user message, request `audio:{voice, format: wav\|pcm16}` → `choices[0].message.audio.data` b64 (stream: `delta.audio` PCM16LE 24kHz chunks); 8 built-in voices (冰糖/茉莉/苏打/白桦 zh, Mia/Chloe/Milo/Dean en, mimo_default); `-tts-voiceclone` (data-URI sample ≤10MB) + `-tts-voicedesign` variants; **free for a limited time**. ASR `mimo-v2.5-asr` — single `input_audio` content part (mp3/wav only), **$0.074/hour**. ⚠ RETIREMENT RISK: v2.5 *text* models retired 2026-10-21; audio ids still served today but the family is one notice from death | api.xiaomimimo.com/v1/chat/completions, same `MIMO_API_KEY` | ✅ | ✅ **wireable, risk-flagged** (TTS + ASR; ship behind the V2.5-retirement caveat, re-check on every probe round) | **2** |
+| `qwencloud` | API | **TTS live-proven on OUR host + key 2026-10-26**: `POST maas.qwencloudapi.com/api/v1/services/aigc/multimodal-generation/generation` with `{model:"qwen3-tts-flash"}` → `{"code":"InvalidParameter","message":"The voice property is required."}` (past auth AND model validation — the same multimodal-generation path family as our image lane); dialect `{model, input:{text ≤600 chars, voice ("Cherry", …17 system voices), language_type}}` → `output.audio.{url (WAV, 24h) | data (b64, streaming)}`; ¥0.733924/10k chars intl. ASR: `qwen-audio-3.0-asr-flash` (+3.1 with HTTP-SSE streaming results) on the non-realtime ASR surface + async filetrans variant (⚠ exact path on the maas host — docs describe dashscope-intl, our host mirrors the services tree, pin with one probe). Omni family (qwen3.5/3.8-omni) = audio-input chat (Part C). Realtime/s2s/livetranslate variants = WebSocket non-goals | maas.qwencloudapi.com/api/v1/services/…, same PAYG `QWENCLOUD_API_KEY` (`sk-ws-…`) | ✅ | ✅ **wireable** (TTS proven; ASR one-probe-verify) | **2** |
+| `zai` | API | **ASR only**: `glm-asr-2512` on `POST api.z.ai/api/paas/v4/audio/transcriptions` — multipart `{model, stream, file}`, ≤30s / ≤25MB, same base + PAYG key family as our image connector (docs.z.ai/guides/audio/glm-asr-2512; the llms.txt index confirms **no TTS endpoint exists** — GLM-TTS is open-weights only). ⚠ not in /models (like the image statics — the statics are the catalog) | api.z.ai/api/paas/v4/audio/transcriptions, same `ZAI_API_KEY` (funded — the image round topped it up) | ✅ | ✅ **wireable** (ASR; TTS N/A — no hosted endpoint) | **2** |
+| `openai-compatible` | Generic | per-preset audio, OpenAI-shaped where it exists: **groq** (funded key!) — ASR `whisper-large-v3` $0.111/h + `-turbo` $0.04/h on `/openai/v1/audio/transcriptions`, TTS = `canopylabs/orpheus-v1-english` + `orpheus-arabic-saudi` (the playai-tts replacement, deprecated 2025-12-23) — all 4 ids live on our key today; **deepinfra** — `/v1/audio/speech` TTS + whisper ASR; **siliconflow** — `/v1/audio/speech` (CosyVoice2/FunAudioLLM) + ASR; **sambanova** — whisper-large-v3 ASR (community-pinned ~30s/448-token sequence ceiling); **novita** — TTS product exists, API shape ⚠; together/cerebras/fireworks/chutes/nebius/baseten/hyperbolic — no OpenAI-shaped audio | generic `POST {base}/audio/speech` + `/audio/transcriptions` passthrough | 🟡 groq ✅; the rest keyless presets | ✅ **wireable** (generic passthrough + per-preset dialect table; groq preset live-verifiable TODAY; keyless presets hermetic-only, same posture as images) | **3** (groq preset could ride Phase 1) |
+| `hunyuan` | API | **the multi-vendor audio mall** — live /models on our key today: `indextts-2` (Bilibili zero-shot voice-clone TTS, ~$1.6/1M tokens, documented), `mureka-music-v9` (Kunlun music generation, documented), `wand-dubbing-sts-v1` (timbre-conversion dubbing, documented), plus `hy-asr-3.0-preview`, `wand-asr-v1`, `minimax-speech-02/2.6/2.8-hd/turbo`, `minimax-voice-clone/design` (in /models, thinner docs). ⚠ endpoint shapes undocumented in the intl docs — probe-first round | tokenhub-intl.tencentcloudmaas.com/v1/…, same `HUNYUAN_API_KEY` | ✅ | 🟡 **conditional** — TTS (indextts-2) probe-first; music = flagged scope decision; ASR + minimax-speech-hosted = stretch (the latter dominated by native minimax anyway) | **4** |
+| `nim` | API | ASR hosted NIMs: `canary-1b(-asr/-v2)` on ai.api.nvidia.com (build.nvidia.com model card; custom non-OpenAI payload ⚠; newer canary-v2/parakeet-v3 NOT yet hosted per NVIDIA forum). Audio-INPUT chat: `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning` — the ONE audio-ish id in the 85-id live /models (⚠ input_audio acceptance on the integrate host, one probe). No hosted TTS | ai.api.nvidia.com/v1/… genai-style endpoints (the image-lane precedent), same `NVIDIA_API_KEY` | ✅ | 🟡 **stretch** — cheap probes first, park on red (the NIM Kontext preview precedent says preview NIMs bite) | **4** |
+| `cohere` | API | **ASR only**: Cohere Transcribe (open-weights Conformer ASR, 14 languages, released 2026-03) served via the **OpenAI-SDK-compatible Audio Transcriptions API** on the compat lane; no TTS | api.cohere.com compatibility lane | ❌ no `COHERE_API_KEY` (the standing rider) | 🟡 **conditional** — wireable the moment the funded-key rider clears; hermetic-first acceptable | **4** |
+| `anthropic` | API/OAuth | **none** — docs state it outright: "Audio input is not supported; it is ignored and stripped from input" (OpenAI-SDK compat doc); no TTS/ASR products | — | — | N/A — permanent | — |
+| `deepseek` + `deepseek-web` | API/Web | none — live /models = exactly 2 text ids; no audio anywhere in docs | — | — | N/A — permanent | — |
+| `kimi` + `kimi-web` | API/Web | none — Kimi help center: the API "does not currently support TTS or ASR" (Kimi-Audio is open-weights only); live /models = 5 text ids | — | — | N/A — re-check if Moonshot ships a hosted Kimi-Audio | — |
+| `perplexity` | API | none — Agent API is text/search only, no audio surface in docs | — | — | N/A — permanent | — |
+| `zai-subscription` | Sub-key | GLM Coding Plan is chat-only; glm-asr-2512 rides the PAYG platform, not the plan | — | — | N/A — permanent (re-check only if the plan bundles audio) | — |
+| `qoder` + `qoder-web` | Sub-key/Web | chat-only Forward API / client protocol | — | — | N/A — permanent | — |
+| `codex` | CLI sub | coding CLI, text-only transport | — | — | N/A — permanent | — |
+| `openai-subscription` | OAuth sub | ChatGPT voice = the GPT-Live/WebRTC app feature; no REST audio surface on the chatgpt backend bridge | — | — | N/A — realtime is a non-goal by decision #9; `openai` serves all OpenAI audio through the real API | — |
+| `zai-web`, `qwen-web`, `qwencloud-web`, `deepseek-web`, `kimi-web`, `mimo-web`, `qoder-web` | Web | no capturable audio lane — the bridges are text-SSE chat; the underlying UIs' voice/read-aloud features are app-side players or realtime transports, not chat-SSE payloads | — | — | N/A v1 — re-check only if a UI ships an audio-asset lane inside ordinary chat responses | — |
+| `chatgpt-web`, `gemini-web`, `grok-web` | Web (browser/WS) | voice modes are WebRTC/WebSocket realtime products (GPT-Live, Gemini Live, grok voice) — the exact class decision #9 excludes | — | — | N/A v1 — deliberate (realtime non-goal); audio-asset-in-chat-SSE would reopen | — |
+| `minimax-web` | Web | agent chat bridge; no audio tool observed in any prior round (the image tool was found 2026-10-12; nothing audio equivalent since) | — | — | N/A v1 — re-check if the agent gains an audio/music tool (the image-tool discovery is the precedent) | — |
+
+Reading of the matrix: **11 connectors can serve plain TTS/ASR today on
+keys in hand** — openai (reference), grok (TTS+ASR), openrouter (TTS+ASR),
+mistral (TTS+ASR), minimax + token-plan twin (TTS), gemini (TTS),
+mimo (TTS+ASR, retirement-flagged), qwencloud (TTS proven + ASR), zai
+(ASR), plus the compat lane's groq preset (TTS+ASR, funded). Three
+conditionals (hunyuan mall, nim hosted ASR, cohere ASR) sit behind
+probe-first or the funded-key rider. Everything else is an honest 400
+forever, or a realtime/music scope exclusion.
+
+## Gateway surface (Part A) — what we expose
+
+Mirror the OpenAI audio API exactly, the same way the image campaign
+mirrored `/v1/images/*`:
+
+- **`POST /v1/audio/speech`** (TTS) — body `{model, input, voice,
+  response_format, speed, instructions}`; response = **raw audio bytes**
+  with the upstream content-type (NOT JSON, NOT b64 — this is the one
+  surface whose currency is bytes; see decision #4). `model` is
+  `provider/id` everywhere, same convention as images.
+- **`POST /v1/audio/transcriptions`** (ASR) — multipart form
+  `{file, model, language, prompt, response_format (json default | text |
+  srt | verbose_json | vtt), temperature}` → OpenAI-shaped JSON
+  (`{text}` minimum; `duration`/`words[]`/`segments` where upstream
+  provides them). Multipart parsing is NEW for the gateway —
+  `@fastify/multipart`, file cap 25MB (upstream ceilings: zai 25MB,
+  OpenAI 25MB; xai's 500MB is not a reason to raise ours).
+- **`POST /v1/audio/translations`** — deliberate **non-goal v1**
+  (whisper-1-only legacy nicety on OpenAI; no other upstream serves it);
+  honest 400 naming the omission. Revisit on user ask.
+- **Chat with audio** (content parts `{type:"input_audio", input_audio:
+  {data, format}}` on `/v1/chat/completions`, and audio-OUTPUT chat via
+  `modalities:["text","audio"]` + `audio:{voice, format}`) — a separate
+  follow-up campaign, **Part C** below, exactly like the image campaign's
+  edit half. The TTS/ASR rounds never block on it.
+- **Realtime** (WebSocket/WebRTC voice sessions — OpenAI gpt-realtime /
+  GPT-Live, qwen realtime/s2s/livetranslate, xai WS stt/tts, mistral
+  voxtral-realtime, Gemini Live, grok voice) — **permanent non-goal for
+  this HTTP gateway** (decision #9). A future bidirectional-media gateway
+  would be a different product.
+
+## Delivery phases
+
+Effort-ranked, tiers mixed — each phase is one or more implementation
+sessions, shipped + live-verified per repo convention (hermetic suite
+green first, then live round through the gateway with our own key).
+
+| Phase | Content | Why this order |
+| --- | --- | --- |
+| **0 — surface + reference** | gateway routes + aggregator methods + the `openai` provider implementation (TTS trio, ASR quartet; both directions live-verified on our key) + catalog capabilities + `kind:'audio'` plumbing + the honest-400 gate everywhere else | nothing exists today; openai is the protocol reference and the cheapest round (pure passthrough, no dialect) — the campaign's `DEFAULT_*` constants land here |
+| **1 — quick wins** | `grok` (tts+stt, documented contracts, funded key) · `openrouter` (both endpoints, announced + documented) · `mistral` (both endpoints, OpenAI-shaped-ish) · `minimax` + token-plan twin (t2a_v2, route already live-proven on both keys) — optionally the compat groq preset if the passthrough lands early | all four are plain REST on existing connectors with funded keys and documented contracts; zero browser/protocol work |
+| **2 — native dialects** | `gemini` (TTS on the SAME interactions connector) · `mimo` (chat-completions audio dialect, V2.5-retirement caveat) · `qwencloud` (DashScope-native TTS proven + ASR one-probe) · `zai` (ASR multipart) | per-provider translation tables, still REST; gemini is nearly free architecturally |
+| **3 — generic lane** | `openai-compatible` audio passthrough (per-preset dialect table; groq preset live round, keyless presets hermetic) + Part C chat-audio opener if scheduled (openai `gpt-audio-1.5` + OR audio-input models) | the compat image round's structure replays; chat-audio needs its own design pass (content-part normalization across chat translators) |
+| **4 — conditional/stretch** | `hunyuan` mall (probe-first: indextts-2 TTS; music = scope decision) · `nim` canary ASR + nemotron-omni (probe-first, preview-NIM caution) · `cohere` ASR (funded-key rider) · scope decisions below | each gated on an unknown — cheap probes first, park on red |
+| **Part C — chat with audio** | input_audio content parts end-to-end (openai, openrouter audio models, mimo-asr already speaks it, gemini interactions audio blocks, nim omni) + audio-OUTPUT chat (openai modalities; mimo TTS dialect is already chat-shaped) | follow-up campaign after the TTS/ASR halves ship, mirroring how edits followed generation |
+
+**Scope decisions flagged for the user** (defaults chosen, cheap to
+reverse): music generation (mureka-music-v9 via hunyuan; qwen mall also
+lists fun-music) — *default out, one stretch row in Phase 4*; voice
+cloning/design/replication products (mimo voicedesign/voiceclone, minimax
+voice-clone/design, gemini voice design/replication, xai custom-voices,
+indextts zero-shot) — *default out of v1, plain named voices only*;
+dubbing (wand-dubbing-sts-v1) — *out*; realtime — *permanent non-goal*;
+server-side audio transcoding (e.g. gemini WAV→mp3 to satisfy a requested
+format) — *default honest-400 naming the supported set*, revisit if the
+playground wants it.
+
+## Cross-cutting architecture decisions
+
+Numbered, same convention as the other roadmaps — implementation sessions
+treat these as settled unless a live round contradicts them (then update
+this file first).
+
+1. **Two routes, OpenAI-shaped.** `POST /v1/audio/speech` +
+   `POST /v1/audio/transcriptions`, no per-provider audio routes;
+   `/v1/audio/translations` is an honest non-goal. Everything translates
+   provider-side from the OpenAI param names.
+2. **Capability stays structural.** Provider adapters express audio
+   support by implementing `speechGeneration` / `speechTranscription`
+   (naming follows the `imageGeneration`/`imageEdit` precedent); the
+   aggregator's `if (!provider.speechGeneration)` honest-400 gate
+   dispatches. Client-visible signal = `PROVIDER_CATALOG` capabilities
+   arrays gain `'speech-generation'` / `'speech-transcription'`; audio
+   statics carry `kind:'audio'` through `ModelInfo` (the decision-#7
+   image plumbing reused as-is). No new booleans on the adapter
+   interface.
+3. **Param translation table, honest 400s for the untranslatable.**
+   `voice` dialects per provider (OpenAI 13 voices; grok voice_id +
+   REQUIRED language → provider sends `auto` when the client didn't say;
+   minimax voice_setting{voice_id,speed,vol,pitch} — gateway `speed`
+   maps in, `vol`/`pitch` have no gateway knob; mistral voice_id; gemini
+   speech_config voiceName; qwen input.voice; mimo 8-voice set; OR
+   per-model voices). `response_format` honored-or-400 naming the
+   supported set (grok mp3/wav/pcm/mulaw/alaw; mistral
+   pcm/wav/mp3/flac/opus; minimax mp3/wav/flac via audio_setting.format;
+   gemini wav-only unary; qwen wav; mimo wav/pcm16) — **no silent format
+   substitution, no server-side transcoding v1**. `instructions`
+   honored only where upstream has it (openai gpt-4o-mini-tts; OR passes
+   through to openai); honest 400 elsewhere. `speed` where supported
+   (openai 0.25–4.0, grok 0.7–1.5, minimax speed, mistral none → 400).
+4. **Bytes are the TTS currency; JSON is the ASR currency.** TTS returns
+   raw audio bytes with the upstream content-type (OpenAI semantics —
+   clients `response.blob()` it). Upstreams that answer JSON+b64
+   (mistral `audio_data`, minimax hex, qwen url/b64, mimo
+   `message.audio.data`, gemini inline data) get unwrapped provider-side
+   and emitted as bytes (qwen/minimax url-mode: server-side download
+   when the client's requested format matches the native one). ASR
+   normalizes to the OpenAI JSON envelope; `words[]`/diarization kept
+   where upstream provides (xai words+speaker, openai verbose_json
+   segments), dropped cleanly where not.
+5. **Model catalog: statics only, model-less upstreams get named
+   statics.** grok TTS/STT have no /models ids — the provider mints
+   `grok/grok-tts` (upstream model-less, provider constant) +
+   `grok/grok-voice-transcribe-2.0` (real id) — the zai-web/z-image
+   naming precedent. zai `glm-asr-2512` likewise a static (not in
+   upstream /models). Dynamic-sync filters untouched.
+6. **Multipart in, multipart out.** `/v1/audio/transcriptions` parses
+   multipart (`@fastify/multipart` — new server dependency, the round's
+   only infra add); providers that want JSON audio (OR `input_audio`,
+   mimo chat dialect, gemini interactions) get the file re-encoded
+   provider-side. 25MB file cap enforced at the route.
+7. **Streaming is a non-goal v1.** SSE TTS dialects (openai
+   `stream_format`, mistral `stream`, minimax streaming hex, mimo
+   delta.audio, qwen X-DashScope-SSE) all buffered; chunked byte
+   passthrough may fall out naturally on pure proxies (openai, OR,
+   compat) but is not a requirement. WS/realtime anything = decision #9.
+8. **Standard audio-round footprint** (per provider, checklist):
+   [ ] provider `speechGeneration`/`speechTranscription` with translation
+   + honest param errors · [ ] curated statics in `models.ts`
+   (`kind:'audio'`) · [ ] `PROVIDER_CATALOG` capabilities · [ ] hermetic
+   provider tests (payload shape, voice/format mapping, envelope
+   unwrap, error mapping — pattern: the openrouter image suite) +
+   aggregator routing test · [ ] live round through the gateway (happy
+   path incl. real audio decode/verify — play or inspect the waveform,
+   every mapped param, honest-error envelopes) · [ ] guide section for
+   published-guide providers · [ ] coverage-report row + run-log entry
+   in PROVIDER-ROADMAP.md + status flip in this file.
+9. **Non-goals for the whole campaign:** realtime/voice-session
+   transports (WS/WebRTC) in every vendor guise; music generation
+   (default; one flagged stretch row); voice cloning / voice design /
+   replication (v1 ships named voices only); dubbing/STS; audio
+   transcoding; `/v1/audio/translations`; OpenAI custom-voices
+   (`/v1/audio/voices`) management; background/async long-form TTS
+   (minimax async guide). Revisit each only after the core phases ship.
+10. **Pricing surfaces in guides, not gateway fields** — same treatment
+   as image ticks/`usage.cost`: per-1M-chars TTS and per-minute ASR
+   prices land in each provider guide's audio section; the gateway adds
+   no audio billing fields (upstream usage objects passthrough where
+   they exist, e.g. openai transcription `usage`).
+
+# Part B — per-provider requirement specs
+
+Each spec is the requirement source for its implementation session.
+Facts marked ⚠ *verify live* are research-sourced and must be confirmed
+with our own key/credential before implementation hard-codes them.
+
+## Phase 0
+
+### 1. OpenAI (`openai`) — TTS + ASR reference round
+
+**Upstream contract** (official API reference + live /models probe
+2026-10-26; 33 audio ids on our key):
+
+- `POST https://api.openai.com/v1/audio/speech` — body `{model, input
+  (≤4096 chars), voice, instructions, response_format (mp3 default |
+  opus | aac | flac | wav | pcm), speed (0.25–4.0)}`. Models: `tts-1`,
+  `tts-1-hd`, `gpt-4o-mini-tts` (+dated snapshots; `instructions` only
+  on gpt-4o-mini-tts). Voices (13): alloy, ash, ballad, coral, echo,
+  fable, onyx, nova, sage, shimmer, verse, marin, cedar. Response = raw
+  audio bytes. SSE mode (`stream_format:'sse'`, `speech.audio.delta`
+  events) exists — non-goal (decision #7).
+- `POST /v1/audio/transcriptions` — multipart `{file (flac/mp3/mp4/
+  mpeg/mpga/m4a/ogg/wav/webm), model, language, prompt, response_format
+  (json default | text | srt | verbose_json | vtt), temperature,
+  stream}`. Models: `whisper-1`, `gpt-4o-transcribe`,
+  `gpt-4o-transcribe-diarize` (+`known_speaker_names/references`,
+  `chunking_strategy`), `gpt-4o-mini-transcribe`; the live /models also
+  carries `gpt-transcribe`, `gpt-live-transcribe`,
+  `gpt-realtime-whisper`, `gpt-realtime-translate` (newer ids; ⚠ their
+  file-transcription acceptance — curate the documented four, leave the
+  newer ids to dynamic probing). Response `{text}` (+`usage`, verbose
+  adds segments).
+- Pricing (developers.openai.com/api/docs/pricing, 2026-10-26): TTS —
+  gpt-4o-mini-tts $0.60/1M text-in + $12.00/1M audio-out tokens;
+  tts-1 $15/1M chars; tts-1-hd $30/1M chars. ASR — gpt-4o-transcribe
+  $2.50/1M in ≈ $0.006/min; gpt-4o-mini-transcribe $1.25/1M ≈
+  $0.003/min; whisper-1 $0.006/min; gpt-transcribe $0.0045/min;
+  gpt-live-transcribe / gpt-realtime-whisper $0.017/min.
+
+**Gateway mapping:** the round builds the surface (routes, multipart,
+aggregator `speechGeneration`/`speechTranscription`, catalog flags,
+`kind:'audio'` statics `openai/tts-1`, `openai/tts-1-hd`,
+`openai/gpt-4o-mini-tts`, `openai/whisper-1`,
+`openai/gpt-4o-transcribe`, `openai/gpt-4o-mini-transcribe`) and the
+openai provider is a near-passthrough (multipart re-wrap for ASR).
+Everything else answers 400 `unsupported_operation` — the gate this
+round installs.
+
+**Tests:** hermetic — route schemas, passthrough bodies, honest-400
+gate; live — happy TTS (decode an mp3 + a wav), happy ASR (transcribe a
+generated TTS file — self-contained round-trip), every response_format,
+error envelopes.
+
+**Sources:** platform.openai.com/docs/api-reference/audio (speech,
+transcriptions, translations); developers.openai.com/api/docs/guides/
+audio + audio-chat-completions + pricing; live /models 2026-10-26.
+
+## Phase 1 — quick wins
+
+### 2. xAI (`grok`) — TTS + ASR
+
+**Upstream contract** (docs.x.ai audio capability pages, 2026-10-26;
+live /models carries NO audio ids — these are model-less/endpoint APIs):
+
+- TTS `POST https://api.x.ai/v1/tts`, Bearer `XAI_API_KEY`: body
+  `{text (≤60,000 chars, speech tags supported), voice_id (default
+  "eve"; eve/ara/rex + full list at GET /v1/tts/voices), language
+  (REQUIRED, BCP-47 or "auto"; 20 langs), output_format:{codec
+  (mp3|wav|pcm|mulaw|alaw), sample_rate (8000–48000), bit_rate (mp3
+  only)}, speed (0.7–1.5), with_timestamps, replace (phrase→respelling
+  map, ≤200), text_normalization, optimize_streaming_latency}`.
+  Response: raw bytes; `with_timestamps:true` → JSON `{audio (b64),
+  content_type, duration, audio_timestamps}`.
+- ASR `POST /v1/stt` multipart: `{file (≤500MB, last field) | url,
+  model (default `grok-voice-transcribe-2.0`), language (38+ langs,
+  auto-detected), diarize, keyterm (≤100 repeatable), filler_words,
+  multichannel, channels, format (ITN), audio_format+sample_rate (raw
+  audio)}` → `{text, language, duration, words:[{text,start,end,
+  speaker?}]}`. No `response_format` field upstream.
+- WS streaming variants (wss://api.x.ai/v1/tts + /v1/stt) and the
+  Custom Voices API — non-goals. ⚠ pricing: docs silent on the cap
+  pages (WS lane bills per input character); pin live.
+
+**Gateway mapping:** statics `grok/grok-tts` (model-less upstream —
+named static) + `grok/grok-voice-transcribe-2.0`. `voice`→`voice_id`;
+`language` synthesized `"auto"` when absent; `response_format` codec
+map (mp3/wav/pcm honored; opus/aac/flac honest 400);
+`speed` 0.25–4.0 → clamp? NO — out-of-range (outside 0.7–1.5) honest
+400 naming the range; `input`→`text`. ASR: multipart passthrough,
+response normalized (words[] kept; verbose_json segments synthesized
+from words where asked; srt/vtt rendered gateway-side from words).
+
+**Tests:** hermetic — voice/format/speed mapping, honest 400s, words→
+segments renderer; live — happy TTS mp3 + wav decode, ASR round-trip on
+a TTS-generated file, diarize probe, voices-list passthrough (if
+surfaced at all — v1 may skip a voices route).
+
+**Sources:** docs.x.ai/developers/model-capabilities/audio/
+text-to-speech + speech-to-text + voice; x.ai/news/grok-stt-and-tts-apis.
+
+### 3. OpenRouter (`openrouter`) — TTS + ASR
+
+**Upstream contract** (announced Audio APIs + catalog, 2026-10-26):
+
+- `POST https://openrouter.ai/api/v1/audio/speech` — body
+  `{model, input, voice, response_format (mp3 | pcm), instructions
+  (passes through to openai)}`; response = raw byte stream. TTS models
+  (announced set): `openai/gpt-4o-mini-tts-2025-12-15`,
+  `google/gemini-3.1-flash-tts-preview`,
+  `mistralai/voxtral-mini-tts-2603` — voices per model page.
+- `POST /api/v1/audio/transcriptions` — either multipart (OpenAI-style
+  file) or JSON `{model, input_audio:{data, format}}`; `language` hint;
+  models: `openai/whisper-large-v3` (served via Groq),
+  `openai/gpt-4o-transcribe`, `openai/gpt-4o-mini-transcribe`,
+  `google/chirp-3`. ⚠ response envelope (OpenAI `{text}`-shaped
+  presumed), per-model pricing, and whether more models shipped since
+  the announcement — pin live.
+
+**Gateway mapping:** the /api/v1/images-lane structure replays —
+`openrouter/` -prefixed audio ids route to the dedicated endpoints
+(statics for the announced set; dynamic sync untouched). Both gateway
+routes map near-1:1; `response_format` limited to mp3/pcm upstream —
+honest 400 naming that.
+
+**Tests:** hermetic — endpoint split, format guard, b64-JSON dialect
+for transcriptions; live — TTS on each of the three models (small
+inputs), ASR on whisper-large-v3 + one gpt-4o-transcribe, error
+envelopes, pricing notes for the guide.
+
+**Sources:** openrouter.ai/blog/announcements/announcing-audio-apis;
+public /models catalog 2026-10-26 (467 ids, 5 audio-chat ids stay
+filtered).
+
+### 4. Mistral (`mistral`) — Voxtral TTS + ASR
+
+**Upstream contract** (docs.mistral.ai + live /models 2026-10-26 — 17
+voxtral ids):
+
+- TTS `POST https://api.mistral.ai/v1/audio/speech`: body `{input,
+  model, voice_id, response_format (pcm|wav|mp3|flac|opus), stream
+  (bool), ref_audio (cloning reference — non-goal v1), phoneme_hints,
+  prompt_cache_key, metadata}`. Response JSON `{audio_data: <b64>}`;
+  `stream:true` → SSE speech events (non-goal). Models:
+  `voxtral-mini-tts-3` / `-3-0` / `voxtral-mini-tts-2603` /
+  `voxtral-mini-tts-latest`; ~30 built-in voices (voice list endpoint
+  exists — ⚠ exact list + the voices route shape, pin live). Pricing
+  **$0.016/1k characters** (announcement).
+- ASR: voxtral transcription endpoint (⚠ exact path/shape — the studio
+  docs describe speech transcription with voxtral-mini-transcribe-3 /
+  voxtral-small-transcribe-3; OpenAI-multipart vs url/b64 JSON ⚠) and
+  audio-INPUT chat on voxtral-small via chat completions (input_audio
+  parts — Part C, not this round).
+- Realtime variants (voxtral-*-realtime-*) — WebSocket non-goals.
+
+**Gateway mapping:** statics `mistral/voxtral-mini-tts-latest` (+ maybe
+`-3`) `kind:'audio'`; TTS response unwrapped from `audio_data` b64 to
+bytes; ASR per the ⚠ pin. `voice`→`voice_id`; `speed` honest 400.
+
+**Tests:** hermetic — unwrap, format enum, honest 400s; live — TTS mp3
++ wav decode, voice probe, ASR happy path + envelope, pricing note.
+
+**Sources:** docs.mistral.ai/api/endpoint/audio/speech; docs.mistral.ai
+studio/audio pages (text_to_speech, speech_to_text); mistral.ai/news/
+voxtral-tts; live /models 2026-10-26.
+
+### 5. MiniMax (`minimax` + `minimax-token-plan`) — TTS
+
+**Upstream contract** (platform.minimax.io t2a reference + live probes
+2026-10-26: t2a_v2 + t2a_pro both exist and pass auth on BOTH keys;
+`/v1/audio/transcriptions` live-404s — no ASR):
+
+- `POST https://api.minimax.io/v1/t2a_v2` — body `{model (speech-02-hd
+  | speech-02-turbo; ⚠ 2.6/2.8 ids exist as products — TokenHub hosts
+  speech-2.8 — pin whether the enum accepts them), text, voice_setting:
+  {voice_id, speed, vol, pitch}, audio_setting: {sample_rate, bitrate,
+  format (mp3|wav|flac), channel}, output_format: "url"|"hex" (hex is
+  the DEFAULT), stream (bool — hex PCM chunks, non-goal v1)}`.
+  Response: non-streaming hex → in-band hex-encoded audio in the JSON
+  envelope (`data.audio` hex — hex, NOT base64); url mode returns a
+  fetchable audio URL. Errors ride `base_resp` in-band on HTTP 200
+  (the chat precedent; live-proven 2013 param-missing).
+- `t2a_pro` variant + async long-TTS (`/guides/speech-t2a-async`) +
+  voice-clone/voice-design flows — non-goals v1.
+- ⚠ pricing per 1M chars (speech-02 tier) — pin live for the guide.
+
+**Gateway mapping:** static `minimax/speech-02-hd` (+ alias?) `kind:
+'audio'`; gateway `voice`→`voice_setting.voice_id` (MiniMax voice ids
+are system voices like `male-qn-qingse` / `English_Transfer_...` — the
+guide lists; ⚠ pin a curated shortlist), `speed`→`voice_setting.speed`,
+`response_format`→`audio_setting.format`; hex unwrapped to bytes; url
+mode downloaded server-side when formats match. The token-plan twin
+inherits (static `minimax-token-plan/speech-02-hd`, capability flag) —
+and the round checks WHICH balance side draws (the image precedent:
+neither token-plan window; attribution console-only).
+
+**Tests:** hermetic — voice_setting assembly, hex unwrap, base_resp
+error paths, twin routing; live — happy mp3 + wav (decode), both keys,
+alias/statics in /v1/models, honest 400s (instructions/speed-out-of-
+range… MiniMax speed range ⚠).
+
+**Sources:** platform.minimax.io/docs/api-reference/speech-t2a-http +
+guides/speech-t2a-async; live t2a_v2/t2a_pro/404 probes 2026-10-26.
+
+## Phase 2 — native dialects
+
+### 6. Gemini (`gemini`) — TTS on the Interactions connector
+
+**Upstream contract** (ai.google.dev speech-generation guide + live
+/models 2026-10-26 — the TTS fleet is on our key):
+
+- Same endpoint the image methods already use:
+  `POST generativelanguage.googleapis.com/v1beta/interactions`,
+  `x-goog-api-key`. TTS = `response_format: {type:'audio'}` +
+  `generation_config.speech_config`: single voice `[{voice:
+  {prebuilt_voice_config: {voice_name: "<voice>"}}}]` or multi-speaker
+  `{speakers: [...]}`; `speech_metadata` annotations steer style
+  (non-goal v1 — plain voices only). Delivery steering rides the text
+  prompt itself.
+- Models: `gemini-3.8-flash-tts`, `gemini-3.8-flash-lite-tts` (both
+  support voice design/replication — non-goal), plus
+  `gemini-3.1-flash-tts-preview` + the 2.5 pair (no design). 30
+  prebuilt voices (Kore, Puck, Charon, …) + Extended Voice Library
+  (GET /v1beta/voices) + design (POST /v1beta/voices) + replication —
+  library/design all non-goals v1.
+- Output: unary → WAV (RIFF header, 24kHz mono 16-bit); streaming →
+  raw PCM chunks (non-goal). So the gateway serves `wav` only — every
+  other response_format is an honest 400 naming wav (decision #3).
+- ⚠ pricing per 1M input chars / audio-out tokens — pin live for the
+  guide. Audio-INPUT (`{type:'audio', data|uri, mime_type}` blocks,
+  32 tok/s, 20MB inline, 9.5h max) + the dedicated transcribe lane =
+  Part C / stretch. `gemini-omni-1.1-flash` = video generation (NOT
+  audio chat — do not wire as audio). Lyria = music non-goal. Live API
+  = realtime non-goal.
+
+**Gateway mapping:** statics `gemini/gemini-3.8-flash-tts` +
+`gemini/gemini-3.8-flash-lite-tts` `kind:'audio'`; `speechGeneration`
+on `GeminiProvider` reusing the interactions plumbing; `voice` →
+voice_name; wav bytes straight through.
+
+**Tests:** hermetic — speech_config assembly, strict-schema body
+(exactly the fields the API accepts — the image round's lesson),
+honest 400s (non-wav formats, multi-speaker v1? single-voice only);
+live — wav decode + spectrogram sanity, voice probe, both statics.
+
+**Sources:** ai.google.dev/gemini-api/docs/speech-generation; live
+/models 2026-10-26.
+
+### 7. Xiaomi MiMo (`mimo`) — TTS + ASR (chat dialect, retirement-flagged)
+
+**Upstream contract** (mimo.mi.com docs + live /models 2026-10-26):
+
+- TTS on `POST https://api.xiaomimimo.com/v1/chat/completions`,
+  `model: mimo-v2.5-tts`: the synthesis text goes in an **assistant**
+  role message; optional **user** message = style instruction;
+  request-level `audio: {voice, format: "wav" | "pcm16"}` → response
+  `choices[0].message.audio.data` (b64). Stream: `delta.audio["data"]`
+  PCM16LE 24kHz mono (non-goal v1). Voices: 冰糖/茉莉/苏打/白桦 (zh),
+  Mia/Chloe/Milo/Dean (en), `mimo_default`. Variants:
+  `mimo-v2.5-tts-voiceclone` (`audio.voice` = data-URI sample ≤10MB),
+  `mimo-v2.5-tts-voicedesign` (user message = voice description) —
+  both non-goals v1. Singing tags in text. **Free for a limited
+  time** (console billing).
+- ASR `model: mimo-v2.5-asr`, same chat endpoint: single
+  `{type:"input_audio", input_audio:{data (b64), format: "mp3"|"wav"}}`
+  content part (+ a text instruction); transcript in the reply
+  content. **$0.074/hour**. Not `/v1/audio/transcriptions`-shaped —
+  the provider wraps the gateway multipart into the chat dialect.
+- ⚠ RETIREMENT RISK, pinned live: the V2.5 *text* models were retired
+  2026-10-21 ("Offline Soon" banner); the four audio ids still served
+  today (live /models), but treat every mimo audio probe round as
+  re-verification; park the lane the day the ids die (re-open when
+  Xiaomi ships V2.6-era audio, if ever).
+
+**Gateway mapping:** statics `mimo/mimo-v2.5-tts` +
+`mimo/mimo-v2.5-asr` `kind:'audio'`; both methods build chat-shaped
+requests and unwrap chat-shaped replies (TTS: message.audio.data →
+bytes; ASR: reply text → `{text}`); voice set = the 8 + default;
+response_format wav (pcm16 honest-400'd as unsupported *container* or
+mapped to pcm — v1: wav only).
+
+**Tests:** hermetic — chat-dialect assembly (assistant-message text is
+the trap), unwrap, retirement-guard; live — TTS wav decode, ASR
+round-trip on a TTS file, free-tier billing note.
+
+**Sources:** mimo.mi.com/docs/en-US/quick-start/usage-guide/audio/
+speech-synthesis-v2.5; mimo.mi.com/docs/en-US/api/audio/
+Speech-Recognition; mimo.mi.com/docs/price/pay-as-you-go; live /models
+2026-10-26.
+
+### 8. QwenCloud (`qwencloud`) — TTS (+ ASR probe)
+
+**Upstream contract** (Alibaba Model Studio intl docs + LIVE probe on
+our host 2026-10-26):
+
+- TTS non-realtime: `POST https://maas.qwencloudapi.com/api/v1/
+  services/aigc/multimodal-generation/generation` (the SAME services
+  tree as our image lane; docs describe dashscope-intl but our
+  maas-host + PAYG key reached model validation live: model-only body
+  → `{"code":"InvalidParameter","message":"The voice property is
+  required."}`). Body `{model: qwen3-tts-flash, input: {text (≤600
+  chars), voice ("Cherry", … 17 system voices), language_type (Auto |
+  Chinese | English | German | …)}}` → `output.audio: {url (complete
+  WAV, 24h) | data (b64, streaming chunks)}`, `usage.characters`
+  (tokens always 0). 24kHz 16-bit mono. Rate limit 180 RPM. Pricing
+  ¥0.733924 / 10k chars (intl list; ~$0.10/10k). Streaming
+  (X-DashScope-SSE) non-goal v1.
+- ASR non-realtime: `qwen-audio-3.0-asr-flash` / qwen3-asr — sync
+  short-audio HTTP + async filetrans (Qwen-Audio-3.x-ASR-Flash-
+  Filetrans); 3.1 supports streaming results over HTTP SSE. ⚠ exact
+  paths on the maas host (docs walk the dashscope-intl tree; expect
+  `/api/v1/services/audio/…`) — one probe pins it; the round ships if
+  green, parks honestly if red.
+- Realtime/s2s/livetranslate/qwen3-tts-flash-realtime (WS) + omni
+  audio-input chat + the broader DashScope audio mall (cosyvoice,
+  paraformer, fun-music…) = non-goals / Part C / CN-product-line
+  respectively.
+
+**Gateway mapping:** static `qwencloud/qwen3-tts-flash` `kind:'audio'`;
+`speechGeneration` = multimodal-generation POST, `input.text` from
+gateway `input` (600-char honest-400), `voice` passthrough from the 17-
+voice set (curate the enum list in provider constants — ⚠ full list is
+on a linked voices page, pin live), response: url downloaded → bytes
+(wav only; other formats honest 400). ASR if the probe greens:
+multipart → whichever body the pinned endpoint wants, `{text}` out.
+
+**Tests:** hermetic — dialect assembly, 600-char guard, voice enum,
+url/b64 unwrap; live — TTS wav decode (the probe already proved
+auth+model), ASR path probe first, pricing note.
+
+**Sources:** alibabacloud.com/help/en/model-studio/qwen-tts-api +
+realtime-tts-user-guide + non-realtime-speech-recognition-user-guide;
+help.aliyun.com/en/model-studio/qwen3-tts-flash; live probe 2026-10-26.
+
+### 9. Z.AI (`zai`) — ASR
+
+**Upstream contract** (docs.z.ai guide + API reference + llms.txt
+index — audio = ASR only, no TTS endpoint exists):
+
+- `POST https://api.z.ai/api/paas/v4/audio/transcriptions` — multipart
+  `{model: glm-asr-2512, stream (bool), file}`; audio ≤30s, ≤25MB;
+  Chinese (Mandarin + dialects) + English (accents) + 8 more languages;
+  CER 0.0717; custom dictionaries. Same base + PAYG key as the image
+  connector (funded account). ⚠ response schema lives on the linked
+  API-reference page (OpenAI `{text}`-shaped presumed) — pin live;
+  `stream:true` shape ⚠ (probably SSE — non-goal, send false).
+- GLM-TTS = open-weights only (HF zai-org/GLM-TTS; audio.z.ai is the
+  community site) — no hosted TTS on api.z.ai. Do not wait for it.
+
+**Gateway mapping:** static `zai/glm-asr-2512` `kind:'audio'`
+(upstream /models ignores audio models — statics are the catalog, the
+image-lane precedent); `speechTranscription` = multipart passthrough;
+response normalized to `{text}` (+ duration/words if present).
+
+**Tests:** hermetic — multipart assembly, normalization; live — happy
+transcription (use an openai-TTS-generated file), 30s/25MB guard
+envelopes, guide section.
+
+**Sources:** docs.z.ai/guides/audio/glm-asr-2512; docs.z.ai/
+api-reference/audio/audio-transcriptions; docs.z.ai/llms.txt.
+
+## Phase 3 — generic lane
+
+### 10. OpenAI-compatible (`openai-compatible`) — audio passthrough
+
+**Upstream contract** (per-host, 2026-10-26 docs sweep + live groq
+/models):
+
+- Generic: `POST {base}/v1/audio/speech` + `POST {base}/audio/
+  transcriptions` (mind per-preset base paths) wherever the host
+  implements them; hosts without them surface their own error verbatim
+  (the image-lane rule).
+- **groq** (funded `GROQ_API_KEY`): ASR `whisper-large-v3` ($0.111/h)
+  + `whisper-large-v3-turbo` ($0.04/h) on `api.groq.com/openai/v1/
+  audio/transcriptions` (distil-whisper-en also documented); TTS =
+  `canopylabs/orpheus-v1-english` + `canopylabs/orpheus-arabic-saudi`
+  (playai-tts deprecated 2025-12-23, shut down with PlayHT) — all four
+  ids live on our key today. The cheapest live-verifiable preset.
+- **deepinfra**: `api.deepinfra.com/v1/audio/speech` TTS + whisper
+  ASR (voice-assistant tutorial) — OpenAI-shaped.
+- **siliconflow**: `/v1/audio/speech` TTS (FunAudioLLM/CosyVoice2-0.5B
+  etc.) + ASR — OpenAI-shaped-ish (their own param quirks ⚠).
+- **sambanova**: whisper-large-v3 ASR on `api.sambanova.ai/v1/audio/
+  transcriptions`; community-pinned ~30s/448-token sequence ceiling —
+  chunk long files or honest-400 on length.
+- **novita**: TTS product exists (novita.ai/models/voices); OpenAI-
+  shaped audio API ⚠ — verify before curating.
+- together / cerebras / fireworks / chutes / nebius / baseten /
+  hyperbolic: no OpenAI-shaped audio (baseten hosts TTS via model-
+  specific REST — out of the generic lane's shape). Stay audio-less
+  honest 400s; revisit on catalog changes.
+
+**Gateway mapping:** the image passthrough replays — per-preset
+dialect table, custom hosts curate via config `"audioModels"`
+(the `"imageModels"` analog); voice lists per preset in the guide;
+keyless presets hermetic-only (the standing by-choice posture).
+
+**Tests:** hermetic — dialect table, envelope quirks; live — groq
+preset TTS (orpheus) + ASR (whisper-turbo) end-to-end (funded), the
+rest documented-pending-key.
+
+**Sources:** console.groq.com/docs (whisper model pages, deprecations,
+text-to-speech) + live /models 2026-10-26; docs.deepinfra.com/apis/
+text-to-speech; docs.siliconflow.com/en/userguide/capabilities/
+text-to-speech; docs.sambanova.ai/docs/en/features/audio; novita.ai.
+
+## Phase 4 — conditional / stretch
+
+### 11. Hunyuan (`hunyuan`) — the TokenHub audio mall (probe-first)
+
+Live /models on our key today (2026-10-26): `indextts-2`,
+`mureka-music-v9`, `wand-dubbing-sts-v1`, `hy-asr-3.0-preview`,
+`wand-asr-v1`, `minimax-speech-02/2.6/2.8-hd/turbo`,
+`minimax-voice-clone`, `minimax-voice-design`. Documented in the intl
+model list + pricing: indextts-2 (Bilibili zero-shot voice-clone TTS,
+controllable emotion/duration, ≈**$1.6/1M tokens**), mureka-music-v9
+(Kunlun music generation), wand-dubbing-sts-v1 (timbre-conversion
+dubbing). **Endpoint shapes are NOT in the intl docs** — the round is
+explicitly probe-first: cheap empty-body POSTs against plausible mall
+paths (the /v1/wand/... family the image lane mapped), park on red.
+Recommended order: indextts-2 TTS first (documented model + price);
+mureka music only if the user opts into the music scope flag;
+hy-asr/wand-asr next; minimax-speech-hosted NOT wired (dominated by
+native minimax — the mistral-image spec-#14 logic).
+
+### 12. NVIDIA NIM (`nim`) — hosted ASR (probe-first)
+
+Hosted audio NIMs live off the chat /models (85 ids, one omni): the
+canary family on ai.api.nvidia.com (`canary-1b`/`canary-1b-asr`/
+`canary-1b-v2` — ASR + speech translation, custom payload, b64/URL
+audio in JSON ⚠ exact path+shape from the build.nvidia.com try-it);
+newer canary-v2/parakeet-v3 not yet hosted per NVIDIA's own forum.
+`nvidia/nemotron-3-nano-omni-30b-a3b-reasoning` = audio-INPUT chat on
+the integrate host (one probe for input_audio acceptance; Part C if
+green). No hosted TTS. Probe-first, park on red; the Kontext-preview
+precedent (E5 step-0) is the cautionary tale.
+
+### 13. Cohere (`cohere`) — ASR behind the funded-key rider
+
+Cohere Transcribe (Conformer ASR, 14 languages, 2026-03 wave) served
+through the OpenAI-SDK-compatible **Audio Transcriptions API** on the
+compatibility lane; no TTS. No `COHERE_API_KEY` in `.env` (the standing
+§15 rider) — wire when the key lands; a hermetic-first round mirroring
+the chat connector's is acceptable if the rider stays open past the
+campaign.
+
+## Part C — chat with audio (follow-up campaign, queued not specced)
+
+The `input_audio` content part on `/v1/chat/completions` (and audio-
+output chat via `modalities`+`audio`): openai `gpt-audio-1.5`/`mini`
+($32/$64 and $10/$20 per 1M audio tok in/out), openrouter's 5 audio
+models, mimo-asr (already chat-shaped), gemini interactions audio
+blocks, nim nemotron-omni, qwen omni family. Needs its own design pass
+(content-part normalization through every chat translator, audio-out
+envelope on both surfaces) — spec it after the TTS/ASR halves ship,
+the way image edits followed generation. Audio-OUTPUT chat beyond
+openai is thin (mimo TTS dialect; qwen omni ⚠) — scope to input-first.
+
+## Sources (index)
+
+Live probes (our keys, 2026-10-26): authenticated `/models` on
+api.openai.com, api.x.ai, api.xiaomimimo.com,
+tokenhub-intl.tencentcloudmaas.com, maas.qwencloudapi.com,
+api.minimax.io, api.mistral.ai, generativelanguage.googleapis.com,
+api.z.ai, api.moonshot.ai, api.deepseek.com,
+integrate.api.nvidia.com, openrouter.ai (public), api.groq.com;
+zero-cost route probes: minimax t2a_v2/t2a_pro (both keys) +
+/v1/audio/transcriptions 404, qwencloud multimodal-generation
+voice-required. Docs: platform.openai.com API reference (audio);
+developers.openai.com guides + pricing; docs.x.ai audio pages;
+openrouter.ai audio-apis announcement; docs.mistral.ai endpoint ref +
+studio audio; ai.google.dev speech-generation + audio + omni;
+platform.minimax.io t2a reference; mimo.mi.com TTS/ASR/pricing docs;
+alibabacloud.com + help.aliyun.com Model Studio TTS/ASR refs;
+docs.z.ai glm-asr-2512 + llms.txt; tencentcloud.com 1300 model list
+(78934) + pricing (78937); build.nvidia.com canary model card;
+cohere.com/blog/transcribe + docs.cohere.com compatibility-api;
+platform.claude.com OpenAI-SDK compat (audio stripped);
+docs.perplexity.ai; kimi.com help center; console.groq.com docs;
+docs.deepinfra.com; docs.siliconflow.com; docs.sambanova.ai.
