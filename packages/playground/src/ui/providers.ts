@@ -120,7 +120,11 @@ const META: Record<string, PlatformMeta> = {
   'openai-compatible:deepinfra': { displayName: 'DeepInfra', company: 'openai-compatible', billing: 'metered', monogram: 'DI' },
   'openai-compatible:novita': { displayName: 'Novita', company: 'openai-compatible', billing: 'metered', monogram: 'N' },
   'openai-compatible:siliconflow': { displayName: 'SiliconFlow', company: 'openai-compatible', billing: 'metered', monogram: 'SF' },
-  'openai-compatible:chutes': { displayName: 'Chutes', company: 'openai-compatible', billing: 'metered', monogram: 'CH' }
+  'openai-compatible:chutes': { displayName: 'Chutes', company: 'openai-compatible', billing: 'metered', monogram: 'CH' },
+  'openai-compatible:sambanova': { displayName: 'SambaNova', company: 'openai-compatible', billing: 'metered', monogram: 'SN' },
+  'openai-compatible:nebius': { displayName: 'Nebius Token Factory', company: 'openai-compatible', billing: 'metered', monogram: 'NB' },
+  'openai-compatible:baseten': { displayName: 'Baseten', company: 'openai-compatible', billing: 'metered', monogram: 'B' },
+  'openai-compatible:hyperbolic': { displayName: 'Hyperbolic', company: 'openai-compatible', billing: 'metered', monogram: 'HB' }
 };
 
 const HUE_AVATAR_CLASSES: Record<ProviderHue, string> = {
@@ -501,12 +505,12 @@ const LINKS: Record<string, ProviderLinks> = {
   'openai-compatible:cerebras': {
     docs: '/docs/openai-compatible',
     cli: 'npm run setup openai-compatible',
-    setup: { label: 'Create a Cerebras API key ($5 trial)', url: 'https://cloud.cerebras.ai' }
+    setup: { label: 'Create a Cerebras API key ($5 promo credit)', url: 'https://cloud.cerebras.ai' }
   },
   'openai-compatible:together': {
     docs: '/docs/openai-compatible',
     cli: 'npm run setup openai-compatible',
-    setup: { label: 'Create a Together API key ($1 credit)', url: 'https://api.together.ai' }
+    setup: { label: 'Create a Together API key (prepaid, $15 min)', url: 'https://api.together.ai' }
   },
   'openai-compatible:fireworks': {
     docs: '/docs/openai-compatible',
@@ -532,6 +536,26 @@ const LINKS: Record<string, ProviderLinks> = {
     docs: '/docs/openai-compatible',
     cli: 'npm run setup openai-compatible',
     setup: { label: 'Create a Chutes API key (PAYG since Feb 2026)', url: 'https://chutes.ai' }
+  },
+  'openai-compatible:sambanova': {
+    docs: '/docs/openai-compatible',
+    cli: 'npm run setup openai-compatible',
+    setup: { label: 'Create a SambaNova API key (pay-as-you-go credits)', url: 'https://cloud.sambanova.ai/apis' }
+  },
+  'openai-compatible:nebius': {
+    docs: '/docs/openai-compatible',
+    cli: 'npm run setup openai-compatible',
+    setup: { label: 'Create a Nebius Token Factory API key ($1 trial credit)', url: 'https://tokenfactory.nebius.com/project/api-keys' }
+  },
+  'openai-compatible:baseten': {
+    docs: '/docs/openai-compatible',
+    cli: 'npm run setup openai-compatible',
+    setup: { label: 'Create a Baseten API key (signup credits)', url: 'https://app.baseten.co/settings/api_keys' }
+  },
+  'openai-compatible:hyperbolic': {
+    docs: '/docs/openai-compatible',
+    cli: 'npm run setup openai-compatible',
+    setup: { label: 'Create a Hyperbolic API key (prepaid, $5 min deposit)', url: 'https://app.hyperbolic.ai/settings/api-keys' }
   }
 };
 

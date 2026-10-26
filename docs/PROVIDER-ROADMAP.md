@@ -51,7 +51,7 @@ stubs):
 | `nim` | API key — NVIDIA NIM (`integrate.api.nvidia.com/v1`), trial credits / PAYG migration | `nim` |
 | `gemini` | API key — Google AI direct (`generativelanguage.googleapis.com`, AI Studio key; `x-goog-api-key` header, not Bearer) — image-only connector, no chat surface; image ✅ `POST /v1/images/generations` via the Interactions API (`/v1beta/interactions`) | `gemini` |
 | `zai` | API key — Z.AI PAYG open platform (`api.z.ai/api/paas/v4`, console key, Bearer) — image-only connector (PAYG images); image ✅ `/v1/images/generations` via `api.z.ai/api/paas/v4` | `zai-api` |
-| `openai-compatible` (+ `openai-compatible:<name>` endpoints) | Bearer `/chat/completions` per endpoint; multi-endpoint via `.miaw/openai-compatible.json` | [OpenAI-compatible guide](/openai-compatible) |
+| `openai-compatible` (+ `openai-compatible:<name>` endpoints) | Bearer `/chat/completions` per endpoint; multi-endpoint via `.miaw/openai-compatible.json`; 12 built-in host presets (preset-pack round 2026-10-26) | [OpenAI-compatible guide](/openai-compatible) |
 
 Covered vendors: OpenAI, Anthropic, Google, Z.ai (Zhipu), Qwen (Alibaba),
 DeepSeek, Xiaomi, xAI, Moonshot, Tencent, MiniMax, Mistral, Cohere, NVIDIA — plus every
@@ -113,7 +113,7 @@ and its web/subscription connector together, ordered by usage share.
 | 7 | MiniMax | `minimax` ✅ shipped + live-verified 2026-10-02 + `minimax-web` ✅ shipped + live-verified 2026-10-05 + native `/anthropic` ✅ 2026-10-05 + `minimax-token-plan` ✅ shipped + live-verified 2026-10-06 | M3 open-weight; official Anthropic endpoint; Token Plan subscription matches zai-subscription pattern |
 | 8 | Mistral | `mistral` (API only) | Web reverse scene is dead; API + Vibe Pro $14.99/mo subscription |
 | **Tier 4 / backlog** | | | |
-| 9 | Generic custom endpoint | `openai-compatible` + host presets — ✅ shipped 2026-10-06 · images passthrough + per-preset dialects ✅ shipped (hermetic-verified) 2026-10-10 | One connector covers Groq/Cerebras/Together/Fireworks/DeepInfra/Novita/SiliconFlow |
+| 9 | Generic custom endpoint | `openai-compatible` + host presets — ✅ shipped 2026-10-06 · images passthrough + per-preset dialects ✅ shipped (hermetic-verified) 2026-10-10 · preset pack 8 → 12 hosts ✅ shipped (hermetic) 2026-10-26 | One connector covers Groq/Cerebras/Together/Fireworks/DeepInfra/Novita/SiliconFlow/Chutes/SambaNova/Nebius/Baseten/Hyperbolic |
 | 10 | NVIDIA | `nim` ✅ shipped + live-verified 2026-10-04 | Free tier NIM API; Nemotron 3 Ultra top-10 on OpenRouter |
 | 11 | Perplexity | `perplexity` ✅ shipped 2026-10-08 | **SHIPPED 2026-10-08 on the Agent API** (OpenAI Responses protocol at `api.perplexity.ai/v1`): the Router API (OpenAI chat-completions + Responses + Anthropic-Messages protocols, same vendor-slug models) was **403 limited-preview** on our key, so the connector targets the generally-available Agent API; Router surfaces are a future add-on behind preview access (api@perplexity.ai). Curated quartet `perplexity/kimi-k3`, `glm-5.3`, `glm-5.3-flash`, `nemotron-3-ultra-550b-a55b` |
 | 12 | Chinese clouds | triage | Doubao (only with CN Volcengine account; flagship `doubao-seed-2-1-pro-260915` + `doubao-seed-evolving`, Coding Plan Anthropic-compatible since 2025-11), StepFun Step Plan (subscription pattern; `step-5-preview` spotted live on Tencent TokenHub 2026-10-07); skip Baidu/Spark/01.AI |
@@ -135,7 +135,7 @@ appeared as a connectable API tier in the playground.
 | --- | --- | --- | --- |
 | 1 | **anthropic direct-API tier** — surface the console API-key credential as a first-class path on the existing `anthropic` connector (Connect screen shows browser-login **and** API-key entry), re-curate the stale lineup (`claude-haiku-4-5` retirement window has passed; `claude-haiku-5-5` shipped Oct 7), live-verify every surface **on the key credential** (direct tier has only ever been proven via OAuth) | Dedicated session, effort **S-M** | Part B §14 |
 | 2 | **Cohere** (`cohere`) — the one remaining first-party lab API with a real self-serve surface (Command A+ flagship, OpenAI-compatible Chat v2, trial keys) | Dedicated session, effort **S** (mistral-lineage thin provider) — **✅ shipped 2026-10-26 hermetic-first** (Part B §15; live /models + chat pins pending a funded key) | Part B §15 |
-| 3 | **Inference-host preset pack** — Cerebras, SambaNova, Nebius, Chutes, Baseten, DeepInfra, Fireworks (+ Hyperbolic) are all OpenAI-compatible inference hosts; they belong to the `openai-compatible` preset lane, not dedicated connectors. One session adding catalog presets + docs table rows + free-tier notes | Single session, effort **S** | Row 9 lane (no new Part B spec — the compat guide governs) |
+| 3 | **Inference-host preset pack** — Cerebras, SambaNova, Nebius, Chutes, Baseten, DeepInfra, Fireworks (+ Hyperbolic) are all OpenAI-compatible inference hosts; they belong to the `openai-compatible` preset lane, not dedicated connectors. One session adding catalog presets + docs table rows + free-tier notes — **✅ shipped 2026-10-26** (8 → 12 presets: sambanova/nebius/baseten/hyperbolic added docs-verified, all 12 catalogs re-verified, deepinfra Kimi-K3 → K2.6 refresh, free-tier notes; hermetic — presets + docs, never keys) | Single session, effort **S** | Row 9 lane (no new Part B spec — the compat guide governs) |
 
 **Skip verdicts (recorded, not queued):**
 
@@ -2287,6 +2287,60 @@ drops whole), CLI setup flow, `.env.example` + CLAUDE.md, COHERE-GUIDE
 the const. Suite **2089 passed / 121 integration-skipped** on the
 round's HEAD; hermetic cohere suite 22/22. **Open:** funded-key live
 pass (see §15 rider).
+
+#### inference-host preset pack round (2026-10-26)
+
+Intake queue row 3 — closing the 2026-10-25 queue (all three rows now
+shipped). Presets + docs only, **never keys** (the together/siliconflow/
+novita key lanes stay CLOSED-BY-CHOICE, 2026-10-24; hermetic-verification
+only, same shape as the 2026-10-10 images round). **Rider checked
+first:** no `COHERE_API_KEY` in `.env` — the §15 funded-key rider stays
+open.
+
+- **Added 4 presets** (each: base URL + key env + signup URL + 2–3
+  curated ids verified against the host's PUBLIC catalog/docs):
+  `sambanova` (`api.sambanova.ai/v1`, `SAMBANOVA_API_KEY` — curated
+  `DeepSeek-V3.1` / `Meta-Llama-3.3-70B-Instruct` / `gpt-oss-120b`, all
+  production ids confirmed by the host's PUBLIC `/models`; free tier
+  ended Aug 2026 — pay-as-you-go credits), `nebius`
+  (`api.tokenfactory.nebius.com/v1`, `NEBIUS_API_KEY` — AI Studio
+  rebranded **Token Factory**, so the old `api.studio.nebius.*` hosts
+  are superseded; curated `deepseek-ai/DeepSeek-V4-Pro` /
+  `moonshotai/Kimi-K3` / `MiniMaxAI/MiniMax-M3`; $1 trial credit 30
+  days, card required), `baseten` (`inference.baseten.co/v1`,
+  `BASETEN_API_KEY` — org-prefixed slugs `zai-org/GLM-5.3` /
+  `deepseek-ai/DeepSeek-V4-Pro` / `moonshotai/Kimi-K3`, each pinned on
+  a first-party docs page since the models table renders empty in
+  markdown and `/models` 401s unauthenticated; signup credits), and
+  `hyperbolic` (`api.hyperbolic.ai/inference/v1`, `HYPERBOLIC_API_KEY` —
+  **api.hyperbolic.xyz was decommissioned 2026-06-02**, the
+  `/inference/v1` path is the current surface; lowercase un-prefixed
+  ids `glm-5.3` / `kimi-k3` / `deepseek-v4.1-flash` from the
+  2026-10-21 models table; prepaid — inference needs a $5+ deposit).
+- **Re-verified all 8 existing presets** (novita/deepinfra/chutes via
+  their public `/models`, fetched live; groq/cerebras/together/
+  fireworks/siliconflow via first-party docs): exactly ONE stale id —
+  deepinfra `moonshotai/Kimi-K3` left the catalog → swapped to
+  `moonshotai/Kimi-K2.6` (the only Kimi on-host). Everything else
+  still serves; no newer flagships missing (novita's `kimi-k3.1-pro`
+  and fireworks' `deepseek-v4p1-flash-1017` exist but the still-served
+  curations stand — minimal churn). Notes corrected: together "$1
+  signup credit" → **no free trial, prepaid min $15**; cerebras $5
+  promo credit pinned to 30-day expiry after adding a payment method.
+- **Docs**: guide preset table 8 → 12 rows + a "Free tiers &
+  self-serve (2026-10-26)" subsection (groq free tier / cerebras-nebius-
+  novita-baseten credits / prepaid-only hosts) + casing-paragraph
+  extension (GLM-5.3 org-prefixed on five hosts, bare on hyperbolic);
+  coverage Group E 8 → 12 with counts (~126 curated ids / 35 preset
+  statics); roadmap rows 3 + 9 + current-state; `.env.example` host
+  list.
+- **Hermetic tests**: preset list 8 → 12, casing pins for the new
+  hosts (baseten `zai-org/GLM-5.3` vs hyperbolic `glm-5.3`, sambanova
+  un-namespaced, nebius `MiniMaxAI/` capital-org), a per-pack-host
+  resolution test (base URL + key env + curated statics resolve from a
+  preset-named config entry; no `imageModels` key — none documents an
+  image lane), image-surface false-list extended to the four.
+
 ## Cross-cutting architecture decisions
 
 Apply these to every connector below; they are the reuse map.
