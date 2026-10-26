@@ -7,11 +7,16 @@ import {
   ProviderModelListRequest,
   ProviderResponseRequest,
   ProviderCredential,
+  ProviderSpeechRequest,
+  ProviderSpeechResult,
   ProviderStreamEvent,
   ProviderTextResult,
   ProviderToolCall,
-  QwenBaxiaTokenSource
+  ProviderTranscriptionRequest,
+  QwenBaxiaTokenSource,
+  OpenAITranscriptionResponse
 } from './types.js';
+import { InvalidRequestError } from './errors.js';
 import {
   parseAnthropicSseStream,
   toProviderTextResult,
@@ -270,7 +275,7 @@ export class OpenAIProvider implements ProviderAdapter {
     const response = await fetch(`${this.baseUrl}/images/generations`, {
       method: 'POST',
       headers: createOpenAIHeaders(request.credential),
-      body: JSON.stringify(compactImageRequestBody({
+      body: JSON.stringify(compactRequestBody({
         model: request.providerModel,
         prompt: request.prompt,
         size: request.size,
@@ -292,7 +297,7 @@ export class OpenAIProvider implements ProviderAdapter {
     const response = await fetch(`${this.baseUrl}/images/edits`, {
       method: 'POST',
       headers: createOpenAIHeaders(request.credential),
-      body: JSON.stringify(compactImageRequestBody({
+      body: JSON.stringify(compactRequestBody({
         model: request.providerModel,
         prompt: request.prompt,
         image: request.image,
@@ -310,6 +315,98 @@ export class OpenAIProvider implements ProviderAdapter {
     }
 
     return normalizeOpenAIImagesResponse(await response.json());
+  }
+
+  /**
+   * TTS (audio Phase 0): pure passthrough — openai IS the protocol reference,
+   * no dialect. Response currency is raw audio bytes with the upstream
+   * content-type (audio-roadmap decision #4); fetch decodes the body via
+   * arrayBuffer so nothing JSON-touches the stream.
+   */
+  async speechGeneration(request: ProviderSpeechRequest): Promise<ProviderSpeechResult> {
+    // `instructions` is a gpt-4o-mini-tts-only knob (roadmap decision #3);
+    // api.openai.com 400s the argument on tts-1/tts-1-hd, so the honest error
+    // fires before the wire.
+    if (request.instructions !== undefined && !request.providerModel.startsWith('gpt-4o-mini-tts')) {
+      throw new InvalidRequestError(
+        `instructions is only supported on gpt-4o-mini-tts models (got ${request.providerModel})`
+      );
+    }
+
+    const response = await fetch(`${this.baseUrl}/audio/speech`, {
+      method: 'POST',
+      headers: createOpenAIHeaders(request.credential),
+      body: JSON.stringify(compactRequestBody({
+        model: request.providerModel,
+        input: request.input,
+        voice: request.voice,
+        response_format: request.responseFormat,
+        speed: request.speed,
+        instructions: request.instructions
+      }))
+    });
+
+    if (!response.ok) {
+      throw await readProviderError(response);
+    }
+
+    return {
+      audio: new Uint8Array(await response.arrayBuffer()),
+      contentType: response.headers.get('content-type') ?? 'audio/mpeg'
+    };
+  }
+
+  /**
+   * ASR (audio Phase 0): multipart re-wrap — the gateway hands over the
+   * parsed upload, OpenAI wants it back as multipart/form-data (file part as
+   * a Blob). `json`/`verbose_json` answer JSON; `text`/`srt`/`vtt` answer
+   * plain text, wrapped as `{text}` so the gateway envelope stays uniform.
+   */
+  async speechTranscription(request: ProviderTranscriptionRequest): Promise<OpenAITranscriptionResponse> {
+    const form = new FormData();
+    form.append('model', request.providerModel);
+    form.append(
+      'file',
+      // Copy-wrapped so the Blob part is Uint8Array<ArrayBuffer> (the
+      // hub type's buffer is ArrayBufferLike, which Blob rejects).
+      new Blob([new Uint8Array(request.file.data)], {
+        type: request.file.contentType ?? 'application/octet-stream'
+      }),
+      request.file.filename ?? 'audio'
+    );
+    if (request.language !== undefined) {
+      form.append('language', request.language);
+    }
+    if (request.prompt !== undefined) {
+      form.append('prompt', request.prompt);
+    }
+    if (request.responseFormat !== undefined) {
+      form.append('response_format', request.responseFormat);
+    }
+    if (request.temperature !== undefined) {
+      form.append('temperature', String(request.temperature));
+    }
+
+    const response = await fetch(`${this.baseUrl}/audio/transcriptions`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${request.credential?.value ?? ''}` },
+      body: form
+    });
+
+    if (!response.ok) {
+      throw await readProviderError(response);
+    }
+
+    const format = request.responseFormat ?? 'json';
+    if (format === 'text' || format === 'srt' || format === 'vtt') {
+      return { text: await response.text() };
+    }
+
+    const data = (await response.json()) as { text?: unknown };
+    if (typeof data.text !== 'string') {
+      throw new Error(`OpenAI transcription returned no text: ${JSON.stringify(data)}`);
+    }
+    return data as OpenAITranscriptionResponse;
   }
 
   async listModels(request: ProviderModelListRequest): Promise<string[]> {
@@ -627,6 +724,11 @@ export function createDefaultProviders(
     // direct image.z.ai implementation; edits stay a follow-up round, so the
     // aggregator's structural gate keeps honest-400-ing them.
     (zaiWeb as Partial<Pick<ProviderAdapter, 'imageEdit'>>).imageEdit = undefined;
+    // Audio (2026-10-26 audio round): the sidecar serves chat only — hide the
+    // inherited OpenAI audio methods so the aggregator's gate honest-400s
+    // /v1/audio/* for zai-web ids instead of POSTing the chat sidecar.
+    (zaiWeb as Partial<Pick<ProviderAdapter, 'speechGeneration'>>).speechGeneration = undefined;
+    (zaiWeb as Partial<Pick<ProviderAdapter, 'speechTranscription'>>).speechTranscription = undefined;
     (zaiWeb as Partial<Pick<ProviderAdapter, 'imageGeneration'>>).imageGeneration =
       createZaiWebImageGeneration({
         tokenSource: options.zaiWebChatTokenSource ?? (async () => undefined)
@@ -866,7 +968,7 @@ function extractResponsesToolCalls(
     }));
 }
 
-function compactImageRequestBody(body: Record<string, unknown>): Record<string, unknown> {
+function compactRequestBody(body: Record<string, unknown>): Record<string, unknown> {
   return Object.fromEntries(Object.entries(body).filter(([, value]) => value !== undefined));
 }
 

@@ -348,6 +348,132 @@ describe('OpenAIProvider', () => {
     });
   });
 
+  it('posts speech requests to the OpenAI Audio API and returns raw bytes with the upstream content-type', async () => {
+    // Audio Phase 0 (2026-10-26): TTS currency is bytes, never JSON/b64 —
+    // the provider hands back the arrayBuffer + upstream content-type.
+    const audioBytes = new Uint8Array([0xff, 0xfb, 0x90, 0x00]);
+    const fetchMock = vi.fn(async () => {
+      return new Response(audioBytes as unknown as BodyInit, {
+        status: 200,
+        headers: { 'content-type': 'audio/mpeg' }
+      });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const provider = new OpenAIProvider();
+    const response = await provider.speechGeneration({
+      model: 'gpt-4o-mini-tts',
+      providerModel: 'gpt-4o-mini-tts',
+      credential: { provider: 'openai', type: 'api-key', value: 'sk-openai-test' },
+      input: 'hello there',
+      voice: 'nova',
+      responseFormat: 'mp3',
+      speed: 1.2,
+      instructions: 'speak like a pirate'
+    });
+
+    expect(response).toEqual({ audio: audioBytes, contentType: 'audio/mpeg' });
+    expect(fetchMock).toHaveBeenCalledWith(
+      'https://api.openai.com/v1/audio/speech',
+      expect.objectContaining({
+        method: 'POST',
+        headers: expect.objectContaining({
+          authorization: 'Bearer sk-openai-test',
+          'content-type': 'application/json'
+        })
+      })
+    );
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(String(init.body))).toEqual({
+      model: 'gpt-4o-mini-tts',
+      input: 'hello there',
+      voice: 'nova',
+      response_format: 'mp3',
+      speed: 1.2,
+      instructions: 'speak like a pirate'
+    });
+  });
+
+  it('honest-400s instructions on tts models that lack the knob', async () => {
+    const provider = new OpenAIProvider();
+
+    await expect(
+      provider.speechGeneration({
+        model: 'tts-1',
+        providerModel: 'tts-1',
+        input: 'hello',
+        voice: 'alloy',
+        responseFormat: 'mp3',
+        instructions: 'pirate'
+      })
+    ).rejects.toMatchObject({
+      code: 'invalid_request',
+      statusCode: 400,
+      message: expect.stringContaining('gpt-4o-mini-tts')
+    });
+  });
+
+  it('re-wraps transcriptions as multipart and passes the JSON envelope through', async () => {
+    const fetchMock = vi.fn(async () => {
+      return new Response(JSON.stringify({ text: 'hello world' }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' }
+      });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const provider = new OpenAIProvider();
+    const response = await provider.speechTranscription({
+      model: 'whisper-1',
+      providerModel: 'whisper-1',
+      credential: { provider: 'openai', type: 'api-key', value: 'sk-openai-test' },
+      file: {
+        data: new Uint8Array([1, 2, 3, 4]),
+        filename: 'clip.mp3',
+        contentType: 'audio/mpeg'
+      },
+      language: 'en',
+      prompt: 'greeting words',
+      responseFormat: 'json',
+      temperature: 0
+    });
+
+    expect(response).toEqual({ text: 'hello world' });
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('https://api.openai.com/v1/audio/transcriptions');
+    expect(init.headers).toEqual({ authorization: 'Bearer sk-openai-test' });
+    // No JSON content-type: the FormData body sets its own multipart boundary.
+    const form = init.body as FormData;
+    expect(form).toBeInstanceOf(FormData);
+    const entries = [...(form as FormData).entries()];
+    expect(entries.map(([name]) => name)).toEqual(['model', 'file', 'language', 'prompt', 'response_format', 'temperature']);
+    expect(form.get('model')).toBe('whisper-1');
+    const blob = form.get('file') as File;
+    expect(blob.name).toBe('clip.mp3');
+    expect(blob.type).toBe('audio/mpeg');
+    expect(new Uint8Array(await blob.arrayBuffer())).toEqual(new Uint8Array([1, 2, 3, 4]));
+  });
+
+  it('wraps plain-text transcription formats as {text}', async () => {
+    const fetchMock = vi.fn(async () => {
+      return new Response('1\n00:00:00,000 --> 00:00:01,000\nhello\n', {
+        status: 200,
+        headers: { 'content-type': 'text/plain' }
+      });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const provider = new OpenAIProvider();
+    const response = await provider.speechTranscription({
+      model: 'whisper-1',
+      providerModel: 'whisper-1',
+      file: { data: new Uint8Array([9]) },
+      responseFormat: 'srt'
+    });
+
+    expect(response.text).toContain('00:00:00,000 --> 00:00:01,000');
+  });
+
   function sseResponse(events: string[]): Response {
     const encoder = new TextEncoder();
     const stream = new ReadableStream<Uint8Array>({
@@ -913,6 +1039,11 @@ describe('createDefaultProviders zai-web registration', () => {
     expect(provider!.imageGeneration).not.toBe(OpenAIProvider.prototype.imageGeneration);
     // Edits stay a follow-up round — the capability stays unset.
     expect(provider!.imageEdit).toBeUndefined();
+    // Audio (2026-10-26 audio round): the sidecar serves chat only — the
+    // inherited OpenAI audio methods stay hidden so the aggregator's gate
+    // honest-400s /v1/audio/* for zai-web ids.
+    expect(provider!.speechGeneration).toBeUndefined();
+    expect(provider!.speechTranscription).toBeUndefined();
   });
 
   it('answers image requests honestly without a chat token source: zero fetches, not-configured error naming ZAI_TOKEN', async () => {

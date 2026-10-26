@@ -197,6 +197,46 @@ export interface OpenAIImagesResponse {
   data: OpenAIImageData[];
 }
 
+// Audio (TTS + ASR) — OpenAI-shaped, the audio campaign's protocol reference
+// (docs/AUDIO-ROADMAP.md Part A). `model` is `provider/id` everywhere, same
+// convention as images.
+export interface OpenAISpeechRequest {
+  model?: string;
+  input: string;
+  voice?: string;
+  response_format?: string;
+  speed?: number;
+  /** gpt-4o-mini-tts-only steering; providers without the knob honest-400 it. */
+  instructions?: string;
+}
+
+/** Uploaded audio as parsed from the multipart body. */
+export interface TranscriptionFile {
+  data: Uint8Array;
+  filename?: string;
+  contentType?: string;
+}
+
+export interface OpenAITranscriptionRequest {
+  model?: string;
+  file: TranscriptionFile;
+  language?: string;
+  prompt?: string;
+  /** json (default) | text | srt | verbose_json | vtt. */
+  response_format?: string;
+  temperature?: number;
+}
+
+/**
+ * OpenAI-shaped transcription envelope. `text` is the minimum; everything
+ * else (duration, language, segments, words, usage) passes through where the
+ * upstream provides it (audio-roadmap decision #4: JSON is the ASR currency).
+ */
+export interface OpenAITranscriptionResponse {
+  text: string;
+  [key: string]: unknown;
+}
+
 // Anthropic-shaped (the /v1/messages surface format)
 export interface AnthropicToolDef {
   name: string;
@@ -365,6 +405,29 @@ export interface ProviderImageEditRequest extends ProviderImageGenerationRequest
   mask?: string;
 }
 
+export interface ProviderSpeechRequest extends ProviderRequestBase {
+  input: string;
+  voice: string;
+  responseFormat?: string;
+  speed?: number;
+  instructions?: string;
+}
+
+export interface ProviderSpeechResult {
+  /** Raw audio bytes — never JSON, never b64 (audio-roadmap decision #4). */
+  audio: Uint8Array;
+  /** Upstream content-type (e.g. audio/mpeg); rides through to the client. */
+  contentType: string;
+}
+
+export interface ProviderTranscriptionRequest extends ProviderRequestBase {
+  file: TranscriptionFile;
+  language?: string;
+  prompt?: string;
+  responseFormat?: string;
+  temperature?: number;
+}
+
 export interface ProviderAdapter {
   id: ProviderId;
   /** Whether the provider can carry OpenAI-shaped tools end to end. */
@@ -379,6 +442,8 @@ export interface ProviderAdapter {
   streamResponses?(request: ProviderResponseRequest): AsyncIterable<ProviderStreamEvent>;
   imageGeneration?(request: ProviderImageGenerationRequest): Promise<OpenAIImagesResponse>;
   imageEdit?(request: ProviderImageEditRequest): Promise<OpenAIImagesResponse>;
+  speechGeneration?(request: ProviderSpeechRequest): Promise<ProviderSpeechResult>;
+  speechTranscription?(request: ProviderTranscriptionRequest): Promise<OpenAITranscriptionResponse>;
   listModels?(request: ProviderModelListRequest): Promise<string[]>;
   keyStatus?(request: ProviderModelListRequest): Promise<ProviderKeyStatus>;
 }
@@ -403,8 +468,8 @@ export interface ModelDefinition {
   providerModel: string;
   target?: string;
   displayName?: string;
-  /** Chat vs image generation — set on image statics; dynamic-sync ids carry none (consumer falls back to id-pattern). */
-  kind?: 'chat' | 'image';
+  /** Chat vs image vs audio — set on image/audio statics; dynamic-sync ids carry none (consumer falls back to id-pattern). */
+  kind?: 'chat' | 'image' | 'audio';
 }
 
 export interface ProviderCredential {
