@@ -63,6 +63,7 @@ export default defineConfig({
     'MINIMAX-GUIDE.md': 'minimax.md',
     'MINIMAX-WEB-GUIDE.md': 'minimax-web.md',
     'MISTRAL-GUIDE.md': 'mistral.md',
+    'COHERE-GUIDE.md': 'cohere.md',
     'PERPLEXITY-GUIDE.md': 'perplexity.md',
     'NIM-GUIDE.md': 'nim.md',
     'OPENAI-COMPATIBLE-GUIDE.md': 'openai-compatible.md'
@@ -141,6 +142,7 @@ export default defineConfig({
           { text: 'MiniMax API', link: '/minimax' },
           { text: 'MiniMax Agent Web Bridge', link: '/minimax-web' },
           { text: 'Mistral API', link: '/mistral' },
+          { text: 'Cohere API', link: '/cohere' },
           { text: 'Perplexity Agent API', link: '/perplexity' },
           { text: 'NVIDIA NIM API', link: '/nim' },
           { text: 'OpenAI-compatible Endpoints', link: '/openai-compatible' }
