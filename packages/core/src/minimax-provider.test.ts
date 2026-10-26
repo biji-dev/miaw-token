@@ -1520,3 +1520,239 @@ describe('MinimaxProvider imageEdit', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });
+
+describe('MinimaxProvider speechGeneration', () => {
+  const HEX_MP3 = Buffer.from(new Uint8Array([0x49, 0x44, 0x33, 0x04, 0x00, 0x00])).toString('hex');
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('posts the t2a_v2 dialect, decodes the hex audio to bytes, derives the content-type', async () => {
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            data: { audio: HEX_MP3, status: 2 },
+            extra_info: { usage_characters: 34, audio_format: 'mp3' },
+            base_resp: { status_code: 0, status_msg: 'success' }
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } }
+        )
+    );
+    const provider = new MinimaxProvider({ fetch: fetchMock });
+
+    const response = await provider.speechGeneration({
+      model: 'minimax/speech-2.8-hd',
+      providerModel: 'speech-2.8-hd',
+      credential: fixtureCredential,
+      input: 'hello there',
+      voice: 'male-qn-qingse',
+      responseFormat: 'mp3',
+      speed: 1.5
+    });
+
+    expect(Array.from(response.audio)).toEqual([0x49, 0x44, 0x33, 0x04, 0x00, 0x00]);
+    expect(response.contentType).toBe('audio/mpeg');
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe(`${MINIMAX_DEFAULT_BASE_URL}/t2a_v2`);
+    expect(JSON.parse(String(init.body))).toEqual({
+      model: 'speech-2.8-hd',
+      text: 'hello there',
+      voice_setting: { voice_id: 'male-qn-qingse', speed: 1.5 },
+      audio_setting: { format: 'mp3' }
+    });
+  });
+
+  it('maps the gateway default voice "alloy" to English_expressive_narrator and omits speed when unset', async () => {
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            data: { audio: HEX_MP3 },
+            base_resp: { status_code: 0, status_msg: 'success' }
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } }
+        )
+    );
+    const provider = new MinimaxProvider({ fetch: fetchMock });
+
+    await provider.speechGeneration({
+      model: 'minimax/speech-2.8-hd',
+      providerModel: 'speech-2.8-hd',
+      credential: fixtureCredential,
+      input: 'hello',
+      voice: 'alloy',
+      responseFormat: 'mp3'
+    });
+
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(String(init.body)).voice_setting).toEqual({
+      voice_id: 'English_expressive_narrator'
+    });
+  });
+
+  it('answers audio/wav content-type for the wav format', async () => {
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            data: { audio: '52494646' },
+            base_resp: { status_code: 0, status_msg: 'success' }
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } }
+        )
+    );
+    const provider = new MinimaxProvider({ fetch: fetchMock });
+
+    const response = await provider.speechGeneration({
+      model: 'minimax/speech-2.8-turbo',
+      providerModel: 'speech-2.8-turbo',
+      credential: fixtureCredential,
+      input: 'hi',
+      voice: 'male-qn-qingse',
+      responseFormat: 'wav'
+    });
+
+    expect(response.contentType).toBe('audio/wav');
+    expect(Array.from(response.audio)).toEqual([0x52, 0x49, 0x46, 0x46]);
+  });
+
+  it('honest-400s speed outside 0.5–2.0 (upstream clamps silently; the gateway refuses)', async () => {
+    const fetchMock = vi.fn();
+    const provider = new MinimaxProvider({ fetch: fetchMock });
+
+    const error = await provider
+      .speechGeneration({
+        model: 'minimax/speech-2.8-hd',
+        providerModel: 'speech-2.8-hd',
+        credential: fixtureCredential,
+        input: 'hi',
+        voice: 'male-qn-qingse',
+        responseFormat: 'mp3',
+        speed: 5.0
+      })
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(InvalidRequestError);
+    expect((error as Error).message).toContain('0.5');
+    expect((error as Error).message).toContain('2');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('honest-400s instructions (no t2a_v2 knob)', async () => {
+    const fetchMock = vi.fn();
+    const provider = new MinimaxProvider({ fetch: fetchMock });
+
+    const error = await provider
+      .speechGeneration({
+        model: 'minimax/speech-2.8-hd',
+        providerModel: 'speech-2.8-hd',
+        credential: fixtureCredential,
+        input: 'hi',
+        voice: 'male-qn-qingse',
+        responseFormat: 'mp3',
+        instructions: 'whisper'
+      })
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(InvalidRequestError);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('honest-400s response formats outside the t2a_v2 enum, naming the set', async () => {
+    const fetchMock = vi.fn();
+    const provider = new MinimaxProvider({ fetch: fetchMock });
+
+    const error = await provider
+      .speechGeneration({
+        model: 'minimax/speech-2.8-hd',
+        providerModel: 'speech-2.8-hd',
+        credential: fixtureCredential,
+        input: 'hi',
+        voice: 'male-qn-qingse',
+        responseFormat: 'aac'
+      })
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(InvalidRequestError);
+    expect((error as Error).message).toContain('mp3, wav, pcm, flac, opus');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('surfaces in-band base_resp errors (HTTP 200, status_code != 0)', async () => {
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            base_resp: { status_code: 2013, status_msg: 'invalid params, empty field' }
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } }
+        )
+    );
+    const provider = new MinimaxProvider({ fetch: fetchMock });
+
+    const error = await provider
+      .speechGeneration({
+        model: 'minimax/speech-2.8-hd',
+        providerModel: 'speech-2.8-hd',
+        credential: fixtureCredential,
+        input: 'hi',
+        voice: 'male-qn-qingse',
+        responseFormat: 'mp3'
+      })
+      .catch((caught: unknown) => caught);
+
+    expect((error as Error).message).toContain('Minimax TTS failed (2013)');
+    expect((error as Error).message).toContain('invalid params, empty field');
+  });
+
+  it('surfaces upstream voice failures verbatim through the in-band channel', async () => {
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            base_resp: { status_code: 1004, status_msg: 'invalid voice_id' }
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } }
+        )
+    );
+    const provider = new MinimaxProvider({ fetch: fetchMock });
+
+    const error = await provider
+      .speechGeneration({
+        model: 'minimax/speech-2.8-hd',
+        providerModel: 'speech-2.8-hd',
+        credential: fixtureCredential,
+        input: 'hi',
+        voice: 'not-a-voice',
+        responseFormat: 'mp3'
+      })
+      .catch((caught: unknown) => caught);
+
+    expect((error as Error).message).toContain('invalid voice_id');
+  });
+
+  it('throws the missing-credential error before any fetch for TTS', async () => {
+    const fetchMock = vi.fn();
+    const provider = new MinimaxProvider({ fetch: fetchMock });
+
+    const error = await provider
+      .speechGeneration({
+        model: 'minimax/speech-2.8-hd',
+        providerModel: 'speech-2.8-hd',
+        input: 'hi',
+        voice: 'male-qn-qingse',
+        responseFormat: 'mp3'
+      })
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(ProviderCredentialMissingError);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('has no speechTranscription — ASR is the documented non-goal (upstream 404)', () => {
+    const provider = new MinimaxProvider({ fetch: vi.fn() });
+    expect(provider.speechTranscription).toBeUndefined();
+  });
+});

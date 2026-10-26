@@ -406,3 +406,60 @@ describe('MinimaxTokenPlanProvider imageGeneration', () => {
     );
   });
 });
+
+describe('MinimaxTokenPlanProvider speechGeneration (audio twin)', () => {
+  const HEX_MP3 = Buffer.from(new Uint8Array([0x49, 0x44, 0x33, 0x04])).toString('hex');
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('inherits the t2a_v2 lane from the PAYG twin, on the same endpoint with the Subscription Key', async () => {
+    const fetchMock = vi.fn(async () =>
+      jsonResponse({
+        data: { audio: HEX_MP3 },
+        base_resp: { status_code: 0, status_msg: 'success' }
+      })
+    );
+    const provider = new MinimaxTokenPlanProvider({ fetch: fetchMock });
+
+    const response = await provider.speechGeneration({
+      model: 'minimax-token-plan/speech-2.8-hd',
+      providerModel: 'speech-2.8-hd',
+      credential: fixtureCredential,
+      input: 'hello from the token plan twin',
+      voice: 'English_expressive_narrator',
+      responseFormat: 'mp3'
+    });
+
+    expect(Array.from(response.audio)).toEqual([0x49, 0x44, 0x33, 0x04]);
+    expect(response.contentType).toBe('audio/mpeg');
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe(`${MINIMAX_DEFAULT_BASE_URL}/t2a_v2`);
+    expect((init.headers as Record<string, string>).authorization).toBe(
+      'Bearer token-plan-fixture-key'
+    );
+    expect(JSON.parse(String(init.body))).toMatchObject({
+      model: 'speech-2.8-hd',
+      voice_setting: { voice_id: 'English_expressive_narrator' }
+    });
+  });
+
+  it('throws the token-plan credential hint when the key is missing', async () => {
+    const fetchMock = vi.fn();
+    const provider = new MinimaxTokenPlanProvider({ fetch: fetchMock });
+
+    const error = await provider
+      .speechGeneration({
+        model: 'minimax-token-plan/speech-2.8-turbo',
+        providerModel: 'speech-2.8-turbo',
+        input: 'hi',
+        voice: 'English_expressive_narrator',
+        responseFormat: 'mp3'
+      })
+      .catch((caught: unknown) => caught);
+
+    expect((error as Error).message).toContain('MINIMAX_TOKEN_PLAN_API_KEY');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});

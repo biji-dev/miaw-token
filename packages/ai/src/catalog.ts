@@ -463,6 +463,10 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
       'pricing above and below 512k input tokens) and M2.7. The catalog is curated ' +
       'to the live MiniMax-M3 and MiniMax-M2.7 ids (canonical casing is capitalized; ' +
       'the still-listed M2/M2.1/M2.5 generations and highspeed variants stay out). ' +
+      'TTS (2026-10-26): t2a_v2 on the speech-2.8 generation — hex-audio envelope ' +
+      'unwrapped to bytes, system voices required (alloy default maps to ' +
+      'English_expressive_narrator), speed 0.5–2.0, mp3/wav/pcm/flac/opus; no ASR ' +
+      '(upstream 404s). ' +
       'Set MINIMAX_API_KEY to a PAYG API key from platform.minimax.io (not the ' +
       'Token Plan Subscription Key). See docs/MINIMAX-GUIDE.md.',
     auth: {
@@ -470,7 +474,7 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
       preferred: 'api-key',
       envVars: ['MINIMAX_API_KEY']
     },
-    capabilities: ['chat', 'stream', 'messages', 'image-generation', 'image-edit'],
+    capabilities: ['chat', 'stream', 'messages', 'image-generation', 'image-edit', 'speech-generation'],
     defaultEnabled: false,
     enableEnvVar: 'ENABLE_MINIMAX_PROVIDER'
   },
@@ -487,13 +491,15 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
       'key. Serves the M3/M2.7 pair plus the Token-Plan-only MiniMax-M3.1-Flash-Preview ' +
       'and the image-01 image model (live 2026-10-12: the Subscription Key is accepted ' +
       'on /v1/image_generation, and image turns draw on neither quota window). ' +
+      'TTS twin (2026-10-26): t2a_v2 accepts the Subscription Key too — speech-2.8 ' +
+      'statics inherited, same draws-on-neither-window posture. ' +
       'See docs/MINIMAX-GUIDE.md.',
     auth: {
       methods: ['api-key'],
       preferred: 'api-key',
       envVars: ['MINIMAX_TOKEN_PLAN_API_KEY']
     },
-    capabilities: ['chat', 'stream', 'messages', 'image-generation', 'image-edit'],
+    capabilities: ['chat', 'stream', 'messages', 'image-generation', 'image-edit', 'speech-generation'],
     defaultEnabled: false,
     enableEnvVar: 'ENABLE_MINIMAX_TOKEN_PLAN_PROVIDER'
   },

@@ -940,6 +940,24 @@ export function createDefaultModelRegistry(
         target: 'minimax/image-01',
         displayName: 'Image Fast MM',
         kind: 'image' as const
+      },
+      // Audio statics (2026-10-26 audio Phase 1): t2a_v2 — the model enum
+      // accepts the documented 8-id set (speech-2.8-hd live-verified; 2.6/02
+      // generations also pass); curated to the newest 2.8 generation. ASR is
+      // a permanent non-goal (live 404 upstream).
+      {
+        id: 'minimax/speech-2.8-hd',
+        provider: 'minimax',
+        providerModel: 'speech-2.8-hd',
+        displayName: 'MiniMax Speech 2.8 HD via MiniMax API',
+        kind: 'audio' as const
+      },
+      {
+        id: 'minimax/speech-2.8-turbo',
+        provider: 'minimax',
+        providerModel: 'speech-2.8-turbo',
+        displayName: 'MiniMax Speech 2.8 Turbo via MiniMax API',
+        kind: 'audio' as const
       }
     );
   }
@@ -983,6 +1001,24 @@ export function createDefaultModelRegistry(
         providerModel: 'image-01',
         displayName: 'MiniMax Image 01 via MiniMax Token Plan',
         kind: 'image' as const
+      },
+      // Audio twins (2026-10-26 audio Phase 1, the image-twin precedent):
+      // t2a_v2 ACCEPTS the Subscription Key (live-verified full synthesis),
+      // and the quota meter shows NO draw from TTS turns (0-usage both
+      // windows right after) — same console-only attribution posture.
+      {
+        id: 'minimax-token-plan/speech-2.8-hd',
+        provider: 'minimax-token-plan',
+        providerModel: 'speech-2.8-hd',
+        displayName: 'MiniMax Speech 2.8 HD via MiniMax Token Plan',
+        kind: 'audio' as const
+      },
+      {
+        id: 'minimax-token-plan/speech-2.8-turbo',
+        provider: 'minimax-token-plan',
+        providerModel: 'speech-2.8-turbo',
+        displayName: 'MiniMax Speech 2.8 Turbo via MiniMax Token Plan',
+        kind: 'audio' as const
       }
     );
   }

@@ -2513,6 +2513,25 @@ connector commits so a stall never blocks the rest.
   voxtral-mini/small-transcribe-3 (all live; 17 voxtral ids upstream,
   realtime variants = WS non-goals). Fun pin: first probe heard Voxtral's
   own TTS as "Vox Troll Lane".
+- **`minimax` + token-plan twin SHIPPED + LIVE-VERIFIED (spec #5 — PHASE 1
+  COMPLETE)**: t2a_v2 wired as `speechGeneration` on the shared
+  MinimaxProvider (twin inherits, the image-twin precedent). ⚠ pinned: the
+  model enum ACCEPTS the 2.x ids — the documented enum is 8 (2.8/2.6/02/01
+  × hd/turbo; four probed live 200), curated to speech-2.8-hd/-turbo.
+  voice_setting.voice_id REQUIRED (in-band 2013 "invalid params, empty
+  field" without it); gateway default alloy → English_expressive_narrator
+  (male-qn-qingse verified for zh); bogus voice = **in-band 2054 "voice id
+  not exist"** (live-found code); speed [0.5, 2.0] with silent upstream
+  clamping (the service_tier precedent) → provider honest-400s (route
+  schema ≤4 catches larger values first). Response `data.audio` = **hex**
+  (not base64) decoded to bytes; mp3 = ID3v2.4 + MPEG III 128kbps 32kHz
+  mono, wav = RIFF PCM16 32kHz; `extra_info.usage_characters` = the meter
+  (dropped, documented); output_format url mode verified but un-wired (hex
+  only). ASR = permanent non-goal (speechTranscription deliberately
+  undefined). Twin: Subscription Key live-verified through the gateway,
+  quota meter 0-draw on both windows (attribution console-only). Battery:
+  49.5KB mp3/1.84s default voice, 99.2KB wav/1.84s voice swap, twin 42KB/
+  1.27s.
 
 ## Cross-cutting architecture decisions
 

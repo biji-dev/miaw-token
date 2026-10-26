@@ -17,6 +17,8 @@ import type {
   ProviderImageEditRequest,
   ProviderImageGenerationRequest,
   ProviderModelListRequest,
+  ProviderSpeechRequest,
+  ProviderSpeechResult,
   ProviderStreamEvent,
   ProviderTextResult
 } from './types.js';
@@ -410,6 +412,94 @@ export class MinimaxProvider implements ProviderAdapter {
     };
   }
 
+  /**
+   * TTS (audio Phase 1, roadmap spec #5): POST /v1/t2a_v2 — MiniMax's own
+   * speech dialect. Live-pinned 2026-10-26: the model enum accepts the full
+   * documented 8-id set (speech-2.8-hd verified live, 2.6-hd/02-hd/02-turbo
+   * too); `voice_setting.voice_id` is REQUIRED (model+text alone answers
+   * in-band 2013 "invalid params, empty field"); the response carries the
+   * audio as **hex** in `data.audio` (hex, NOT base64 — the roadmap's pin)
+   * which is decoded provider-side to bytes (roadmap decision #4); errors
+   * ride `base_resp` in-band on HTTP 200 (the chat-envelope convention);
+   * `extra_info` carries the meter (`usage_characters`, audio_length,
+   * sample_rate 32000, bitrate 128000). speed range [0.5, 2.0] per the API
+   * reference (upstream clamps out-of-range silently — the service_tier
+   * precedent — so the honest 400 fires pre-wire). The gateway's injected
+   * default voice `alloy` maps to the verified English system voice.
+   */
+  async speechGeneration(request: ProviderSpeechRequest): Promise<ProviderSpeechResult> {
+    const credential = assertMinimaxCredential(request.credential, this.credentialHint);
+
+    if (request.instructions !== undefined) {
+      throw new InvalidRequestError(
+        'Minimax TTS does not support the "instructions" parameter — t2a_v2 takes plain text with per-voice ' +
+          'delivery baked into the voice_id. See docs/MINIMAX-GUIDE.md.'
+      );
+    }
+    if (
+      request.speed !== undefined &&
+      (request.speed < MINIMAX_TTS_MIN_SPEED || request.speed > MINIMAX_TTS_MAX_SPEED)
+    ) {
+      throw new InvalidRequestError(
+        `Invalid speed ${request.speed} for Minimax TTS — t2a_v2 accepts ` +
+          `${MINIMAX_TTS_MIN_SPEED}–${MINIMAX_TTS_MAX_SPEED} (upstream clamps silently; the gateway refuses ` +
+          'instead). See docs/MINIMAX-GUIDE.md.'
+      );
+    }
+
+    const format = validateMinimaxTtsFormat(request.responseFormat);
+
+    const response = await this.fetchFn(`${this.baseUrl}/t2a_v2`, {
+      method: 'POST',
+      headers: createMinimaxHeaders(credential),
+      body: JSON.stringify({
+        model: request.providerModel,
+        text: request.input,
+        voice_setting: {
+          voice_id: request.voice === 'alloy' ? MINIMAX_TTS_DEFAULT_VOICE : request.voice,
+          ...(request.speed !== undefined ? { speed: request.speed } : {})
+        },
+        audio_setting: { format }
+      })
+    });
+
+    if (!response.ok) {
+      throw new Error(`Minimax TTS failed (${response.status}): ${await response.text()}`);
+    }
+
+    const data = (await response.json()) as {
+      data?: { audio?: unknown };
+      base_resp?: { status_code?: unknown; status_msg?: unknown };
+    };
+
+    // In-band error channel: HTTP 200 with a non-zero base_resp.status_code
+    // (live-proven 2013 param-missing; 1026 sensitive-content et al).
+    const statusCode = data.base_resp?.status_code;
+    if (typeof statusCode === 'number' && statusCode !== 0) {
+      const statusMsg =
+        typeof data.base_resp?.status_msg === 'string'
+          ? data.base_resp.status_msg
+          : JSON.stringify(data.base_resp);
+      throw new Error(`Minimax TTS failed (${statusCode}): ${statusMsg}`);
+    }
+
+    const audio = data.data?.audio;
+    if (typeof audio !== 'string' || audio.length === 0) {
+      throw new Error(`Minimax TTS returned no audio: ${JSON.stringify(data).slice(0, 200)}`);
+    }
+
+    return {
+      audio: decodeHexBytes(audio),
+      contentType: minimaxTtsContentType(format)
+    };
+  }
+
+  /**
+   * ASR is a deliberate non-goal for MiniMax (roadmap spec #5: live 404 on
+   * /v1/audio/transcriptions, no speech ids in /models) — speechTranscription
+   * stays undefined so the aggregator's structural gate honest-400s.
+   */
+
   private async *parseMinimaxSse(
     response: Response,
     model: string
@@ -704,6 +794,37 @@ export const MINIMAX_CREDENTIAL_HINT =
   'Minimax credentials are missing. Set MINIMAX_API_KEY to a pay-as-you-go API key from ' +
   'platform.minimax.io (the user center API Key, not the Token Plan Subscription ' +
   'Key) before using this provider (see docs/MINIMAX-GUIDE.md).';
+
+// t2a_v2 dialect constants (audio Phase 1; live-pinned 2026-10-26 on both
+// keys). The documented audio_setting.format enum is mp3 (default)/pcm/flac/
+// wav/pcmu_raw/pcmu_wav/opus — the gateway honors the OpenAI-common subset
+// (aac is absent upstream AND on the gateway route schema); pcmu_* stay
+// un-wired miniMax-native curiosities. speed [0.5, 2.0] per the API
+// reference. The default-voice mapping target is the verified English
+// system voice (the alloy default is not a MiniMax voice id).
+const MINIMAX_TTS_FORMATS = ['mp3', 'wav', 'pcm', 'flac', 'opus'] as const;
+const MINIMAX_TTS_MIN_SPEED = 0.5;
+const MINIMAX_TTS_MAX_SPEED = 2.0;
+const MINIMAX_TTS_DEFAULT_VOICE = 'English_expressive_narrator';
+
+function validateMinimaxTtsFormat(responseFormat: string | undefined): string {
+  const format = responseFormat ?? 'mp3';
+  if ((MINIMAX_TTS_FORMATS as readonly string[]).includes(format)) {
+    return format;
+  }
+  throw new InvalidRequestError(
+    `Invalid response_format "${format}" for Minimax TTS — t2a_v2 speaks ${MINIMAX_TTS_FORMATS.join(', ')} ` +
+      '(no server-side transcoding). See docs/MINIMAX-GUIDE.md.'
+  );
+}
+
+function minimaxTtsContentType(format: string): string {
+  return format === 'mp3' ? 'audio/mpeg' : `audio/${format}`;
+}
+
+function decodeHexBytes(value: string): Uint8Array {
+  return new Uint8Array(Buffer.from(value, 'hex'));
+}
 
 export function assertMinimaxCredential(
   credential: ProviderCredential | undefined,

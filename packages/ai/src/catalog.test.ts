@@ -235,20 +235,24 @@ describe('provider catalog', () => {
 
   it('claims chat, stream, messages, image-generation and image-edit for both minimax catalog entries', () => {
     // Edit-campaign round E2 (2026-10-13): minimax + the token-plan twin gain
-    // subject_reference editing on the same image-01 statics.
+    // subject_reference editing on the same image-01 statics. Audio Phase 1
+    // (2026-10-26): both entries gain speech-generation (t2a_v2; ASR is the
+    // documented upstream non-goal).
     expect(getProviderDescriptor('minimax')?.capabilities).toEqual([
       'chat',
       'stream',
       'messages',
       'image-generation',
-      'image-edit'
+      'image-edit',
+      'speech-generation'
     ]);
     expect(getProviderDescriptor('minimax-token-plan')?.capabilities).toEqual([
       'chat',
       'stream',
       'messages',
       'image-generation',
-      'image-edit'
+      'image-edit',
+      'speech-generation'
     ]);
   });
 
