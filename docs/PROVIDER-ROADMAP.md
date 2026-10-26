@@ -2252,6 +2252,63 @@ end-to-end in one session.
 - Commits 80ee368 (feat) / 80d610e (tests) / ae8daa2 (docs); suite
   2033/112 on the round's HEAD.
 
+#### MiniMax-web input_urls editing round (2026-10-26) — image-edit campaign E7 follow-up (Phase 5, Part C) — the E2-era rider's future round
+
+The queued E7 follow-up ("steer input_urls + capture the deliver-assets
+asset lane"), drained in one session on the still-valid `.minimax-web-token.env`
+pair — the E2 rider's upstream observation fully productized.
+
+- **Step-0 captures** (4 agentic turns, evidence shapes hermetic-pinned):
+  one t2i reference + three i2i turns (single internal ref, chained
+  16:9-steered edit, 2-ref external composite). Pins: the edit rides the
+  SAME `connector__matrix__generate_image` tool — invoked via the agent's
+  bash tool (`mcode-tools connector call … --args-file`), result frames
+  keep the `success_items[].node_id` envelope, so the t2i extraction seam
+  + drive download-url lane serve edits UNCHANGED (`<deliver-assets>`
+  `commit-id-<node_id>` is a redundant secondary confirmation, not a new
+  lane). The tool schema itself surfaced on the wire: `input_urls`
+  string[] NO maxItems, aspect/resolution enums identical to t2i.
+- **input_urls semantics (the round's core unknown)**: the tool's SERVICE
+  reads the URLs — MiniMax-internal (Mavis pre-signed OSS) verbatim;
+  arbitrary external URLs fail per-request ("input_urls could not be read
+  or decoded" + `failed_items[]`) and the agent bridges them
+  autonomously (curl → `mcode-tools upload-temp_url` → retry with the
+  `temp_url`, 1 h expiry) — captured live, now steered explicitly in the
+  connector's preamble for non-internal references. Multi-ref 2/2
+  live-proven (cat from one URL + GitHub octocat from the other, both
+  vision-confirmed in one composite). b64/data: → honest 400 (no
+  gateway-side upload lane; a prompt-carried data-URL would need ~150k
+  tokens of model-emitted tool args vs the ~20k free window).
+- **Shipped**: `imageEdit` on `MinimaxWebProvider` — the generation turn
+  loop extracted into a shared `runImageTurn` (generation behavior
+  byte-identical, its tests the regression gate), an edit steering
+  preamble (`createMinimaxWebImageEditPrompt` — internal fast path /
+  external bridge clause / multi-ref forms) + `isMinimaxWebInternalImageUrl`
+  predicate; guards: mask, quality, output_format honest-400s, n 1-4,
+  refs 1-4 public http(s) URLs. Catalog: `image-edit` capability on
+  minimax-web. No new statics (edits ride image-01).
+- **Live quirks pinned**: size steering WINS over the reference's own
+  aspect (1:1 ref + 16:9 steer → 1376×768); edits CHAIN (edit-of-edit);
+  edit renders UNWATERMARKED (3/3 vision checks — unlike t2i's baked
+  stamp); container upstream-decided per render (JPEG and PNG both
+  observed — the t2i "always JPEG" premise softened fleet-wide, guard
+  messages corrected); ~65-80 s/turn, ~26k Go-window tokens.
+- **Live evidence (through the gateway, dev key)**: edit 200/65.9 s
+  url-mode → pre-signed OSS verbatim; identity VISION-VERIFIED (blue
+  bowtie → golden bell collar, same cat); data-URL + mask honest-400s
+  through the route with the adapter messages.
+- **Hermetic evidence**: 11 new tests (3 preamble forms, internal-URL
+  predicate, the failed-call→re-upload-retry wire shape — failed
+  `input_urls` results skipped, only the retry's node id resolves —
+  multi-ref passthrough, url-mode, 11-case guard matrix, credential
+  gate) + catalog capability pin; suite 2101/121 on the round's tree.
+- **Bookkeeping**: edit surface now on **11 connectors** (openai,
+  openai-subscription, grok, minimax + twin, gemini, hunyuan,
+  openai-compatible, openrouter, qwencloud, minimax-web); image roadmap
+  spec #16 edit lane + E7 matrix/E7 rows flipped; coverage §0 Open row
+  CLOSED; MINIMAX-WEB-GUIDE.md "Image Editing" section; MIAW_INTEGRATION
+  generate→edit chain case added.
+
 #### cohere round (2026-10-26)
 
 Part B §15, branch `feat/cohere-connector` — the last first-party lab
