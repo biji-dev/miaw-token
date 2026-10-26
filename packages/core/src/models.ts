@@ -113,6 +113,52 @@ export function createDefaultModelRegistry(
       displayName: 'GPT Image 2.5 Sunburst',
       kind: 'image' as const
     },
+    // Audio statics (audio roadmap Phase 0, spec #1): the TTS trio + the ASR
+    // quartet's documented three — curated statics only, never dynamic sync
+    // (isChatOrImageModelId keeps tts/whisper/transcribe ids filtered; the
+    // newer gpt-transcribe / gpt-live-transcribe ids stay out until live-probed).
+    {
+      id: 'openai/tts-1',
+      provider: 'openai',
+      providerModel: 'tts-1',
+      displayName: 'TTS 1',
+      kind: 'audio' as const
+    },
+    {
+      id: 'openai/tts-1-hd',
+      provider: 'openai',
+      providerModel: 'tts-1-hd',
+      displayName: 'TTS 1 HD',
+      kind: 'audio' as const
+    },
+    {
+      id: 'openai/gpt-4o-mini-tts',
+      provider: 'openai',
+      providerModel: 'gpt-4o-mini-tts',
+      displayName: 'GPT 4o Mini TTS',
+      kind: 'audio' as const
+    },
+    {
+      id: 'openai/whisper-1',
+      provider: 'openai',
+      providerModel: 'whisper-1',
+      displayName: 'Whisper 1',
+      kind: 'audio' as const
+    },
+    {
+      id: 'openai/gpt-4o-transcribe',
+      provider: 'openai',
+      providerModel: 'gpt-4o-transcribe',
+      displayName: 'GPT 4o Transcribe',
+      kind: 'audio' as const
+    },
+    {
+      id: 'openai/gpt-4o-mini-transcribe',
+      provider: 'openai',
+      providerModel: 'gpt-4o-mini-transcribe',
+      displayName: 'GPT 4o Mini Transcribe',
+      kind: 'audio' as const
+    },
     {
       id: 'anthropic/claude-fable-5-1',
       provider: 'anthropic',

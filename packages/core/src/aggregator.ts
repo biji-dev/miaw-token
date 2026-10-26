@@ -1,5 +1,6 @@
 import {
   AuthError,
+  InvalidRequestError,
   ModelNotFoundError,
   ProviderDisabledError,
   ProviderUnavailableError,
@@ -69,11 +70,15 @@ import type {
   OpenAIModelList,
   OpenAIResponseObject,
   OpenAIResponseRequest,
+  OpenAISpeechRequest,
+  OpenAITranscriptionRequest,
+  OpenAITranscriptionResponse,
   ProviderAdapter,
   ProviderChatCompletionRequest,
   ProviderCredential,
   ProviderId,
   ProviderKeyStatus,
+  ProviderSpeechResult,
   ProviderTextResult,
   ProviderToolCall,
   GatewayAuthenticator,
@@ -82,6 +87,15 @@ import type {
 } from './types.js';
 
 const DEFAULT_OPENAI_IMAGE_MODEL = 'openai/gpt-image-1-mini';
+
+// Audio-round defaults (audio roadmap Phase 0): the campaign's DEFAULT_*
+// constants land here, the images precedent. Voice `alloy` + format `mp3`
+// mirror api.openai.com's own defaults so a body of just `{input}` works.
+const DEFAULT_SPEECH_MODEL = 'openai/gpt-4o-mini-tts';
+const DEFAULT_SPEECH_VOICE = 'alloy';
+const DEFAULT_SPEECH_FORMAT = 'mp3';
+const DEFAULT_TRANSCRIPTION_MODEL = 'openai/whisper-1';
+const DEFAULT_TRANSCRIPTION_FORMAT = 'json';
 
 /**
  * The chat-completion response message as the gateway emits it: `tool_calls`
@@ -866,6 +880,66 @@ export class Aggregator {
       quality: request.body.quality,
       responseFormat: request.body.response_format ?? 'b64_json',
       outputFormat: request.body.output_format
+    });
+  }
+
+  /**
+   * TTS dispatch (audio roadmap Part A): raw audio bytes out (decision #4) —
+   * the provider returns bytes + content-type and the route streams them with
+   * that content-type. Structural gate identical to images: providers without
+   * `speechGeneration` get an honest 400.
+   */
+  async createSpeechGeneration(
+    request: AuthenticatedRequest<OpenAISpeechRequest>
+  ): Promise<ProviderSpeechResult> {
+    await this.assertAuthenticated(request.authToken);
+    if (typeof request.body.input !== 'string' || request.body.input.length === 0) {
+      throw new InvalidRequestError('input is required and must be a non-empty string');
+    }
+    const model = this.resolveModel(request.body.model ?? DEFAULT_SPEECH_MODEL);
+    const provider = this.resolveProvider(model);
+
+    if (!provider.speechGeneration) {
+      throw new UnsupportedOperationError('audio.speech');
+    }
+
+    return provider.speechGeneration({
+      model: model.providerModel,
+      providerModel: model.providerModel,
+      credential: await this.getProviderCredential(model.provider),
+      input: request.body.input,
+      voice: request.body.voice ?? DEFAULT_SPEECH_VOICE,
+      responseFormat: request.body.response_format ?? DEFAULT_SPEECH_FORMAT,
+      speed: request.body.speed,
+      instructions: request.body.instructions
+    });
+  }
+
+  /**
+   * ASR dispatch: JSON out (decision #4), `{text}` minimum. The route parses
+   * the multipart upload; the provider re-encodes to its dialect (openai
+   * re-wraps multipart, later natives translate).
+   */
+  async createSpeechTranscription(
+    request: AuthenticatedRequest<OpenAITranscriptionRequest>
+  ): Promise<OpenAITranscriptionResponse> {
+    await this.assertAuthenticated(request.authToken);
+    const model = this.resolveModel(request.body.model ?? DEFAULT_TRANSCRIPTION_MODEL);
+    const provider = this.resolveProvider(model);
+
+    if (!provider.speechTranscription) {
+      throw new UnsupportedOperationError('audio.transcriptions');
+    }
+
+    return provider.speechTranscription({
+      model: model.providerModel,
+      providerModel: model.providerModel,
+      credential: await this.getProviderCredential(model.provider),
+      file: request.body.file,
+      language: request.body.language,
+      prompt: request.body.prompt,
+      responseFormat: request.body.response_format ?? DEFAULT_TRANSCRIPTION_FORMAT,
+      temperature: request.body.temperature
     });
   }
 

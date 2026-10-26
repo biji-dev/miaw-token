@@ -483,6 +483,145 @@ describe('Aggregator', () => {
     await expect(rejection).rejects.toMatchObject({ code: 'unsupported_operation', statusCode: 400 });
   });
 
+  it('routes speech generation with the campaign defaults to the provider speechGeneration', async () => {
+    // Audio Phase 0 (2026-10-26): DEFAULT_* constants land here — a body of
+    // just {input} resolves openai/gpt-4o-mini-tts + voice alloy + mp3.
+    const speechGeneration = vi.fn(async () => ({
+      audio: new Uint8Array([1, 2, 3]),
+      contentType: 'audio/mpeg'
+    }));
+    const aggregator = new Aggregator({
+      gatewayApiKeys: ['local-key'],
+      providers: {
+        openai: { id: 'openai', speechGeneration } as never
+      }
+    });
+
+    const response = await aggregator.createSpeechGeneration({
+      authToken: 'local-key',
+      body: { input: 'hello there' }
+    });
+
+    expect(speechGeneration).toHaveBeenCalledWith(
+      expect.objectContaining({
+        model: 'gpt-4o-mini-tts',
+        providerModel: 'gpt-4o-mini-tts',
+        input: 'hello there',
+        voice: 'alloy',
+        responseFormat: 'mp3'
+      })
+    );
+    expect(response).toEqual({ audio: new Uint8Array([1, 2, 3]), contentType: 'audio/mpeg' });
+  });
+
+  it('forwards explicit speech params and rejects an empty input with 400 invalid_request', async () => {
+    const speechGeneration = vi.fn(async () => ({
+      audio: new Uint8Array(),
+      contentType: 'audio/wav'
+    }));
+    const aggregator = new Aggregator({
+      gatewayApiKeys: ['local-key'],
+      providers: {
+        openai: { id: 'openai', speechGeneration } as never
+      }
+    });
+
+    await aggregator.createSpeechGeneration({
+      authToken: 'local-key',
+      body: {
+        model: 'openai/tts-1-hd',
+        input: 'hello',
+        voice: 'shimmer',
+        response_format: 'flac',
+        speed: 0.5
+      }
+    });
+
+    expect(speechGeneration).toHaveBeenCalledWith(
+      expect.objectContaining({
+        providerModel: 'tts-1-hd',
+        voice: 'shimmer',
+        responseFormat: 'flac',
+        speed: 0.5
+      })
+    );
+
+    await expect(
+      aggregator.createSpeechGeneration({ authToken: 'local-key', body: { input: '' } })
+    ).rejects.toMatchObject({ code: 'invalid_request', statusCode: 400 });
+  });
+
+  it('rejects speech generation when the resolved provider lacks the method: 400 unsupported_operation', async () => {
+    // The structural gate this round installs for every connector without
+    // speechGeneration (audio roadmap decision #2) — anthropic here as the
+    // stand-in.
+    const aggregator = new Aggregator({
+      gatewayApiKeys: ['local-key'],
+      providers: {
+        anthropic: { id: 'anthropic' } as never
+      }
+    });
+
+    const rejection = aggregator.createSpeechGeneration({
+      authToken: 'local-key',
+      body: { model: 'anthropic/claude-sonnet-5-5', input: 'hello' }
+    });
+    await expect(rejection).rejects.toBeInstanceOf(UnsupportedOperationError);
+    await expect(rejection).rejects.toMatchObject({
+      code: 'unsupported_operation',
+      statusCode: 400
+    });
+  });
+
+  it('routes transcriptions with the whisper default and forwards the parsed file', async () => {
+    const speechTranscription = vi.fn(async () => ({ text: 'hello world' }));
+    const aggregator = new Aggregator({
+      gatewayApiKeys: ['local-key'],
+      providers: {
+        openai: { id: 'openai', speechTranscription } as never
+      }
+    });
+
+    const file = { data: new Uint8Array([1, 2, 3]), filename: 'clip.mp3', contentType: 'audio/mpeg' };
+    const response = await aggregator.createSpeechTranscription({
+      authToken: 'local-key',
+      body: { file, language: 'en', response_format: 'text' }
+    });
+
+    expect(speechTranscription).toHaveBeenCalledWith(
+      expect.objectContaining({
+        model: 'whisper-1',
+        providerModel: 'whisper-1',
+        file,
+        language: 'en',
+        responseFormat: 'text'
+      })
+    );
+    expect(response).toEqual({ text: 'hello world' });
+  });
+
+  it('rejects transcriptions when the resolved provider lacks the method: 400 unsupported_operation', async () => {
+    const aggregator = new Aggregator({
+      gatewayApiKeys: ['local-key'],
+      providers: {
+        anthropic: { id: 'anthropic' } as never
+      }
+    });
+
+    const rejection = aggregator.createSpeechTranscription({
+      authToken: 'local-key',
+      body: {
+        model: 'anthropic/claude-sonnet-5-5',
+        file: { data: new Uint8Array([1]) }
+      }
+    });
+    await expect(rejection).rejects.toBeInstanceOf(UnsupportedOperationError);
+    await expect(rejection).rejects.toMatchObject({
+      code: 'unsupported_operation',
+      statusCode: 400
+    });
+  });
+
   it('routes image edits for the minimax image static to the provider imageEdit', async () => {
     // The mock supplies imageEdit: the aggregator routes on the registry
     // entry regardless of whether the real MinimaxProvider method exists

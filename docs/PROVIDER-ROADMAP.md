@@ -2398,6 +2398,54 @@ open.
   preset-named config entry; no `imageModels` key — none documents an
   image lane), image-surface false-list extended to the four.
 
+#### audio campaign Phase 0 — gateway surface + openai reference round (2026-10-26)
+
+The campaign's first code round (`docs/AUDIO-ROADMAP.md` spec #1, the
+requirement source). Branch `feat/audio-phase-0`, 4 per-package commits,
+hermetic suite 2120/2120 green before the live round.
+
+- **Gateway surface**: `POST /v1/audio/speech` answers **raw audio bytes**
+  with the upstream content-type (roadmap decision #4 — the content-type
+  header commits only AFTER the provider call, so pre-flight failures keep
+  the JSON error envelope; the Fastify 5.9 error-path lesson applied); `POST
+  /v1/audio/transcriptions` parses multipart via `@fastify/multipart`
+  (the round's only infra add — 25MB file cap → honest 413
+  `file_too_large`, one file part enforced, order-independent field
+  parsing, gateway auth before the body is parsed); `POST
+  /v1/audio/translations` = deliberate non-goal, honest 400 naming the
+  transcriptions route.
+- **Plumbing**: `ProviderAdapter.speechGeneration`/`speechTranscription`
+  (structural, no new booleans — decision #2); aggregator dispatch +
+  campaign DEFAULT_* constants (`openai/gpt-4o-mini-tts` / voice `alloy` /
+  `mp3`; `whisper-1` / `json`); `AiCapability` + PROVIDER_CATALOG openai
+  entry gain `speech-generation`/`speech-transcription`; `kind:'audio'`
+  flows ModelDefinition → ModelInfo → playground third kind chip;
+  zai-web sidecar hides the inherited OpenAI audio methods (the imageEdit
+  precedent).
+- **openai implementation**: near-passthrough both directions — TTS JSON
+  body + `arrayBuffer()` bytes out; ASR multipart re-wrap (FormData +
+  Blob), `text`/`srt`/`vtt` wrapped as `{text}`; `instructions`
+  honest-400s off gpt-4o-mini-tts BEFORE the wire (upstream confirms the
+  13-voice enum on bogus voices). Six statics: TTS trio + `whisper-1` /
+  `gpt-4o-transcribe` / `gpt-4o-mini-transcribe`.
+- **Live round through the gateway** (funded key): defaults `{input}` →
+  valid mp3 (105.6KB, 128kbps 24kHz mono, ~5.8s); ALL 6 formats
+  magic-byte-verified (wav RIFF/opus Ogg/flac/aac ADTS-LC/pcm headerless
+  — `audio/pcm` content type); voice swap + speed 0.5 + instructions
+  probes; ASR round-trip on TTS-generated files (mp3 AND wav transcribe
+  cleanly, ~1.8s), `language` param, all 5 response formats. **Live-found:
+  the gpt-4o-transcribe family serves upstream as
+  `gpt-4o-transcribe-api-ev3` and 400s `verbose_json` ("Use 'json' or
+  'text'") — segments/srt/vtt are whisper-1-only; `usage:
+  {type:'duration', seconds}` rides the json envelope.** Honest-error
+  battery: unsupported provider 400s, non-multipart 400, >25MB 413,
+  instructions-on-tts-1 400; vendor errors surface with the upstream
+  message verbatim (a chat model on the audio routes upstream-404s
+  "Invalid URL" — the family router).
+- **Docs**: AI-API guide audio section, AUDIO-ROADMAP spec #1 + phase
+  table + matrix row + current-state flipped, coverage report §0/§1/§2 +
+  changelog + bottom line, this run log.
+
 ## Cross-cutting architecture decisions
 
 Apply these to every connector below; they are the reuse map.

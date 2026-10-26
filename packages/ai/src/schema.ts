@@ -282,6 +282,18 @@ const COMPAT_ENDPOINTS: SchemaEndpointDoc[] = [
   },
   {
     method: 'POST',
+    path: '/v1/audio/speech',
+    summary: 'OpenAI-compatible text-to-speech; returns raw audio bytes with the upstream content-type.',
+    authRequired: true
+  },
+  {
+    method: 'POST',
+    path: '/v1/audio/transcriptions',
+    summary: 'OpenAI-compatible speech-to-text (multipart/form-data file upload).',
+    authRequired: true
+  },
+  {
+    method: 'POST',
     path: '/v1/messages',
     summary: 'Anthropic-compatible Messages API (streaming via SSE when stream is true).',
     authRequired: true
