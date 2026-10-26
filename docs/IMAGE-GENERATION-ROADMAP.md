@@ -86,7 +86,7 @@ sidecar today already works for the image path, no user action needed.
 | `qwen-web` + `qwencloud-web` | Web | chat.qwen.ai "Create Image" mode (`t2i` chat_type, `qwen-image-2.0-pro`) + qwencloud.com /try-ai "Image Generation" scene (zelda async task, `qwen-image-3.0-pro`) | qwen-web: t2i on the existing `/api/v2` SSE bridge, URL in `delta.content` (`phase:image_gen`), public cdn.qwenlm.ai byte lane; qwencloud-web: `createAsyncPredictTask` + `getAsyncPredictTask` poll on the cs-data form gateway (no cs-stream token), public dashscope-oss original byte lane | ✅ `QWEN_WEB_TOKEN` / `QWENCLOUD_WEB_SESSION` | ✅ **shipped + live-verified 2026-10-11** (both tiers: b64 + url + n honored end-to-end, honest-400s, chat regression clean — see spec #11; image edit NOT wired: chat.qwen.ai's `image_edit` chat_type and qwencloud's `qwen-image-edit` model are separate upstream surfaces, follow-up if wanted) | **3** |
 | `chatgpt-web` | Web (browser) | chatgpt.com image tool | image-tool asset extraction | ✅ (session needs re-login) | low priority — ChatGPT images already served by `openai-subscription` | 3-opt |
 | `qwencloud` | API | Qwen-Image family — DashScope-**native** protocol only (NOT compatible-mode); 11 image ids live on the PAYG /models (3.0-pro/3.0, 2.0-pro/2.0 + dated snapshots, wan2.7-image(-pro), z-image-turbo) | sync `multimodal-generation` endpoint | ✅ `QWENCLOUD_API_KEY` (PAYG `sk-ws-…` — the Token Plan lapsed 2026-10-22, old `sk-sp-` key dead) | ✅ **shipped + live-verified 2026-10-24 (generation + reference editing)** — premise flipped post-lapse: a PAYG key serves the FULL family; curated `qwen-image-3.0-pro` + `wan2.7-image` + `z-image-turbo` statics — see spec #13 | **5** |
-| `mistral` | API | no standalone images endpoint; image gen only as an **Agents API tool** (FLUX-backed, Studio) | agent create + conversations API | ✅ `MISTRAL_API_KEY` | stretch — heavyweight path for one capability | 4 |
+| `mistral` | API | no standalone images endpoint; the only API lane is the **Agents `image_generation` tool** — live-probed 2026-10-26: output is FLUX (signed `mistralaiblackforestprod.blob.core.windows.net` URL, 1 h expiry) at a FIXED 1152×896 JPEG, no size/aspect steering, tool takes `prompt` only (no edit input) | `POST /v1/conversations` one-shot (`model` + `tools:[{type:"image_generation"}]` inline — NO agent pre-creation needed, `store:false` works) | ✅ `MISTRAL_API_KEY` (probed live: agents API 200, one-shot conv 200/6.7 s) | N/A — **permanent, triaged 2026-10-26**: the lane is stateless and works, but it's strictly dominated by our existing FLUX lanes (nim `flux.1-dev` size-flexible, OR `flux.2-klein-4b` $0.014) — no Mistral-branded image model exists, no edit capability, and the per-image price is UNPUBLISHED (billed as opaque `connector_tokens` 282–292 + ~500 chat tokens/turn) — see spec #14 | — |
 | `minimax-web` | Web | MiniMax Agent web image creation — **"Image Generation" mode is cosmetic; images come from an agentic `connector__matrix__generate_image` tool loop on the ordinary chat SSE, URLs via the drive download-url API (spec #16)** | same signed chat bridge + `drive/file/{node_id}/download-url` → pre-signed public OSS | ✅ `MINIMAX_WEB_TOKEN` | ✅ **shipped + live-verified 2026-10-12** (`minimax-web/image-01` static: b64 200/45.7 s 1024×1024, native n=2 batch 200/56.6 s 2×1376×768 (1280x720 snap), url mode, 5 honest-400s, chat regression clean; watermark + agent-rewrite quirks pinned — see spec #16) · **edits shipped + live-verified 2026-10-26 (edit-campaign E7)**: reference URLs steer the tool's `input_urls` (public http(s) only), size steering beats the reference aspect, unwatermarked edit renders — see spec #16's edit lane | 4 |
 | `minimax-token-plan` | Sub-key | **Subscription Key ACCEPTED on `/v1/image_generation` (re-verified live 2026-10-12: HTTP 200 + image; token-plan quota windows show NO draw from image turns — attribution to the PAYG balance is console-only)** | same endpoint as PAYG | ✅ | ✅ **shipped + live-verified 2026-10-12** (`minimax-token-plan/image-01` static + `image-generation` capability; gateway round-trip 200/17 s JPEG) | 4 |
 | `anthropic` | API/OAuth | **none** — Claude produces no images (vision input only) | — | — | N/A — permanent | — |
@@ -97,7 +97,7 @@ sidecar today already works for the image path, no user action needed.
 | `kimi` + `kimi-web` | API/Web | none — Moonshot has no text-to-image model (platform.kimi.ai is LLM/multimodal-input only) | — | — | N/A — re-check if Moonshot ships one | — |
 | `perplexity` | API | none — Agent API is search/chat only | — | — | N/A — permanent | — |
 
-Reading of the matrix: **20 of 30 connectors can serve images** — 18
+Reading of the matrix: **19 of 30 connectors can serve images** — 18
 shipped + live-verified (openai, openai-subscription, openrouter from
 Phase 0; grok/minimax/zai-web, Phase 1 complete 2026-10-10; hunyuan, nim,
 openai-compatible, gemini, zai, Phase 2 complete 2026-10-11; gemini-web,
@@ -105,8 +105,10 @@ grok-web, qwen-web + qwencloud-web, Phase 3 complete 2026-10-11;
 minimax-token-plan, Phase 4 cheap batch 2026-10-12; minimax-web, Phase 4
 round 13 2026-10-12; qwencloud, Phase 4 PAYG round 2026-10-24 —
 generation **and** reference editing on the DashScope-native multimodal
-endpoint); 1 more is conditional (mistral), and the
-rest are honest 400s forever.
+endpoint); the one remaining conditional (`mistral`) was triaged to
+**permanent N/A 2026-10-26** (agent-tool FLUX output dominated by our
+lanes — spec #14), `chatgpt-web` stays possible-but-optional (served by
+`openai-subscription`), and the rest are honest 400s forever.
 "ChatGPT" from the original ask is already served (`openai` gpt-image +
 `openai-subscription` ChatGPT tool); "nano banana" is already served
 through OpenRouter and gains a native path (direct API / gemini-web) in
@@ -124,7 +126,7 @@ first, then live round through the gateway with our own key).
 | **1 — quick wins** | ✅ **COMPLETE 2026-10-10** — `grok` (2026-10-09), `minimax` (2026-10-10), `zai-web` (2026-10-10) all shipped + live-verified | existing keys, synchronous REST, no browser protocol work; three sessions or one batched session |
 | **2 — medium API** | ✅ `hunyuan` **shipped + live-verified 2026-10-10** (round 1 of the phase, with decision #7 folded in); ✅ `nim` **shipped + live-verified 2026-10-10** (round 2 — FLUX envelope captured, schnell 504-quirk pinned); ✅ `openai-compatible` passthrough **shipped 2026-10-10** (round 3 — hermetic-verified, preset keys absent so live happy-path verification pending); ✅ `gemini` direct **shipped + live-verified 2026-10-11** (round 4 — Interactions envelope captured, 4K green on our key, flash-lite 404-quirk pre-empted); ✅ `zai` PAYG **shipped + live-verified 2026-10-11** (round 5 — the campaign's final Phase 2 round). **Phase 2 COMPLETE** — 5 of 5 rounds shipped + live-verified (hunyuan R1 / nim R2 / compat R3 / gemini R4 / zai R5); remaining open items: compat preset-key live verification + Phase 3 web tiers | custom endpoint/payload shapes but still plain REST |
 | **3 — web protocols** | ✅ `gemini-web` **shipped + live-verified 2026-10-11** (round 1) · ✅ `grok-web` **shipped + live-verified 2026-10-11** (round 2 — imagine listener, native n + aspect, in-band b64 + public urls, flat rate-limit refusal fast-fail fixed live) · ✅ `qwen-web` + `qwencloud-web` **shipped + live-verified 2026-10-11** (round 3 — BOTH tiers' image modes wired: t2i-on-the-chat-bridge + zelda async task; b64/url + n + honest-400s + chat regression all green). **Phase 3 MANDATORY WORK COMPLETE** — all three mandatory web rounds (gemini-web, grok-web, qwen-web/qwencloud-web) shipped + live-verified; `chatgpt-web` remains optional-only (ChatGPT images already served by `openai-subscription`) | browser/WS protocol capture sessions — the M1 web-bridge discipline applies |
-| **4 — conditional/stretch** | ✅ `minimax-token-plan` image static **shipped + live-verified 2026-10-12** (cheap-batch round: key re-verified, static + capability, gateway 200/17 s — see spec #15 triage + the run log). ✅ `openrouter` statics expansion **shipped 2026-10-12** (`seedream-5-0-flash` + `flux.2-klein-4b`, both real-generation-verified; the `openai/*` 401 re-check still red — vendor-side). ✅ `minimax-web` image mode **shipped + live-verified 2026-10-12** (round 13, spec #16: discovery resolved — the composer button is cosmetic, images ride the ordinary chat SSE as an agentic tool loop; `minimax-web/image-01` static end-to-end green through the gateway, grok-web url-mode rider also cleared — see spec #16 + the run log; **the no-prerequisites queue is EMPTY after this round**). ✅ `qwencloud` DashScope-native **shipped + live-verified 2026-10-24** (spec #13 reopened on a changed premise: the Token Plan lapsed 10-22 and a PAYG `sk-ws-…` key now serves the FULL image family — generation + reference editing, curated 3.0-pro/wan/z-turbo statics; the old wan-only + sk-sp- streaming premises moot). `mistral` agent-tool remains a stretch round. NIM schnell reprovision re-checked 2026-10-12: **still 504 upstream** (dev green) | each gated on an unknown (key acceptance, workspace host, UI availability) — cheap probes first, park on red |
+| **4 — conditional/stretch** | ✅ `minimax-token-plan` image static **shipped + live-verified 2026-10-12** (cheap-batch round: key re-verified, static + capability, gateway 200/17 s — see spec #15 triage + the run log). ✅ `openrouter` statics expansion **shipped 2026-10-12** (`seedream-5-0-flash` + `flux.2-klein-4b`, both real-generation-verified; the `openai/*` 401 re-check still red — vendor-side). ✅ `minimax-web` image mode **shipped + live-verified 2026-10-12** (round 13, spec #16: discovery resolved — the composer button is cosmetic, images ride the ordinary chat SSE as an agentic tool loop; `minimax-web/image-01` static end-to-end green through the gateway, grok-web url-mode rider also cleared — see spec #16 + the run log; **the no-prerequisites queue is EMPTY after this round**). ✅ `qwencloud` DashScope-native **shipped + live-verified 2026-10-24** (spec #13 reopened on a changed premise: the Token Plan lapsed 10-22 and a PAYG `sk-ws-…` key now serves the FULL image family — generation + reference editing, curated 3.0-pro/wan/z-turbo statics; the old wan-only + sk-sp- streaming premises moot). `mistral` agent-tool triaged **PERMANENT N/A 2026-10-26** (spec #14 — the lane itself works one-shot, but the output is fixed-size FLUX we already serve better; the LAST open image row — the roadmap's image queue is now fully drained). NIM schnell reprovision re-checked 2026-10-12: **still 504 upstream** (dev green) | each gated on an unknown (key acceptance, workspace host, UI availability) — cheap probes first, park on red |
 | **5 — image-edit campaign** (Part C, queued 2026-10-12) | ✅ **RUNNABLE SET COMPLETE 2026-10-13, ALL ROUNDS CLOSED BY 2026-10-24** — E1 `grok` ✅ shipped + live-verified · E2 `minimax` (+ mmtp twin) ✅ shipped + live-verified · E3 `gemini` ✅ shipped + live-verified · E4 `hunyuan` ✅ shipped + live-verified 2026-10-24 (key-side park cleared — v3 refs + the v3.5 chat-protocol lane, see the matrix row) · E5 `openai-compatible` ✅ shipped hermetic (live rides the queued preset-key round) · E6 `openrouter` ✅ shipped + live-verified · E7 riders ✅ probed 2026-10-13 (nim NOT-WIREABLE) + ✅ **minimax-web i2i follow-up SHIPPED + LIVE-VERIFIED 2026-10-26**; openai + openai-subscription edits shipped pre-campaign. Edit surface now on 11 connectors (openai, openai-subscription, grok, minimax + twin, gemini, hunyuan, openai-compatible, openrouter, qwencloud, minimax-web) | generation campaign complete; edit surface + catalog flag already exist — effort-ranked API-documented first |
 
 **Image editing** rides as a follow-up per provider wherever upstream
@@ -1175,16 +1177,59 @@ model, 404 on PAYG). Rate limits are tight per minute — 429
 `Throttling.RateQuota` fires on bursts (~2 rapid calls + a 12 s
 generation); the guide notes pacing.
 
-### 14. Mistral (`mistral`) — Agents-tool image generation
+### 14. Mistral (`mistral`) — Agents-tool image generation — ❌ N/A — permanent (triaged 2026-10-26; the roadmap's LAST open image row)
 
-No standalone images endpoint on La Plateforme. The only API path is the
-Agents product: create an agent with the `image_generation` tool enabled
-(FLUX-backed) and converse with it — images return in the conversation
-output. Stretch: an agent-creation side-channel for one capability,
-medium-high effort, no curation-worthy Mistran model id of our own
-(FLUX output). Only worth it if the user wants Mistral-branded image
-access; otherwise permanent N/A. ⚠ verify the tool's output shape in
-docs before any decision.
+**Verdict: PERMANENT N/A.** The lane works — better than the docs
+suggest — but it adds nothing we don't already serve better. Evidence
+from docs (2026-10-26) + two funded live probes on `MISTRAL_API_KEY`
+(La Plateforme PAYG):
+
+- **Docs (step 0).** No standalone images endpoint on La Plateforme
+  (re-verified: the docs' "Generate images" page is the Vibe/Work chat
+  product, not an API). The only API path is the Agents
+  `image_generation` tool: `POST /v1/agents` (create) + conversations
+  API; the docs' own example returns a `tool_file` chunk + a
+  files-endpoint download, and **no per-image price is published
+  anywhere** (docs pricing page, API pricing page, marketing pricing
+  page all silent — only "40× free" chat-product hints).
+- **Probe 1 — key reach + no agent churn needed.** `GET /v1/agents` →
+  200 `[]`. Better: `POST /v1/conversations` accepts `model` +
+  `tools:[{type:"image_generation"}]` **inline** with `store:false` —
+  a fully stateless one-shot per request; no agent id to create/cache
+  (the spec's original "agent-creation side-channel" hedge is moot).
+- **Probe 2 — live output shape (200/6.7 s, simpler than docs).**
+  `outputs[]` = a `tool.execution` entry (name `image_generation`,
+  function `generate_image`, arguments `{"prompt":…}` — **prompt is the
+  ONLY argument**) whose `info.result` embeds a signed
+  `mistralaiblackforestprod.blob.core.windows.net/...image.jpg` URL
+  (**Black Forest Labs = FLUX**; "pruna" path segment = Pruna-optimized
+  build), plus a `message.output` entry with plain string content
+  repeating the URL as markdown. No `tool_file` chunk, no files
+  endpoint needed. URL is publicly fetchable (node fetch 200, 274 KB
+  JPEG, `application/octet-stream`) and expires in **1 h** (`se=`+1h).
+- **Probe 3 — fixed geometry, no steering.** Both probe images
+  (default + explicit "wide 16:9 landscape" prompt) came back
+  **identical 1152×896** — the steering prompt was passed through to
+  the tool verbatim and the model ignored it. Fixed ~1.15 MP, no
+  size/aspect control; JPEG only.
+- **Billing shape.** Per image turn: ~180–190 prompt + ~310–330
+  completion tokens (mistral-small ≈ $0.0001) + `connector_tokens`
+  **282–292** with `connectors:{"image_generation":1}` — the connector
+  token price is the unpublished part, so "cheaper than our FLUX
+  lanes" cannot be claimed (OR `flux.2-klein-4b` is $0.014/image).
+
+**Decision gate:** (a) stateless/stable ✅ (one-shot conversations, no
+agent churn). (b) adds-something-new ❌ — decisive: the output is
+FLUX, **not a Mistral-branded image model** (nothing honest to curate
+under the connector), fixed 1152×896 with no steering, no edit input
+(prompt-only tool), 1 h-expiring URLs, agentic indirection (the chat
+model decides whether to call the tool — needs steering preamble +
+guard matrix like the minimax-web lane), and price unpublished. We
+already serve FLUX with strictly more control: nim `flux.1-dev`
+(size-flexible), OR `flux.2-klein-4b` ($0.014, size verbatim), compat
+flux presets. (c) ❌ an agentic-tool lane for zero capability gain.
+Re-open ONLY if Mistral ships a standalone images endpoint, a
+Mistral-branded image model, or reference-image editing on the tool.
 
 ### 15. Triage probes (cheap, run during earlier rounds)
 
@@ -1460,6 +1505,7 @@ serves the full family — generation + editing, see spec #13).
 | `mimo`, `mimo-web` | MiMo is LLM-only (asr/tts exist and are deliberately filtered) |
 | `kimi`, `kimi-web` | Moonshot ships no text-to-image model (re-check quarterly) |
 | `perplexity` | Agent API is search/chat only |
+| `mistral` | No standalone images endpoint and no Mistral-branded image model; the only API lane is the Agents `image_generation` tool — FLUX output at a FIXED 1152×896, prompt-only (no edit input), 1 h signed URLs, per-image price unpublished (triaged live 2026-10-26, spec #14 — our nim/OR/compat FLUX lanes dominate it; re-check only if a standalone endpoint, a Mistral image model, or tool reference-editing appears) |
 
 ## Open questions
 
