@@ -228,6 +228,12 @@ const CASES: ProviderCase[] = [
   // mistral-large-4 and neither curated model thinks by default — plain
   // content streams, so 4096 is pure headroom.
   { id: 'mistral', model: 'mistral/mistral-large-4', maxTokens: 4096, timeoutMs: 120_000 },
+  // Cohere is pay-per-token (trial keys are rate-limited but answer). The
+  // flagship is command-a-plus-05-2026; A+ is multimodal/agentic and can
+  // think, so the budget keeps headroom like the other reasoning-capable
+  // flagships. PENDING live pinning — no COHERE_API_KEY at wiring time
+  // (2026-10-26): re-pin identity + usage shapes when a key lands.
+  { id: 'cohere', model: 'cohere/command-a-plus-05-2026', maxTokens: 4096, timeoutMs: 300_000 },
   // Perplexity Agent API is pay-per-token; glm-5.3-flash is the cheap id
   // ($0.15/$0.50 per 1M). The glm family can burn output tokens on hidden
   // reasoning, so give the budget generous headroom like the other thinking
@@ -410,6 +416,9 @@ const IDENTITY_CASES: IdentityCase[] = [
   // self-report "created by Mistral AI, Mistral model family"; keep the
   // family-only assert until more runs confirm.
   { id: 'mistral/mistral-large-4', provider: 'mistral', providerModel: 'mistral-large-4', family: /mistral/i, selfReportUnreliable: true, maxTokens: 4096 },
+  // Direct Cohere API. Echo-only asserts until a live run confirms the
+  // self-report (no key at wiring time — 2026-10-26).
+  { id: 'cohere/command-a-plus-05-2026', provider: 'cohere', providerModel: 'command-a-plus-05-2026', family: /command|cohere/i, selfReportUnreliable: true, maxTokens: 4096 },
   // Perplexity Agent API: upstream slug rides the provider namespace
   // (perplexity/perplexity/<slug>); the glm family self-reports reliably
   // like its Z.AI/QwenCloud siblings.
@@ -568,6 +577,7 @@ async function prepare(): Promise<{
     enableMinimaxTokenPlanProvider: true,
     enableMinimaxWebProvider: true,
     enableMistralProvider: true,
+    enableCohereProvider: true,
     enablePerplexityProvider: true,
     enableNvidiaProvider: true,
     enableOpenaiCompatibleProvider: true,
@@ -635,6 +645,7 @@ async function prepare(): Promise<{
     minimax: configured.get('minimax') === true,
     'minimax-token-plan': configured.get('minimax-token-plan') === true,
     mistral: configured.get('mistral') === true,
+    cohere: configured.get('cohere') === true,
     perplexity: configured.get('perplexity') === true,
     nim: configured.get('nim') === true,
     'openai-compatible': Boolean(
