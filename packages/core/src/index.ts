@@ -381,6 +381,14 @@ export {
 } from './mistral-provider.js';
 export type { MistralProviderOptions } from './mistral-provider.js';
 export {
+  CohereProvider,
+  COHERE_CURATED_MODELS,
+  COHERE_DEFAULT_BASE_URL,
+  COHERE_PROVIDER_ID,
+  createCohereHeaders
+} from './cohere-provider.js';
+export type { CohereProviderOptions } from './cohere-provider.js';
+export {
   PerplexityProvider,
   PERPLEXITY_CONSOLE_URL,
   PERPLEXITY_CURATED_MODELS,

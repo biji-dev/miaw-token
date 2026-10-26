@@ -553,6 +553,8 @@ export interface AggregatorOptions {
   minimaxWebOnTokenRefreshed?: (session: import('./minimax-web-provider.js').MinimaxWebSession) => void;
   enableMistralProvider?: boolean;
   mistralBaseUrl?: string;
+  enableCohereProvider?: boolean;
+  cohereBaseUrl?: string;
   enablePerplexityProvider?: boolean;
   perplexityBaseUrl?: string;
   enableNvidiaProvider?: boolean;

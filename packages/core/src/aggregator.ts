@@ -39,6 +39,7 @@ import {
   MINIMAX_TOKEN_PLAN_PROVIDER_ID
 } from './minimax-token-plan-provider.js';
 import { MISTRAL_CURATED_MODELS, MISTRAL_PROVIDER_ID } from './mistral-provider.js';
+import { COHERE_CURATED_MODELS, COHERE_PROVIDER_ID } from './cohere-provider.js';
 import { PERPLEXITY_CURATED_MODELS, PERPLEXITY_PROVIDER_ID } from './perplexity-provider.js';
 import { NVIDIA_CURATED_MODELS, NIM_PROVIDER_ID } from './nim-provider.js';
 import {
@@ -153,6 +154,7 @@ export class Aggregator {
           enableMinimaxTokenPlanProvider: options.enableMinimaxTokenPlanProvider,
           enableMinimaxWebProvider: options.enableMinimaxWebProvider,
           enableMistralProvider: options.enableMistralProvider,
+          enableCohereProvider: options.enableCohereProvider,
           enablePerplexityProvider: options.enablePerplexityProvider,
           enableNvidiaProvider: options.enableNvidiaProvider,
           enableGeminiProvider: options.enableGeminiProvider,
@@ -244,6 +246,8 @@ export class Aggregator {
         minimaxWebOnTokenRefreshed: options.minimaxWebOnTokenRefreshed,
         enableMistralProvider: options.enableMistralProvider,
         mistralBaseUrl: options.mistralBaseUrl,
+        enableCohereProvider: options.enableCohereProvider,
+        cohereBaseUrl: options.cohereBaseUrl,
         enablePerplexityProvider: options.enablePerplexityProvider,
         perplexityBaseUrl: options.perplexityBaseUrl,
         enableNvidiaProvider: options.enableNvidiaProvider,
@@ -281,6 +285,7 @@ export class Aggregator {
       MINIMAX_PROVIDER_ID,
       MINIMAX_TOKEN_PLAN_PROVIDER_ID,
       MISTRAL_PROVIDER_ID,
+      COHERE_PROVIDER_ID,
       PERPLEXITY_PROVIDER_ID,
       NIM_PROVIDER_ID,
       GEMINI_PROVIDER_ID,
@@ -457,6 +462,14 @@ export class Aggregator {
           // deprecated/un-curated ids never route.
           if (providerId === MISTRAL_PROVIDER_ID) {
             providerModels = providerModels.filter((id) => MISTRAL_CURATED_MODELS.includes(id));
+          }
+          // Cohere's /models lists the whole surviving catalog (Command A
+          // family + specialist vision/translate siblings, the r7b small,
+          // the r/r-plus pair, Aya line, plus every embed/rerank/parse/
+          // transcribe entry); keep the dynamic catalog to the curated chat
+          // trio so non-chat and un-curated ids never route.
+          if (providerId === COHERE_PROVIDER_ID) {
+            providerModels = providerModels.filter((id) => COHERE_CURATED_MODELS.includes(id));
           }
           // Perplexity's /models lists 52 cross-vendor slugs (anthropic/*,
           // openai/*, google/*, xai/* plus perplexity/sonar and
