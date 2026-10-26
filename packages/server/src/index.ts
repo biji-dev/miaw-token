@@ -1,5 +1,6 @@
 import cors from '@fastify/cors';
-import Fastify, { type FastifyError, type FastifyInstance } from 'fastify';
+import multipart from '@fastify/multipart';
+import Fastify, { type FastifyError, type FastifyInstance, type FastifyRequest } from 'fastify';
 import {
   MiawAI,
   getProviderDescriptor,
@@ -9,6 +10,7 @@ import {
 import {
   AggregatorError,
   InvalidRequestError,
+  UnsupportedOperationError,
   parseChatgptWebSession,
   type AnthropicMessageRequest,
   type ChatgptWebSession,
@@ -17,7 +19,10 @@ import {
   type OpenAIImageEditRequest,
   type OpenAIImageGenerationRequest,
   type OpenAIResponseRequest,
-  type ProviderStreamEvent
+  type OpenAISpeechRequest,
+  type OpenAITranscriptionRequest,
+  type ProviderStreamEvent,
+  type TranscriptionFile
 } from '@miaw-token/core';
 import { existsSync } from 'node:fs';
 import { chmod, writeFile } from 'node:fs/promises';
@@ -82,6 +87,14 @@ export function buildServer(options: ServerOptions = {}): FastifyInstance {
   const browserLogins = new Set<string>();
 
   void app.register(cors, { origin: true });
+
+  // Multipart parsing for /v1/audio/transcriptions (the audio round's only
+  // infra add). File cap 25MB at the parser — the smallest upstream ceiling
+  // (openai + zai; xai's 500MB is no reason to raise ours, audio-roadmap
+  // decision #6). Field parts are tiny; only fileSize is capped.
+  void app.register(multipart, {
+    limits: { fileSize: 25 * 1024 * 1024, files: 1, fields: 20 }
+  });
 
   // Routes live in a child scope so @fastify/swagger boots (and attaches its
   // onRoute hook) before they are registered; the OpenAPI document and its
@@ -255,6 +268,67 @@ export function buildServer(options: ServerOptions = {}): FastifyInstance {
         const authToken = extractGatewayToken(request.headers);
         const body = await aggregator.createImageEdit({ authToken, body: request.body });
         return reply.send(body);
+      }
+    );
+
+    // The one route whose currency is BYTES (audio-roadmap decision #4): the
+    // response is raw audio with the upstream content-type, never JSON. The
+    // content-type header is only set after the provider call resolves, so
+    // pre-flight failures (auth, unknown model, vendor 4xx) still hit the JSON
+    // error handler — the Fastify 5.9 lesson from the SSE rounds.
+    gateway.post<{ Body: OpenAISpeechRequest }>(
+      '/v1/audio/speech',
+      {
+        schema: {
+          tags: ['OpenAI-compatible'],
+          summary: 'Generate speech (TTS).',
+          description:
+            'OpenAI-compatible text-to-speech. Defaults: model `openai/gpt-4o-mini-tts`, voice `alloy`, format `mp3`. Returns RAW AUDIO BYTES with the upstream content-type — not JSON, not base64.',
+          body: { $ref: 'OpenAISpeechRequest#' }
+        }
+      },
+      async (request, reply) => {
+        const authToken = extractGatewayToken(request.headers);
+        const result = await aggregator.createSpeechGeneration({ authToken, body: request.body });
+        return reply.header('content-type', result.contentType).send(Buffer.from(result.audio));
+      }
+    );
+
+    gateway.post(
+      '/v1/audio/transcriptions',
+      {
+        schema: {
+          tags: ['OpenAI-compatible'],
+          summary: 'Transcribe audio (ASR).',
+          description:
+            'OpenAI-compatible speech-to-text. multipart/form-data with a `file` part (25MB cap; flac/mp3/mp4/mpeg/mpga/m4a/ogg/wav/webm) plus `model` (default `openai/whisper-1`), and optional `language`, `prompt`, `response_format` (json default | text | srt | verbose_json | vtt), `temperature`. Answers the OpenAI JSON envelope (`{text}` minimum).'
+        }
+      },
+      async (request, reply) => {
+        // Auth before the multipart body is parsed — no 25MB uploads for
+        // unauthenticated callers.
+        const authToken = extractGatewayToken(request.headers);
+        await aggregator.assertAuthenticated(authToken);
+        const body = await parseTranscriptionUpload(request);
+        const result = await aggregator.createSpeechTranscription({ authToken, body });
+        return reply.send(result);
+      }
+    );
+
+    gateway.post(
+      '/v1/audio/translations',
+      {
+        schema: {
+          tags: ['OpenAI-compatible'],
+          summary: 'Translate audio (not supported).',
+          description:
+            'Deliberate non-goal: /v1/audio/translations is a whisper-1-only legacy nicety no other upstream serves. Use /v1/audio/transcriptions.'
+        }
+      },
+      async () => {
+        throw new UnsupportedOperationError(
+          'audio.translations — the translations surface is a deliberate non-goal; use /v1/audio/transcriptions'
+        );
       }
     );
 
@@ -1408,6 +1482,65 @@ function toOpenAIError(error: AggregatorError) {
       type: error.statusCode === 401 ? 'authentication_error' : 'invalid_request_error',
       code: error.code
     }
+  };
+}
+
+/**
+ * Parses the multipart/form-data body of /v1/audio/transcriptions into the
+ * aggregator's request shape. Iterates ALL parts (order-independent — a
+ * client may send `model` after `file`), accepts exactly one file part, and
+ * maps the parser's file-size failure to an honest 413 envelope instead of a
+ * framework 500.
+ */
+async function parseTranscriptionUpload(request: FastifyRequest): Promise<OpenAITranscriptionRequest> {
+  if (!request.isMultipart()) {
+    throw new InvalidRequestError(
+      '/v1/audio/transcriptions requires a multipart/form-data body with a file part'
+    );
+  }
+
+  const fields: Record<string, string> = {};
+  let file: TranscriptionFile | undefined;
+
+  for await (const part of request.parts()) {
+    if (part.type === 'file') {
+      if (file !== undefined) {
+        throw new InvalidRequestError('multipart body must contain exactly one file part');
+      }
+      let data: Buffer;
+      try {
+        data = await part.toBuffer();
+      } catch (failure) {
+        if ((failure as FastifyError).code === 'FST_REQ_FILE_TOO_LARGE') {
+          throw new AggregatorError('audio file exceeds the 25MB transcription limit', {
+            code: 'file_too_large',
+            statusCode: 413
+          });
+        }
+        throw failure;
+      }
+      file = {
+        data: new Uint8Array(data),
+        filename: part.filename,
+        contentType: part.mimetype
+      };
+    } else if (typeof part.value === 'string') {
+      fields[part.fieldname] = part.value;
+    }
+  }
+
+  if (!file) {
+    throw new InvalidRequestError('multipart body must include a file part');
+  }
+
+  const temperature = fields.temperature !== undefined ? Number(fields.temperature) : undefined;
+  return {
+    ...(fields.model !== undefined ? { model: fields.model } : {}),
+    file,
+    ...(fields.language !== undefined ? { language: fields.language } : {}),
+    ...(fields.prompt !== undefined ? { prompt: fields.prompt } : {}),
+    ...(fields.response_format !== undefined ? { response_format: fields.response_format } : {}),
+    ...(temperature !== undefined && Number.isFinite(temperature) ? { temperature } : {})
   };
 }
 

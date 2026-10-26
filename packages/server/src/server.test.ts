@@ -1146,6 +1146,238 @@ data: {"type":"message_stop"}
     });
   });
 
+  it('serves speech generation as RAW AUDIO BYTES with the provider content-type', async () => {
+    // Audio Phase 0 (2026-10-26), decision #4: the TTS response body is
+    // bytes, never JSON/b64 — and the content-type header is only committed
+    // after the provider call, so failures keep the JSON error envelope.
+    const audioBytes = Uint8Array.from([0xff, 0xfb, 0x90, 0x00, 0xff, 0xfb, 0x10]);
+    const app = buildServer({
+      gatewayApiKeys: ['local-key'],
+      providers: {
+        openai: {
+          id: 'openai',
+          async speechGeneration() {
+            return { audio: audioBytes, contentType: 'audio/mpeg' };
+          }
+        }
+      }
+    });
+
+    const response = await app.inject({
+      method: 'POST',
+      url: '/v1/audio/speech',
+      headers: { authorization: 'Bearer local-key' },
+      payload: { input: 'The quick brown fox.' }
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.headers['content-type']).toBe('audio/mpeg');
+    expect(new Uint8Array(response.rawPayload)).toEqual(audioBytes);
+  });
+
+  it('rejects speech generation for providers without TTS with the honest 400 gate', async () => {
+    const app = buildServer({ gatewayApiKeys: ['local-key'] });
+
+    const response = await app.inject({
+      method: 'POST',
+      url: '/v1/audio/speech',
+      headers: { authorization: 'Bearer local-key' },
+      payload: { model: 'anthropic/claude-sonnet-5-5', input: 'hello' }
+    });
+
+    expect(response.statusCode).toBe(400);
+    expect(response.json()).toEqual({
+      error: {
+        message: 'Unsupported operation: audio.speech',
+        type: 'invalid_request_error',
+        code: 'unsupported_operation'
+      }
+    });
+  });
+
+  it('answers a speech body without input with 400 invalid_request, not an upstream 500', async () => {
+    const app = buildServer({ gatewayApiKeys: ['local-key'] });
+
+    const response = await app.inject({
+      method: 'POST',
+      url: '/v1/audio/speech',
+      headers: { authorization: 'Bearer local-key' },
+      payload: { model: 'openai/tts-1' }
+    });
+
+    expect(response.statusCode).toBe(400);
+    expect(response.json()).toEqual({
+      error: {
+        message: 'input is required and must be a non-empty string',
+        type: 'invalid_request_error',
+        code: 'invalid_request'
+      }
+    });
+  });
+
+  it('serves transcriptions from a multipart upload and returns the JSON envelope', async () => {
+    const speechTranscription = vi.fn(async () => ({ text: 'hello world' }));
+    const app = buildServer({
+      gatewayApiKeys: ['local-key'],
+      providers: {
+        openai: { id: 'openai', speechTranscription } as never
+      }
+    });
+
+    const boundary = '----miawAudioTest';
+    const multipartBody = [
+      `--${boundary}`,
+      'content-disposition: form-data; name="model"',
+      '',
+      'openai/whisper-1',
+      `--${boundary}`,
+      'content-disposition: form-data; name="language"',
+      '',
+      'en',
+      // File part last — pins that parsing is order-independent (fields
+      // collected before AND after the file).
+      `--${boundary}`,
+      'content-disposition: form-data; name="file"; filename="clip.mp3"',
+      'content-type: audio/mpeg',
+      '',
+      'ID3fake-audio-bytes',
+      `--${boundary}--`,
+      ''
+    ].join('\r\n');
+
+    const response = await app.inject({
+      method: 'POST',
+      url: '/v1/audio/transcriptions',
+      headers: {
+        authorization: 'Bearer local-key',
+        'content-type': `multipart/form-data; boundary=${boundary}`
+      },
+      payload: multipartBody
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({ text: 'hello world' });
+    expect(speechTranscription).toHaveBeenCalledWith(
+      expect.objectContaining({
+        providerModel: 'whisper-1',
+        language: 'en',
+        responseFormat: 'json',
+        file: {
+          data: Uint8Array.from(Buffer.from('ID3fake-audio-bytes')),
+          filename: 'clip.mp3',
+          contentType: 'audio/mpeg'
+        }
+      })
+    );
+  });
+
+  it('answers non-multipart transcription bodies with 400 invalid_request', async () => {
+    const app = buildServer({ gatewayApiKeys: ['local-key'] });
+
+    const response = await app.inject({
+      method: 'POST',
+      url: '/v1/audio/transcriptions',
+      headers: { authorization: 'Bearer local-key' },
+      payload: { model: 'openai/whisper-1' }
+    });
+
+    expect(response.statusCode).toBe(400);
+    expect(response.json()).toEqual({
+      error: {
+        message: '/v1/audio/transcriptions requires a multipart/form-data body with a file part',
+        type: 'invalid_request_error',
+        code: 'invalid_request'
+      }
+    });
+  });
+
+  it('rejects transcriptions for providers without ASR with the honest 400 gate', async () => {
+    const app = buildServer({ gatewayApiKeys: ['local-key'] });
+    const boundary = '----miawAudioTest';
+
+    const response = await app.inject({
+      method: 'POST',
+      url: '/v1/audio/transcriptions',
+      headers: {
+        authorization: 'Bearer local-key',
+        'content-type': `multipart/form-data; boundary=${boundary}`
+      },
+      payload: [
+        `--${boundary}`,
+        'content-disposition: form-data; name="model"',
+        '',
+        'anthropic/claude-sonnet-5-5',
+        `--${boundary}`,
+        'content-disposition: form-data; name="file"; filename="clip.mp3"',
+        '',
+        'ID3fake-audio-bytes',
+        `--${boundary}--`,
+        ''
+      ].join('\r\n')
+    });
+
+    expect(response.statusCode).toBe(400);
+    expect(response.json()).toEqual({
+      error: {
+        message: 'Unsupported operation: audio.transcriptions',
+        type: 'invalid_request_error',
+        code: 'unsupported_operation'
+      }
+    });
+  });
+
+  it('answers multipart bodies over the 25MB file cap with an honest 413, not a framework 500', async () => {
+    const app = buildServer({ gatewayApiKeys: ['local-key'] });
+    const boundary = '----miawAudioTest';
+    const oversized = 'x'.repeat(25 * 1024 * 1024 + 1);
+
+    const response = await app.inject({
+      method: 'POST',
+      url: '/v1/audio/transcriptions',
+      headers: {
+        authorization: 'Bearer local-key',
+        'content-type': `multipart/form-data; boundary=${boundary}`
+      },
+      payload: [
+        `--${boundary}`,
+        'content-disposition: form-data; name="file"; filename="big.mp3"',
+        '',
+        oversized,
+        `--${boundary}--`,
+        ''
+      ].join('\r\n')
+    });
+
+    expect(response.statusCode).toBe(413);
+    expect(response.json()).toEqual({
+      error: {
+        message: 'audio file exceeds the 25MB transcription limit',
+        type: 'invalid_request_error',
+        code: 'file_too_large'
+      }
+    });
+  });
+
+  it('answers /v1/audio/translations with the deliberate-non-goal honest 400', async () => {
+    const app = buildServer({ gatewayApiKeys: ['local-key'] });
+
+    const response = await app.inject({
+      method: 'POST',
+      url: '/v1/audio/translations',
+      headers: { authorization: 'Bearer local-key' },
+      payload: {}
+    });
+
+    expect(response.statusCode).toBe(400);
+    expect(response.json()).toEqual({
+      error: {
+        message: expect.stringContaining('/v1/audio/transcriptions'),
+        type: 'invalid_request_error',
+        code: 'unsupported_operation'
+      }
+    });
+  });
+
   // The OpenRouter images route exercised against the REAL OpenrouterProvider
   // with only the upstream fetch mocked (deepseek-native precedent), so the
   // provider's own request mapping and error translation are covered

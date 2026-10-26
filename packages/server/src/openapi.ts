@@ -439,6 +439,50 @@ const openAiImagesResponseSchema: SharedSchema = {
   }
 };
 
+const openAiSpeechRequestSchema: SharedSchema = {
+  $id: 'OpenAISpeechRequest',
+  type: 'object',
+  properties: {
+    model: { type: 'string', default: 'openai/gpt-4o-mini-tts' },
+    input: { type: 'string', description: 'Text to synthesize (≤4096 chars on openai).' },
+    voice: {
+      type: 'string',
+      default: 'alloy',
+      description: 'OpenAI voices: alloy, ash, ballad, coral, echo, fable, onyx, nova, sage, shimmer, verse, marin, cedar.'
+    },
+    response_format: {
+      type: 'string',
+      enum: ['mp3', 'opus', 'aac', 'flac', 'wav', 'pcm'],
+      default: 'mp3'
+    },
+    speed: { type: 'number', minimum: 0.25, maximum: 4.0 },
+    instructions: {
+      type: 'string',
+      description: 'Voice steering; openai accepts this only on gpt-4o-mini-tts (honest 400 elsewhere).'
+    }
+  }
+};
+
+/**
+ * Transcription envelope. Documented for /v1/audio/transcriptions responses;
+ * deliberately NOT wired as a runtime response serializer — verbose_json's
+ * segment/word objects are passthrough by design (audio-roadmap decision #4)
+ * and Fastify response schemas strip unknown properties.
+ */
+const openAiTranscriptionResponseSchema: SharedSchema = {
+  $id: 'OpenAITranscriptionResponse',
+  type: 'object',
+  required: ['text'],
+  properties: {
+    text: { type: 'string', description: 'Transcribed text (or the formatted srt/vtt document).' },
+    duration: { type: 'number' },
+    language: { type: 'string' },
+    segments: { type: 'array', items: { type: 'object' } },
+    words: { type: 'array', items: { type: 'object' } },
+    usage: { type: 'object' }
+  }
+};
+
 const anthropicMessageRequestSchema: SharedSchema = {
   $id: 'AnthropicMessageRequest',
   type: 'object',
@@ -785,6 +829,8 @@ const sharedSchemas: SharedSchema[] = [
   openAiImageGenerationRequestSchema,
   openAiImageEditRequestSchema,
   openAiImagesResponseSchema,
+  openAiSpeechRequestSchema,
+  openAiTranscriptionResponseSchema,
   anthropicMessageRequestSchema,
   anthropicMessageResponseSchema,
   aiGenerateRequestSchema,
@@ -946,6 +992,10 @@ const componentDecorations: Record<string, SpecObject> = {
     required: ['prompt', 'image'],
     properties: { response_format: { enum: ['url', 'b64_json'] } }
   },
+  OpenAISpeechRequest: {
+    required: ['input'],
+    properties: { response_format: { enum: ['mp3', 'opus', 'aac', 'flac', 'wav', 'pcm'] } }
+  },
   AnthropicMessageRequest: {
     required: ['model', 'max_tokens', 'messages'],
     properties: {
@@ -969,6 +1019,8 @@ interface OperationDoc {
   security?: SpecObject[];
   responses?: Record<string, SpecObject>;
   requestExample?: SpecObject;
+  /** Documentation-only requestBody for routes whose runtime body is NOT JSON-schema-validated (multipart). */
+  requestBody?: SpecObject;
 }
 
 const PUBLIC_OPERATIONS = new Set(['GET /healthz', 'GET /v1/ai/auth/callback']);
@@ -1089,6 +1141,104 @@ const operationDocs: Record<string, OperationDoc> = {
       model: 'openai/gpt-image-1-mini',
       prompt: 'Remove the background',
       image: '<base64 image>'
+    }
+  },
+  'POST /v1/audio/speech': {
+    responses: {
+      200: {
+        description:
+          'Raw synthesized audio bytes (audio-roadmap decision #4) with the upstream content-type — audio/mpeg for mp3, audio/wav, audio/pcm, …; not JSON, not base64.',
+        content: {
+          'audio/mpeg': { schema: { type: 'string', format: 'binary' } }
+        }
+      },
+      400: {
+        description: 'Invalid request body or unsupported operation (provider lacks TTS).',
+        content: { 'application/json': { schema: ref('OpenAIError') } }
+      },
+      401: {
+        description: 'Missing or invalid gateway API key.',
+        content: { 'application/json': { schema: ref('OpenAIError') } }
+      },
+      404: {
+        description: 'Model not found.',
+        content: { 'application/json': { schema: ref('OpenAIError') } }
+      },
+      503: {
+        description: 'Provider unavailable.',
+        content: { 'application/json': { schema: ref('OpenAIError') } }
+      }
+    },
+    requestExample: {
+      model: 'openai/gpt-4o-mini-tts',
+      input: 'The quick brown fox jumps over the lazy dog.',
+      voice: 'alloy'
+    }
+  },
+  'POST /v1/audio/transcriptions': {
+    requestBody: {
+      required: true,
+      description:
+        'multipart/form-data: a `file` part (25MB cap) plus `model` (default openai/whisper-1) and optional `language`, `prompt`, `response_format`, `temperature` fields.',
+      content: {
+        'multipart/form-data': {
+          schema: {
+            type: 'object',
+            required: ['file'],
+            properties: {
+              file: { type: 'string', format: 'binary' },
+              model: { type: 'string', default: 'openai/whisper-1' },
+              language: { type: 'string' },
+              prompt: { type: 'string' },
+              response_format: {
+                type: 'string',
+                enum: ['json', 'text', 'srt', 'verbose_json', 'vtt'],
+                default: 'json'
+              },
+              temperature: { type: 'number' }
+            }
+          }
+        }
+      }
+    },
+    responses: {
+      200: jsonResponse(
+        'OpenAITranscriptionResponse',
+        'Transcription envelope (`{text}` minimum); verbose_json adds segments/words, text/srt/vtt return the formatted document in `text`.'
+      ),
+      400: {
+        description: 'Invalid request (non-multipart body, missing file) or unsupported operation.',
+        content: { 'application/json': { schema: ref('OpenAIError') } }
+      },
+      401: {
+        description: 'Missing or invalid gateway API key.',
+        content: { 'application/json': { schema: ref('OpenAIError') } }
+      },
+      404: {
+        description: 'Model not found.',
+        content: { 'application/json': { schema: ref('OpenAIError') } }
+      },
+      413: {
+        description: 'Audio file exceeds the 25MB transcription limit.',
+        content: { 'application/json': { schema: ref('OpenAIError') } }
+      },
+      503: {
+        description: 'Provider unavailable.',
+        content: { 'application/json': { schema: ref('OpenAIError') } }
+      }
+    }
+  },
+  'POST /v1/audio/translations': {
+    responses: {
+      400: {
+        description:
+          'Deliberate non-goal — whisper-1-only legacy surface no other upstream serves; use /v1/audio/transcriptions.',
+        content: { 'application/json': { schema: ref('OpenAIError') } }
+      },
+      401: {
+        description: 'Missing or invalid gateway API key.',
+        content: { 'application/json': { schema: ref('OpenAIError') } }
+      }
     }
   },
   'POST /v1/messages': {
@@ -1317,6 +1467,10 @@ export function decorateOpenApiSpec(spec: SpecObject): SpecObject {
             responses[status] = response;
           }
           operation.responses = responses;
+        }
+
+        if (doc?.requestBody && !operation.requestBody) {
+          operation.requestBody = doc.requestBody;
         }
 
         if (doc?.requestExample) {
