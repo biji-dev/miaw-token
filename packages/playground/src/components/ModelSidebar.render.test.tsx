@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { ModelInfo, ProviderInfo } from '@miaw-token/ai';
 import { ModelSidebar } from './ModelSidebar';
 
-function model(id: string, provider: string, kind?: 'chat' | 'image'): ModelInfo {
+function model(id: string, provider: string, kind?: 'chat' | 'image' | 'audio'): ModelInfo {
   return {
     id,
     provider: provider as never,
@@ -130,6 +130,27 @@ describe('ModelSidebar render', () => {
 
     expect(html).toContain('aria-label="Show image models"');
     expect(html).toContain('aria-label="Show chat models"');
+  });
+
+  it('shows the audio chip for a kind:audio static and omits it without audio models', () => {
+    // Audio Phase 0 (2026-10-26): the openai tts/whisper statics carry
+    // kind:'audio' end-to-end into the sidebar's kind chips.
+    const withAudio = renderSidebar([
+      provider({
+        id: 'openai',
+        credentialConfigured: true,
+        models: [
+          model('openai/gpt-5.6', 'openai'),
+          model('openai/gpt-4o-mini-tts', 'openai', 'audio'),
+          model('openai/whisper-1', 'openai', 'audio')
+        ]
+      })
+    ]);
+    expect(withAudio).toContain('aria-label="Show audio models"');
+    expect(withAudio).toContain('aria-label="Show chat models"');
+
+    // No audio statics anywhere — the chip stays hidden (the default fixture).
+    expect(renderSidebar()).not.toContain('aria-label="Show audio models"');
   });
 
   it('renders the search box and humanized model names with raw ids as tooltips', () => {

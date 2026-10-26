@@ -20,7 +20,7 @@ export interface ModelSidebarProps {
   onOpenConnect: (provider?: string) => void;
 }
 
-type KindFilter = 'chat' | 'image';
+type KindFilter = 'chat' | 'image' | 'audio';
 type TypeFilter = 'api' | 'web';
 type BillingFilter = 'subs' | 'metered';
 
@@ -219,6 +219,9 @@ export function ModelSidebar({
   const notConnected = providers.filter((provider) => !provider.credentialConfigured);
   const hasImageModels = providers.some((provider) =>
     provider.models.some((model) => modelKind(model) === 'image')
+  );
+  const hasAudioModels = providers.some((provider) =>
+    provider.models.some((model) => modelKind(model) === 'audio')
   );
 
   // Connected platforms grouped under their model-provider company, in
@@ -576,6 +579,20 @@ export function ModelSidebar({
                 <rect x="3" y="3" width="18" height="18" rx="2" />
                 <circle cx="8.5" cy="8.5" r="1.5" />
                 <path strokeLinecap="round" strokeLinejoin="round" d="M21 15l-5-5L5 21" />
+              </svg>
+            </FilterChip>
+          )}
+          {hasAudioModels && (
+            <FilterChip
+              active={kindFilter.has('audio')}
+              onClick={() => toggleFilterValue(kindFilter, 'audio', setKindFilter)}
+              title="Show audio models (TTS / ASR)"
+              ariaLabel="Show audio models"
+            >
+              <svg className="h-3 w-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M11 5L6 9H2v6h4l5 4V5z" />
+                <path strokeLinecap="round" strokeLinejoin="round" d="M15.5 8.5a5 5 0 0 1 0 7" />
+                <path strokeLinecap="round" strokeLinejoin="round" d="M18.5 5.5a9 9 0 0 1 0 13" />
               </svg>
             </FilterChip>
           )}
