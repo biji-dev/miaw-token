@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { InvalidRequestError, ProviderCredentialMissingError } from './errors.js';
 import { QwencloudProvider } from './qwencloud-provider.js';
 import type { ProviderChatCompletionRequest, ProviderStreamEvent } from './types.js';
 
@@ -1230,5 +1231,295 @@ describe('QwencloudProvider image editing (reference-conditioned)', () => {
       })
     ).rejects.toThrow(pattern);
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('QwencloudProvider speechGeneration (audio Phase 2, spec #8)', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  const wavBytes = Buffer.from([0x52, 0x49, 0x46, 0x46, 0x10, 0x00, 0x00, 0x00]);
+
+  function createTtsResponse(url: string): Response {
+    return new Response(
+      JSON.stringify({
+        output: {
+          audio: { data: '', expires_at: 1793139978, id: 'audio_test', url },
+          finish_reason: 'stop'
+        },
+        usage: { characters: 47 },
+        request_id: 'req_tts_1'
+      }),
+      { status: 200, headers: { 'content-type': 'application/json' } }
+    );
+  }
+
+  it('posts the TTS dialect, downloads the OSS url, and answers wav bytes', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(createTtsResponse('https://oss.example/signed.wav'))
+      .mockResolvedValueOnce(new Response(wavBytes, { status: 200, headers: { 'content-type': 'audio/wav' } }));
+    const provider = new QwencloudProvider({ fetch: fetchMock });
+
+    const response = await provider.speechGeneration({
+      model: 'qwencloud/qwen3-tts-flash',
+      providerModel: 'qwen3-tts-flash',
+      credential: paygCredential,
+      input: 'Hello from the Qwen audio lane.',
+      voice: 'Cherry',
+      responseFormat: 'wav'
+    });
+
+    expect(response.contentType).toBe('audio/wav');
+    expect(Array.from(response.audio)).toEqual([0x52, 0x49, 0x46, 0x46, 0x10, 0x00, 0x00, 0x00]);
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('https://maas.qwencloudapi.com/api/v1/services/aigc/multimodal-generation/generation');
+    expect(JSON.parse(String(init.body))).toEqual({
+      model: 'qwen3-tts-flash',
+      input: { text: 'Hello from the Qwen audio lane.', voice: 'Cherry' }
+    });
+    // The OSS download carries no auth headers (self-contained signature) —
+    // the call passes the URL alone.
+    const downloadCall = fetchMock.mock.calls[1] as unknown[];
+    expect(downloadCall[0]).toBe('https://oss.example/signed.wav');
+    expect(downloadCall[1]).toBeUndefined();
+  });
+
+  it('maps the gateway default voice "alloy" to Cherry and routes token-plan keys to their host', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(createTtsResponse('https://oss.example/signed.wav'))
+      .mockResolvedValueOnce(new Response(wavBytes, { status: 200 }));
+    const provider = new QwencloudProvider({ fetch: fetchMock });
+
+    await provider.speechGeneration({
+      model: 'qwencloud/qwen3-tts-flash',
+      providerModel: 'qwen3-tts-flash',
+      credential: tokenPlanCredential,
+      input: 'hello',
+      voice: 'alloy',
+      responseFormat: 'wav'
+    });
+
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('https://token-plan.maas.qwencloudapi.com/api/v1/services/aigc/multimodal-generation/generation');
+    expect(JSON.parse(String(init.body))).toMatchObject({ input: { voice: 'Cherry' } });
+  });
+
+  it('honest-400s non-wav formats, >600-char input, speed, and instructions', async () => {
+    const fetchMock = vi.fn();
+    const provider = new QwencloudProvider({ fetch: fetchMock });
+
+    const cases = [
+      { responseFormat: 'mp3' },
+      { speed: 1.2 },
+      { instructions: 'cheerful' },
+      { input: 'x'.repeat(601) }
+    ];
+    for (const extra of cases) {
+      const error = await provider
+        .speechGeneration({
+          model: 'qwencloud/qwen3-tts-flash',
+          providerModel: 'qwen3-tts-flash',
+          credential: paygCredential,
+          input: 'hello',
+          voice: 'Cherry',
+          responseFormat: 'wav',
+          ...extra
+        })
+        .catch((caught: unknown) => caught);
+
+      expect(error).toBeInstanceOf(InvalidRequestError);
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('surfaces upstream InvalidParameter verbatim and names the gap when no url arrives', async () => {
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({ code: 'InvalidParameter', message: 'The voice property is required.', request_id: 'r1' }),
+          { status: 400, headers: { 'content-type': 'application/json' } }
+        )
+    );
+    const provider = new QwencloudProvider({ fetch: fetchMock });
+
+    const error = await provider
+      .speechGeneration({
+        model: 'qwencloud/qwen3-tts-flash',
+        providerModel: 'qwen3-tts-flash',
+        credential: paygCredential,
+        input: 'hi',
+        voice: 'NotAVoice',
+        responseFormat: 'wav'
+      })
+      .catch((caught: unknown) => caught);
+
+    expect((error as Error).message).toContain('QwenCloud TTS failed (400)');
+    expect((error as Error).message).toContain('The voice property is required.');
+  });
+
+  it('throws the missing-credential error before any fetch for TTS', async () => {
+    const fetchMock = vi.fn();
+    const provider = new QwencloudProvider({ fetch: fetchMock });
+
+    const error = await provider
+      .speechGeneration({
+        model: 'qwencloud/qwen3-tts-flash',
+        providerModel: 'qwen3-tts-flash',
+        input: 'hi',
+        voice: 'Cherry',
+        responseFormat: 'wav'
+      })
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(ProviderCredentialMissingError);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('QwencloudProvider speechTranscription (audio Phase 2, spec #8)', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  function createAsrResponse(): Response {
+    return new Response(
+      JSON.stringify({
+        id: 'chatcmpl_qc_asr',
+        model: 'qwen3-asr-flash',
+        choices: [
+          {
+            index: 0,
+            message: { role: 'assistant', content: 'The quick brown fox jumps over the lazy dog.' },
+            finish_reason: 'stop'
+          }
+        ],
+        usage: {
+          prompt_tokens: 85,
+          completion_tokens: 17,
+          total_tokens: 102,
+          seconds: 3,
+          prompt_tokens_details: { audio_tokens: 85, text_tokens: 0 }
+        }
+      }),
+      { status: 200, headers: { 'content-type': 'application/json' } }
+    );
+  }
+
+  it('posts the data-URL input_audio dialect on the compatible-mode lane and passes usage through', async () => {
+    const fetchMock = vi.fn(async () => createAsrResponse());
+    const provider = new QwencloudProvider({ fetch: fetchMock });
+    const payload = new Uint8Array([0x49, 0x44, 0x33, 0x04]);
+
+    const response = await provider.speechTranscription({
+      model: 'qwencloud/qwen3-asr-flash',
+      providerModel: 'qwen3-asr-flash',
+      credential: paygCredential,
+      file: { data: payload, filename: 'clip.mp3', contentType: 'audio/mpeg' },
+      responseFormat: 'json'
+    });
+
+    expect(response.text).toBe('The quick brown fox jumps over the lazy dog.');
+    expect(response.usage).toMatchObject({ seconds: 3 });
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('https://maas.qwencloudapi.com/compatible-mode/v1/chat/completions');
+    expect(JSON.parse(String(init.body))).toEqual({
+      model: 'qwen3-asr-flash',
+      messages: [
+        {
+          role: 'user',
+          content: [
+            {
+              type: 'input_audio',
+              input_audio: { data: `data:audio/mpeg;base64,${Buffer.from(payload).toString('base64')}` }
+            }
+          ]
+        }
+      ]
+    });
+  });
+
+  it('serves text as {text} alone and derives the mime from the filename when the content-type is generic', async () => {
+    const fetchMock = vi.fn(async () => createAsrResponse());
+    const provider = new QwencloudProvider({ fetch: fetchMock });
+
+    const response = await provider.speechTranscription({
+      model: 'qwencloud/qwen3-asr-flash',
+      providerModel: 'qwen3-asr-flash',
+      credential: paygCredential,
+      file: { data: new Uint8Array([0x52, 0x49]), filename: 'clip.wav', contentType: 'application/octet-stream' },
+      responseFormat: 'text'
+    });
+
+    expect(response).toEqual({ text: 'The quick brown fox jumps over the lazy dog.' });
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(String(init.body))).toMatchObject({
+      messages: [{ content: [{ input_audio: { data: expect.stringMatching(/^data:audio\/wav;base64,/) } }] }]
+    });
+  });
+
+  it('honest-400s srt/vtt, undeterminable formats, and the language/prompt/temperature knobs', async () => {
+    const fetchMock = vi.fn();
+    const provider = new QwencloudProvider({ fetch: fetchMock });
+
+    const cases: Array<Parameters<QwencloudProvider['speechTranscription']>[0]> = [
+      {
+        model: 'qwencloud/qwen3-asr-flash',
+        providerModel: 'qwen3-asr-flash',
+        credential: paygCredential,
+        file: { data: new Uint8Array([1]), filename: 'clip.mp3', contentType: 'audio/mpeg' },
+        responseFormat: 'srt'
+      },
+      {
+        model: 'qwencloud/qwen3-asr-flash',
+        providerModel: 'qwen3-asr-flash',
+        credential: paygCredential,
+        file: { data: new Uint8Array([1]), filename: 'clip.bin', contentType: 'application/octet-stream' }
+      },
+      {
+        model: 'qwencloud/qwen3-asr-flash',
+        providerModel: 'qwen3-asr-flash',
+        credential: paygCredential,
+        file: { data: new Uint8Array([1]), filename: 'clip.mp3', contentType: 'audio/mpeg' },
+        language: 'en'
+      }
+    ];
+    for (const request of cases) {
+      const error = await provider.speechTranscription(request).catch((caught: unknown) => caught);
+      expect(error).toBeInstanceOf(InvalidRequestError);
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('surfaces the bare-base64 upstream rejection verbatim when it leaks through', async () => {
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            error: {
+              message:
+                '<400> InternalError.Algo.InvalidParameter: The provided URL does not appear to be valid. Ensure it is correctly formatted.',
+              type: 'invalid_request_error',
+              code: 'invalid_parameter_error'
+            }
+          }),
+          { status: 400, headers: { 'content-type': 'application/json' } }
+        )
+    );
+    const provider = new QwencloudProvider({ fetch: fetchMock });
+
+    const error = await provider
+      .speechTranscription({
+        model: 'qwencloud/qwen3-asr-flash',
+        providerModel: 'qwen3-asr-flash',
+        credential: paygCredential,
+        file: { data: new Uint8Array([1]), filename: 'clip.mp3', contentType: 'audio/mpeg' }
+      })
+      .catch((caught: unknown) => caught);
+
+    expect((error as Error).message).toContain('QwenCloud transcription failed (400)');
+    expect((error as Error).message).toContain('The provided URL does not appear to be valid');
   });
 });

@@ -484,6 +484,26 @@ export function createDefaultModelRegistry(
         providerModel: 'z-image-turbo',
         displayName: 'Z Image Turbo via QwenCloud API',
         kind: 'image' as const
+      },
+      // Audio statics (2026-10-27 audio Phase 2, roadmap spec #8): TTS on
+      // the same multimodal-generation path family (qwen3-tts-flash, the
+      // route live-proven at intake) + ASR on the chat lane (qwen3-asr-flash
+      // — live-proven 2026-10-27 with the data-URL input_audio dialect). The
+      // realtime/filetrans variants are non-goals; dynamic sync stays
+      // filtered (audio|tts|realtime).
+      {
+        id: 'qwencloud/qwen3-tts-flash',
+        provider: 'qwencloud',
+        providerModel: 'qwen3-tts-flash',
+        displayName: 'Qwen3 TTS Flash via QwenCloud API',
+        kind: 'audio' as const
+      },
+      {
+        id: 'qwencloud/qwen3-asr-flash',
+        provider: 'qwencloud',
+        providerModel: 'qwen3-asr-flash',
+        displayName: 'Qwen3 ASR Flash via QwenCloud API',
+        kind: 'audio' as const
       }
     );
   }
@@ -595,6 +615,25 @@ export function createDefaultModelRegistry(
         provider: 'mimo',
         providerModel: 'mimo-v2.6-pro-ultraspeed',
         displayName: 'MiMo V2.6 Pro UltraSpeed via Xiaomi MiMo API'
+      },
+      // Audio statics (2026-10-27 audio Phase 2, roadmap spec #7): the WHOLE
+      // audio family rides the retirement-flagged V2.5 series — the four ids
+      // still served at wiring (live /models 2026-10-27) but the V2.5 text
+      // models died 2026-10-21, so re-verify before relying on these. The
+      // voiceclone/voicedesign variants are non-goals (named voices only).
+      {
+        id: 'mimo/mimo-v2.5-tts',
+        provider: 'mimo',
+        providerModel: 'mimo-v2.5-tts',
+        displayName: 'MiMo V2.5 TTS',
+        kind: 'audio' as const
+      },
+      {
+        id: 'mimo/mimo-v2.5-asr',
+        provider: 'mimo',
+        providerModel: 'mimo-v2.5-asr',
+        displayName: 'MiMo V2.5 ASR',
+        kind: 'audio' as const
       }
     );
   }
@@ -1292,6 +1331,25 @@ export function createDefaultModelRegistry(
         target: 'gemini/gemini-nano-banana-2.1',
         displayName: 'Image Fast GM',
         kind: 'image' as const
+      },
+      // Audio statics (2026-10-27 audio Phase 2, roadmap spec #6): TTS rides
+      // the SAME /v1beta/interactions connector — the 3.8 generation pair
+      // (live on upstream /models; voice design/replication variants are
+      // non-goals, 3.1-preview/2.5 stay un-curated like the image lane's
+      // older tiers). kind:'audio' per decision #7.
+      {
+        id: 'gemini/gemini-3.8-flash-tts',
+        provider: 'gemini',
+        providerModel: 'gemini-3.8-flash-tts',
+        displayName: 'Gemini 3.8 Flash TTS',
+        kind: 'audio' as const
+      },
+      {
+        id: 'gemini/gemini-3.8-flash-lite-tts',
+        provider: 'gemini',
+        providerModel: 'gemini-3.8-flash-lite-tts',
+        displayName: 'Gemini 3.8 Flash Lite TTS',
+        kind: 'audio' as const
       }
     );
   }
@@ -1329,6 +1387,17 @@ export function createDefaultModelRegistry(
         target: 'zai/glm-image',
         displayName: 'Image Fast ZAI',
         kind: 'image' as const
+      },
+      // Audio static (2026-10-27 audio Phase 2, roadmap spec #9): ASR only —
+      // glm-asr-2512 on /api/paas/v4/audio/transcriptions. NOT in upstream
+      // /models (like the image statics — statics are the catalog). No
+      // hosted TTS exists on api.z.ai (GLM-TTS is open-weights only).
+      {
+        id: 'zai/glm-asr-2512',
+        provider: 'zai',
+        providerModel: 'glm-asr-2512',
+        displayName: 'GLM ASR 2512 via Z.AI API',
+        kind: 'audio' as const
       }
     );
   }

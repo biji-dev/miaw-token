@@ -664,3 +664,141 @@ describe('zai provider exports', () => {
     expect([...ZAI_IMAGE_QUALITY_VALUES]).toEqual(['hd', 'standard']);
   });
 });
+
+describe('ZaiProvider speechTranscription (audio Phase 2, spec #9)', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  // Live envelope shape (probe 2026-10-27): already OpenAI-shaped with Z.AI's
+  // own usage block — no words/segments.
+  const ASR_ENVELOPE = {
+    created: 1793053602,
+    id: '20261027062642667234c57ab7435d',
+    request_id: '20261027062642667234c57ab7435d',
+    text: 'The quick brown fox jumps over the lazy dog.',
+    usage: {
+      completion_tokens: 13,
+      prompt_tokens: 104,
+      prompt_tokens_details: { cached_tokens: 0 },
+      total_tokens: 117
+    }
+  };
+
+  it('posts multipart {model, stream:false, file} and passes the OpenAI-shaped envelope through on json', async () => {
+    const fetchMock = vi.fn(
+      async () => new Response(JSON.stringify(ASR_ENVELOPE), { status: 200, headers: { 'content-type': 'application/json' } })
+    );
+    const provider = new ZaiProvider({ fetch: fetchMock });
+
+    const response = await provider.speechTranscription({
+      model: 'zai/glm-asr-2512',
+      providerModel: 'glm-asr-2512',
+      credential: fixtureCredential,
+      file: { data: new Uint8Array([0x49, 0x44, 0x33]), filename: 'clip.mp3', contentType: 'audio/mpeg' },
+      responseFormat: 'json'
+    });
+
+    expect(response).toEqual(ASR_ENVELOPE);
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('https://api.z.ai/api/paas/v4/audio/transcriptions');
+    expect((init.headers as Record<string, string>).authorization).toBe(`Bearer ${fixtureCredential.value}`);
+    const form = init.body as FormData;
+    expect(form.get('model')).toBe('glm-asr-2512');
+    // stream is always sent false — the true shape is SSE (non-goal).
+    expect(form.get('stream')).toBe('false');
+    const file = form.get('file') as File;
+    expect(file.name).toBe('clip.mp3');
+    expect(file.type).toBe('audio/mpeg');
+  });
+
+  it('serves text as {text} alone', async () => {
+    const fetchMock = vi.fn(
+      async () => new Response(JSON.stringify(ASR_ENVELOPE), { status: 200, headers: { 'content-type': 'application/json' } })
+    );
+    const provider = new ZaiProvider({ fetch: fetchMock });
+
+    const response = await provider.speechTranscription({
+      model: 'zai/glm-asr-2512',
+      providerModel: 'glm-asr-2512',
+      credential: fixtureCredential,
+      file: { data: new Uint8Array([1]), filename: 'clip.mp3', contentType: 'audio/mpeg' },
+      responseFormat: 'text'
+    });
+
+    expect(response).toEqual({ text: ASR_ENVELOPE.text });
+  });
+
+  it('honest-400s srt/vtt (no timestamps) and the language/prompt/temperature knobs', async () => {
+    const fetchMock = vi.fn();
+    const provider = new ZaiProvider({ fetch: fetchMock });
+
+    const cases: Array<Parameters<ZaiProvider['speechTranscription']>[0]> = [
+      {
+        model: 'zai/glm-asr-2512',
+        providerModel: 'glm-asr-2512',
+        credential: fixtureCredential,
+        file: { data: new Uint8Array([1]), filename: 'clip.mp3', contentType: 'audio/mpeg' },
+        responseFormat: 'srt'
+      },
+      {
+        model: 'zai/glm-asr-2512',
+        providerModel: 'glm-asr-2512',
+        credential: fixtureCredential,
+        file: { data: new Uint8Array([1]), filename: 'clip.mp3', contentType: 'audio/mpeg' },
+        language: 'zh'
+      },
+      {
+        model: 'zai/glm-asr-2512',
+        providerModel: 'glm-asr-2512',
+        credential: fixtureCredential,
+        file: { data: new Uint8Array([1]), filename: 'clip.mp3', contentType: 'audio/mpeg' },
+        temperature: 0.2
+      }
+    ];
+    for (const request of cases) {
+      const error = await provider.speechTranscription(request).catch((caught: unknown) => caught);
+      expect(error).toBeInstanceOf(InvalidRequestError);
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('surfaces the shared error envelope verbatim (balance gate, bogus model)', async () => {
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({ error: { code: '1211', message: 'Model not found' } }),
+          { status: 400, headers: { 'content-type': 'application/json' } }
+        )
+    );
+    const provider = new ZaiProvider({ fetch: fetchMock });
+
+    const error = await provider
+      .speechTranscription({
+        model: 'zai/glm-asr-0000',
+        providerModel: 'glm-asr-0000',
+        credential: fixtureCredential,
+        file: { data: new Uint8Array([1]), filename: 'clip.mp3', contentType: 'audio/mpeg' }
+      })
+      .catch((caught: unknown) => caught);
+
+    expect((error as Error).message).toContain('Zai transcription failed (400)');
+    expect((error as Error).message).toContain('Model not found');
+  });
+
+  it('throws the missing-credential error before any fetch for ASR', async () => {
+    const fetchMock = vi.fn();
+    const provider = new ZaiProvider({ fetch: fetchMock });
+
+    const error = await provider
+      .speechTranscription({
+        model: 'zai/glm-asr-2512',
+        providerModel: 'glm-asr-2512',
+        file: { data: new Uint8Array([1]), filename: 'clip.mp3', contentType: 'audio/mpeg' }
+      })
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(ProviderCredentialMissingError);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});

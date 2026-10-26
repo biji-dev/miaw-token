@@ -6,7 +6,9 @@ import type {
   ProviderCredential,
   ProviderImageEditRequest,
   ProviderImageGenerationRequest,
-  ProviderModelListRequest
+  ProviderModelListRequest,
+  ProviderSpeechRequest,
+  ProviderSpeechResult
 } from './types.js';
 
 export const GEMINI_PROVIDER_ID = 'gemini';
@@ -31,6 +33,18 @@ export const GEMINI_IMAGE_MAX_N = 4; // server-side sequential loop cap (decisio
 // 1K-only model — 2K/4K upstream answers a misleading 404 not_found.
 export const GEMINI_IMAGE_1K_ONLY_MODEL = 'gemini-3.1-flash-lite-image';
 
+// Curated TTS statics (audio Phase 2, roadmap spec #6): the 3.8 generation
+// pair (live on /v1beta/models 2026-10-27; both support voice design/
+// replication — non-goals). gemini-3.1-flash-tts-preview + the 2.5 pair stay
+// un-curated (the same newest-generation rule as the image statics).
+export const GEMINI_CURATED_TTS_MODELS = [
+  'gemini-3.8-flash-tts',
+  'gemini-3.8-flash-lite-tts'
+] as const;
+// The gateway's injected default voice maps to the same Gemini prebuilt the
+// OpenRouter gemini-TTS lane uses (spec #3 pin) — Kore.
+const GEMINI_TTS_DEFAULT_VOICE = 'Kore';
+
 type FetchLike = typeof fetch;
 
 export interface GeminiProviderOptions {
@@ -42,10 +56,13 @@ export interface GeminiProviderOptions {
 
 // Interactions response (live-probed 2026-10-11): steps[] items are
 // {type:'thought', signature} or {type:'model_output', content:[…]}; image
-// bytes ride content[] blocks {type:'image', data:<base64>, mime_type}.
+// bytes ride content[] blocks {type:'image', data:<base64>, mime_type}, TTS
+// audio blocks {type:'audio', data:<base64>, mime_type:'audio/wav'}
+// (live-probed 2026-10-27, audio Phase 2).
 interface GeminiInteractionContentBlock {
   type?: unknown;
   data?: unknown;
+  mime_type?: unknown;
 }
 
 interface GeminiInteractionStep {
@@ -66,9 +83,10 @@ type GeminiEditInputBlock =
 
 /**
  * Surface-scoped connector (roadmap spec #7): imageGeneration + imageEdit +
- * listModels only, NO chat methods — the ProviderAdapter interface makes
- * every method optional (openai-subscription's image-alias is the
- * surface-scoped precedent). Auth is the x-goog-api-key header, never Bearer.
+ * speechGeneration (audio Phase 2, spec #6 — the SAME interactions endpoint)
+ * + listModels, NO chat methods — the ProviderAdapter interface makes every
+ * method optional (openai-subscription's image-alias is the surface-scoped
+ * precedent). Auth is the x-goog-api-key header, never Bearer.
  */
 export class GeminiProvider implements ProviderAdapter {
   readonly id = GEMINI_PROVIDER_ID;
@@ -278,6 +296,125 @@ export class GeminiProvider implements ProviderAdapter {
       count,
       'editing'
     );
+  }
+
+  /**
+   * TTS on the SAME /v1beta/interactions endpoint (audio Phase 2, roadmap
+   * spec #6; dialect live-pinned 2026-10-27): `response_format:{type:'audio'}`
+   * + `generation_config.structured_speech_config.speakers:[{voice:"<Name>"}]`
+   * — the voice is a plain STRING at speakers[0].voice (the classic
+   * `speech_config.voice.prebuilt_voice_config.voice_name` nesting 400s with
+   * "Unknown parameter 'voice' at 'generation_config.structured_speech_config'"
+   * — the probe trail that pinned this). Unary output = WAV only (RIFF PCM16
+   * mono 24kHz; streaming/raw-PCM is the non-goal), riding model_output
+   * content blocks {type:'audio', data:b64, mime_type:'audio/wav'} — so the
+   * gateway serves response_format wav and honest-400s every other value
+   * (INCLUDING the route's format-less mp3 default — the OpenRouter
+   * pcm-only-lane posture, no silent substitution). Style steering rides the
+   * prompt text itself ("Say cheerfully: …"), so `instructions`/`speed`
+   * honest-400 — upstream has no knob. The injected default voice `alloy`
+   * maps to Kore (the OpenRouter gemini-TTS pin).
+   */
+  async speechGeneration(request: ProviderSpeechRequest): Promise<ProviderSpeechResult> {
+    const credential = assertGeminiCredential(request.credential);
+
+    if (request.responseFormat !== undefined && request.responseFormat !== 'wav') {
+      throw new InvalidRequestError(
+        `Invalid response_format "${request.responseFormat}" for Gemini speech — the Interactions API answers ` +
+          'unary WAV only (RIFF PCM16 mono 24kHz; raw-PCM is the streaming lane, a non-goal) and the gateway does ' +
+          'not transcode. Request "wav" explicitly — see docs/GEMINI-GUIDE.md.'
+      );
+    }
+
+    if (request.speed !== undefined) {
+      throw new InvalidRequestError(
+        'Gemini speech does not support the "speed" parameter — the Interactions API exposes no speed knob ' +
+          '(style steering rides the prompt text itself, e.g. "Say cheerfully: …") — see docs/GEMINI-GUIDE.md.'
+      );
+    }
+
+    if (request.instructions !== undefined) {
+      throw new InvalidRequestError(
+        'Gemini speech does not support the "instructions" parameter — fold delivery steering into the input ' +
+          'text itself (e.g. "Say cheerfully: Have a wonderful day!") — see docs/GEMINI-GUIDE.md.'
+      );
+    }
+
+    // Strict-schema upstream: any unknown field is a 400 — this shape is exact.
+    const body = {
+      model: request.providerModel,
+      input: [{ type: 'text', text: request.input }],
+      response_format: { type: 'audio' },
+      generation_config: {
+        structured_speech_config: {
+          speakers: [{ voice: request.voice === 'alloy' ? GEMINI_TTS_DEFAULT_VOICE : request.voice }]
+        }
+      }
+    };
+
+    const response = await this.fetchFn(`${this.baseUrl}/v1beta/interactions`, {
+      method: 'POST',
+      headers: createGeminiHeaders(credential),
+      body: JSON.stringify(body)
+    });
+
+    if (!response.ok) {
+      // Same two live envelope shapes as the image lanes (interactions
+      // string-code / classic googleapis numeric) — message surfaces verbatim.
+      const text = await response.text();
+      let message = text.slice(0, 200);
+      try {
+        const data = JSON.parse(text) as { error?: { message?: unknown } };
+        if (typeof data.error?.message === 'string') {
+          message = data.error.message;
+        }
+      } catch {
+        // non-JSON error body — keep the raw-text slice
+      }
+      throw new Error(`Gemini speech failed (${response.status}): ${message}`);
+    }
+
+    const text = await response.text();
+    let data: GeminiInteractionResponse;
+    try {
+      data = JSON.parse(text) as GeminiInteractionResponse;
+    } catch {
+      throw new Error(`Gemini speech returned a non-JSON body: ${text.slice(0, 200)}`);
+    }
+
+    // Scan ALL model_output steps for audio blocks (the image lanes' rule);
+    // a single TTS turn answers one block, consecutive blocks concatenate.
+    const chunks: Uint8Array[] = [];
+    let mimeType = 'audio/wav';
+    for (const step of data.steps ?? []) {
+      if (step.type !== 'model_output') {
+        continue;
+      }
+      for (const block of step.content ?? []) {
+        if (block.type === 'audio' && typeof block.data === 'string' && block.data.length > 0) {
+          if (typeof block.mime_type === 'string' && block.mime_type.length > 0) {
+            mimeType = block.mime_type;
+          }
+          chunks.push(new Uint8Array(Buffer.from(block.data, 'base64')));
+        }
+      }
+    }
+
+    if (chunks.length === 0) {
+      throw new Error(
+        `Gemini speech returned no audio (interaction status ${String(data.status ?? 'unknown')}): ` +
+          `${JSON.stringify(data).slice(0, 200)}`
+      );
+    }
+
+    const audio = new Uint8Array(chunks.reduce((total, chunk) => total + chunk.length, 0));
+    let offset = 0;
+    for (const chunk of chunks) {
+      audio.set(chunk, offset);
+      offset += chunk.length;
+    }
+
+    return { audio, contentType: mimeType };
   }
 
   /**

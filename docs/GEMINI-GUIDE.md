@@ -54,15 +54,17 @@ To connect third-party clients to this provider through Miaw Token, see [THIRD-P
 
 ## Models
 
-The curated static set keeps the sidebar usable before the first live sync — all `kind: image`, served on the images surface only:
+The curated static set keeps the sidebar usable before the first live sync — images on the images surface, TTS on the speech surface:
 
 | Catalog id | Upstream model | Marketing name | Role |
 | --- | --- | --- | --- |
 | `gemini/gemini-nano-banana-2.1` (+ alias `image-fast-gm`) | `gemini-nano-banana-2.1` | Nano Banana 2.1 | workhorse — 1K/2K/4K |
 | `gemini/gemini-3-pro-image` | `gemini-3-pro-image` | Nano Banana Pro | premium — interleaved text+image, 1K/2K/4K |
 | `gemini/gemini-3.1-flash-lite-image` | `gemini-3.1-flash-lite-image` | Nano Banana 2 Lite | cheap tier — **1K only**, zero thinking tokens |
+| `gemini/gemini-3.8-flash-tts` | `gemini-3.8-flash-tts` | Gemini 3.8 Flash TTS | TTS — 30 prebuilt voices, WAV |
+| `gemini/gemini-3.8-flash-lite-tts` | `gemini-3.8-flash-lite-tts` | Gemini 3.8 Flash Lite TTS | TTS — cheaper audio-out tier |
 
-Un-curated upstream image ids (seen live on `/v1beta/models` 2026-10-11, intentionally not routed): `gemini-2.5-flash-image` (legacy), `gemini-3-pro-image-preview`, `nano-banana-pro-preview`, `gemini-3.1-flash-image`, `gemini-3.1-flash-image-preview`. The dynamic sync filters to exactly the curated trio (so `nano-banana-pro-preview` — no "image" substring — never misclassifies in the playground). The curated map is swappable in `packages/core/src/models.ts` when Google ships new ids.
+Un-curated upstream image ids (seen live on `/v1beta/models` 2026-10-11, intentionally not routed): `gemini-2.5-flash-image` (legacy), `gemini-3-pro-image-preview`, `nano-banana-pro-preview`, `gemini-3.1-flash-image`, `gemini-3.1-flash-image-preview`. Un-curated TTS ids: `gemini-3.1-flash-tts-preview` + the 2.5 preview pair (older tiers). The dynamic sync filters to exactly the curated image trio (so `nano-banana-pro-preview` — no "image" substring — never misclassifies in the playground); the TTS statics ride the statics registry only. The curated map is swappable in `packages/core/src/models.ts` when Google ships new ids.
 
 ## Image generation
 
@@ -144,11 +146,58 @@ curl http://127.0.0.1:3000/v1/images/edits \
   }' | jq -r '.data[0].b64_json' | base64 --decode > edit.jpg
 ```
 
+## Speech (TTS)
+
+Text-to-speech rides the **SAME Interactions API** endpoint (`POST /v1beta/interactions`, same `GEMINI_API_KEY` / `x-goog-api-key`) — the cheapest architectural win of the audio campaign (audio roadmap Phase 2 spec #6; dialect live-pinned on our key 2026-10-27). On Miaw Token the surface is `POST /v1/audio/speech` with `model` = one of the two TTS statics.
+
+The upstream dialect (pinned by probe — the classic `generateContent` `speech_config.voice.prebuilt_voice_config.voice_name` nesting does NOT apply here):
+
+```json
+{
+  "model": "gemini-3.8-flash-tts",
+  "input": [{ "type": "text", "text": "Say cheerfully: Have a wonderful day!" }],
+  "response_format": { "type": "audio" },
+  "generation_config": {
+    "structured_speech_config": { "speakers": [{ "voice": "Kore" }] }
+  }
+}
+```
+
+`speakers[0].voice` is a **plain string** voice name — the nested-object form 400s upstream with `"Unknown parameter 'voice' at 'generation_config.structured_speech_config'"` (that probe trail is what pinned the shape). The reply rides the same steps envelope as images: `steps[].model_output[].content[]` blocks `{type:'audio', data: <b64>, mime_type: 'audio/wav'}`, unwrapped to raw bytes by the adapter.
+
+| Gateway param | Upstream | Rule |
+| --- | --- | --- |
+| `input` | `input[0].text` | verbatim — style steering rides the text itself ("Say cheerfully: …"), the documented Gemini TTS convention |
+| `voice` | `speakers[0].voice` | verbatim against the 30 prebuilt voices (Kore, Puck, Aoede, Charon, Fenrir, …); the gateway's campaign default `alloy` maps to **Kore** (the same mapping as the OpenRouter gemini-TTS lane) |
+| `response_format` | — | **`wav` only** — the unary Interactions lane answers RIFF PCM16 mono 24kHz WAV; every other value (INCLUDING the route's format-less `mp3` default) is an honest 400 naming wav — no silent substitution, no server-side transcoding (roadmap decision #3). Streaming/raw-PCM is the SSE lane, a non-goal |
+| `speed` | — | honest 400 — no speed knob |
+| `instructions` | — | honest 400 — fold delivery steering into the input text ("Say cheerfully: …") |
+
+**Live pins (2026-10-27):** "Say cheerfully: Have a wonderful day!" on `gemini-3.8-flash-tts`/Kore → **155.9 KB RIFF WAV**, usage `9 text-in + 78 audio-out tokens` ≈ **$0.0007**. Errors share the two image-lane envelope shapes (interactions string-code / classic googleapis numeric) surfaced verbatim as `Gemini speech failed (<status>): <message>`.
+
+**Pricing** (doc-sourced pricing page, standard tier, per 1M tokens; audio output bills at **25 tokens per second** of audio): `gemini-3.8-flash-tts` $0.50 text-in + **$9.00** audio-out (equivalent to $0.00225 per 10s of audio in 2026 — both rates double Jan 1, 2027); `gemini-3.8-flash-lite-tts` $0.50 + **$6.00**. Voice design / replication / the Extended Voice Library (GET/POST `/v1beta/voices`) and multi-speaker `{speakers:[…]}` style tags are non-goals v1 — plain named voices only.
+
+Try it (note `"response_format": "wav"` is required — the OpenAI-default mp3 honest-400s here):
+
+```bash
+curl http://127.0.0.1:3000/v1/audio/speech \
+  -H "Authorization: Bearer dev-local-key" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "gemini/gemini-3.8-flash-tts",
+    "input": "Say cheerfully: Have a wonderful day!",
+    "voice": "Puck",
+    "response_format": "wav"
+  }' -o gemini-tts.wav
+```
+
+Audio-INPUT (interactions `{type:'audio'}` blocks) and the omni family are Part C of the audio campaign — not wired here. `gemini-omni-1.1-flash` is VIDEO-with-audio generation, not an audio-chat model — deliberately not routed.
+
 ## Tradeoffs
 
 - **b64-only**: the Interactions envelope returns inline base64 and never produces a URL, so `response_format: 'url'` is an honest 400.
 - **JPEG-only**: the upstream accepts exactly `image/jpeg` and always returns JPEG — no format knob to expose.
-- **No chat surface yet**: the connector is image-first — `POST /v1/images/generations` and `POST /v1/images/edits` are its only gateway surfaces; chat on the direct API is future scope.
+- **No chat surface yet**: the connector is image-first — `POST /v1/images/generations`, `POST /v1/images/edits`, and `POST /v1/audio/speech` (TTS, WAV-only) are its only gateway surfaces; chat on the direct API is future scope.
 - **Editing is stateless and inline-only**: `previous_interaction_id` conversational editing and `tools` google_search grounding remain documented-upstream knobs deliberately not exposed; reference images must arrive as base64 (http(s) URLs are an honest 400 — there is no URL form in the Interactions input).
 - **SynthID watermark**: every returned image carries Google's invisible SynthID watermark (doc-sourced) — it rides in the bytes and the gateway never strips it.
 - Thinking bills by default on the paid models (the usage block reports `total_thought_tokens`; the lite tier reports 0) — worth remembering when comparing per-image costs.

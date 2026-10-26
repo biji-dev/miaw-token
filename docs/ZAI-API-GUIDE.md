@@ -64,12 +64,13 @@ To connect third-party clients to this provider through Miaw Token, see [THIRD-P
 
 ## Models
 
-The curated static set is the catalog — all `kind: image`, served on the images surface only (no dynamic sync: the upstream `/models` endpoint lists the chat fleet, so there is nothing image-side to sync):
+The curated static set is the catalog (no dynamic sync: the upstream `/models` endpoint lists the chat fleet, so there is nothing image/audio-side to sync — `glm-asr-2512` is likewise absent from `/models`):
 
-| Catalog id | Upstream model | Role | Price/image |
-| --- | --- | --- | --- |
-| `zai/glm-image` (+ alias `image-fast-zai`) | `glm-image` | workhorse — real quality knob | $0.015 (doc-sourced, flat) |
-| `zai/cogview-4-250304` | `cogview-4-250304` | budget tier — no quality knob | $0.01 (doc-sourced) |
+| Catalog id | Upstream model | Kind | Role | Price |
+| --- | --- | --- | --- | --- |
+| `zai/glm-image` (+ alias `image-fast-zai`) | `glm-image` | image | workhorse — real quality knob | $0.015/image (doc-sourced, flat) |
+| `zai/cogview-4-250304` | `cogview-4-250304` | image | budget tier — no quality knob | $0.01/image (doc-sourced) |
+| `zai/glm-asr-2512` | `glm-asr-2512` | audio | ASR (2026-10-27, audio Phase 2) | upstream meter (CER 0.0717) |
 
 The `zai/` id prefix is shared with the `zai-subscription` chat statics (`zai/glm-5.3`, …) — ids are unique, the prefix is not the provider.
 
@@ -112,6 +113,32 @@ curl http://127.0.0.1:3000/v1/images/generations \
 `"response_format": "url"` returns the 30-day public `mfile.z.ai` URL instead — fetchable by any client with no auth.
 
 Chat completions cannot serve the image ids — the connector has no chat methods at all (the images endpoint is the only wired surface), so this images endpoint is their only surface on Miaw Token.
+
+## Speech (ASR)
+
+Audio on Z.AI is **ASR only** — no hosted TTS endpoint exists on api.z.ai (GLM-TTS is open-weights on HF; audio.z.ai is the community site — do not wait for it). `glm-asr-2512` serves on `POST https://api.z.ai/api/paas/v4/audio/transcriptions` — same base + PAYG `ZAI_API_KEY` as the image lane (audio Phase 2, roadmap spec #9; live-pinned on the funded key 2026-10-27). On Miaw Token the surface is `POST /v1/audio/transcriptions` with `model: "zai/glm-asr-2512"` — the connector's FIRST non-image capability.
+
+Upstream dialect: multipart `{model, stream, file}` — audio **≤30s and ≤25MB** (the route's 25MB cap covers the byte ceiling; a longer clip answers the upstream's own error verbatim). Languages: Chinese (Mandarin + dialects), English (with accents), and 8 more; CER 0.0717. The gateway always sends `stream: false` (the `true` shape is SSE — non-goal). The reply is **already OpenAI-shaped**:
+
+```json
+{
+  "text": "The quick brown fox jumps over the lazy dog.",
+  "usage": {
+    "completion_tokens": 13, "prompt_tokens": 104,
+    "prompt_tokens_details": { "cached_tokens": 0 }, "total_tokens": 117
+  },
+  "created": 1793053602, "id": "…", "request_id": "…"
+}
+```
+
+`json`/`verbose_json` pass the envelope through, `text` extracts `{text}`; `srt`/`vtt` honest-400 (no words/segments in the envelope — no timestamps); `language`/`prompt`/`temperature` honest-400 (the dialect takes exactly `{model, stream, file}`; custom dictionaries are a console-side feature). Errors share the image lane's `{"error":{code,message}}` envelope, surfaced verbatim as `Zai transcription failed (<status>): <message>`.
+
+```bash
+curl http://127.0.0.1:3000/v1/audio/transcriptions \
+  -H "Authorization: Bearer dev-local-key" \
+  -F model=zai/glm-asr-2512 \
+  -F file=@clip.mp3
+```
 
 ## Tradeoffs
 

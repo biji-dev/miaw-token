@@ -75,6 +75,8 @@ When `ENABLE_QWENCLOUD_PROVIDER=true`, Miaw Token adds these model IDs:
 | `qwencloud/qwen-image-3.0-pro` | `qwencloud` | Image flagship — generation + reference editing (kind `image`). |
 | `qwencloud/wan2.7-image` | `qwencloud` | Image mid tier — `n` up to 12, token-billed (kind `image`). |
 | `qwencloud/z-image-turbo` | `qwencloud` | Image fast/cheap tier — snaps sizes to 1024×1024, `n` = 1 (kind `image`). |
+| `qwencloud/qwen3-tts-flash` | `qwencloud` | TTS — 17 system voices, WAV (kind `audio`, 2026-10-27). |
+| `qwencloud/qwen3-asr-flash` | `qwencloud` | ASR — chat-lane data-URL dialect (kind `audio`, 2026-10-27). |
 
 Only verified-live models are pinned (kimi-k3 answers 404 and stays un-pinned; qwen3.7-plus failed upstream with a serving error at curation time but is listed again on the Token Plan catalog as of 2026-10-07 — it still does not route on the PAYG host, so it stays un-pinned). The provider also refreshes the live catalog from `GET /compatible-mode/v1/models` (60s TTL, image/audio/realtime entries filtered out — the image family is served by the statics above), so new upstream models appear as `qwencloud/<upstream-id>` automatically — `glm-5.3` and `deepseek-v4.1-flash` show up this way today. (`qwencloud/auto` was one of these until the Token Plan lapsed 2026-10-22 — the `auto` router id is not on the PAYG catalog and answers 404.)
 
@@ -114,6 +116,44 @@ Curated statics are `qwencloud/qwen-image-3.0-pro`, `qwencloud/wan2.7-image`, an
 - **Pricing** (international list, per image): qwen-image-3.0-pro $0.003/input image + $0.04 (1K) / $0.075 (2K) output; qwen-image-2.0-pro $0.075; qwen-image-2.0 $0.035; wan2.7-image $0.03; wan2.7-image-pro $0.075; z-image-turbo $0.015 with prompt rewriting disabled, $0.03 enabled (upstream default). Failed generations are not billed.
 - **Not forwarded** (honest 400 before any draw): `quality` and `output_format` — no upstream knob; images always come back as PNG. Upstream-only knobs (`watermark`, `prompt_extend`, `negative_prompt`, `seed`) are accepted silently by every family (200 live) but are not on the OpenAI request surface; watermark:true/false showed no visible difference at 1024² on 2.0-pro.
 - **Latency** (1024², n=1, live): z-image-turbo ~4 s · qwen-image-2.0-pro ~7–15 s · wan2.7-image ~13 s · wan2.7-image-pro ~30 s · qwen-image-3.0-pro ~39–54 s.
+
+## Audio (TTS + ASR)
+
+QwenCloud serves audio on two lanes (audio Phase 2, roadmap spec #8; both live-pinned on the PAYG key 2026-10-27; same `sk-ws-…` key, per-key-type host routing applies to both):
+
+**TTS — `qwencloud/qwen3-tts-flash`** on `/v1/audio/speech`: rides the SAME DashScope-native multimodal-generation path as the image family (`POST /api/v1/services/aigc/multimodal-generation/generation`) with `{model, input:{text, voice}}`. Non-streaming answers a **signed OSS `output.audio.url` holding the complete WAV** (RIFF PCM16 mono 24kHz, ~24 h validity, no `Access-Control-Allow-Origin` — same asset family as the image urls) which the gateway downloads server-side and serves as raw bytes; `output.audio.data` fills only in the SSE streaming mode (non-goal v1). `usage.characters` is the meter (tokens always 0) — dropped by the gateway.
+
+| Gateway param | Upstream | Rule |
+| --- | --- | --- |
+| `input` | `input.text` | verbatim, **≤600 chars** (upstream InvalidParameter; longer text honest-400s pre-wire — the async long-TTS guide is upstream-only) |
+| `voice` | `input.voice` | the 17 system voices (Cherry, …); the gateway's default `alloy` maps to **Cherry** |
+| `response_format` | — | **`wav` only** — the OSS asset is a WAV and the gateway does not transcode; every other value (including the route's format-less mp3 default) honest-400s naming wav |
+| `speed`, `instructions` | — | honest 400 — no knobs (`language_type` steering is upstream-only) |
+
+Pricing: **¥0.733924 / 10k chars** international list (~$0.10/10k); rate limit 180 RPM.
+
+**ASR — `qwencloud/qwen3-asr-flash`** on `/v1/audio/transcriptions: rides the **chat-compatible lane** (`POST /compatible-mode/v1/chat/completions`) with a single user message whose content is one `{type:"input_audio", input_audio:{data}}` part — and `data` must be a **data URL** (`data:audio/mpeg;base64,…`; live-pinned: bare base64 400s upstream with `The provided URL does not appear to be valid`). The transcript rides `choices[0].message.content` → `{text}`; usage meters audio_tokens + audio `seconds` and passes through on json. `language`/`prompt`/`temperature` honest-400 (context biasing rides the upstream SDK dialect, not wired); `srt`/`vtt` honest-400 (no timestamps). The **async filetrans** surface (X-DashScope-Async header + task polling — path + header live-proven at intake) stays unwired: non-goal v1.
+
+Live pins (2026-10-27): TTS "Hello from the Qwen audio lane. This is a test." / Cherry → 180.5KB RIFF PCM16 mono 24kHz WAV; ASR round-trip on the openai TTS fixture → exact transcript, `usage {audio_tokens: 85, seconds: 3}`.
+
+```bash
+curl http://127.0.0.1:3000/v1/audio/speech \
+  -H "Authorization: Bearer dev-local-key" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "qwencloud/qwen3-tts-flash",
+    "input": "Hello from the Qwen audio lane.",
+    "voice": "Cherry",
+    "response_format": "wav"
+  }' -o qwen-tts.wav
+
+curl http://127.0.0.1:3000/v1/audio/transcriptions \
+  -H "Authorization: Bearer dev-local-key" \
+  -F model=qwencloud/qwen3-asr-flash \
+  -F file=@fixture.mp3
+```
+
+Realtime/s2s/livetranslate variants (WebSocket), the qwen3-tts-flash-realtime lane, and the broader DashScope audio mall (cosyvoice, paraformer, fun-music…) are non-goals / CN-product-line.
 
 ## Local Integration Test
 

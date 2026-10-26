@@ -153,21 +153,23 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
     id: 'qwencloud',
     displayName: 'QwenCloud API',
     kind: 'api',
-    summary: 'QwenCloud API — pay-as-you-go or Token Plan key, chat + images.',
+    summary: 'QwenCloud API — pay-as-you-go or Token Plan key, chat + images + audio.',
     description:
       "Alibaba's international QwenCloud platform (qwencloud.com) through its official " +
       'OpenAI-compatible API at maas.qwencloudapi.com — pay-as-you-go (sk-…) and Token Plan ' +
       'subscription (sk-sp-…) keys are both supported and routed to their own base URL ' +
       'automatically. Image generation + reference-image editing ride the DashScope-native ' +
-      'multimodal endpoint (qwen-image-3.0-pro flagship, wan2.7-image, z-image-turbo). Set ' +
-      'QWENCLOUD_API_KEY to a key from home.qwencloud.com/api-keys. ' +
-      'See docs/QWENCLOUD-GUIDE.md.',
+      'multimodal endpoint (qwen-image-3.0-pro flagship, wan2.7-image, z-image-turbo). ' +
+      'Audio (2026-10-27, audio Phase 2): qwen3-tts-flash TTS on the same multimodal path ' +
+      '(17 system voices, WAV via signed OSS url, ≤600 chars) and qwen3-asr-flash ASR on ' +
+      'the chat lane (data-URL input_audio dialect). Set QWENCLOUD_API_KEY to a key from ' +
+      'home.qwencloud.com/api-keys. See docs/QWENCLOUD-GUIDE.md.',
     auth: {
       methods: ['api-key'],
       preferred: 'api-key',
       envVars: ['QWENCLOUD_API_KEY']
     },
-    capabilities: ['chat', 'stream', 'messages', 'image-generation', 'image-edit'],
+    capabilities: ['chat', 'stream', 'messages', 'image-generation', 'image-edit', 'speech-generation', 'speech-transcription'],
     defaultEnabled: false,
     enableEnvVar: 'ENABLE_QWENCLOUD_PROVIDER'
   },
@@ -319,18 +321,21 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
     id: 'mimo',
     displayName: 'MiMo API',
     kind: 'api',
-    summary: "Pay-as-you-go Xiaomi MiMo API — the V2.6 series, thinking by default.",
+    summary: "Pay-as-you-go Xiaomi MiMo API — the V2.6 series + retirement-flagged V2.5 audio.",
     description:
       "Xiaomi MiMo's official OpenAI-compatible API at api.xiaomimimo.com — pay-as-you-go keys " +
       'from platform.xiaomimimo.com serve the V2.6 series (mimo-v2.6-flash, mimo-v2.6-pro and ' +
-      'mimo-v2.6-pro-ultraspeed), all thinking by default. Set MIMO_API_KEY to a key from ' +
-      'platform.xiaomimimo.com. See docs/MIMO-GUIDE.md.',
+      'mimo-v2.6-pro-ultraspeed), all thinking by default. Audio rides the chat-completions ' +
+      'dialect on the retirement-flagged V2.5 series: mimo-v2.5-tts (text in an assistant-role ' +
+      'message, 8 voices + default, WAV) and mimo-v2.5-asr (bare input_audio part, mp3/wav, ' +
+      '$0.074/h) — re-verify on every probe round (the V2.5 text models died 2026-10-21). ' +
+      'Set MIMO_API_KEY to a key from platform.xiaomimimo.com. See docs/MIMO-GUIDE.md.',
     auth: {
       methods: ['api-key'],
       preferred: 'api-key',
       envVars: ['MIMO_API_KEY']
     },
-    capabilities: ['chat', 'stream'],
+    capabilities: ['chat', 'stream', 'speech-generation', 'speech-transcription'],
     defaultEnabled: false,
     enableEnvVar: 'ENABLE_MIMO_PROVIDER'
   },
@@ -634,38 +639,41 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
     id: 'gemini',
     displayName: 'Gemini API (Google AI)',
     kind: 'api',
-    summary: 'Google AI Studio API — the Nano Banana image family.',
+    summary: 'Google AI Studio API — the Nano Banana image family and Gemini TTS.',
     description:
       "Google's Generative Language API at generativelanguage.googleapis.com — an image-first " +
       'connector over the Interactions API (/v1beta/interactions) serving the Nano Banana family: ' +
       'gemini-nano-banana-2.1 (workhorse), gemini-3-pro-image (Nano Banana Pro premium) and ' +
       'gemini-3.1-flash-lite-image (cheap 1K-only tier), all returning inline base64 JPEG with a ' +
       'SynthID watermark. size WxH translates to aspect_ratio (snap over 14 ratios) + image_size ' +
-      '(1K/2K/4K; the lite tier is 1K-only). Chat on the direct API is future scope — this ' +
-      'connector serves /v1/images/generations and reference-image edits on /v1/images/edits (inline base64 references). Set GEMINI_API_KEY to an API key from ' +
+      '(1K/2K/4K; the lite tier is 1K-only). Text-to-speech rides the SAME interactions endpoint ' +
+      '(gemini-3.8-flash-tts + flash-lite-tts, WAV-only, 30 prebuilt voices) on /v1/audio/speech. Chat on the direct API is future scope — this ' +
+      'connector serves /v1/images/generations, reference-image edits on /v1/images/edits (inline base64 references) and /v1/audio/speech. Set GEMINI_API_KEY to an API key from ' +
       'aistudio.google.com (AI Studio). See docs/GEMINI-GUIDE.md.',
     auth: {
       methods: ['api-key'],
       preferred: 'api-key',
       envVars: ['GEMINI_API_KEY']
     },
-    capabilities: ['image-generation', 'image-edit'],
+    capabilities: ['image-generation', 'image-edit', 'speech-generation'],
     defaultEnabled: false,
     enableEnvVar: 'ENABLE_GEMINI_PROVIDER'
   },
   {
     id: 'zai',
-    displayName: 'Z.AI API (PAYG Images)',
+    displayName: 'Z.AI API (PAYG Images + ASR)',
     kind: 'api',
-    summary: 'Z.AI pay-as-you-go image API — glm-image + cogview.',
+    summary: 'Z.AI pay-as-you-go image API — glm-image + cogview, plus glm-asr transcription.',
     description:
-      'Z.AI pay-as-you-go open platform at api.z.ai — an image-only connector over ' +
+      'Z.AI pay-as-you-go open platform at api.z.ai — an image-first connector over ' +
       '/api/paas/v4/images/generations serving glm-image (quality hd/standard forwarded ' +
       'natively — the first connector where the gateway quality parameter is real) and ' +
       'cogview-4-250304. size WxH snaps to each model 7-value preset table; upstream ' +
       'returns 30-day public mfile.z.ai URLs (response_format url honored, b64 via ' +
       'server-side download — bytes are always JPEG behind a .png URL, Z.AI-watermarked); ' +
-      'n is sequential capped at 4 (upstream ignores it). GLM chat does NOT route here — ' +
+      'n is sequential capped at 4 (upstream ignores it). Audio (2026-10-27, audio ' +
+      'Phase 2): glm-asr-2512 transcription on /v1/audio/transcriptions (multipart, ' +
+      '≤30s/≤25MB — no hosted TTS exists on api.z.ai). GLM chat does NOT route here — ' +
       'that stays on zai-subscription/zai-web. Set ZAI_API_KEY to a PAYG key from the ' +
       'Z.AI console and keep the account balance topped up. See docs/ZAI-API-GUIDE.md.',
     auth: {
@@ -673,7 +681,7 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
       preferred: 'api-key',
       envVars: ['ZAI_API_KEY']
     },
-    capabilities: ['image-generation'],
+    capabilities: ['image-generation', 'speech-transcription'],
     defaultEnabled: false,
     enableEnvVar: 'ENABLE_ZAI_PROVIDER'
   },
