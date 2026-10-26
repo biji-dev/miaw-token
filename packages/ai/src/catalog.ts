@@ -529,6 +529,30 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
     enableEnvVar: 'ENABLE_MISTRAL_PROVIDER'
   },
   {
+    id: 'cohere',
+    displayName: 'Cohere API',
+    kind: 'api',
+    summary: 'Pay-as-you-go Cohere API — Command A+ flagship + Command A family.',
+    description:
+      "Cohere's official OpenAI-compatible Chat lane at " +
+      'api.cohere.com/compatibility/v1 — pay-as-you-go API keys from ' +
+      'dashboard.cohere.com serve the Command A family: command-a-plus-05-2026 ' +
+      '(the May 2026 MoE flagship), command-a-03-2025 and ' +
+      'command-a-reasoning-08-2025. Everything pre-Command-A died in the ' +
+      '2025-09 deprecation wave and stays out, as do the specialist ' +
+      'vision/translate siblings and the embed/rerank families (chat connector ' +
+      'only). Set COHERE_API_KEY to an API key from dashboard.cohere.com. ' +
+      'See docs/COHERE-GUIDE.md.',
+    auth: {
+      methods: ['api-key'],
+      preferred: 'api-key',
+      envVars: ['COHERE_API_KEY']
+    },
+    capabilities: ['chat', 'stream'],
+    defaultEnabled: false,
+    enableEnvVar: 'ENABLE_COHERE_PROVIDER'
+  },
+  {
     id: 'perplexity',
     displayName: 'Perplexity Agent API',
     kind: 'api',
@@ -725,6 +749,7 @@ export function isProviderEnabled(
     enableMinimaxTokenPlanProvider?: boolean;
     enableMinimaxWebProvider?: boolean;
     enableMistralProvider?: boolean;
+    enableCohereProvider?: boolean;
     enablePerplexityProvider?: boolean;
     enableNvidiaProvider?: boolean;
     enableGeminiProvider?: boolean;
@@ -788,6 +813,8 @@ export function isProviderEnabled(
       return options.enableMinimaxWebProvider === true;
     case 'mistral':
       return options.enableMistralProvider === true;
+    case 'cohere':
+      return options.enableCohereProvider === true;
     case 'perplexity':
       return options.enablePerplexityProvider === true;
     case 'nim':

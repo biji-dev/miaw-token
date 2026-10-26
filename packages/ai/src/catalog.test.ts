@@ -29,6 +29,7 @@ const ALL_FLAGS_ON = {
   enableMinimaxTokenPlanProvider: true,
   enableMinimaxWebProvider: true,
   enableMistralProvider: true,
+  enableCohereProvider: true,
   enablePerplexityProvider: true,
   enableNvidiaProvider: true,
   enableGeminiProvider: true,
@@ -62,7 +63,7 @@ describe('provider catalog', () => {
     expect(new Set(byKind.api ?? [])).toEqual(
       new Set([
         'openai', 'anthropic', 'gemini', 'deepseek', 'grok', 'kimi', 'hunyuan', 'minimax',
-        'mistral', 'perplexity', 'nim', 'qwencloud', 'zai', 'openrouter', 'mimo'
+        'mistral', 'cohere', 'perplexity', 'nim', 'qwencloud', 'zai', 'openrouter', 'mimo'
       ])
     );
     expect(new Set(byKind.subscription ?? [])).toEqual(
@@ -183,6 +184,10 @@ describe('provider catalog', () => {
     expect(getProviderDescriptor('mistral')?.auth).toMatchObject({
       preferred: 'api-key',
       envVars: ['MISTRAL_API_KEY']
+    });
+    expect(getProviderDescriptor('cohere')?.auth).toMatchObject({
+      preferred: 'api-key',
+      envVars: ['COHERE_API_KEY']
     });
     expect(getProviderDescriptor('perplexity')?.auth).toMatchObject({
       preferred: 'api-key',
@@ -363,6 +368,10 @@ describe('provider catalog', () => {
     const mistral = getProviderDescriptor('mistral')!;
     expect(isProviderEnabled(mistral)).toBe(false);
     expect(isProviderEnabled(mistral, { enableMistralProvider: true })).toBe(true);
+
+    const cohere = getProviderDescriptor('cohere')!;
+    expect(isProviderEnabled(cohere)).toBe(false);
+    expect(isProviderEnabled(cohere, { enableCohereProvider: true })).toBe(true);
 
     const perplexity = getProviderDescriptor('perplexity')!;
     expect(isProviderEnabled(perplexity)).toBe(false);

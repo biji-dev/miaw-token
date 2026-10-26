@@ -97,6 +97,7 @@ type EnableOptions = Pick<
   | 'enableMinimaxTokenPlanProvider'
   | 'enableMinimaxWebProvider'
   | 'enableMistralProvider'
+  | 'enableCohereProvider'
   | 'enablePerplexityProvider'
   | 'enableNvidiaProvider'
   | 'enableGeminiProvider'
@@ -155,6 +156,7 @@ export class MiawAI {
       enableMinimaxTokenPlanProvider: options.enableMinimaxTokenPlanProvider,
       enableMinimaxWebProvider: options.enableMinimaxWebProvider,
       enableMistralProvider: options.enableMistralProvider,
+      enableCohereProvider: options.enableCohereProvider,
       enablePerplexityProvider: options.enablePerplexityProvider,
       enableNvidiaProvider: options.enableNvidiaProvider,
       enableGeminiProvider: options.enableGeminiProvider,
