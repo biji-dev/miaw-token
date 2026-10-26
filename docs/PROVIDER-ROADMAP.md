@@ -50,7 +50,7 @@ stubs):
 | `cohere` | API key — Cohere compatibility/v1 Chat lane (`api.cohere.com/compatibility/v1`), pay-as-you-go; hermetic-first (no key at wiring — live /models + chat pins pending a funded key; bad-key 401 envelope live-probed) | `cohere` |
 | `nim` | API key — NVIDIA NIM (`integrate.api.nvidia.com/v1`), trial credits / PAYG migration | `nim` |
 | `gemini` | API key — Google AI direct (`generativelanguage.googleapis.com`, AI Studio key; `x-goog-api-key` header, not Bearer) — image-first connector (no chat surface); image ✅ `POST /v1/images/generations` via the Interactions API (`/v1beta/interactions`); **audio TTS ✅ 2026-10-27 (audio Phase 2): same interactions endpoint, `structured_speech_config.speakers:[{voice}]` string dialect, wav-only, statics gemini-3.8-flash-tts + -flash-lite-tts** | `gemini` |
-| `zai` | API key — Z.AI PAYG open platform (`api.z.ai/api/paas/v4`, console key, Bearer) — image-only connector (PAYG images); image ✅ `/v1/images/generations` via `api.z.ai/api/paas/v4` | `zai-api` |
+| `zai` | API key — Z.AI PAYG open platform (`api.z.ai/api/paas/v4`, console key, Bearer) — image-first connector (PAYG images); image ✅ `/v1/images/generations` via `api.z.ai/api/paas/v4`; **audio ASR ✅ 2026-10-27 (audio Phase 2): glm-asr-2512 multipart transcription — the connector's first non-image capability** | `zai-api` |
 | `openai-compatible` (+ `openai-compatible:<name>` endpoints) | Bearer `/chat/completions` per endpoint; multi-endpoint via `.miaw/openai-compatible.json`; 12 built-in host presets (preset-pack round 2026-10-26) | [OpenAI-compatible guide](/openai-compatible) |
 
 Covered vendors: OpenAI, Anthropic, Google, Z.ai (Zhipu), Qwen (Alibaba),

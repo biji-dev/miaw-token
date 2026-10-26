@@ -1387,6 +1387,17 @@ export function createDefaultModelRegistry(
         target: 'zai/glm-image',
         displayName: 'Image Fast ZAI',
         kind: 'image' as const
+      },
+      // Audio static (2026-10-27 audio Phase 2, roadmap spec #9): ASR only —
+      // glm-asr-2512 on /api/paas/v4/audio/transcriptions. NOT in upstream
+      // /models (like the image statics — statics are the catalog). No
+      // hosted TTS exists on api.z.ai (GLM-TTS is open-weights only).
+      {
+        id: 'zai/glm-asr-2512',
+        provider: 'zai',
+        providerModel: 'glm-asr-2512',
+        displayName: 'GLM ASR 2512 via Z.AI API',
+        kind: 'audio' as const
       }
     );
   }

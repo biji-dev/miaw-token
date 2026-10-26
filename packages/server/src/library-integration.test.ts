@@ -2363,4 +2363,25 @@ describe.skipIf(!RUN)('audio lanes (real calls)', () => {
       console.log(`[integration] qwencloud audio ok in ${Date.now() - started}ms`, asr.usage);
     }
   );
+
+  it.skipIf(!ready.zai)(
+    'zai: glm-asr-2512 multipart transcription (image-only connector gains audio)',
+    { timeout: 180_000 },
+    async (ctx) => {
+      if (!asrFixture) {
+        ctx.skip();
+      }
+      const started = Date.now();
+      const asr = await ai!.getAggregator().createSpeechTranscription({
+        body: {
+          model: 'zai/glm-asr-2512',
+          file: asrFixture!,
+          response_format: 'json'
+        }
+      });
+      expect(asr.text.toLowerCase()).toContain('fox');
+      expect(asr.usage).toMatchObject({ prompt_tokens: expect.any(Number) });
+      console.log(`[integration] zai audio ok in ${Date.now() - started}ms`, asr.usage);
+    }
+  );
 });

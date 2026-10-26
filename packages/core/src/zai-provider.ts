@@ -2,14 +2,23 @@ import { InvalidRequestError, ProviderCredentialMissingError } from './errors.js
 import type {
   OpenAIImageData,
   OpenAIImagesResponse,
+  OpenAITranscriptionResponse,
   ProviderAdapter,
   ProviderCredential,
-  ProviderImageGenerationRequest
+  ProviderImageGenerationRequest,
+  ProviderTranscriptionRequest
 } from './types.js';
 
 export const ZAI_PROVIDER_ID = 'zai';
 export const ZAI_DEFAULT_BASE_URL = 'https://api.z.ai';
 export const ZAI_IMAGE_GENERATION_PATH = '/api/paas/v4/images/generations';
+/**
+ * ASR surface (audio Phase 2, roadmap spec #9): multipart `{model, stream,
+ * file}` — the same api.z.ai base + PAYG key as the image lane. glm-asr-2512
+ * is the only model (not in upstream /models — the statics are the catalog,
+ * the image-lane precedent).
+ */
+export const ZAI_TRANSCRIPTION_PATH = '/api/paas/v4/audio/transcriptions';
 // Per-model preset tables (docs-sourced, live spot-verified 2026-10-11; both
 // honored EXACTLY upstream). The gateway snaps every WxH here even though the
 // upstream validator accepts custom sizes (512–2880/side, multiple of 32,
@@ -54,13 +63,15 @@ interface ZaiImageGenerationResponse {
 }
 
 /**
- * Surface-scoped connector (roadmap spec #8 — the final Phase 2 round):
- * imageGeneration ONLY, NO chat methods and NO listModels — glm chat already
- * lives on zai-subscription/zai-web and the ProviderAdapter interface makes
- * every method optional (gemini's image-only precedent). Auth is
- * `Authorization: Bearer` carrying the PAYG open-platform key (ZAI_API_KEY
- * from the Z.AI console) — a DIFFERENT key from the Coding-Plan key
- * (ZAI_SUBSCRIPTION_API_KEY) and the sidecar password (ZAI_WEB_API_KEY).
+ * Surface-scoped connector (roadmap spec #8; audio Phase 2 spec #9 adds
+ * speechTranscription — the connector's FIRST non-image capability):
+ * imageGeneration + speechTranscription, NO chat methods and NO listModels
+ * — glm chat already lives on zai-subscription/zai-web and the
+ * ProviderAdapter interface makes every method optional (gemini's
+ * image+speech precedent). Auth is `Authorization: Bearer` carrying the
+ * PAYG open-platform key (ZAI_API_KEY from the Z.AI console) — a DIFFERENT
+ * key from the Coding-Plan key (ZAI_SUBSCRIPTION_API_KEY) and the sidecar
+ * password (ZAI_WEB_API_KEY).
  *
  * No listModels: live, GET /api/paas/v4/models lists ONLY the chat fleet
  * (glm-4.5…glm-5.3, zero image ids), so a dynamic sync has nothing to fetch —
@@ -280,6 +291,83 @@ export class ZaiProvider implements ProviderAdapter {
     }
 
     return { created: created ?? Math.floor(this.now() / 1000), data: images };
+  }
+
+  /**
+   * ASR on Z.AI's PAYG open platform (audio Phase 2, roadmap spec #9;
+   * live-pinned on the funded key 2026-10-27): multipart
+   * `{model, stream:false, file}` on POST /api/paas/v4/audio/transcriptions
+   * — audio ≤30s / ≤25MB (the route's 25MB cap covers the byte ceiling; the
+   * 30s length limit is upstream's, surfaced verbatim when tripped). The
+   * reply is already OpenAI-shaped — `{text, usage:{completion_tokens,
+   * prompt_tokens, prompt_tokens_details}, created, id, request_id}` — and
+   * passes through on json/verbose_json (NO words/segments: text extracts
+   * `{text}` locally, srt/vtt honest-400 naming the gap). language/prompt/
+   * temperature are not in the dialect (honest 400). `stream` is always
+   * sent false (the true shape is SSE — non-goal). glm-asr-2512 is the only
+   * model; no hosted TTS exists on api.z.ai (GLM-TTS is open-weights only).
+   */
+  async speechTranscription(request: ProviderTranscriptionRequest): Promise<OpenAITranscriptionResponse> {
+    const credential = assertZaiCredential(request.credential);
+
+    const format = request.responseFormat ?? 'json';
+    if (format === 'srt' || format === 'vtt') {
+      throw new InvalidRequestError(
+        `Z.AI transcription cannot produce "${format}" — glm-asr-2512 answers a plain transcript with no ` +
+          'timestamps (no words/segments in the envelope). Use json or text — see docs/ZAI-API-GUIDE.md.'
+      );
+    }
+
+    if (request.language !== undefined || request.prompt !== undefined || request.temperature !== undefined) {
+      throw new InvalidRequestError(
+        'Z.AI transcription does not support "language", "prompt", or "temperature" — the multipart dialect takes ' +
+          'exactly {model, stream, file} (custom dictionaries are a console-side feature) — see docs/ZAI-API-GUIDE.md.'
+      );
+    }
+
+    const form = new FormData();
+    form.append('model', request.providerModel);
+    form.append('stream', 'false');
+    // Copy-wrapped so the Blob part is Uint8Array<ArrayBuffer> (the hub
+    // type's buffer is ArrayBufferLike, which Blob rejects).
+    form.append(
+      'file',
+      new Blob([new Uint8Array(request.file.data)], {
+        type: request.file.contentType ?? 'application/octet-stream'
+      }),
+      request.file.filename ?? 'audio'
+    );
+
+    const response = await this.fetchFn(`${this.baseUrl}${ZAI_TRANSCRIPTION_PATH}`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${credential.value}` },
+      body: form
+    });
+
+    if (!response.ok) {
+      // Same {"error":{code,message}} envelope as the image lane — the
+      // message surfaces verbatim (the image-round mapping).
+      const text = await response.text();
+      let message = text.slice(0, 200);
+      try {
+        const data = JSON.parse(text) as { error?: { message?: unknown } };
+        if (typeof data.error?.message === 'string') {
+          message = data.error.message;
+        }
+      } catch {
+        // non-JSON error body — keep the raw-text slice
+      }
+      throw new Error(`Zai transcription failed (${response.status}): ${message}`);
+    }
+
+    const data = (await response.json()) as { text?: unknown };
+    if (typeof data.text !== 'string') {
+      throw new Error(`Zai transcription returned no text: ${JSON.stringify(data).slice(0, 200)}`);
+    }
+    if (format === 'text') {
+      return { text: data.text };
+    }
+    return data as OpenAITranscriptionResponse;
   }
 }
 

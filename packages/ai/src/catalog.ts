@@ -661,17 +661,19 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
   },
   {
     id: 'zai',
-    displayName: 'Z.AI API (PAYG Images)',
+    displayName: 'Z.AI API (PAYG Images + ASR)',
     kind: 'api',
-    summary: 'Z.AI pay-as-you-go image API — glm-image + cogview.',
+    summary: 'Z.AI pay-as-you-go image API — glm-image + cogview, plus glm-asr transcription.',
     description:
-      'Z.AI pay-as-you-go open platform at api.z.ai — an image-only connector over ' +
+      'Z.AI pay-as-you-go open platform at api.z.ai — an image-first connector over ' +
       '/api/paas/v4/images/generations serving glm-image (quality hd/standard forwarded ' +
       'natively — the first connector where the gateway quality parameter is real) and ' +
       'cogview-4-250304. size WxH snaps to each model 7-value preset table; upstream ' +
       'returns 30-day public mfile.z.ai URLs (response_format url honored, b64 via ' +
       'server-side download — bytes are always JPEG behind a .png URL, Z.AI-watermarked); ' +
-      'n is sequential capped at 4 (upstream ignores it). GLM chat does NOT route here — ' +
+      'n is sequential capped at 4 (upstream ignores it). Audio (2026-10-27, audio ' +
+      'Phase 2): glm-asr-2512 transcription on /v1/audio/transcriptions (multipart, ' +
+      '≤30s/≤25MB — no hosted TTS exists on api.z.ai). GLM chat does NOT route here — ' +
       'that stays on zai-subscription/zai-web. Set ZAI_API_KEY to a PAYG key from the ' +
       'Z.AI console and keep the account balance topped up. See docs/ZAI-API-GUIDE.md.',
     auth: {
@@ -679,7 +681,7 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
       preferred: 'api-key',
       envVars: ['ZAI_API_KEY']
     },
-    capabilities: ['image-generation'],
+    capabilities: ['image-generation', 'speech-transcription'],
     defaultEnabled: false,
     enableEnvVar: 'ENABLE_ZAI_PROVIDER'
   },
