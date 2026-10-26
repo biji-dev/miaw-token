@@ -162,6 +162,43 @@ then the web tiers) is speced in
 [IMAGE-GENERATION-ROADMAP.md](./IMAGE-GENERATION-ROADMAP.md), which
 also carries the definitive "who can serve images" matrix.
 
+### Audio — `POST /v1/audio/speech` + `POST /v1/audio/transcriptions`
+
+The audio campaign's two OpenAI-shaped routes (specced in
+[AUDIO-ROADMAP.md](./AUDIO-ROADMAP.md), which owns the per-connector
+campaign matrix):
+
+- **`POST /v1/audio/speech`** (TTS) — body
+  `{model, input, voice, response_format (mp3 default | opus | aac | flac
+  | wav | pcm), speed, instructions}`. Defaults when omitted: model
+  `openai/gpt-4o-mini-tts`, voice `alloy`, format `mp3`. The response is
+  **raw audio bytes** with the upstream content-type (`audio/mpeg`,
+  `audio/wav`, `audio/opus`, `audio/flac`, `audio/aac`, `audio/pcm`) —
+  NOT JSON, not base64; call it with something that treats the body as a
+  blob. `instructions` is a gpt-4o-mini-tts-only steering knob (honest
+  400 on `tts-1`/`tts-1-hd`).
+- **`POST /v1/audio/transcriptions`** (ASR) — `multipart/form-data` with
+  a `file` part (25MB cap, honest 413 above it) plus `model` (default
+  `openai/whisper-1`) and optional `language`, `prompt`,
+  `response_format` (`json` default | `text` | `srt` | `verbose_json` |
+  `vtt`), `temperature`. Answers the OpenAI JSON envelope (`{text}`
+  minimum; `usage` where upstream reports it). Note the upstream split:
+  whisper-1 serves every response format including `verbose_json`
+  segments, while the gpt-4o-transcribe family (upstream id
+  `gpt-4o-transcribe-api-ev3`) accepts only `json`/`text`.
+- `POST /v1/audio/translations` — deliberate non-goal (whisper-1-only
+  legacy nicety no other upstream serves); answers an honest 400 naming
+  `/v1/audio/transcriptions`. Streaming TTS is likewise out of scope v1
+  (buffered bytes only); realtime voice sessions are a permanent
+  non-goal.
+
+Today the catalog's audio statics are the six `openai/*` ids — TTS trio
+`tts-1`, `tts-1-hd`, `gpt-4o-mini-tts` + ASR `whisper-1`,
+`gpt-4o-transcribe`, `gpt-4o-mini-transcribe`. Every other connector
+answers both routes with an honest 400 `unsupported_operation` until its
+campaign phase ships (Phase 1: grok / openrouter / mistral / minimax;
+see the roadmap).
+
 ## Reasoning effort
 
 `reasoningEffort` (`reasoning_effort` on the OpenAI-compatible
