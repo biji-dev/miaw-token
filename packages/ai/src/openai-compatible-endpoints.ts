@@ -42,14 +42,15 @@ export function openAICompatibleEndpointDescriptors(options: {
           preferred: 'api-key',
           envVars: [endpoint.keyEnv]
         },
-        // Doc-verified 2026-10-10: together/siliconflow/novita presets claim
-        // the image surface; groq/cerebras/fireworks/deepinfra/chutes list no
-        // image endpoints so don't claim; custom/self-hosted endpoints (no
-        // presetId) claim — the passthrough serves any host implementing the
-        // route. E5 2026-10-13: image-edit claims only where the core edit
-        // dialect table covers the preset (siliconflow Kontext family +
-        // together kontext pro/max) — custom hosts claim NO edit lane (the
-        // edit body is per-host dialect, no passthrough).
+        // Doc-verified 2026-10-10 (re-checked 2026-10-26): together/siliconflow/
+        // novita presets claim the image surface; groq/cerebras/fireworks/
+        // deepinfra/chutes + the 2026-10-26 pack (sambanova/nebius/baseten/
+        // hyperbolic) list no image endpoints so don't claim; custom/self-hosted
+        // endpoints (no presetId) claim — the passthrough serves any host
+        // implementing the route. E5 2026-10-13: image-edit claims only where
+        // the core edit dialect table covers the preset (siliconflow Kontext
+        // family + together kontext pro/max) — custom hosts claim NO edit lane
+        // (the edit body is per-host dialect, no passthrough).
         capabilities: [
           'chat',
           'stream',

@@ -1526,7 +1526,19 @@ describe('OpenAICompatibleProvider imageGeneration', () => {
     for (const presetId of ['together', 'siliconflow', 'novita']) {
       expect(openAICompatibleEndpointSupportsImages(presetId)).toBe(true);
     }
-    for (const presetId of ['groq', 'cerebras', 'fireworks', 'deepinfra', 'chutes']) {
+    for (
+      const presetId of [
+        'groq',
+        'cerebras',
+        'fireworks',
+        'deepinfra',
+        'chutes',
+        'sambanova',
+        'nebius',
+        'baseten',
+        'hyperbolic'
+      ]
+    ) {
       expect(openAICompatibleEndpointSupportsImages(presetId)).toBe(false);
     }
   });
@@ -2284,7 +2296,7 @@ describe('sanitizeProviderOptions', () => {
 });
 
 describe('openai-compatible presets', () => {
-  it('covers the eight roadmap hosts with unique ids and 2-3 curated chat ids', () => {
+  it('covers the twelve roadmap hosts with unique ids and 2-3 curated chat ids', () => {
     expect(OPENAI_COMPATIBLE_PRESETS.map((preset) => preset.id)).toEqual([
       'groq',
       'cerebras',
@@ -2293,7 +2305,11 @@ describe('openai-compatible presets', () => {
       'deepinfra',
       'novita',
       'siliconflow',
-      'chutes'
+      'chutes',
+      'sambanova',
+      'nebius',
+      'baseten',
+      'hyperbolic'
     ]);
     for (const preset of OPENAI_COMPATIBLE_PRESETS) {
       expect(preset.models.length).toBeGreaterThanOrEqual(2);
@@ -2303,8 +2319,9 @@ describe('openai-compatible presets', () => {
   });
 
   it('pins each host casing exactly (the minimax trap: same model, different hosts, different spellings)', () => {
-    // Kimi K3: novita live /models (fetched 2026-10-06) slugs it lowercase
-    // under a `moonshotai/` + short org; together/deepinfra CamelCase it.
+    // Kimi: novita live /models (fetched 2026-10-06) slugs it lowercase
+    // under a `moonshotai/` + short org; together CamelCases it (deepinfra's
+    // Kimi-K3 left the catalog 2026-10 — K2.6 there now, same CamelCase).
     expect(findOpenAICompatiblePresetById('novita')!.models).toContain('moonshotai/kimi-k3');
     expect(findOpenAICompatiblePresetById('together')!.models).toContain('moonshotai/Kimi-K3');
     // Fireworks carries the accounts/fireworks/models/ prefix.
@@ -2315,6 +2332,41 @@ describe('openai-compatible presets', () => {
     expect(findOpenAICompatiblePresetById('deepinfra')!.baseUrl).toBe(
       'https://api.deepinfra.com/v1/openai'
     );
+    // 2026-10-26 pack: GLM-5.3 is org-prefixed `zai-org/GLM-5.3` on
+    // baseten but bare lowercase `glm-5.3` on hyperbolic (both verified
+    // from each host's own docs); sambanova is un-namespaced CamelCase.
+    expect(findOpenAICompatiblePresetById('baseten')!.models).toContain('zai-org/GLM-5.3');
+    expect(findOpenAICompatiblePresetById('hyperbolic')!.models).toContain('glm-5.3');
+    expect(findOpenAICompatiblePresetById('sambanova')!.models).toContain('DeepSeek-V3.1');
+    // Nebius ids are case-sensitive org-prefixed (MiniMaxAI capital-M org).
+    expect(findOpenAICompatiblePresetById('nebius')!.models).toContain('MiniMaxAI/MiniMax-M3');
+  });
+
+  it('pins the 2026-10-26 pack hosts: base URLs, key envs and curated statics all resolve', () => {
+    const expectations: Array<[id: string, baseUrl: string, keyEnv: string]> = [
+      ['sambanova', 'https://api.sambanova.ai/v1', 'SAMBANOVA_API_KEY'],
+      ['nebius', 'https://api.tokenfactory.nebius.com/v1', 'NEBIUS_API_KEY'],
+      ['baseten', 'https://inference.baseten.co/v1', 'BASETEN_API_KEY'],
+      ['hyperbolic', 'https://api.hyperbolic.ai/inference/v1', 'HYPERBOLIC_API_KEY']
+    ];
+    for (const [id, baseUrl, keyEnv] of expectations) {
+      const preset = findOpenAICompatiblePresetById(id);
+      expect(preset).toBeDefined();
+      expect(preset!.baseUrl).toBe(baseUrl);
+      expect(preset!.keyEnv).toBe(keyEnv);
+      // A preset-named endpoint resolves to the preset base + key env +
+      // curated statics (the cold-start contract the sidebar relies on).
+      const [endpoint] = resolveOpenAICompatibleEndpoints({
+        endpoints: [{ name: id }]
+      });
+      expect(endpoint.providerId).toBe(`openai-compatible:${id}`);
+      expect(endpoint.baseUrl).toBe(baseUrl);
+      expect(endpoint.keyEnv).toBe(keyEnv);
+      expect(endpoint.models).toEqual(preset!.models);
+      // None of the pack hosts documents an image lane — no statics, and
+      // the key is omitted entirely (the exact-shape contract).
+      expect(endpoint).not.toHaveProperty('imageModels');
+    }
   });
 
   it('finds presets by base URL with slash/case normalization', () => {

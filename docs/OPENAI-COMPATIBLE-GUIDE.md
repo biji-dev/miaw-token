@@ -1,6 +1,6 @@
 # OpenAI-compatible Endpoints Guide (`openai-compatible` provider)
 
-Bring **any** OpenAI-compatible endpoint to the gateway: the eight host
+Bring **any** OpenAI-compatible endpoint to the gateway: the twelve host
 presets below, or a self-hosted vLLM / ollama / LM Studio server. One
 connector covers them all — Bearer auth against `<base>/chat/completions`
 with real SSE streaming (the same thin-adapter lineage as the nim/mistral
@@ -30,23 +30,47 @@ any third party, and each host bills your account directly.
 
 Presets carry default base URLs, key env vars and display metadata — you
 supply the key. All base URLs + curated model ids below were verified
-2026-10-06 (Novita's catalog live-fetched from its public `/models`; the
-rest from each host's model docs).
+2026-10-26 (the preset-pack round): Novita, DeepInfra, Chutes and
+SambaNova catalogs live-fetched from their public `/models` endpoints,
+the rest pinned from each host's own docs pages. Free tiers move — the
+table notes the 2026-10-26 state.
 
 | Preset | Base URL | Key env | Curated models (cold start) | Notes |
 | --- | --- | --- | --- | --- |
-| `groq` | `https://api.groq.com/openai/v1` | `GROQ_API_KEY` | `openai/gpt-oss-120b`, `openai/gpt-oss-20b`, `qwen/qwen3.8-27b` | Free tier with per-model TPM/RPD caps; raw speed. Keys: console.groq.com/keys |
-| `cerebras` | `https://api.cerebras.ai/v1` | `CEREBRAS_API_KEY` | `gpt-oss-120b`, `qwen-3.8-27b` | $5 trial credit; wafer-scale throughput |
-| `together` | `https://api.together.ai/v1` | `TOGETHER_API_KEY` | `deepseek-ai/DeepSeek-V4.1-Flash`, `zai-org/GLM-5.3`, `moonshotai/Kimi-K3` | $1 signup credit; large open-weight catalog |
-| `fireworks` | `https://api.fireworks.ai/inference/v1` | `FIREWORKS_API_KEY` | `accounts/fireworks/models/kimi-k3`, `…/glm-5p3`, `…/gpt-oss-120b` | Ids carry the `accounts/fireworks/models/` prefix; frequent serverless deprecation waves (Sep 2026 removed GLM 5.2-era Kimi/DeepSeek ids) |
-| `deepinfra` | `https://api.deepinfra.com/v1/openai` | `DEEPINFRA_API_KEY` | `deepseek-ai/DeepSeek-V4.1-Flash`, `zai-org/GLM-5.3`, `moonshotai/Kimi-K3` | Cheapest open-weight host; **note the `/v1/openai` path suffix** |
-| `novita` | `https://api.novita.ai/v3/openai` | `NOVITA_API_KEY` | `deepseek/deepseek-v4.1-flash`, `zai-org/glm-5.3`, `moonshotai/kimi-k3` | Public `/models` (121 ids, live-fetched 2026-10-06 — no key needed to list); the path has drifted before — `/openai/v1` also answers today |
+| `groq` | `https://api.groq.com/openai/v1` | `GROQ_API_KEY` | `openai/gpt-oss-120b`, `openai/gpt-oss-20b`, `qwen/qwen3.8-27b` | Free tier (per-model 30 RPM / 1K RPD caps on the free plan); raw speed. Keys: console.groq.com/keys |
+| `cerebras` | `https://api.cerebras.ai/v1` | `CEREBRAS_API_KEY` | `gpt-oss-120b`, `qwen-3.8-27b` | $5 promo credit (30-day expiry after adding a payment method); wafer-scale throughput |
+| `together` | `https://api.together.ai/v1` | `TOGETHER_API_KEY` | `deepseek-ai/DeepSeek-V4.1-Flash`, `zai-org/GLM-5.3`, `moonshotai/Kimi-K3` | No free trial — prepaid, min $15 initial credit ($5 after); large open-weight catalog |
+| `fireworks` | `https://api.fireworks.ai/inference/v1` | `FIREWORKS_API_KEY` | `accounts/fireworks/models/kimi-k3`, `…/glm-5p3`, `…/gpt-oss-120b` | Ids carry the `accounts/fireworks/models/` prefix; frequent serverless deprecation waves (Sep 2026 removed GLM 5.2-era Kimi/DeepSeek ids); no trial credit found |
+| `deepinfra` | `https://api.deepinfra.com/v1/openai` | `DEEPINFRA_API_KEY` | `deepseek-ai/DeepSeek-V4.1-Flash`, `zai-org/GLM-5.3`, `moonshotai/Kimi-K2.6` | Cheapest open-weight host; **note the `/v1/openai` path suffix**; Kimi-K3 left the catalog 2026-10 (K2.6 is the Kimi on-host); public `/models`; pay-per-use, no free tier |
+| `novita` | `https://api.novita.ai/v3/openai` | `NOVITA_API_KEY` | `deepseek/deepseek-v4.1-flash`, `zai-org/glm-5.3`, `moonshotai/kimi-k3` | Public `/models` (no key needed to list); `$100` sandbox credits / 90 days at signup; the path has drifted before — `/openai/v1` also answers today |
 | `siliconflow` | `https://api.siliconflow.com/v1` | `SILICONFLOW_API_KEY` | `Qwen/Qwen3.8-2.4T-A95B`, `zai-org/GLM-5.3`, `deepseek-ai/DeepSeek-V4.1-Flash` | Cheapest Qwen/GLM/DeepSeek serving; `.cn` twin at `https://api.siliconflow.cn/v1` |
-| `chutes` | `https://llm.chutes.ai/v1` | `CHUTES_API_KEY` | `moonshotai/Kimi-K3-TEE`, `Qwen/Qwen3.8-27B-TEE`, `zai-org/GLM-5.2-TEE` | **Free tier discontinued** (Feb 2026 announcement ended the 200 req/day early-access perk; now pay-as-you-go from ~$0.01/1M or ~$20/mo for 5000 req/day); default deployments carry a `-TEE` suffix in ids |
+| `chutes` | `https://llm.chutes.ai/v1` | `CHUTES_API_KEY` | `moonshotai/Kimi-K3-TEE`, `Qwen/Qwen3.8-27B-TEE`, `zai-org/GLM-5.2-TEE` | **Free tier discontinued** (Feb 2026 announcement ended the 200 req/day early-access perk; now pay-as-you-go from ~$0.01/1M or ~$20/mo for 5000 req/day); default deployments carry a `-TEE` suffix in ids; public `/models` |
+| `sambanova` | `https://api.sambanova.ai/v1` | `SAMBANOVA_API_KEY` | `DeepSeek-V3.1`, `Meta-Llama-3.3-70B-Instruct`, `gpt-oss-120b` | Fast lane (published ~435 t/s); public `/models`; **no free tier since Aug 2026** — pay-as-you-go credits only; ids are un-namespaced CamelCase (`DeepSeek-V3.1` but `gpt-oss-120b`). Keys: cloud.sambanova.ai/apis |
+| `nebius` | `https://api.tokenfactory.nebius.com/v1` | `NEBIUS_API_KEY` | `deepseek-ai/DeepSeek-V4-Pro`, `moonshotai/Kimi-K3`, `MiniMaxAI/MiniMax-M3` | Cost hyperscaler — AI Studio rebranded **Token Factory** (the old `api.studio.nebius.*` hosts are superseded); $1 trial credit (30 days, bank card required at signup); ids are case-sensitive org-prefixed; frequent deprecation waves (Aug 2026 notice); `/models` needs auth |
+| `baseten` | `https://inference.baseten.co/v1` | `BASETEN_API_KEY` | `zai-org/GLM-5.3`, `deepseek-ai/DeepSeek-V4-Pro`, `moonshotai/Kimi-K3` | New accounts start with signup credits (amount unlisted); org-prefixed slugs; `/models` needs auth — the curated statics carry the cold start; also serves a beta Anthropic-compatible `/messages` (unwired here). Keys: app.baseten.co/settings/api_keys |
+| `hyperbolic` | `https://api.hyperbolic.ai/inference/v1` | `HYPERBOLIC_API_KEY` | `glm-5.3`, `kimi-k3`, `deepseek-v4.1-flash` | **Prepaid balance — no free calls** (inference unlocks with a one-time $5+ deposit); ids are lowercase and un-prefixed; `api.hyperbolic.xyz` was **decommissioned 2026-06-02** — the `/inference/v1` path is the current surface; only `sk_live_`-format keys are accepted. Keys: app.hyperbolic.ai/settings/api-keys |
+
+### Free tiers & self-serve (2026-10-26)
+
+Which hosts you can try without paying first:
+
+- **Real free tier**: `groq` (per-model rate caps, no card).
+- **Signup/trial credits**: `cerebras` $5 promo (30-day expiry after
+  adding a payment method), `nebius` $1 / 30 days (card required),
+  `novita` $100 sandbox / 90 days, `baseten` unlisted signup credits.
+- **Prepaid only, no free trial**: `together` (min $15 initial credit),
+  `hyperbolic` ($5+ one-time deposit unlocks inference),
+  `sambanova` (pay-as-you-go credits since Aug 2026),
+  `chutes` (free tier ended Feb 2026), `deepinfra` (pay-per-use),
+  `fireworks` (no trial credit found), `siliconflow` (paid per-M pricing).
 
 Casing is per-host and pinned exactly (the minimax lesson): the same Kimi
 K3 model is `moonshotai/kimi-k3` on Novita but `moonshotai/Kimi-K3` on
-Together/DeepInfra, and `accounts/fireworks/models/kimi-k3` on Fireworks.
+Together (and `accounts/fireworks/models/kimi-k3` on Fireworks, bare
+`kimi-k3` on Hyperbolic, `MiniMaxAI/MiniMax-M3`-style capitalized orgs on
+Nebius); GLM-5.3 is `zai-org/GLM-5.3` on Together/DeepInfra/SiliconFlow/
+Baseten/Nebius but bare `glm-5.3` on Hyperbolic; SambaNova skips
+namespaces entirely (`DeepSeek-V3.1`).
 
 ## Setup
 

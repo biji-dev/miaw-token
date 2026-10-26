@@ -39,9 +39,11 @@ export function isOpenAICompatibleProviderId(providerId: string): boolean {
 /**
  * A known OpenAI-compatible host. Presets only carry defaults + display
  * metadata — the user always supplies the key. Curated model ids were
- * re-verified against each host's live catalog / model docs on 2026-10-07
- * (Novita's via its public /models; the casing differs per host, which is
- * exactly why each preset pins its own spellings).
+ * re-verified against each host's public catalog / model docs on
+ * 2026-10-26 (the preset-pack round): Novita/DeepInfra/Chutes/SambaNova
+ * via their PUBLIC /models endpoints, the rest via first-party docs
+ * pages; the casing differs per host, which is exactly why each preset
+ * pins its own spellings.
  */
 export interface OpenAICompatiblePreset {
   id: string;
@@ -73,7 +75,7 @@ export const OPENAI_COMPATIBLE_PRESETS: OpenAICompatiblePreset[] = [
     keyEnv: 'CEREBRAS_API_KEY',
     signupUrl: 'https://cloud.cerebras.ai',
     models: ['gpt-oss-120b', 'qwen-3.8-27b'],
-    notes: '$5 trial credit; wafer-scale throughput.'
+    notes: '$5 promo credit (30-day expiry after adding a payment method); wafer-scale throughput.'
   },
   {
     id: 'together',
@@ -83,7 +85,7 @@ export const OPENAI_COMPATIBLE_PRESETS: OpenAICompatiblePreset[] = [
     signupUrl: 'https://api.together.ai',
     models: ['deepseek-ai/DeepSeek-V4.1-Flash', 'zai-org/GLM-5.3', 'moonshotai/Kimi-K3'],
     imageModels: ['black-forest-labs/FLUX.1-schnell-Free', 'black-forest-labs/FLUX.2-dev'],
-    notes: '$1 signup credit; large open-weight catalog.'
+    notes: 'No free trial — prepaid, min $15 initial credit ($5 after); large open-weight catalog.'
   },
   {
     id: 'fireworks',
@@ -104,8 +106,8 @@ export const OPENAI_COMPATIBLE_PRESETS: OpenAICompatiblePreset[] = [
     baseUrl: 'https://api.deepinfra.com/v1/openai',
     keyEnv: 'DEEPINFRA_API_KEY',
     signupUrl: 'https://deepinfra.com',
-    models: ['deepseek-ai/DeepSeek-V4.1-Flash', 'zai-org/GLM-5.3', 'moonshotai/Kimi-K3'],
-    notes: 'Cheapest open-weight host; note the /v1/openai path suffix.'
+    models: ['deepseek-ai/DeepSeek-V4.1-Flash', 'zai-org/GLM-5.3', 'moonshotai/Kimi-K2.6'],
+    notes: 'Cheapest open-weight host; note the /v1/openai path suffix; Kimi-K3 left the catalog 2026-10 (K2.6 is the Kimi on-host).'
   },
   {
     id: 'novita',
@@ -135,6 +137,42 @@ export const OPENAI_COMPATIBLE_PRESETS: OpenAICompatiblePreset[] = [
     signupUrl: 'https://chutes.ai',
     models: ['moonshotai/Kimi-K3-TEE', 'Qwen/Qwen3.8-27B-TEE', 'zai-org/GLM-5.2-TEE'],
     notes: 'Free tier discontinued (Feb 2026); ids carry the -TEE suffix on the default deployments.'
+  },
+  {
+    id: 'sambanova',
+    label: 'SambaNova',
+    baseUrl: 'https://api.sambanova.ai/v1',
+    keyEnv: 'SAMBANOVA_API_KEY',
+    signupUrl: 'https://cloud.sambanova.ai/apis',
+    models: ['DeepSeek-V3.1', 'Meta-Llama-3.3-70B-Instruct', 'gpt-oss-120b'],
+    notes: 'Fast lane (published ~435 t/s); public /models (no key); no free tier since Aug 2026 — pay-as-you-go credits; un-namespaced CamelCase ids.'
+  },
+  {
+    id: 'nebius',
+    label: 'Nebius Token Factory',
+    baseUrl: 'https://api.tokenfactory.nebius.com/v1',
+    keyEnv: 'NEBIUS_API_KEY',
+    signupUrl: 'https://tokenfactory.nebius.com/project/api-keys',
+    models: ['deepseek-ai/DeepSeek-V4-Pro', 'moonshotai/Kimi-K3', 'MiniMaxAI/MiniMax-M3'],
+    notes: '$1 trial credit (30 days, card required); AI Studio rebranded Token Factory; case-sensitive org-prefixed ids; frequent deprecation waves.'
+  },
+  {
+    id: 'baseten',
+    label: 'Baseten',
+    baseUrl: 'https://inference.baseten.co/v1',
+    keyEnv: 'BASETEN_API_KEY',
+    signupUrl: 'https://app.baseten.co/settings/api_keys',
+    models: ['zai-org/GLM-5.3', 'deepseek-ai/DeepSeek-V4-Pro', 'moonshotai/Kimi-K3'],
+    notes: 'New accounts start with credits; org-prefixed slugs; /models needs auth (statics carry cold start); also serves an Anthropic-compatible /messages (unwired).'
+  },
+  {
+    id: 'hyperbolic',
+    label: 'Hyperbolic',
+    baseUrl: 'https://api.hyperbolic.ai/inference/v1',
+    keyEnv: 'HYPERBOLIC_API_KEY',
+    signupUrl: 'https://app.hyperbolic.ai/settings/api-keys',
+    models: ['glm-5.3', 'kimi-k3', 'deepseek-v4.1-flash'],
+    notes: 'Prepaid balance — inference needs a $5+ deposit, no free calls; lowercase un-prefixed ids; api.hyperbolic.xyz decommissioned 2026-06-02, /inference/v1 is the current path; sk_live_ keys only.'
   }
 ];
 
