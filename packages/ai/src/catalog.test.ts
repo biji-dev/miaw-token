@@ -221,30 +221,38 @@ describe('provider catalog', () => {
   it('claims chat, stream, image-generation and image-edit for the grok catalog entry', () => {
     // Edit-campaign round E1 (2026-10-13): the grok image static gains the
     // edit lane, mirroring the openai descriptor's capability ordering.
+    // Audio Phase 1 (2026-10-26): the model-less /v1/tts + /v1/stt lanes add
+    // both speech capabilities.
     expect(getProviderDescriptor('grok')?.capabilities).toEqual([
       'chat',
       'stream',
       'image-generation',
-      'image-edit'
+      'image-edit',
+      'speech-generation',
+      'speech-transcription'
     ]);
   });
 
   it('claims chat, stream, messages, image-generation and image-edit for both minimax catalog entries', () => {
     // Edit-campaign round E2 (2026-10-13): minimax + the token-plan twin gain
-    // subject_reference editing on the same image-01 statics.
+    // subject_reference editing on the same image-01 statics. Audio Phase 1
+    // (2026-10-26): both entries gain speech-generation (t2a_v2; ASR is the
+    // documented upstream non-goal).
     expect(getProviderDescriptor('minimax')?.capabilities).toEqual([
       'chat',
       'stream',
       'messages',
       'image-generation',
-      'image-edit'
+      'image-edit',
+      'speech-generation'
     ]);
     expect(getProviderDescriptor('minimax-token-plan')?.capabilities).toEqual([
       'chat',
       'stream',
       'messages',
       'image-generation',
-      'image-edit'
+      'image-edit',
+      'speech-generation'
     ]);
   });
 
@@ -259,12 +267,16 @@ describe('provider catalog', () => {
 
   it('claims chat, stream, image-generation and image-edit for the openrouter catalog entry', () => {
     // Edit-campaign round E6 (2026-10-13): the aggregator image statics gain
-    // the edit lane on the same images endpoint.
+    // the edit lane on the same images endpoint. Audio Phase 1 (2026-10-26):
+    // the announced Audio APIs lanes (drifted model set) add both speech
+    // capabilities.
     expect(getProviderDescriptor('openrouter')?.capabilities).toEqual([
       'chat',
       'stream',
       'image-generation',
-      'image-edit'
+      'image-edit',
+      'speech-generation',
+      'speech-transcription'
     ]);
   });
 

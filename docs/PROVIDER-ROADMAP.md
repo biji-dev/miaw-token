@@ -2446,6 +2446,93 @@ hermetic suite 2120/2120 green before the live round.
   table + matrix row + current-state flipped, coverage report §0/§1/§2 +
   changelog + bottom line, this run log.
 
+#### audio campaign Phase 1 — quick wins (2026-10-26, in flight)
+
+`docs/AUDIO-ROADMAP.md` specs #2–#5; branch `feat/audio-phase-1`, per-
+connector commits so a stall never blocks the rest.
+
+- **`grok` SHIPPED + LIVE-VERIFIED (spec #2)**: model-less `/v1/tts` +
+  `/v1/stt` wired as `speechGeneration`/`speechTranscription`; statics
+  `grok/grok-tts` (our named id — upstream has no model field) +
+  `grok/grok-voice-transcribe-2.0` (real id). Live pins: 28-voice
+  inventory via GET /v1/tts/voices (docs name only eve/ara/rex); the
+  aggregator's injected default voice `alloy` maps to xAI default `eve`
+  provider-side (every other voice verbatim — bogus = upstream **404**
+  `{"error":"…not found"}`, a plain-string envelope); response_format
+  honored set = mp3/wav/pcm (the OpenAI-mirrored route schema rejects
+  xAI-native mulaw/alaw before the provider — spec corrected to the
+  three-codec reading), sample_rate pinned 24000, mp3 profile identical
+  to openai (ADTS III 128kbps 24kHz mono); speed 0.7–1.5 pre-wire
+  honest-400 (no clamping; upstream enforces identically); instructions
+  honest-400 (speech tags are the knob). ASR: file part LAST, envelope
+  `{text, language, duration, words[]}` kept on json, per-word segments
+  synthesized for verbose_json, srt/vtt rendered gateway-side (one cue
+  per word), prompt/temperature honest-400 (keyterms not wired).
+  Battery: mp3 46.8KB/0.66s, wav 122.4KB/0.85s, ASR round-trip 0.46s
+  (an order of magnitude faster than openai TTS). Pricing unpublished —
+  guide documents the gap.
+- **`openrouter` SHIPPED + LIVE-VERIFIED (spec #3, announced set DRIFTED)**:
+  the announced Audio APIs endpoints are real
+  (`/api/v1/audio/speech` raw-byte + `/api/v1/audio/transcriptions`
+  multipart|JSON-input_audio), but live probes showed only
+  `google/gemini-3.1-flash-tts-preview` of the announced TTS trio serves
+  (openai gpt-4o-mini-tts-2025-12-15 = registry miss, voxtral-mini-tts-2603
+  = provider 404) — curated as the sole TTS static, **pcm-only** (mp3 400s
+  upstream; pre-wired honest 400, so the OpenAI-compat format-less mp3
+  default 400s naming pcm — documented), Gemini prebuilt voices
+  (Kore/Puck/Aoede/Charon verified; alloy→Kore default mapping),
+  `audio/pcm;rate=24000;channels=1` headerless output, Gemini-side
+  PROHIBITED_CONTENT moderation 400s on innocuous text (the gemini image
+  flakiness). ASR statics: whisper-large-v3 (via Groq; envelope `{text}` +
+  OR `usage:{seconds,cost}` — **metering varies per call** ($0.027/h vs
+  $0.111/h list on identical input); verbose_json = real Whisper segments;
+  response_format json|verbose_json only, srt pre-wired 400;
+  prompt/language/temperature forwarded) + chirp-3 (~$0.96/h); announced
+  gpt-4o-transcribe hits the standing openai/* provider-401 — un-curated.
+  No audio models-listing endpoints (404 — unlike the images lane):
+  curation is statics-only against live probes. Gateway battery: 188KB
+  pcm/4.4s at Kore, whisper 0.56s, chirp 2.5s.
+- **`mistral` SHIPPED + LIVE-VERIFIED (spec #4)**: Voxtral TTS on
+  /v1/audio/speech — reply is JSON `{"audio_data":"<b64>"}` (the ⚠ pinned:
+  NOT raw bytes), unwrapped provider-side to bytes with the content-type
+  derived from the requested format. **Voices: only the six `en_paul_*`
+  ivc presets serve on speech v1** (GET /v1/audio/voices → 10 presets; the
+  four voice_* pvc presets 400 code 3051 "voice is not supported for
+  speech v1") — the roadmap's "~30 voices" was the studio's cross-product
+  count. alloy→en_paul_neutral default mapping; bogus voice = 404
+  invalid_voice 1902. **Strict body schema** (422 extra_forbidden on
+  speed, live-pinned) → speed AND instructions honest-400 pre-wire.
+  mp3 = ID3v2.4 + MPEG III 96kbps 22.05kHz mono (17KB/1.4s), wav = RIFF
+  PCM16 24kHz (88.4KB/1.75s). ASR on /v1/audio/transcriptions (multipart,
+  works first try): mistral's own envelope `{model, text, language:null,
+  segments:[], usage:{prompt_audio_seconds, prompt_tokens_details:
+  {audio_tokens}, …}}` passed through; **upstream IGNORES response_format
+  and provides NO timestamps** (segments always []) → text extracts
+  {text}, srt/vtt honest-400; language/prompt/temperature forwarded (the
+  prompt lands in prompt_tokens). Statics: voxtral-mini-tts-latest/-3 +
+  voxtral-mini/small-transcribe-3 (all live; 17 voxtral ids upstream,
+  realtime variants = WS non-goals). Fun pin: first probe heard Voxtral's
+  own TTS as "Vox Troll Lane".
+- **`minimax` + token-plan twin SHIPPED + LIVE-VERIFIED (spec #5 — PHASE 1
+  COMPLETE)**: t2a_v2 wired as `speechGeneration` on the shared
+  MinimaxProvider (twin inherits, the image-twin precedent). ⚠ pinned: the
+  model enum ACCEPTS the 2.x ids — the documented enum is 8 (2.8/2.6/02/01
+  × hd/turbo; four probed live 200), curated to speech-2.8-hd/-turbo.
+  voice_setting.voice_id REQUIRED (in-band 2013 "invalid params, empty
+  field" without it); gateway default alloy → English_expressive_narrator
+  (male-qn-qingse verified for zh); bogus voice = **in-band 2054 "voice id
+  not exist"** (live-found code); speed [0.5, 2.0] with silent upstream
+  clamping (the service_tier precedent) → provider honest-400s (route
+  schema ≤4 catches larger values first). Response `data.audio` = **hex**
+  (not base64) decoded to bytes; mp3 = ID3v2.4 + MPEG III 128kbps 32kHz
+  mono, wav = RIFF PCM16 32kHz; `extra_info.usage_characters` = the meter
+  (dropped, documented); output_format url mode verified but un-wired (hex
+  only). ASR = permanent non-goal (speechTranscription deliberately
+  undefined). Twin: Subscription Key live-verified through the gateway,
+  quota meter 0-draw on both windows (attribution console-only). Battery:
+  49.5KB mp3/1.84s default voice, 99.2KB wav/1.84s voice swap, twin 42KB/
+  1.27s.
+
 ## Cross-cutting architecture decisions
 
 Apply these to every connector below; they are the reuse map.

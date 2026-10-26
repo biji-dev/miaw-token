@@ -627,7 +627,11 @@ export function createDefaultModelRegistry(
     // only once the live /models listing confirms its exact id. The Imagine
     // image model enters as a curated static + `imagine-fast` alias riding
     // alongside the chat flagship (2026-10-09 image round); the dynamic
-    // /models sync keeps filtering imagine ids by design.
+    // /models sync keeps filtering imagine ids by design. Audio statics
+    // (2026-10-26 audio Phase 1): /v1/tts + /v1/stt are model-less endpoint
+    // APIs invisible to /models — `grok-tts` is OUR named id for the TTS
+    // lane (zai-web/z-image naming precedent) and `grok-voice-transcribe-2.0`
+    // is the real STT model id from the caps docs.
     models.push(
       {
         id: 'grok/grok-4.7',
@@ -649,6 +653,20 @@ export function createDefaultModelRegistry(
         target: 'grok/grok-imagine-image-2.0',
         displayName: 'Imagine Fast',
         kind: 'image' as const
+      },
+      {
+        id: 'grok/grok-tts',
+        provider: 'grok',
+        providerModel: 'grok-tts',
+        displayName: 'Grok TTS',
+        kind: 'audio' as const
+      },
+      {
+        id: 'grok/grok-voice-transcribe-2.0',
+        provider: 'grok',
+        providerModel: 'grok-voice-transcribe-2.0',
+        displayName: 'Grok Voice Transcribe 2.0',
+        kind: 'audio' as const
       }
     );
   }
@@ -922,6 +940,24 @@ export function createDefaultModelRegistry(
         target: 'minimax/image-01',
         displayName: 'Image Fast MM',
         kind: 'image' as const
+      },
+      // Audio statics (2026-10-26 audio Phase 1): t2a_v2 — the model enum
+      // accepts the documented 8-id set (speech-2.8-hd live-verified; 2.6/02
+      // generations also pass); curated to the newest 2.8 generation. ASR is
+      // a permanent non-goal (live 404 upstream).
+      {
+        id: 'minimax/speech-2.8-hd',
+        provider: 'minimax',
+        providerModel: 'speech-2.8-hd',
+        displayName: 'MiniMax Speech 2.8 HD via MiniMax API',
+        kind: 'audio' as const
+      },
+      {
+        id: 'minimax/speech-2.8-turbo',
+        provider: 'minimax',
+        providerModel: 'speech-2.8-turbo',
+        displayName: 'MiniMax Speech 2.8 Turbo via MiniMax API',
+        kind: 'audio' as const
       }
     );
   }
@@ -965,6 +1001,24 @@ export function createDefaultModelRegistry(
         providerModel: 'image-01',
         displayName: 'MiniMax Image 01 via MiniMax Token Plan',
         kind: 'image' as const
+      },
+      // Audio twins (2026-10-26 audio Phase 1, the image-twin precedent):
+      // t2a_v2 ACCEPTS the Subscription Key (live-verified full synthesis),
+      // and the quota meter shows NO draw from TTS turns (0-usage both
+      // windows right after) — same console-only attribution posture.
+      {
+        id: 'minimax-token-plan/speech-2.8-hd',
+        provider: 'minimax-token-plan',
+        providerModel: 'speech-2.8-hd',
+        displayName: 'MiniMax Speech 2.8 HD via MiniMax Token Plan',
+        kind: 'audio' as const
+      },
+      {
+        id: 'minimax-token-plan/speech-2.8-turbo',
+        provider: 'minimax-token-plan',
+        providerModel: 'speech-2.8-turbo',
+        displayName: 'MiniMax Speech 2.8 Turbo via MiniMax Token Plan',
+        kind: 'audio' as const
       }
     );
   }
@@ -1042,6 +1096,38 @@ export function createDefaultModelRegistry(
         provider: 'mistral',
         providerModel: 'mistral-medium-3.5',
         displayName: 'Mistral Medium 3.5 via Mistral API'
+      },
+      // Audio statics (2026-10-26 audio Phase 1): the Voxtral TTS pair +
+      // both transcribe tiers, all live-verified on our key. Voices are the
+      // six en_paul_* ivc presets only (GET /v1/audio/voices; the pvc
+      // voice_* presets 400 on speech v1 with code 3051).
+      {
+        id: 'mistral/voxtral-mini-tts-latest',
+        provider: 'mistral',
+        providerModel: 'voxtral-mini-tts-latest',
+        displayName: 'Voxtral Mini TTS via Mistral API',
+        kind: 'audio' as const
+      },
+      {
+        id: 'mistral/voxtral-mini-tts-3',
+        provider: 'mistral',
+        providerModel: 'voxtral-mini-tts-3',
+        displayName: 'Voxtral Mini TTS 3 via Mistral API',
+        kind: 'audio' as const
+      },
+      {
+        id: 'mistral/voxtral-mini-transcribe-3',
+        provider: 'mistral',
+        providerModel: 'voxtral-mini-transcribe-3',
+        displayName: 'Voxtral Mini Transcribe 3 via Mistral API',
+        kind: 'audio' as const
+      },
+      {
+        id: 'mistral/voxtral-small-transcribe-3',
+        provider: 'mistral',
+        providerModel: 'voxtral-small-transcribe-3',
+        displayName: 'Voxtral Small Transcribe 3 via Mistral API',
+        kind: 'audio' as const
       }
     );
   }
@@ -1425,6 +1511,35 @@ export function createDefaultModelRegistry(
         providerModel: 'black-forest-labs/flux.2-klein-4b',
         displayName: 'FLUX.2 Klein 4B via OpenRouter',
         kind: 'image' as const
+      },
+      // Audio statics (2026-10-26 audio Phase 1): the announced Audio APIs
+      // model set DRIFTED — live-probed, only these three serve today. The
+      // gemini TTS lane is pcm-only (Kore/Puck/Aoede/Charon verified of the
+      // Gemini prebuilt voice set); whisper-large-v3 is served via Groq
+      // (json/verbose_json only); chirp-3 works at ~$0.96/h. The announced
+      // openai/gpt-4o-mini-tts-2025-12-15 is a registry miss and
+      // mistralai/voxtral-mini-tts-2603 routes but provider-404s — both stay
+      // un-curated.
+      {
+        id: 'openrouter/google/gemini-3.1-flash-tts-preview',
+        provider: 'openrouter',
+        providerModel: 'google/gemini-3.1-flash-tts-preview',
+        displayName: 'Gemini 3.1 Flash TTS via OpenRouter',
+        kind: 'audio' as const
+      },
+      {
+        id: 'openrouter/openai/whisper-large-v3',
+        provider: 'openrouter',
+        providerModel: 'openai/whisper-large-v3',
+        displayName: 'Whisper Large v3 via OpenRouter',
+        kind: 'audio' as const
+      },
+      {
+        id: 'openrouter/google/chirp-3',
+        provider: 'openrouter',
+        providerModel: 'google/chirp-3',
+        displayName: 'Chirp 3 via OpenRouter',
+        kind: 'audio' as const
       }
     );
   }

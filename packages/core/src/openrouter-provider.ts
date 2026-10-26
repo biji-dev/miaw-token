@@ -2,6 +2,7 @@ import { normalizeChatFinishReason, toProviderToolCalls } from './openai-chat-ss
 import { InvalidRequestError, ProviderCredentialMissingError } from './errors.js';
 import type {
   OpenAIImagesResponse,
+  OpenAITranscriptionResponse,
   ProviderAdapter,
   ProviderChatCompletionRequest,
   ProviderCredential,
@@ -9,8 +10,11 @@ import type {
   ProviderImageGenerationRequest,
   ProviderKeyStatus,
   ProviderModelListRequest,
+  ProviderSpeechRequest,
+  ProviderSpeechResult,
   ProviderStreamEvent,
-  ProviderTextResult
+  ProviderTextResult,
+  ProviderTranscriptionRequest
 } from './types.js';
 
 export const OPENROUTER_PROVIDER_ID = 'openrouter';
@@ -37,6 +41,50 @@ export const OPENROUTER_IMAGE_EDIT_MAX_REFERENCES: Record<string, number> = {
 /** Adapter-side cap for a model id, or undefined when un-curated (upstream validates). */
 export function openrouterImageEditMaxReferences(providerModel: string): number | undefined {
   return OPENROUTER_IMAGE_EDIT_MAX_REFERENCES[providerModel];
+}
+
+/**
+ * Audio-lane dialect tables (audio Phase 1, live-pinned 2026-10-26). The
+ * announced TTS set DRIFTED since the announcement: only
+ * google/gemini-3.1-flash-tts-preview actually serves (pcm-only — upstream
+ * 400s mp3 with "Gemini TTS only supports response_format=\"pcm\""), while
+ * mistralai/voxtral-mini-tts-2603 routes but provider-404s and
+ * openai/gpt-4o-mini-tts-2025-12-15 is a registry miss ("Model … does not
+ * exist") — both stay un-curated. The table mirrors upstream's own
+ * pcm-restriction pre-wire for the curated model.
+ */
+const OPENROUTER_TTS_PCM_ONLY_MODELS = ['google/gemini-3.1-flash-tts-preview'];
+
+/**
+ * Per-model mapping of the gateway's injected campaign default voice
+ * "alloy" (aggregator DEFAULT_SPEECH_VOICE — an OpenAI voice) onto the model
+ * family's standard voice, so voice-less requests work on lanes where alloy
+ * is not a valid voice (the grok alloy→eve precedent).
+ */
+const OPENROUTER_TTS_DEFAULT_VOICE: Record<string, string> = {
+  'google/gemini-3.1-flash-tts-preview': 'Kore'
+};
+
+/** Adapter-side response_format check for the audio speech lane. */
+export function validateOpenrouterTtsFormat(
+  responseFormat: string | undefined,
+  providerModel: string
+): string {
+  const format = responseFormat ?? 'mp3';
+  if (format !== 'mp3' && format !== 'pcm') {
+    throw new InvalidRequestError(
+      `Invalid response_format "${format}" for OpenRouter TTS — the audio speech endpoint speaks mp3 and ` +
+        'pcm only (its own schema rejects everything else; no server-side transcoding). ' +
+        'See docs/OPENROUTER-GUIDE.md.'
+    );
+  }
+  if (format === 'mp3' && OPENROUTER_TTS_PCM_ONLY_MODELS.includes(providerModel)) {
+    throw new InvalidRequestError(
+      `Invalid response_format "mp3" for OpenRouter TTS on "${providerModel}" — this model serves pcm only ` +
+        '(upstream: "Gemini TTS only supports response_format=\\"pcm\\"."). See docs/OPENROUTER-GUIDE.md.'
+    );
+  }
+  return format;
 }
 
 type FetchLike = typeof fetch;
@@ -311,6 +359,105 @@ export class OpenrouterProvider implements ProviderAdapter {
     };
   }
 
+  /**
+   * TTS (audio Phase 1, roadmap spec #3): OpenRouter's announced Audio APIs —
+   * POST {base}/audio/speech, raw byte stream back (verified live 2026-10-26:
+   * gemini-3.1-flash-tts-preview answers `audio/pcm;rate=24000;channels=1`,
+   * headerless PCM). response_format is mp3|pcm at the endpoint schema and
+   * pcm-only on the curated gemini model (pre-wired above); `instructions`
+   * and `speed` are accepted upstream (tolerated-and-forwarded on the gemini
+   * lane, live-verified). Attribution headers ride the shared
+   * createOpenrouterHeaders.
+   */
+  async speechGeneration(request: ProviderSpeechRequest): Promise<ProviderSpeechResult> {
+    const credential = assertOpenrouterCredential(request.credential);
+    const responseFormat = validateOpenrouterTtsFormat(request.responseFormat, request.providerModel);
+    const defaultVoice = OPENROUTER_TTS_DEFAULT_VOICE[request.providerModel];
+
+    const response = await this.fetchFn(`${this.baseUrl}/audio/speech`, {
+      method: 'POST',
+      headers: createOpenrouterHeaders(credential),
+      body: JSON.stringify({
+        model: request.providerModel,
+        input: request.input,
+        voice: request.voice === 'alloy' && defaultVoice !== undefined ? defaultVoice : request.voice,
+        response_format: responseFormat,
+        ...(request.instructions !== undefined ? { instructions: request.instructions } : {}),
+        ...(request.speed !== undefined ? { speed: request.speed } : {})
+      })
+    });
+
+    if (!response.ok) {
+      throw new Error(`OpenRouter TTS failed (${response.status}): ${await response.text()}`);
+    }
+
+    return {
+      audio: new Uint8Array(await response.arrayBuffer()),
+      contentType: response.headers.get('content-type') ?? 'audio/mpeg'
+    };
+  }
+
+  /**
+   * ASR (audio Phase 1, roadmap spec #3): POST {base}/audio/transcriptions,
+   * multipart (the JSON input_audio dialect also exists — both live-verified
+   * 2026-10-26 on whisper-large-v3; multipart matches the openai provider
+   * shape). Live-pinned: the envelope is OpenAI `{text}` + OR's own
+   * `usage:{seconds, cost}` block; verbose_json passes through with real
+   * Whisper segments (served via Groq); response_format is json|verbose_json
+   * ONLY (srt 400s upstream — pre-wired here); prompt + language are
+   * accepted and forwarded.
+   */
+  async speechTranscription(request: ProviderTranscriptionRequest): Promise<OpenAITranscriptionResponse> {
+    const credential = assertOpenrouterCredential(request.credential);
+
+    const format = request.responseFormat ?? 'json';
+    if (format !== 'json' && format !== 'verbose_json') {
+      throw new InvalidRequestError(
+        `Invalid response_format "${format}" for OpenRouter transcription — the audio transcriptions endpoint ` +
+          'supports json and verbose_json only (upstream: "Only \\"json\\" and \\"verbose_json\\" are supported."). ' +
+          'See docs/OPENROUTER-GUIDE.md.'
+      );
+    }
+
+    const form = new FormData();
+    form.append('model', request.providerModel);
+    if (request.language !== undefined) {
+      form.append('language', request.language);
+    }
+    if (request.prompt !== undefined) {
+      form.append('prompt', request.prompt);
+    }
+    if (request.temperature !== undefined) {
+      form.append('temperature', String(request.temperature));
+    }
+    form.append('response_format', format);
+    form.append(
+      'file',
+      // Copy-wrapped so the Blob part is Uint8Array<ArrayBuffer> (the hub
+      // type's buffer is ArrayBufferLike, which Blob rejects).
+      new Blob([new Uint8Array(request.file.data)], {
+        type: request.file.contentType ?? 'application/octet-stream'
+      }),
+      request.file.filename ?? 'audio'
+    );
+
+    const response = await this.fetchFn(`${this.baseUrl}/audio/transcriptions`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${credential.value}`, ...openrouterAttributionHeaders() },
+      body: form
+    });
+
+    if (!response.ok) {
+      throw new Error(`OpenRouter transcription failed (${response.status}): ${await response.text()}`);
+    }
+
+    const data = (await response.json()) as { text?: unknown };
+    if (typeof data.text !== 'string') {
+      throw new Error(`OpenRouter transcription returned no text: ${JSON.stringify(data)}`);
+    }
+    return data as OpenAITranscriptionResponse;
+  }
+
   private async *parseOpenrouterSse(
     response: Response,
     model: string
@@ -447,6 +594,13 @@ export function createOpenrouterHeaders(credential: ProviderCredential): Record<
   return {
     authorization: `Bearer ${credential.value}`,
     'content-type': 'application/json',
+    ...openrouterAttributionHeaders()
+  };
+}
+
+/** Attribution headers only — for bodies that set their own content-type (multipart). */
+function openrouterAttributionHeaders(): Record<string, string> {
+  return {
     'http-referer': OPENROUTER_HTTP_REFERER,
     'x-title': OPENROUTER_X_TITLE
   };

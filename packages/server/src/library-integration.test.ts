@@ -2126,3 +2126,132 @@ describe.skipIf(!RUN)('qwencloud image specifics (real calls)', () => {
     }
   );
 });
+
+/**
+ * Audio lanes (audio campaign Phase 1, 2026-10-26): TTS + ASR through the
+ * aggregator — the same dispatch the gateway routes use, including the
+ * statics registry. The ASR cases transcribe a small mp3 minted once via the
+ * Phase-0 openai reference lane; every case spends real quota (a handful of
+ * small calls per connector) and skips when its provider has no funded key.
+ */
+describe.skipIf(!RUN)('audio lanes (real calls)', () => {
+  const SPEECH_SENTENCE = 'The quick brown fox jumps over the lazy dog.';
+  let asrFixture: { data: Uint8Array; filename: string; contentType: string } | undefined;
+
+  it.skipIf(!ready.openai)(
+    'mints the ASR fixture via the openai TTS reference lane',
+    { timeout: 120_000 },
+    async () => {
+      const result = await ai!.getAggregator().createSpeechGeneration({
+        body: { model: 'openai/gpt-4o-mini-tts', input: SPEECH_SENTENCE, voice: 'alloy', response_format: 'mp3' }
+      });
+      expect(result.contentType).toBe('audio/mpeg');
+      expect(result.audio.length).toBeGreaterThan(1000);
+      asrFixture = { data: result.audio, filename: 'fixture.mp3', contentType: 'audio/mpeg' };
+      console.log(`[integration] openai TTS fixture: ${result.audio.length} bytes`);
+    }
+  );
+
+  it.skipIf(!ready.grok)(
+    'grok: model-less TTS bytes + ASR round-trip with per-word timestamps',
+    { timeout: 120_000 },
+    async () => {
+      const started = Date.now();
+      const tts = await ai!.getAggregator().createSpeechGeneration({
+        body: { model: 'grok/grok-tts', input: 'Grok audio integration check.', response_format: 'mp3' }
+      });
+      expect(tts.contentType).toBe('audio/mpeg');
+      expect(tts.audio.subarray(0, 2)).toEqual(new Uint8Array([0xff, 0xf3]));
+
+      const asr = await ai!.getAggregator().createSpeechTranscription({
+        body: {
+          model: 'grok/grok-voice-transcribe-2.0',
+          file: { data: tts.audio, filename: 'grok.mp3', contentType: 'audio/mpeg' },
+          response_format: 'json'
+        }
+      });
+      expect(typeof asr.text).toBe('string');
+      expect(asr.text.toLowerCase()).toContain('grok');
+      const words = asr.words as Array<{ text: string; start: number; end: number }>;
+      expect(Array.isArray(words)).toBe(true);
+      expect(words.length).toBeGreaterThan(2);
+      console.log(`[integration] grok audio round-trip ok in ${Date.now() - started}ms`);
+    }
+  );
+
+  it.skipIf(!ready.openrouter)(
+    'openrouter: gemini TTS pcm + whisper ASR envelope',
+    { timeout: 120_000 },
+    async (ctx) => {
+      // asrFixture is minted by the openai case above; skipIf cannot see it
+      // (collection-time evaluation), so the runtime check skips here.
+      if (!asrFixture) {
+        ctx.skip();
+      }
+      const started = Date.now();
+      const tts = await ai!.getAggregator().createSpeechGeneration({
+        body: {
+          model: 'openrouter/google/gemini-3.1-flash-tts-preview',
+          input: 'OpenRouter audio integration check.',
+          response_format: 'pcm'
+        }
+      });
+      expect(tts.contentType).toContain('audio/pcm');
+      expect(tts.audio.length).toBeGreaterThan(10_000);
+
+      const asr = await ai!.getAggregator().createSpeechTranscription({
+        body: {
+          model: 'openrouter/openai/whisper-large-v3',
+          file: asrFixture!,
+          response_format: 'json'
+        }
+      });
+      expect(typeof asr.text).toBe('string');
+      expect(asr.text.toLowerCase()).toContain('fox');
+      console.log(`[integration] openrouter audio ok in ${Date.now() - started}ms`, asr.usage);
+    }
+  );
+
+  it.skipIf(!ready.mistral)(
+    'mistral: voxtral TTS b64 unwrap + ASR envelope with audio_tokens usage',
+    { timeout: 120_000 },
+    async (ctx) => {
+      if (!asrFixture) {
+        ctx.skip();
+      }
+      const started = Date.now();
+      const tts = await ai!.getAggregator().createSpeechGeneration({
+        body: { model: 'mistral/voxtral-mini-tts-latest', input: 'Mistral audio integration check.', response_format: 'mp3' }
+      });
+      expect(tts.contentType).toBe('audio/mp3');
+      // ID3v2 magic on the unwrapped bytes (the audio_data b64 decode).
+      expect(tts.audio.subarray(0, 3)).toEqual(new Uint8Array([0x49, 0x44, 0x33]));
+
+      const asr = await ai!.getAggregator().createSpeechTranscription({
+        body: { model: 'mistral/voxtral-mini-transcribe-3', file: asrFixture!, response_format: 'json' }
+      });
+      expect(typeof asr.text).toBe('string');
+      expect(asr.text.toLowerCase()).toContain('fox');
+      expect(asr.usage).toMatchObject({ prompt_tokens_details: { audio_tokens: expect.any(Number) } });
+      console.log(`[integration] mistral audio ok in ${Date.now() - started}ms`);
+    }
+  );
+
+  it.skipIf(!ready.minimax || !ready['minimax-token-plan'])(
+    'minimax + token-plan twin: t2a_v2 hex decode on both keys',
+    { timeout: 120_000 },
+    async () => {
+      const started = Date.now();
+      for (const model of ['minimax/speech-2.8-hd', 'minimax-token-plan/speech-2.8-hd']) {
+        const tts = await ai!.getAggregator().createSpeechGeneration({
+          body: { model, input: 'MiniMax audio integration check.', response_format: 'mp3' }
+        });
+        expect(tts.contentType).toBe('audio/mpeg');
+        // ID3v2 magic (the hex decode).
+        expect(tts.audio.subarray(0, 3)).toEqual(new Uint8Array([0x49, 0x44, 0x33]));
+        expect(tts.audio.length).toBeGreaterThan(10_000);
+      }
+      console.log(`[integration] minimax audio (both keys) ok in ${Date.now() - started}ms`);
+    }
+  );
+});

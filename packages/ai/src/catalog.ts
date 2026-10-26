@@ -370,13 +370,17 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
       "':free' model variants make trying it free (50 req/day). Requests send attribution " +
       "headers and default to provider routing { data_collection: 'deny' }. " +
       "Image edits ride the same images endpoint with input_references (per-model reference caps from OpenRouter's images models listing; the prompt addresses each reference in order). " +
+      'Audio (2026-10-26): the announced Audio APIs serve a drifted model set — ' +
+      'gemini-3.1-flash-tts-preview TTS (pcm-only, Gemini prebuilt voices), ' +
+      'whisper-large-v3 ASR (served via Groq, json/verbose_json) and chirp-3 ASR; ' +
+      'the announced openai/voxtral TTS ids no longer serve. ' +
       'Set OPENROUTER_API_KEY to a key from openrouter.ai/keys. See docs/OPENROUTER-GUIDE.md.',
     auth: {
       methods: ['api-key'],
       preferred: 'api-key',
       envVars: ['OPENROUTER_API_KEY']
     },
-    capabilities: ['chat', 'stream', 'image-generation', 'image-edit'],
+    capabilities: ['chat', 'stream', 'image-generation', 'image-edit', 'speech-generation', 'speech-transcription'],
     defaultEnabled: false,
     enableEnvVar: 'ENABLE_OPENROUTER_PROVIDER'
   },
@@ -384,18 +388,22 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
     id: 'grok',
     displayName: 'Grok API',
     kind: 'api',
-    summary: 'Pay-as-you-go xAI API — grok-4.7 flagship + images.',
+    summary: 'Pay-as-you-go xAI API — grok-4.7 flagship + images + audio.',
     description:
       "xAI's official OpenAI-compatible API at api.x.ai/v1 — pay-as-you-go keys from " +
       'console.x.ai serve grok-4.7, the current flagship (500k-token context; a fast ' +
       'variant of the same model costs 2x). The id map stays swappable for Grok 5. ' +
+      'Audio (2026-10-26): model-less TTS on POST /v1/tts (28 multilingual voices, ' +
+      'mp3/wav/pcm codecs, speed 0.7–1.5) + STT on POST /v1/stt ' +
+      '(grok-voice-transcribe-2.0, per-word timestamps) — the grok/grok-tts and ' +
+      'grok/grok-voice-transcribe-2.0 statics steer the gateway audio routes. ' +
       'Set XAI_API_KEY to a key from console.x.ai. See docs/GROK-GUIDE.md.',
     auth: {
       methods: ['api-key'],
       preferred: 'api-key',
       envVars: ['XAI_API_KEY']
     },
-    capabilities: ['chat', 'stream', 'image-generation', 'image-edit'],
+    capabilities: ['chat', 'stream', 'image-generation', 'image-edit', 'speech-generation', 'speech-transcription'],
     defaultEnabled: false,
     enableEnvVar: 'ENABLE_GROK_PROVIDER'
   },
@@ -455,6 +463,10 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
       'pricing above and below 512k input tokens) and M2.7. The catalog is curated ' +
       'to the live MiniMax-M3 and MiniMax-M2.7 ids (canonical casing is capitalized; ' +
       'the still-listed M2/M2.1/M2.5 generations and highspeed variants stay out). ' +
+      'TTS (2026-10-26): t2a_v2 on the speech-2.8 generation — hex-audio envelope ' +
+      'unwrapped to bytes, system voices required (alloy default maps to ' +
+      'English_expressive_narrator), speed 0.5–2.0, mp3/wav/pcm/flac/opus; no ASR ' +
+      '(upstream 404s). ' +
       'Set MINIMAX_API_KEY to a PAYG API key from platform.minimax.io (not the ' +
       'Token Plan Subscription Key). See docs/MINIMAX-GUIDE.md.',
     auth: {
@@ -462,7 +474,7 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
       preferred: 'api-key',
       envVars: ['MINIMAX_API_KEY']
     },
-    capabilities: ['chat', 'stream', 'messages', 'image-generation', 'image-edit'],
+    capabilities: ['chat', 'stream', 'messages', 'image-generation', 'image-edit', 'speech-generation'],
     defaultEnabled: false,
     enableEnvVar: 'ENABLE_MINIMAX_PROVIDER'
   },
@@ -479,13 +491,15 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
       'key. Serves the M3/M2.7 pair plus the Token-Plan-only MiniMax-M3.1-Flash-Preview ' +
       'and the image-01 image model (live 2026-10-12: the Subscription Key is accepted ' +
       'on /v1/image_generation, and image turns draw on neither quota window). ' +
+      'TTS twin (2026-10-26): t2a_v2 accepts the Subscription Key too — speech-2.8 ' +
+      'statics inherited, same draws-on-neither-window posture. ' +
       'See docs/MINIMAX-GUIDE.md.',
     auth: {
       methods: ['api-key'],
       preferred: 'api-key',
       envVars: ['MINIMAX_TOKEN_PLAN_API_KEY']
     },
-    capabilities: ['chat', 'stream', 'messages', 'image-generation', 'image-edit'],
+    capabilities: ['chat', 'stream', 'messages', 'image-generation', 'image-edit', 'speech-generation'],
     defaultEnabled: false,
     enableEnvVar: 'ENABLE_MINIMAX_TOKEN_PLAN_PROVIDER'
   },
@@ -532,14 +546,18 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
       'flagship and Medium 3.5. The catalog is curated to the current generalist pair ' +
       '(the deprecated Magistral/Devstral/Pixtral families stay out). A Vibe Pro ' +
       "subscription ($14.99/mo) includes $30/mo of API credits that spend from the same " +
-      'key. Set MISTRAL_API_KEY to an API key from console.mistral.ai. ' +
+      'key. Audio (2026-10-26): Voxtral TTS on /v1/audio/speech (JSON+b64 envelope, ' +
+      'six en_paul_* ivc voices, pcm/wav/mp3/flac/opus, no speed/instructions — strict ' +
+      'schema) + transcription on /v1/audio/transcriptions (mistral usage block with ' +
+      'audio_tokens; no timestamps — json/text only). ' +
+      'Set MISTRAL_API_KEY to an API key from console.mistral.ai. ' +
       'See docs/MISTRAL-GUIDE.md.',
     auth: {
       methods: ['api-key'],
       preferred: 'api-key',
       envVars: ['MISTRAL_API_KEY']
     },
-    capabilities: ['chat', 'stream'],
+    capabilities: ['chat', 'stream', 'speech-generation', 'speech-transcription'],
     defaultEnabled: false,
     enableEnvVar: 'ENABLE_MISTRAL_PROVIDER'
   },

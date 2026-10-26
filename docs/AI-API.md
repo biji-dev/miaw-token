@@ -192,12 +192,19 @@ campaign matrix):
   (buffered bytes only); realtime voice sessions are a permanent
   non-goal.
 
-Today the catalog's audio statics are the six `openai/*` ids — TTS trio
-`tts-1`, `tts-1-hd`, `gpt-4o-mini-tts` + ASR `whisper-1`,
-`gpt-4o-transcribe`, `gpt-4o-mini-transcribe`. Every other connector
-answers both routes with an honest 400 `unsupported_operation` until its
-campaign phase ships (Phase 1: grok / openrouter / mistral / minimax;
-see the roadmap).
+The catalog's audio statics after campaign Phase 1 (2026-10-26): the six
+`openai/*` ids (TTS trio `tts-1`, `tts-1-hd`, `gpt-4o-mini-tts` + ASR
+`whisper-1`, `gpt-4o-transcribe`, `gpt-4o-mini-transcribe`) · `grok/grok-tts`
++ `grok/grok-voice-transcribe-2.0` (model-less `/v1/tts`+`/v1/stt`; 28-voice
+inventory, mp3/wav/pcm, per-word timestamps) ·
+`openrouter/google/gemini-3.1-flash-tts-preview` (pcm only) +
+`openrouter/openai/whisper-large-v3` + `openrouter/google/chirp-3` · the
+Voxtral quartet `mistral/voxtral-mini-tts-latest`/`-tts-3`/
+`-mini-transcribe-3`/`-small-transcribe-3` · `minimax/speech-2.8-hd` +
+`-turbo` and the `minimax-token-plan/` twins (TTS only — no ASR). Every
+other connector answers both routes with an honest 400
+`unsupported_operation` until its campaign phase ships (Phase 2: gemini /
+mimo / qwencloud / zai; see the roadmap).
 
 ## Reasoning effort
 

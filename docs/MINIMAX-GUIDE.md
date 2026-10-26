@@ -272,6 +272,40 @@ Verified quirks (live 2026-10-13 unless stated):
 - **url mode URLs are publicly fetchable** — the edit lane returns the same publicly-curlable 24h Alibaba OSS URLs as generation (live: plain curl 200, 325 KB JPEG).
 - **`n` follows generation semantics** (1–9, forwarded verbatim) — hermetic coverage; not re-probed live this round.
 
+## Audio (TTS)
+
+MiniMax serves text-to-audio on `POST https://api.minimax.io/v1/t2a_v2` — its own dialect, no ASR anywhere (`/v1/audio/transcriptions` live-404s; `/models` carries no speech ids). Both the PAYG key and the Token Plan Subscription Key work (live-verified 2026-10-26 — the image-twin precedent), and TTS turns draw on **neither token-plan quota window** (`current_interval_usage_count: 0` / weekly 0 right after a twin synthesis — attribution is console-only, same as images).
+
+Statics: `minimax/speech-2.8-hd` + `minimax/speech-2.8-turbo` (and the `minimax-token-plan/` twins). The t2a_v2 model enum accepts the documented 8-id set (speech-2.8-hd/turbo, 2.6-hd/turbo, 02-hd/turbo, 01-hd/turbo — 2.8/2.6/02 probed live); curated to the newest 2.8 generation.
+
+Param translation (live-verified 2026-10-26):
+
+| Gateway param | Upstream | Rule |
+| --- | --- | --- |
+| `input` | `text` | verbatim |
+| `voice` | `voice_setting.voice_id` | **required upstream** (model+text alone → in-band 2013 `"invalid params, empty field"`); verbatim against the system-voice catalog; the gateway's campaign default `alloy` maps to `English_expressive_narrator` (verified English system voice; `male-qn-qingse` verified for zh) |
+| `response_format` | `audio_setting.format` | `mp3` (default) / `wav` / `pcm` / `flac` / `opus` — the OpenAI-common subset of t2a_v2's enum (its `pcmu_raw`/`pcmu_wav` stay un-wired; `aac` honest-400). Live pins: mp3 = **ID3v2.4 + MPEG III 96 kbps 32 kHz mono** (43.2 KB for 34 chars, 2.9 s) |
+| `speed` | `voice_setting.speed` | [0.5, 2.0] per the API reference; **upstream clamps out-of-range silently** (speed 5.0 synthesized fine — live-pinned, the `service_tier` clamp precedent), so the gateway honest-400s outside the range instead of forwarding a dead value |
+| `instructions` | — | honest 400 — no knob; delivery is baked into the voice_id |
+
+The response carries the audio as **hex** in `data.audio` (hex, not base64) — unwrapped to raw bytes provider-side. `extra_info` is the meter of record: `usage_characters` (billable chars; 34 for a 34-char sentence), `audio_length` ms, `audio_sample_rate` 32000, `bitrate` 128000, `audio_format`, `audio_channel`; plus `usage_voice_count` in the API docs (a voice is charged on first use — watch the console). The gateway drops `extra_info`/`trace_id` (no fields for them). Errors ride `base_resp` **in-band on HTTP 200** (the chat-envelope convention): non-zero `status_code` surfaces verbatim — live-pinned codes: 2013 param-missing (`"invalid params, empty field"`), **2054 bogus voice (`"voice id not exist"`)**; 1026 sensitive-content and 1004 auth ride the same channel from the chat lane. `output_format: "url"` exists upstream (public OSS URLs, the image lane's 24h aliyuncs bucket) — the gateway always uses the default hex mode, so nothing extra to expire. One layering note: the gateway's OpenAI-mirrored route schema rejects `speed` > 4 before the provider (so 5.0 answers the route 400); in-range-but-out-of-t2a_v2 values (e.g. 3.0) hit the provider's honest 0.5–2.0 400.
+
+Non-goals: streaming (hex PCM chunks), `t2a_pro`, async long-TTS, voice cloning/design, timbre weights, emotion steering via `emotion`/`voice_speed`-style extra keys.
+
+Try it through the gateway:
+
+```bash
+curl http://127.0.0.1:3000/v1/audio/speech \
+  -H "Authorization: Bearer dev-local-key" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "minimax/speech-2.8-hd",
+    "input": "Hello from the MiniMax audio lane.",
+    "voice": "English_expressive_narrator",
+    "response_format": "mp3"
+  }' -o minimax.mp3
+```
+
 ## Local Integration Test
 
 **All MiniMax surfaces below were crosschecked live with a funded key on 2026-10-02:** `GET /v1/models` (the 8-id capitalized catalog; the allowlist carves out exactly the curated pair), `/v1/chat/completions` non-stream on MiniMax-M3 (model echo, `<think>` block inside the message content, usage with `completion_tokens_details.reasoning_tokens` + `prompt_tokens_details.cached_tokens`, `service_tier`, and MiniMax's legacy `base_resp: {status_code: 0}` envelope), SSE on MiniMax-M3 (role frame → content deltas carrying the `<think>` block → trailing **choices-empty usage chunk** with `usage: null` on the content chunks → **stream ends without `data: [DONE]`**; chunking is coarse — the whole think block and answer arrive in a few large deltas), the bad-key 401 body, the `MIAW_INTEGRATION=1` cases (generate 2.3s + stream + the identity crosscheck: echo `MiniMax-M3`, self-report "created by MiniMax, MiniMax-M3 model family"), the playground Test action ("✓ works · 3.3 s"), and a real streamed chat round-trip through the web UI (2.3s, clean answer — the `<think>` splitter keeps reasoning out of the answer text) plus the gateway's non-stream and `/v1/messages` (Anthropic translation) paths. The image surface was live-verified 2026-10-10 (see [Image generation](#image-generation)): happy-path b64 decode at the 1:1 default and every probed aspect snap (1280×720, 720×1280, 1152×864), url mode + anonymous public fetch, `n:2` full set, alias routing, both honest-400 envelopes, the in-band `2013`/`1004` error paths, and the 1500-char prompt ceiling. The image-edit surface was live-verified 2026-10-13 (see [Image editing](#image-editing)): generation regression green, single-reference b64 edit with identity preservation vision-verified (same cat, same scarf, edited scene), url mode + anonymous public fetch, the token-plan twin round-trip (Subscription Key accepted on the edit lane), and the two-reference/mask/quality honest-400 envelopes. If a page here 404s after editing guides, rebuild the site (`npm run docs:site`) — the gateway serves the built dist.

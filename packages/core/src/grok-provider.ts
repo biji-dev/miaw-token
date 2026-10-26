@@ -2,14 +2,18 @@ import { normalizeChatFinishReason, toProviderToolCalls } from './openai-chat-ss
 import { InvalidRequestError, ProviderCredentialMissingError } from './errors.js';
 import type {
   OpenAIImagesResponse,
+  OpenAITranscriptionResponse,
   ProviderAdapter,
   ProviderChatCompletionRequest,
   ProviderCredential,
   ProviderImageEditRequest,
   ProviderImageGenerationRequest,
   ProviderModelListRequest,
+  ProviderSpeechRequest,
+  ProviderSpeechResult,
   ProviderStreamEvent,
-  ProviderTextResult
+  ProviderTextResult,
+  ProviderTranscriptionRequest
 } from './types.js';
 
 export const GROK_PROVIDER_ID = 'grok';
@@ -237,6 +241,154 @@ export class GrokProvider implements ProviderAdapter {
     return mapGrokImagesResponse((await response.json()) as GrokImagesPayload, this.now);
   }
 
+  /**
+   * TTS (audio Phase 1, roadmap spec #2): xAI's model-less POST /v1/tts —
+   * there is no `model` on the wire (the `grok/grok-tts` static is our named
+   * catalog id, the zai-web/z-image precedent), and `language` is REQUIRED
+   * upstream, so the provider always sends "auto" (the gateway surface has no
+   * language knob). Live-pinned 2026-10-26: response is raw bytes with the
+   * upstream content-type (mp3 = audio/mpeg ADTS layer III 128kbps 24kHz
+   * mono); errors answer a plain {"error":"…"} envelope; speed outside
+   * 0.7–1.5 is rejected upstream verbatim, so the honest 400 fires before
+   * the wire (no clamping, roadmap decision #3).
+   */
+  async speechGeneration(request: ProviderSpeechRequest): Promise<ProviderSpeechResult> {
+    const credential = assertGrokCredential(request.credential);
+
+    if (request.instructions !== undefined) {
+      throw new InvalidRequestError(
+        'Grok TTS does not support the "instructions" parameter — xAI steers delivery through speech ' +
+          'tags inside the text itself (see docs.x.ai audio docs). See docs/GROK-GUIDE.md.'
+      );
+    }
+
+    if (request.speed !== undefined && (request.speed < GROK_TTS_MIN_SPEED || request.speed > GROK_TTS_MAX_SPEED)) {
+      throw new InvalidRequestError(
+        `Invalid speed ${request.speed} for Grok TTS — xAI accepts ${GROK_TTS_MIN_SPEED}–${GROK_TTS_MAX_SPEED} ` +
+          '(no clamping; re-request within the range). See docs/GROK-GUIDE.md.'
+      );
+    }
+
+    const response = await this.fetchFn(`${this.baseUrl}/tts`, {
+      method: 'POST',
+      headers: createGrokHeaders(credential),
+      body: JSON.stringify({
+        text: request.input,
+        // The gateway's campaign default voice is OpenAI's "alloy"
+        // (aggregator DEFAULT_SPEECH_VOICE) and is not an xAI voice — map
+        // exactly that constant to xAI's own default "eve" so voice-less
+        // requests work; every other voice passes through and an unknown id
+        // 400s upstream ("Voice 'x' not found"), same posture as openai.
+        voice_id: request.voice === 'alloy' ? 'eve' : request.voice,
+        language: 'auto',
+        output_format: {
+          codec: translateGrokTtsCodec(request.responseFormat),
+          sample_rate: GROK_TTS_SAMPLE_RATE
+        },
+        ...(request.speed !== undefined ? { speed: request.speed } : {})
+      })
+    });
+
+    if (!response.ok) {
+      throw new Error(`Grok TTS failed (${response.status}): ${await response.text()}`);
+    }
+
+    return {
+      audio: new Uint8Array(await response.arrayBuffer()),
+      contentType: response.headers.get('content-type') ?? 'audio/mpeg'
+    };
+  }
+
+  /**
+   * ASR (audio Phase 1, roadmap spec #2): multipart POST /v1/stt. The file
+   * part rides LAST (xAI's documented constraint). Live-pinned 2026-10-26:
+   * the envelope is {text, language, duration, words:[{text,start,end}]} —
+   * words[] kept on json (roadmap decision #4), verbose_json synthesizes
+   * per-word segments, srt/vtt render gateway-side from the words. Upstream
+   * has no response_format field; prompt/temperature have no analog
+   * (keyterms are the xAI biasing knob — not wired), so both honest-400.
+   */
+  async speechTranscription(request: ProviderTranscriptionRequest): Promise<OpenAITranscriptionResponse> {
+    const credential = assertGrokCredential(request.credential);
+
+    if (request.prompt !== undefined) {
+      throw new InvalidRequestError(
+        'Grok transcription does not support the "prompt" parameter — xAI biases recognition with the ' +
+          'repeatable "keyterm" field instead (not wired on this gateway). See docs/GROK-GUIDE.md.'
+      );
+    }
+    if (request.temperature !== undefined) {
+      throw new InvalidRequestError(
+        'Grok transcription does not support the "temperature" parameter — the xAI STT API has no ' +
+          'sampling knob. See docs/GROK-GUIDE.md.'
+      );
+    }
+
+    const form = new FormData();
+    form.append('model', request.providerModel);
+    if (request.language !== undefined) {
+      form.append('language', request.language);
+    }
+    // Copy-wrapped so the Blob part is Uint8Array<ArrayBuffer> (the hub
+    // type's buffer is ArrayBufferLike, which Blob rejects).
+    form.append(
+      'file',
+      new Blob([new Uint8Array(request.file.data)], {
+        type: request.file.contentType ?? 'application/octet-stream'
+      }),
+      request.file.filename ?? 'audio'
+    );
+
+    const response = await this.fetchFn(`${this.baseUrl}/stt`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${credential.value}` },
+      body: form
+    });
+
+    if (!response.ok) {
+      throw new Error(`Grok transcription failed (${response.status}): ${await response.text()}`);
+    }
+
+    const data = (await response.json()) as {
+      text?: unknown;
+      language?: unknown;
+      duration?: unknown;
+      words?: Array<{ text?: unknown; start?: unknown; end?: unknown }>;
+    };
+    if (typeof data.text !== 'string') {
+      throw new Error(`Grok transcription returned no text: ${JSON.stringify(data)}`);
+    }
+
+    const words = normalizeGrokWords(data.words);
+    const format = request.responseFormat ?? 'json';
+    if (format === 'text') {
+      return { text: data.text };
+    }
+    if (format === 'srt' || format === 'vtt') {
+      return { text: renderGrokCueSheet(words, data.text, format) };
+    }
+    if (format === 'verbose_json') {
+      return {
+        text: data.text,
+        ...(typeof data.language === 'string' ? { language: data.language } : {}),
+        ...(typeof data.duration === 'number' ? { duration: data.duration } : {}),
+        segments: words.map((word, index) => ({
+          id: index,
+          start: word.start,
+          end: word.end,
+          text: word.text
+        })),
+        words
+      };
+    }
+    return {
+      text: data.text,
+      ...(typeof data.language === 'string' ? { language: data.language } : {}),
+      ...(typeof data.duration === 'number' ? { duration: data.duration } : {}),
+      ...(words.length > 0 ? { words } : {})
+    };
+  }
+
   private async *parseGrokSse(response: Response, model: string): AsyncIterable<ProviderStreamEvent> {
     const reader = (response.body as ReadableStream<Uint8Array>).getReader();
     const decoder = new TextDecoder();
@@ -453,6 +605,85 @@ type GrokImagesPayload = {
   created?: number;
   data?: Array<{ url?: string; b64_json?: string; mime_type?: string; revised_prompt?: string }>;
 };
+
+// xAI TTS dialect constants (audio Phase 1; live-pinned 2026-10-26 — the
+// /v1/tts caps page documents the codec set and speed range, and upstream
+// enforces both: {"error":"speed must be between 0.7 and 1.5"}). The gateway
+// surface mirrors the OpenAI format enum, so exactly the three OpenAI-common
+// codecs are honored; xAI's native mulaw/alaw (and opus/aac/flac) fall
+// outside it and honest-400 naming the set (no server-side transcoding,
+// roadmap decision #3) — the route schema rejects them before the provider.
+const GROK_TTS_CODECS = ['mp3', 'wav', 'pcm'] as const;
+const GROK_TTS_MIN_SPEED = 0.7;
+const GROK_TTS_MAX_SPEED = 1.5;
+// Matches the OpenAI mp3/wav profile (ADTS layer III 128kbps 24kHz mono) —
+// sent explicitly so the output profile is deterministic per request.
+const GROK_TTS_SAMPLE_RATE = 24000;
+
+function translateGrokTtsCodec(responseFormat: string | undefined): string {
+  const codec = responseFormat ?? 'mp3';
+  if ((GROK_TTS_CODECS as readonly string[]).includes(codec)) {
+    return codec;
+  }
+  throw new InvalidRequestError(
+    `Invalid response_format "${codec}" for Grok TTS — the gateway speaks mp3, wav and pcm on this route ` +
+      '(xAI-native mulaw/alaw and opus/aac/flac are not wired; no server-side transcoding). See docs/GROK-GUIDE.md.'
+  );
+}
+
+type GrokWord = { text: string; start: number; end: number };
+
+/** words[] entries with all three required fields, in order — junk dropped. */
+function normalizeGrokWords(words: Array<{ text?: unknown; start?: unknown; end?: unknown }> | undefined): GrokWord[] {
+  return (words ?? []).filter(
+    (word): word is { text: string; start: number; end: number } =>
+      typeof word.text === 'string' &&
+      word.text.length > 0 &&
+      typeof word.start === 'number' &&
+      typeof word.end === 'number'
+  );
+}
+
+function formatGrokTimestamp(seconds: number, msSeparator: ',' | '.'): string {
+  const whole = Math.floor(seconds);
+  const ms = Math.round((seconds - whole) * 1000);
+  const hh = String(Math.floor(whole / 3600)).padStart(2, '0');
+  const mm = String(Math.floor((whole % 3600) / 60)).padStart(2, '0');
+  const ss = String(whole % 60).padStart(2, '0');
+  return `${hh}:${mm}:${ss}${msSeparator}${String(ms).padStart(3, '0')}`;
+}
+
+/**
+ * srt/vtt cue rendering from xAI's per-word timestamps (the only granularity
+ * upstream provides — no phrase segmentation is invented). Empty/absent
+ * words[] degrade to a single full-text cue when timestamps exist, else the
+ * bare text.
+ */
+function renderGrokCueSheet(words: GrokWord[], text: string, format: 'srt' | 'vtt'): string {
+  const cues: Array<{ start: number; end: number; text: string }> =
+    words.length > 0 ? words.map((word) => ({ start: word.start, end: word.end, text: word.text })) : [];
+
+  if (cues.length === 0) {
+    return text;
+  }
+
+  const lines: string[] = [];
+  if (format === 'vtt') {
+    lines.push('WEBVTT', '');
+  }
+  const msSeparator = format === 'srt' ? ',' : '.';
+  cues.forEach((cue, index) => {
+    if (format === 'srt') {
+      lines.push(String(index + 1));
+    }
+    lines.push(
+      `${formatGrokTimestamp(cue.start, msSeparator)} --> ${formatGrokTimestamp(cue.end, msSeparator)}`,
+      cue.text,
+      ''
+    );
+  });
+  return lines.join('\n');
+}
 
 function mapGrokImagesResponse(payload: GrokImagesPayload, now: () => number): OpenAIImagesResponse {
   return {

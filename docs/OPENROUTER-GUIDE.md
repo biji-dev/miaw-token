@@ -194,6 +194,44 @@ Verified quirks (live 2026-10-13):
 - The `x-generation-id` response header identifies the upstream generation (not surfaced by the gateway).
 - Standing vendor-side issue (re-checked 2026-10-13, unchanged): `openai/*` image ids 401 with OpenRouter's **own** sk-proj key (`"Incorrect API key provided: sk-proj-…"`) — not fixable on our side; every non-openai vendor routes fine.
 
+## Audio (TTS + ASR)
+
+OpenRouter's announced **Audio APIs** are live: `POST https://openrouter.ai/api/v1/audio/speech` (raw byte stream out) and `POST https://openrouter.ai/api/v1/audio/transcriptions` (multipart file or JSON `{model, input_audio:{data, format}}` — both verified; the gateway uses multipart). Same `OPENROUTER_API_KEY` and attribution headers as chat. **The announced model set has drifted** (live-probed 2026-10-26): of the announced TTS trio only `google/gemini-3.1-flash-tts-preview` actually serves — `openai/gpt-4o-mini-tts-2025-12-15` is a registry miss (`"Model … does not exist"`) and `mistralai/voxtral-mini-tts-2603` routes but its provider 404s — both stay un-curated. Of the announced ASR set, `openai/whisper-large-v3` (served via Groq) and `google/chirp-3` work; `openai/gpt-4o-transcribe` hits the standing `openai/*` provider-401 issue and is not curated.
+
+Curated statics (all `kind:'audio'`, live-verified 2026-10-26):
+
+| Static | Lane | Live pins |
+| --- | --- | --- |
+| `openrouter/google/gemini-3.1-flash-tts-preview` | TTS | **pcm only** (upstream 400s mp3: `"Gemini TTS only supports response_format=\"pcm\"."` — the gateway pre-400s it); answers `audio/pcm;rate=24000;channels=1` headerless PCM 24 kHz mono; Gemini prebuilt voices (Kore/Puck/Aoede/Charon verified of the 30-voice set); the gateway's default voice `alloy` maps to **Kore**; ~2.6–3.4 s for short inputs; `instructions` and `speed` accepted-and-forwarded; Gemini-side content moderation can 400 (`"Provider blocked this request through content moderation (provider finish reason: PROHIBITED_CONTENT)"`) on innocuous text — the same finicky moderation as the gemini image lane |
+| `openrouter/openai/whisper-large-v3` | ASR | `{text}` + OpenRouter's own `usage:{seconds, cost}` block — **metering varies per call on identical input** (the same file billed 2.928 s/$0.00002196 ≈ $0.027/h once and 10 s/$0.000308 ≈ $0.111/h — Groq's list price — the next; treat `usage.cost` as authoritative per call); `verbose_json` passes through with **real Whisper segments** (tokens, avg_logprob, the lot); `response_format` json\|verbose_json only (srt 400s upstream, pre-wired); `prompt`/`language`/`temperature` forwarded; ~0.6–1.9 s |
+| `openrouter/google/chirp-3` | ASR | works; observed `usage.cost` **$0.0008 / 3 s ≈ $0.96/h** — ~35× whisper; keep whisper the default |
+
+TTS `response_format` is `mp3 | pcm` at the endpoint's own schema (Zod-rejected otherwise — wav/opus/aac/flac never leave the gateway); ASR `response_format` is `json | verbose_json` (the honest 400s mirror upstream's own messages). Note the OpenAI-compat default (`response_format` omitted → `mp3`) hits the gemini lane's pcm-only wall on purpose: a format-less or explicit-`mp3` request answers the honest 400 naming pcm (verified through the gateway) — **pass `"response_format": "pcm"` explicitly on this model**. Gateway battery pins: 65-char sentence at Kore/pcm → 188 KB in 4.4 s; a "Voice swap probe." at Puck 400'd on Gemini-side content moderation (PROHIBITED_CONTENT — text-triggered, not voice; Puck synthesized a different sentence fine), the moderation error surfacing verbatim. On both routes an un-curated model id passes through — OpenRouter's routing funnel answers with its own clean 400.
+
+Try it through the gateway:
+
+```bash
+# TTS — pcm bytes (wrap into a wav container locally if a player needs one)
+curl http://127.0.0.1:3000/v1/audio/speech \
+  -H "Authorization: Bearer dev-local-key" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "openrouter/google/gemini-3.1-flash-tts-preview",
+    "input": "Hello from the OpenRouter audio lane.",
+    "voice": "Kore",
+    "response_format": "pcm"
+  }' -o speech.pcm
+
+# ASR — whisper via Groq (any mp3/wav; raw headerless pcm is NOT a
+# Whisper-accepted input — use a container file)
+curl http://127.0.0.1:3000/v1/audio/transcriptions \
+  -H "Authorization: Bearer dev-local-key" \
+  -F model=openrouter/openai/whisper-large-v3 \
+  -F file=@any-audio.mp3
+```
+
+Non-goals here: streaming audio, the audio-INPUT chat models in the catalog (5 ids like `openai/gpt-audio` — Part C of the audio campaign), realtime anything.
+
 ## Routing preferences
 
 The upstream `provider` routing object controls how OpenRouter picks an endpoint: which upstream to prefer (`order`), whether fallbacks may rescue the request (`allow_fallbacks`), and whether prompts may reach training endpoints (`data_collection`). miaw-token always sends `data_collection: 'deny'` (privacy default).
