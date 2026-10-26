@@ -263,12 +263,16 @@ describe('provider catalog', () => {
 
   it('claims chat, stream, image-generation and image-edit for the openrouter catalog entry', () => {
     // Edit-campaign round E6 (2026-10-13): the aggregator image statics gain
-    // the edit lane on the same images endpoint.
+    // the edit lane on the same images endpoint. Audio Phase 1 (2026-10-26):
+    // the announced Audio APIs lanes (drifted model set) add both speech
+    // capabilities.
     expect(getProviderDescriptor('openrouter')?.capabilities).toEqual([
       'chat',
       'stream',
       'image-generation',
-      'image-edit'
+      'image-edit',
+      'speech-generation',
+      'speech-transcription'
     ]);
   });
 

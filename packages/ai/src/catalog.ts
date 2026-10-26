@@ -370,13 +370,17 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
       "':free' model variants make trying it free (50 req/day). Requests send attribution " +
       "headers and default to provider routing { data_collection: 'deny' }. " +
       "Image edits ride the same images endpoint with input_references (per-model reference caps from OpenRouter's images models listing; the prompt addresses each reference in order). " +
+      'Audio (2026-10-26): the announced Audio APIs serve a drifted model set — ' +
+      'gemini-3.1-flash-tts-preview TTS (pcm-only, Gemini prebuilt voices), ' +
+      'whisper-large-v3 ASR (served via Groq, json/verbose_json) and chirp-3 ASR; ' +
+      'the announced openai/voxtral TTS ids no longer serve. ' +
       'Set OPENROUTER_API_KEY to a key from openrouter.ai/keys. See docs/OPENROUTER-GUIDE.md.',
     auth: {
       methods: ['api-key'],
       preferred: 'api-key',
       envVars: ['OPENROUTER_API_KEY']
     },
-    capabilities: ['chat', 'stream', 'image-generation', 'image-edit'],
+    capabilities: ['chat', 'stream', 'image-generation', 'image-edit', 'speech-generation', 'speech-transcription'],
     defaultEnabled: false,
     enableEnvVar: 'ENABLE_OPENROUTER_PROVIDER'
   },

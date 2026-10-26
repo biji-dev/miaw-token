@@ -2471,6 +2471,27 @@ connector commits so a stall never blocks the rest.
   Battery: mp3 46.8KB/0.66s, wav 122.4KB/0.85s, ASR round-trip 0.46s
   (an order of magnitude faster than openai TTS). Pricing unpublished —
   guide documents the gap.
+- **`openrouter` SHIPPED + LIVE-VERIFIED (spec #3, announced set DRIFTED)**:
+  the announced Audio APIs endpoints are real
+  (`/api/v1/audio/speech` raw-byte + `/api/v1/audio/transcriptions`
+  multipart|JSON-input_audio), but live probes showed only
+  `google/gemini-3.1-flash-tts-preview` of the announced TTS trio serves
+  (openai gpt-4o-mini-tts-2025-12-15 = registry miss, voxtral-mini-tts-2603
+  = provider 404) — curated as the sole TTS static, **pcm-only** (mp3 400s
+  upstream; pre-wired honest 400, so the OpenAI-compat format-less mp3
+  default 400s naming pcm — documented), Gemini prebuilt voices
+  (Kore/Puck/Aoede/Charon verified; alloy→Kore default mapping),
+  `audio/pcm;rate=24000;channels=1` headerless output, Gemini-side
+  PROHIBITED_CONTENT moderation 400s on innocuous text (the gemini image
+  flakiness). ASR statics: whisper-large-v3 (via Groq; envelope `{text}` +
+  OR `usage:{seconds,cost}` — **metering varies per call** ($0.027/h vs
+  $0.111/h list on identical input); verbose_json = real Whisper segments;
+  response_format json|verbose_json only, srt pre-wired 400;
+  prompt/language/temperature forwarded) + chirp-3 (~$0.96/h); announced
+  gpt-4o-transcribe hits the standing openai/* provider-401 — un-curated.
+  No audio models-listing endpoints (404 — unlike the images lane):
+  curation is statics-only against live probes. Gateway battery: 188KB
+  pcm/4.4s at Kore, whisper 0.56s, chirp 2.5s.
 
 ## Cross-cutting architecture decisions
 

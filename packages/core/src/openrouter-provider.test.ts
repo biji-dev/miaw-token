@@ -1306,4 +1306,291 @@ describe('OpenrouterProvider', () => {
       expect(JSON.parse(String(init.body))).not.toHaveProperty('input_references');
     });
   });
+
+  describe('speechGeneration', () => {
+    const PCM_BYTES = new Uint8Array([0x00, 0x01, 0x02, 0x03]);
+
+    it('posts the audio speech dialect and returns raw bytes with the upstream content-type', async () => {
+      const fetchMock = vi.fn(async () =>
+        new Response(PCM_BYTES as unknown as BodyInit, {
+          status: 200,
+          headers: { 'content-type': 'audio/pcm;rate=24000;channels=1' }
+        })
+      );
+      const provider = new OpenrouterProvider({ fetch: fetchMock });
+
+      const response = await provider.speechGeneration({
+        model: 'openrouter/google/gemini-3.1-flash-tts-preview',
+        providerModel: 'google/gemini-3.1-flash-tts-preview',
+        credential: fixtureCredential,
+        input: 'hello there',
+        voice: 'Kore',
+        responseFormat: 'pcm',
+        instructions: 'speak warmly',
+        speed: 1.2
+      });
+
+      expect(response).toEqual({ audio: PCM_BYTES, contentType: 'audio/pcm;rate=24000;channels=1' });
+      const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+      expect(url).toBe(`${OPENROUTER_DEFAULT_BASE_URL}/audio/speech`);
+      expect(init.headers).toEqual(
+        expect.objectContaining({
+          authorization: 'Bearer openrouter-fixture-key',
+          'content-type': 'application/json',
+          'http-referer': OPENROUTER_HTTP_REFERER,
+          'x-title': OPENROUTER_X_TITLE
+        })
+      );
+      expect(JSON.parse(String(init.body))).toEqual({
+        model: 'google/gemini-3.1-flash-tts-preview',
+        input: 'hello there',
+        voice: 'Kore',
+        response_format: 'pcm',
+        instructions: 'speak warmly',
+        speed: 1.2
+      });
+    });
+
+    it('maps the gateway default voice "alloy" to Kore on the gemini lane and defaults the format to mp3', async () => {
+      const fetchMock = vi.fn(async () =>
+        new Response(PCM_BYTES as unknown as BodyInit, {
+          status: 200,
+          headers: { 'content-type': 'audio/mpeg' }
+        })
+      );
+      const provider = new OpenrouterProvider({ fetch: fetchMock });
+
+      await provider.speechGeneration({
+        model: 'openrouter/openai/some-mp3-model',
+        providerModel: 'openai/some-mp3-model',
+        credential: fixtureCredential,
+        input: 'hello',
+        voice: 'alloy',
+        responseFormat: 'mp3'
+      });
+
+      // Un-curated model: alloy passes through verbatim (it may be a valid
+      // OpenAI-family voice there), and mp3 is a legal endpoint format.
+      const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+      expect(JSON.parse(String(init.body))).toMatchObject({ voice: 'alloy', response_format: 'mp3' });
+    });
+
+    it('applies the alloy mapping on the curated gemini lane', async () => {
+      const fetchMock = vi.fn(async () =>
+        new Response(PCM_BYTES as unknown as BodyInit, {
+          status: 200,
+          headers: { 'content-type': 'audio/pcm;rate=24000;channels=1' }
+        })
+      );
+      const provider = new OpenrouterProvider({ fetch: fetchMock });
+
+      await provider.speechGeneration({
+        model: 'openrouter/google/gemini-3.1-flash-tts-preview',
+        providerModel: 'google/gemini-3.1-flash-tts-preview',
+        credential: fixtureCredential,
+        input: 'hello',
+        voice: 'alloy',
+        responseFormat: 'pcm'
+      });
+
+      const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+      expect(JSON.parse(String(init.body))).toMatchObject({ voice: 'Kore' });
+    });
+
+    it('honest-400s response formats outside the endpoint schema (mp3|pcm)', async () => {
+      const fetchMock = vi.fn();
+      const provider = new OpenrouterProvider({ fetch: fetchMock });
+
+      const error = await provider
+        .speechGeneration({
+          model: 'openrouter/google/gemini-3.1-flash-tts-preview',
+          providerModel: 'google/gemini-3.1-flash-tts-preview',
+          credential: fixtureCredential,
+          input: 'hi',
+          voice: 'Kore',
+          responseFormat: 'wav'
+        })
+        .catch((caught: unknown) => caught);
+
+      expect(error).toBeInstanceOf(InvalidRequestError);
+      expect((error as Error).message).toContain('mp3 and pcm');
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('honest-400s mp3 on the pcm-only gemini lane, mirroring the upstream message', async () => {
+      const fetchMock = vi.fn();
+      const provider = new OpenrouterProvider({ fetch: fetchMock });
+
+      const error = await provider
+        .speechGeneration({
+          model: 'openrouter/google/gemini-3.1-flash-tts-preview',
+          providerModel: 'google/gemini-3.1-flash-tts-preview',
+          credential: fixtureCredential,
+          input: 'hi',
+          voice: 'Kore',
+          responseFormat: 'mp3'
+        })
+        .catch((caught: unknown) => caught);
+
+      expect(error).toBeInstanceOf(InvalidRequestError);
+      expect((error as Error).message).toContain('pcm only');
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('surfaces upstream failures with status and body', async () => {
+      const fetchMock = vi.fn(
+        async () =>
+          new Response(JSON.stringify({ error: { message: 'Model openai/gpt-4o-mini-tts-2025-12-15 does not exist', code: 400 } }), {
+            status: 400,
+            headers: { 'content-type': 'application/json' }
+          })
+      );
+      const provider = new OpenrouterProvider({ fetch: fetchMock });
+
+      const error = await provider
+        .speechGeneration({
+          model: 'openrouter/openai/gpt-4o-mini-tts-2025-12-15',
+          providerModel: 'openai/gpt-4o-mini-tts-2025-12-15',
+          credential: fixtureCredential,
+          input: 'hi',
+          voice: 'alloy',
+          responseFormat: 'mp3'
+        })
+        .catch((caught: unknown) => caught);
+
+      expect((error as Error).message).toContain('OpenRouter TTS failed (400)');
+      expect((error as Error).message).toContain('does not exist');
+    });
+
+    it('throws the missing-credential error before any fetch for TTS', async () => {
+      const fetchMock = vi.fn();
+      const provider = new OpenrouterProvider({ fetch: fetchMock });
+
+      const error = await provider
+        .speechGeneration({
+          model: 'openrouter/google/gemini-3.1-flash-tts-preview',
+          providerModel: 'google/gemini-3.1-flash-tts-preview',
+          input: 'hi',
+          voice: 'Kore',
+          responseFormat: 'pcm'
+        })
+        .catch((caught: unknown) => caught);
+
+      expect(error).toBeInstanceOf(ProviderCredentialMissingError);
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('speechTranscription', () => {
+    it('posts multipart to the audio transcriptions endpoint and passes the envelope through', async () => {
+      const fetchMock = vi.fn(
+        async () =>
+          new Response(
+            JSON.stringify({ text: 'hello world', usage: { seconds: 2.9, cost: 0.00002 } }),
+            { status: 200, headers: { 'content-type': 'application/json' } }
+          )
+      );
+      const provider = new OpenrouterProvider({ fetch: fetchMock });
+
+      const response = await provider.speechTranscription({
+        model: 'openrouter/openai/whisper-large-v3',
+        providerModel: 'openai/whisper-large-v3',
+        credential: fixtureCredential,
+        file: { data: new Uint8Array([1, 2, 3, 4]), filename: 'clip.mp3', contentType: 'audio/mpeg' },
+        language: 'en',
+        prompt: 'greeting words',
+        temperature: 0,
+        responseFormat: 'json'
+      });
+
+      expect(response).toEqual({ text: 'hello world', usage: { seconds: 2.9, cost: 0.00002 } });
+      const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+      expect(url).toBe(`${OPENROUTER_DEFAULT_BASE_URL}/audio/transcriptions`);
+      expect(init.headers).toEqual(
+        expect.objectContaining({
+          authorization: 'Bearer openrouter-fixture-key',
+          'http-referer': OPENROUTER_HTTP_REFERER,
+          'x-title': OPENROUTER_X_TITLE
+        })
+      );
+      // Multipart bodies must NOT carry a JSON content-type.
+      expect((init.headers as Record<string, string>)['content-type']).toBeUndefined();
+      const form = init.body as FormData;
+      expect([...form.keys()]).toEqual(['model', 'language', 'prompt', 'temperature', 'response_format', 'file']);
+      expect(form.get('model')).toBe('openai/whisper-large-v3');
+      expect(form.get('response_format')).toBe('json');
+      const blob = form.get('file') as File;
+      expect(blob.name).toBe('clip.mp3');
+      expect(new Uint8Array(await blob.arrayBuffer())).toEqual(new Uint8Array([1, 2, 3, 4]));
+    });
+
+    it('honest-400s response formats outside json|verbose_json, mirroring the upstream message', async () => {
+      const fetchMock = vi.fn();
+      const provider = new OpenrouterProvider({ fetch: fetchMock });
+
+      for (const format of ['text', 'srt', 'vtt']) {
+        const error = await provider
+          .speechTranscription({
+            model: 'openrouter/openai/whisper-large-v3',
+            providerModel: 'openai/whisper-large-v3',
+            credential: fixtureCredential,
+            file: { data: new Uint8Array([9]) },
+            responseFormat: format
+          })
+          .catch((caught: unknown) => caught);
+
+        expect(error).toBeInstanceOf(InvalidRequestError);
+        expect((error as Error).message).toContain('json and verbose_json only');
+      }
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('passes verbose_json through untouched (real Whisper segments ride upstream)', async () => {
+      const envelope = {
+        text: 'hello world',
+        usage: { seconds: 2.9, cost: 0.00002 },
+        task: 'transcribe',
+        language: 'en',
+        duration: 2.9,
+        segments: [{ id: 0, start: 0, end: 2.8, text: ' hello world' }]
+      };
+      const fetchMock = vi.fn(
+        async () => new Response(JSON.stringify(envelope), { status: 200, headers: { 'content-type': 'application/json' } })
+      );
+      const provider = new OpenrouterProvider({ fetch: fetchMock });
+
+      const response = await provider.speechTranscription({
+        model: 'openrouter/openai/whisper-large-v3',
+        providerModel: 'openai/whisper-large-v3',
+        credential: fixtureCredential,
+        file: { data: new Uint8Array([9]) },
+        responseFormat: 'verbose_json'
+      });
+
+      expect(response).toEqual(envelope);
+    });
+
+    it('surfaces upstream failures with status and body', async () => {
+      const fetchMock = vi.fn(
+        async () =>
+          new Response(JSON.stringify({ error: { message: 'Provider returned 401', code: 401 } }), {
+            status: 401,
+            headers: { 'content-type': 'application/json' }
+          })
+      );
+      const provider = new OpenrouterProvider({ fetch: fetchMock });
+
+      const error = await provider
+        .speechTranscription({
+          model: 'openrouter/openai/gpt-4o-transcribe',
+          providerModel: 'openai/gpt-4o-transcribe',
+          credential: fixtureCredential,
+          file: { data: new Uint8Array([9]) }
+        })
+        .catch((caught: unknown) => caught);
+
+      expect((error as Error).message).toContain('OpenRouter transcription failed (401)');
+      expect((error as Error).message).toContain('Provider returned 401');
+    });
+  });
 });

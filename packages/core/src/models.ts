@@ -1443,6 +1443,35 @@ export function createDefaultModelRegistry(
         providerModel: 'black-forest-labs/flux.2-klein-4b',
         displayName: 'FLUX.2 Klein 4B via OpenRouter',
         kind: 'image' as const
+      },
+      // Audio statics (2026-10-26 audio Phase 1): the announced Audio APIs
+      // model set DRIFTED — live-probed, only these three serve today. The
+      // gemini TTS lane is pcm-only (Kore/Puck/Aoede/Charon verified of the
+      // Gemini prebuilt voice set); whisper-large-v3 is served via Groq
+      // (json/verbose_json only); chirp-3 works at ~$0.96/h. The announced
+      // openai/gpt-4o-mini-tts-2025-12-15 is a registry miss and
+      // mistralai/voxtral-mini-tts-2603 routes but provider-404s — both stay
+      // un-curated.
+      {
+        id: 'openrouter/google/gemini-3.1-flash-tts-preview',
+        provider: 'openrouter',
+        providerModel: 'google/gemini-3.1-flash-tts-preview',
+        displayName: 'Gemini 3.1 Flash TTS via OpenRouter',
+        kind: 'audio' as const
+      },
+      {
+        id: 'openrouter/openai/whisper-large-v3',
+        provider: 'openrouter',
+        providerModel: 'openai/whisper-large-v3',
+        displayName: 'Whisper Large v3 via OpenRouter',
+        kind: 'audio' as const
+      },
+      {
+        id: 'openrouter/google/chirp-3',
+        provider: 'openrouter',
+        providerModel: 'google/chirp-3',
+        displayName: 'Chirp 3 via OpenRouter',
+        kind: 'audio' as const
       }
     );
   }
