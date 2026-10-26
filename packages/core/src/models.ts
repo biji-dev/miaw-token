@@ -627,7 +627,11 @@ export function createDefaultModelRegistry(
     // only once the live /models listing confirms its exact id. The Imagine
     // image model enters as a curated static + `imagine-fast` alias riding
     // alongside the chat flagship (2026-10-09 image round); the dynamic
-    // /models sync keeps filtering imagine ids by design.
+    // /models sync keeps filtering imagine ids by design. Audio statics
+    // (2026-10-26 audio Phase 1): /v1/tts + /v1/stt are model-less endpoint
+    // APIs invisible to /models — `grok-tts` is OUR named id for the TTS
+    // lane (zai-web/z-image naming precedent) and `grok-voice-transcribe-2.0`
+    // is the real STT model id from the caps docs.
     models.push(
       {
         id: 'grok/grok-4.7',
@@ -649,6 +653,20 @@ export function createDefaultModelRegistry(
         target: 'grok/grok-imagine-image-2.0',
         displayName: 'Imagine Fast',
         kind: 'image' as const
+      },
+      {
+        id: 'grok/grok-tts',
+        provider: 'grok',
+        providerModel: 'grok-tts',
+        displayName: 'Grok TTS',
+        kind: 'audio' as const
+      },
+      {
+        id: 'grok/grok-voice-transcribe-2.0',
+        provider: 'grok',
+        providerModel: 'grok-voice-transcribe-2.0',
+        displayName: 'Grok Voice Transcribe 2.0',
+        kind: 'audio' as const
       }
     );
   }

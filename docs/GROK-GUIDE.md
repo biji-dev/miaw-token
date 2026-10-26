@@ -222,6 +222,57 @@ Verified quirks (live 2026-10-13 unless stated):
 - **url mode URLs are publicly fetchable** — `https://imgen.x.ai/…` answered plain curl 200 with no auth (226 KB JPEG on the live probe).
 - **Very large multi-reference bodies** can exceed the gateway's request-body limit before the 5-ref guard fires (500 `Request body is too large` — a generic gateway constraint, not edit-specific); keep total body size modest.
 
+## Audio (TTS + ASR)
+
+xAI serves speech over two model-less endpoint APIs — `POST https://api.x.ai/v1/tts` (text-to-speech) and `POST https://api.x.ai/v1/stt` (speech-to-text) — with the same `XAI_API_KEY` Bearer key and `api.x.ai/v1` base as chat. Neither shows up in `/models` (they are endpoint APIs, not catalog ids), so the gateway mints two curated statics: `grok/grok-tts` (our named id for the TTS lane) and `grok/grok-voice-transcribe-2.0` (the real STT model id). Wire them through `POST /v1/audio/speech` and `POST /v1/audio/transcriptions` (live-verified 2026-10-26 through direct probes on our key; the gateway battery is recorded below).
+
+TTS param translation (an unsupportable value is an honest 400 `invalid_request`, never a silent default):
+
+| Gateway param | Upstream `/v1/tts` | Rule |
+| --- | --- | --- |
+| `input` | `text` | verbatim (xAI accepts ≤60,000 chars + speech tags) |
+| `voice` | `voice_id` | verbatim against xAI's voice list; the gateway's campaign default `alloy` maps to xAI's own default `eve` (voice-less requests work); unknown ids → upstream **404** `{"error":"TTS synthesis failed: Voice '…' not found"}` (live-pinned — the error code is 404, not 400) surfaced verbatim in the gateway's generic error envelope |
+| `response_format` | `output_format.codec` | `mp3` (default) / `wav` / `pcm` — exactly the OpenAI-common codecs; xAI-native `mulaw`/`alaw` and `opus`/`aac`/`flac` are not wired on the OpenAI-mirrored gateway surface → honest 400 naming the set (no server-side transcoding); `sample_rate` is pinned at 24000 (matches the OpenAI mp3/wav profile) |
+| `speed` | `speed` | verbatim within **0.7–1.5**; outside → honest 400 naming the range (no clamping — upstream enforces the same, `{"error":"speed must be between 0.7 and 1.5"}`) |
+| `instructions` | — | honest 400 `invalid_request` — xAI steers delivery through speech tags inside the text, there is no knob |
+| — | `language` | the gateway always sends `"auto"` (xAI requires BCP-47 or `auto`; the gateway surface has no language knob) |
+
+The response is **raw audio bytes** with the upstream content-type (`audio/mpeg` for mp3 — ADTS layer III, 128 kbps, 24 kHz, mono — same profile as OpenAI's mp3). Live snap: a 41-char sentence synthesized in **0.58 s** to a 36.5 KB mp3 — an order of magnitude faster than OpenAI's ~1.6–5.9 s for the same input. Voice inventory: `GET /v1/tts/voices` lists **28 multilingual voices** (live 2026-10-26: altair, ara, atlas, aurora, carina, castor, celeste, cosmo, **eve** (default), helios, helix, iris, kepler, leo, liora, lumen, luna, lux, naksh, orion, perseus, **rex**, rigel, sal, sirius, ursa, zagan, zenith) — the docs pages name only eve/ara/rex; the endpoint is authoritative. WS streaming TTS and the Custom Voices API are non-goals.
+
+ASR (`grok/grok-voice-transcribe-2.0` through `POST /v1/audio/transcriptions`, multipart):
+
+| Gateway param | Upstream `/v1/stt` | Rule |
+| --- | --- | --- |
+| `file` | `file` | multipart, sent as the **last** form field (xAI's documented constraint); gateway caps uploads at 25 MB (xAI itself accepts ≤500 MB) |
+| `model` | `model` | the static's providerModel — `grok-voice-transcribe-2.0` |
+| `language` | `language` | forwarded when set; omitted → xAI auto-detects (38+ languages) |
+| `response_format` | — | upstream has no such field; the gateway normalizes — `json` keeps xAI's `{text, language, duration, words[]}` envelope (per-word `{text, start, end}` timestamps ride through), `verbose_json` synthesizes per-word `segments[]` from the words, `srt`/`vtt` render cue sheets gateway-side (one cue per word — xAI provides no phrase segmentation), `text` returns the bare transcript |
+| `prompt` | — | honest 400 — xAI biases recognition with the repeatable `keyterm` field (not wired on this gateway) |
+| `temperature` | — | honest 400 — no sampling knob |
+
+Live snaps (gateway battery 2026-10-26): a 41-char sentence at default voice/eve → **46.8 KB mp3 in 0.66 s**; `"Testing the Rex voice in wave format."` at rex/wav → **122.4 KB RIFF PCM16 mono 24 kHz in 0.85 s**; the same wav round-tripped through ASR in **0.46 s** with exact per-word timestamps (`"Testing the Rex voice in WAV format."` — capitalization normalized). Pricing: xAI's caps pages publish no REST-lane price (the WS lane bills per input character); watch the console until it is documented.
+
+Diarization (per-word `speaker` labels) exists upstream (`diarize` field) but is not wired v1; neither are keyterms, multichannel, or the ITN `format` knob.
+
+Try it through the gateway:
+
+```bash
+curl http://127.0.0.1:3000/v1/audio/speech \
+  -H "Authorization: Bearer dev-local-key" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "grok/grok-tts",
+    "input": "Hello from the Grok audio lane.",
+    "voice": "rex",
+    "response_format": "mp3"
+  }' -o grok.mp3
+
+curl http://127.0.0.1:3000/v1/audio/transcriptions \
+  -H "Authorization: Bearer dev-local-key" \
+  -F model=grok/grok-voice-transcribe-2.0 \
+  -F file=@grok.mp3
+```
+
 ## Local Integration Test
 
 All of the surfaces below were crosschecked live through the gateway with a funded key on 2026-10-01: `/v1/models`, `/v1/chat/completions` (non-stream + SSE with usage), `/v1/messages` (non-stream + SSE, Anthropic event framing), the key-status route (501 as designed), and this page at `/docs/grok`. The image surface was live-verified 2026-10-09 (see [Image generation](#image-generation)): happy path b64 decode, size-translation probes at all three tiers, url mode + public fetch, `n:2`, alias routing, and both honest-400 envelopes. The image-edit surface was live-verified 2026-10-13 (see [Image editing](#image-editing)): single-ref edit with the instructed change confirmed in the output pixels, two-ref `<IMAGE_0>`/`<IMAGE_1>` composite confirmed, url mode + public fetch, mask/multi-ref honest-400 envelopes, 5-reference limit + edit pricing pinned via direct probes, and the generation surface re-regressioned (1728×1152 translation, both 400s) green. If a page here 404s after editing guides, rebuild the site (`npm run docs:site`) — the gateway serves the built dist.

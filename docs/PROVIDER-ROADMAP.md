@@ -2446,6 +2446,32 @@ hermetic suite 2120/2120 green before the live round.
   table + matrix row + current-state flipped, coverage report §0/§1/§2 +
   changelog + bottom line, this run log.
 
+#### audio campaign Phase 1 — quick wins (2026-10-26, in flight)
+
+`docs/AUDIO-ROADMAP.md` specs #2–#5; branch `feat/audio-phase-1`, per-
+connector commits so a stall never blocks the rest.
+
+- **`grok` SHIPPED + LIVE-VERIFIED (spec #2)**: model-less `/v1/tts` +
+  `/v1/stt` wired as `speechGeneration`/`speechTranscription`; statics
+  `grok/grok-tts` (our named id — upstream has no model field) +
+  `grok/grok-voice-transcribe-2.0` (real id). Live pins: 28-voice
+  inventory via GET /v1/tts/voices (docs name only eve/ara/rex); the
+  aggregator's injected default voice `alloy` maps to xAI default `eve`
+  provider-side (every other voice verbatim — bogus = upstream **404**
+  `{"error":"…not found"}`, a plain-string envelope); response_format
+  honored set = mp3/wav/pcm (the OpenAI-mirrored route schema rejects
+  xAI-native mulaw/alaw before the provider — spec corrected to the
+  three-codec reading), sample_rate pinned 24000, mp3 profile identical
+  to openai (ADTS III 128kbps 24kHz mono); speed 0.7–1.5 pre-wire
+  honest-400 (no clamping; upstream enforces identically); instructions
+  honest-400 (speech tags are the knob). ASR: file part LAST, envelope
+  `{text, language, duration, words[]}` kept on json, per-word segments
+  synthesized for verbose_json, srt/vtt rendered gateway-side (one cue
+  per word), prompt/temperature honest-400 (keyterms not wired).
+  Battery: mp3 46.8KB/0.66s, wav 122.4KB/0.85s, ASR round-trip 0.46s
+  (an order of magnitude faster than openai TTS). Pricing unpublished —
+  guide documents the gap.
+
 ## Cross-cutting architecture decisions
 
 Apply these to every connector below; they are the reuse map.

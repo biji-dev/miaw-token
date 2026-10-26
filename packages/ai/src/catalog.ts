@@ -384,18 +384,22 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
     id: 'grok',
     displayName: 'Grok API',
     kind: 'api',
-    summary: 'Pay-as-you-go xAI API — grok-4.7 flagship + images.',
+    summary: 'Pay-as-you-go xAI API — grok-4.7 flagship + images + audio.',
     description:
       "xAI's official OpenAI-compatible API at api.x.ai/v1 — pay-as-you-go keys from " +
       'console.x.ai serve grok-4.7, the current flagship (500k-token context; a fast ' +
       'variant of the same model costs 2x). The id map stays swappable for Grok 5. ' +
+      'Audio (2026-10-26): model-less TTS on POST /v1/tts (28 multilingual voices, ' +
+      'mp3/wav/pcm codecs, speed 0.7–1.5) + STT on POST /v1/stt ' +
+      '(grok-voice-transcribe-2.0, per-word timestamps) — the grok/grok-tts and ' +
+      'grok/grok-voice-transcribe-2.0 statics steer the gateway audio routes. ' +
       'Set XAI_API_KEY to a key from console.x.ai. See docs/GROK-GUIDE.md.',
     auth: {
       methods: ['api-key'],
       preferred: 'api-key',
       envVars: ['XAI_API_KEY']
     },
-    capabilities: ['chat', 'stream', 'image-generation', 'image-edit'],
+    capabilities: ['chat', 'stream', 'image-generation', 'image-edit', 'speech-generation', 'speech-transcription'],
     defaultEnabled: false,
     enableEnvVar: 'ENABLE_GROK_PROVIDER'
   },

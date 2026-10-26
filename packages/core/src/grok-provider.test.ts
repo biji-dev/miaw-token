@@ -1170,4 +1170,356 @@ describe('GrokProvider', () => {
       expect(fetchMock).not.toHaveBeenCalled();
     });
   });
+
+  describe('speechGeneration', () => {
+    const MP3_BYTES = new Uint8Array([0xff, 0xf3, 0xc4, 0xc4]);
+
+    it('posts the model-less /v1/tts dialect and returns raw bytes with the upstream content-type', async () => {
+      const fetchMock = vi.fn(async () =>
+        new Response(MP3_BYTES as unknown as BodyInit, {
+          status: 200,
+          headers: { 'content-type': 'audio/mpeg' }
+        })
+      );
+      const provider = new GrokProvider({ fetch: fetchMock });
+
+      const response = await provider.speechGeneration({
+        model: 'grok/grok-tts',
+        providerModel: 'grok-tts',
+        credential: fixtureCredential,
+        input: 'hello there',
+        voice: 'rex',
+        responseFormat: 'mp3',
+        speed: 1.2
+      });
+
+      expect(response).toEqual({ audio: MP3_BYTES, contentType: 'audio/mpeg' });
+      expect(fetchMock).toHaveBeenCalledWith(
+        `${GROK_DEFAULT_BASE_URL}/tts`,
+        expect.objectContaining({
+          method: 'POST',
+          headers: {
+            authorization: 'Bearer grok-fixture-key',
+            'content-type': 'application/json'
+          }
+        })
+      );
+      const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+      expect(JSON.parse(String(init.body))).toEqual({
+        text: 'hello there',
+        voice_id: 'rex',
+        language: 'auto',
+        output_format: { codec: 'mp3', sample_rate: 24000 },
+        speed: 1.2
+      });
+    });
+
+    it('maps the gateway default voice "alloy" to xAI default "eve" and defaults the codec to mp3', async () => {
+      const fetchMock = vi.fn(async () =>
+        new Response(MP3_BYTES as unknown as BodyInit, {
+          status: 200,
+          headers: { 'content-type': 'audio/mpeg' }
+        })
+      );
+      const provider = new GrokProvider({ fetch: fetchMock });
+
+      await provider.speechGeneration({
+        model: 'grok/grok-tts',
+        providerModel: 'grok-tts',
+        credential: fixtureCredential,
+        input: 'hello',
+        voice: 'alloy',
+        responseFormat: 'mp3'
+      });
+
+      const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+      const body = JSON.parse(String(init.body));
+      expect(body.voice_id).toBe('eve');
+      expect(body.output_format.codec).toBe('mp3');
+      expect(body.speed).toBeUndefined();
+    });
+
+    it('honors the OpenAI-common codecs and omits speed when the client did not send it', async () => {
+      for (const codec of ['wav', 'pcm']) {
+        const fetchMock = vi.fn(async () =>
+          new Response(new Uint8Array([0]), { status: 200, headers: { 'content-type': 'application/octet-stream' } })
+        );
+        const provider = new GrokProvider({ fetch: fetchMock });
+
+        await provider.speechGeneration({
+          model: 'grok/grok-tts',
+          providerModel: 'grok-tts',
+          credential: fixtureCredential,
+          input: 'hi',
+          voice: 'eve',
+          responseFormat: codec
+        });
+
+        const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+        const body = JSON.parse(String(init.body));
+        expect(body.output_format).toEqual({ codec, sample_rate: 24000 });
+        expect(body.speed).toBeUndefined();
+      }
+    });
+
+    it('honest-400s response formats outside the wired codec set, naming the set', async () => {
+      const fetchMock = vi.fn();
+      const provider = new GrokProvider({ fetch: fetchMock });
+
+      const error = await provider
+        .speechGeneration({
+          model: 'grok/grok-tts',
+          providerModel: 'grok-tts',
+          credential: fixtureCredential,
+          input: 'hi',
+          voice: 'eve',
+          responseFormat: 'mulaw'
+        })
+        .catch((caught: unknown) => caught);
+
+      expect(error).toBeInstanceOf(InvalidRequestError);
+      expect((error as Error).message).toContain('mp3, wav and pcm');
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('honest-400s instructions (xAI steers via speech tags, no knob)', async () => {
+      const fetchMock = vi.fn();
+      const provider = new GrokProvider({ fetch: fetchMock });
+
+      const error = await provider
+        .speechGeneration({
+          model: 'grok/grok-tts',
+          providerModel: 'grok-tts',
+          credential: fixtureCredential,
+          input: 'hi',
+          voice: 'eve',
+          responseFormat: 'mp3',
+          instructions: 'whisper'
+        })
+        .catch((caught: unknown) => caught);
+
+      expect(error).toBeInstanceOf(InvalidRequestError);
+      expect((error as Error).message).toContain('instructions');
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('honest-400s speed outside 0.7–1.5 (no clamping), before any fetch', async () => {
+      const fetchMock = vi.fn();
+      const provider = new GrokProvider({ fetch: fetchMock });
+
+      const error = await provider
+        .speechGeneration({
+          model: 'grok/grok-tts',
+          providerModel: 'grok-tts',
+          credential: fixtureCredential,
+          input: 'hi',
+          voice: 'eve',
+          responseFormat: 'mp3',
+          speed: 2.0
+        })
+        .catch((caught: unknown) => caught);
+
+      expect(error).toBeInstanceOf(InvalidRequestError);
+      expect((error as Error).message).toContain('0.7');
+      expect((error as Error).message).toContain('1.5');
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('surfaces upstream failures with status and body', async () => {
+      const fetchMock = vi.fn(
+        async () =>
+          new Response(JSON.stringify({ error: "TTS synthesis failed: Voice 'bogus' not found" }), {
+            status: 400,
+            headers: { 'content-type': 'application/json' }
+          })
+      );
+      const provider = new GrokProvider({ fetch: fetchMock });
+
+      const error = await provider
+        .speechGeneration({
+          model: 'grok/grok-tts',
+          providerModel: 'grok-tts',
+          credential: fixtureCredential,
+          input: 'hi',
+          voice: 'bogus',
+          responseFormat: 'mp3'
+        })
+        .catch((caught: unknown) => caught);
+
+      expect((error as Error).message).toContain('Grok TTS failed (400)');
+      expect((error as Error).message).toContain("Voice 'bogus' not found");
+    });
+  });
+
+  describe('speechTranscription', () => {
+    const WORDS_ENVELOPE = {
+      text: 'Hello from the gateway audio round.',
+      language: 'en',
+      duration: 2.28,
+      words: [
+        { text: 'Hello', start: 0.121, end: 0.343 },
+        { text: 'from', start: 0.525, end: 0.666 }
+      ]
+    };
+
+    it('posts multipart to /v1/stt with the file part LAST and passes words[] through on json', async () => {
+      const fetchMock = vi.fn(
+        async () =>
+          new Response(JSON.stringify(WORDS_ENVELOPE), {
+            status: 200,
+            headers: { 'content-type': 'application/json' }
+          })
+      );
+      const provider = new GrokProvider({ fetch: fetchMock });
+
+      const response = await provider.speechTranscription({
+        model: 'grok/grok-voice-transcribe-2.0',
+        providerModel: 'grok-voice-transcribe-2.0',
+        credential: fixtureCredential,
+        file: { data: new Uint8Array([1, 2, 3, 4]), filename: 'clip.mp3', contentType: 'audio/mpeg' },
+        language: 'en',
+        responseFormat: 'json'
+      });
+
+      expect(response).toEqual(WORDS_ENVELOPE);
+      const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+      expect(url).toBe(`${GROK_DEFAULT_BASE_URL}/stt`);
+      expect(init.headers).toEqual({ authorization: 'Bearer grok-fixture-key' });
+      const form = init.body as FormData;
+      expect([...form.keys()]).toEqual(['model', 'language', 'file']);
+      expect(form.get('model')).toBe('grok-voice-transcribe-2.0');
+      const blob = form.get('file') as File;
+      expect(blob.name).toBe('clip.mp3');
+      expect(blob.type).toBe('audio/mpeg');
+      expect(new Uint8Array(await blob.arrayBuffer())).toEqual(new Uint8Array([1, 2, 3, 4]));
+    });
+
+    it('synthesizes per-word segments for verbose_json', async () => {
+      const fetchMock = vi.fn(
+        async () =>
+          new Response(JSON.stringify(WORDS_ENVELOPE), {
+            status: 200,
+            headers: { 'content-type': 'application/json' }
+          })
+      );
+      const provider = new GrokProvider({ fetch: fetchMock });
+
+      const response = await provider.speechTranscription({
+        model: 'grok/grok-voice-transcribe-2.0',
+        providerModel: 'grok-voice-transcribe-2.0',
+        credential: fixtureCredential,
+        file: { data: new Uint8Array([9]) },
+        responseFormat: 'verbose_json'
+      });
+
+      expect(response.segments).toEqual([
+        { id: 0, start: 0.121, end: 0.343, text: 'Hello' },
+        { id: 1, start: 0.525, end: 0.666, text: 'from' }
+      ]);
+      expect(response.language).toBe('en');
+      expect(response.duration).toBe(2.28);
+    });
+
+    it('renders srt cue sheets from the per-word timestamps', async () => {
+      const fetchMock = vi.fn(
+        async () =>
+          new Response(JSON.stringify(WORDS_ENVELOPE), {
+            status: 200,
+            headers: { 'content-type': 'application/json' }
+          })
+      );
+      const provider = new GrokProvider({ fetch: fetchMock });
+
+      const response = await provider.speechTranscription({
+        model: 'grok/grok-voice-transcribe-2.0',
+        providerModel: 'grok-voice-transcribe-2.0',
+        credential: fixtureCredential,
+        file: { data: new Uint8Array([9]) },
+        responseFormat: 'srt'
+      });
+
+      expect(response.text).toContain('00:00:00,121 --> 00:00:00,343');
+      expect(response.text).toContain('Hello');
+      expect(response.text).toContain('2'); // cue counter
+    });
+
+    it('renders vtt cue sheets with WEBVTT headers and dot-separated timestamps', async () => {
+      const fetchMock = vi.fn(
+        async () =>
+          new Response(JSON.stringify(WORDS_ENVELOPE), {
+            status: 200,
+            headers: { 'content-type': 'application/json' }
+          })
+      );
+      const provider = new GrokProvider({ fetch: fetchMock });
+
+      const response = await provider.speechTranscription({
+        model: 'grok/grok-voice-transcribe-2.0',
+        providerModel: 'grok-voice-transcribe-2.0',
+        credential: fixtureCredential,
+        file: { data: new Uint8Array([9]) },
+        responseFormat: 'vtt'
+      });
+
+      expect(response.text.startsWith('WEBVTT')).toBe(true);
+      expect(response.text).toContain('00:00:00.121 --> 00:00:00.343');
+    });
+
+    it('answers {text} for the plain text format', async () => {
+      const fetchMock = vi.fn(
+        async () =>
+          new Response(JSON.stringify(WORDS_ENVELOPE), {
+            status: 200,
+            headers: { 'content-type': 'application/json' }
+          })
+      );
+      const provider = new GrokProvider({ fetch: fetchMock });
+
+      const response = await provider.speechTranscription({
+        model: 'grok/grok-voice-transcribe-2.0',
+        providerModel: 'grok-voice-transcribe-2.0',
+        credential: fixtureCredential,
+        file: { data: new Uint8Array([9]) },
+        responseFormat: 'text'
+      });
+
+      expect(response).toEqual({ text: WORDS_ENVELOPE.text });
+    });
+
+    it('honest-400s prompt and temperature (no xAI analog; keyterms not wired)', async () => {
+      const fetchMock = vi.fn();
+      const provider = new GrokProvider({ fetch: fetchMock });
+
+      for (const extra of [{ prompt: 'greeting words' }, { temperature: 0 }]) {
+        const error = await provider
+          .speechTranscription({
+            model: 'grok/grok-voice-transcribe-2.0',
+            providerModel: 'grok-voice-transcribe-2.0',
+            credential: fixtureCredential,
+            file: { data: new Uint8Array([9]) },
+            ...extra
+          })
+          .catch((caught: unknown) => caught);
+
+        expect(error).toBeInstanceOf(InvalidRequestError);
+      }
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('throws the missing-credential error before any fetch for transcription', async () => {
+      const fetchMock = vi.fn();
+      const provider = new GrokProvider({ fetch: fetchMock });
+
+      const error = await provider
+        .speechTranscription({
+          model: 'grok/grok-voice-transcribe-2.0',
+          providerModel: 'grok-voice-transcribe-2.0',
+          file: { data: new Uint8Array([9]) }
+        })
+        .catch((caught: unknown) => caught);
+
+      expect(error).toBeInstanceOf(ProviderCredentialMissingError);
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+  });
 });

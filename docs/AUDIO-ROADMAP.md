@@ -54,7 +54,7 @@ Live-probe evidence is from this round unless noted.
 | Provider | Tier | Upstream audio capability | Path | Key in hand | Verdict | Phase |
 | --- | --- | --- | --- | --- | --- | --- |
 | `openai` | API | full suite — TTS (`tts-1`, `tts-1-hd`, `gpt-4o-mini-tts`; 13 voices + custom), ASR (`whisper-1`, `gpt-4o-transcribe(-diarize)`, `gpt-4o-mini-transcribe`, `gpt-transcribe`, `gpt-live-transcribe`), chat-audio (`gpt-audio-1.5`/`gpt-audio-mini`), realtime family | `POST /v1/audio/speech` + `/v1/audio/transcriptions` on api.openai.com — the protocol reference | ✅ | ✅ **WIRED + LIVE-VERIFIED 2026-10-26 (Phase 0, spec #1)** — the reference round: TTS trio + ASR trio statics, both directions through the gateway, all 6 formats + all 5 response formats probed | **0 ✅** |
-| `grok` (xAI) | API | **TTS + ASR both** (invisible to /models — endpoint APIs, no catalog ids): TTS `POST /v1/tts` (text ≤60k chars, voice_id eve/ara/rex + voices-list endpoint, required BCP-47 `language` 20 langs, codec mp3/wav/pcm/mulaw/alaw, speed 0.7–1.5, replace-map respellings, raw-byte response; `with_timestamps` JSON variant); ASR `POST /v1/stt` multipart (model `grok-voice-transcribe-2.0`, file ≤500MB or url, diarize per-word speaker, keyterms ≤100, filler_words, multichannel, words[] timestamps) | api.x.ai/v1/tts + /v1/stt, same `XAI_API_KEY` | ✅ | ✅ **wireable** (TTS + ASR; WS streaming + custom-voices APIs = non-goals) | **1** |
+| `grok` (xAI) | API | **TTS + ASR both** (invisible to /models — endpoint APIs, no catalog ids): TTS `POST /v1/tts` (text ≤60k chars, voice_id eve/ara/rex + voices-list endpoint, required BCP-47 `language` 20 langs, codec mp3/wav/pcm/mulaw/alaw, speed 0.7–1.5, replace-map respellings, raw-byte response; `with_timestamps` JSON variant); ASR `POST /v1/stt` multipart (model `grok-voice-transcribe-2.0`, file ≤500MB or url, diarize per-word speaker, keyterms ≤100, filler_words, multichannel, words[] timestamps) | api.x.ai/v1/tts + /v1/stt, same `XAI_API_KEY` | ✅ | ✅ **WIRED + LIVE-VERIFIED 2026-10-26 (Phase 1, spec #2)** — statics `grok/grok-tts` + `grok/grok-voice-transcribe-2.0`; voice-less requests map alloy→eve; mp3/wav/pcm honored; per-word words[]/segments/srt/vtt | **1 ✅** |
 | `openrouter` | API | **Audio APIs announced**: `/api/v1/audio/speech` (TTS: `openai/gpt-4o-mini-tts-2025-12-15`, `google/gemini-3.1-flash-tts-preview`, `mistralai/voxtral-mini-tts-2603`; raw byte stream; response_format mp3\|PCM only) + `/api/v1/audio/transcriptions` (STT: `openai/whisper-large-v3` served via Groq, `openai/gpt-4o-transcribe`, `openai/gpt-4o-mini-transcribe`, `google/chirp-3`; `input_audio` JSON or multipart); plus audio-INPUT chat models in catalog (gpt-audio, voxtral-small, qwen3.8-omni-flash, nemotron-omni — 5 of 467 ids, already correctly filtered from chat sync) | openrouter.ai/api/v1/audio/* — same connector/`OPENROUTER_API_KEY`, path analog of the /api/v1/images lane | ✅ | ✅ **wireable** (TTS + ASR; chat audio-input = Part C) | **1** |
 | `mistral` | API | **Voxtral = TTS + ASR + audio-input chat** (17 voxtral ids live on our key): TTS `POST /v1/audio/speech` (input, voice_id, response_format pcm\|wav\|mp3\|flac\|opus, stream SSE, `ref_audio` zero-shot cloning, phoneme_hints; response JSON `audio_data` b64) — `voxtral-mini-tts-3/-latest`, ~30 voices, **$0.016/1k chars**; ASR voxtral transcription endpoint + voxtral-small audio-input chat | api.mistral.ai/v1/audio/*, same `MISTRAL_API_KEY` | ✅ | ✅ **wireable** (TTS + ASR; realtime variants + voice cloning = non-goals v1) | **1** |
 | `minimax` | API | **TTS only**: `t2a_v2` (+ `t2a_pro`, + async long-TTS guide) — **route live-proven on our key 2026-10-26** (model-only body → in-band 2013 "missing required parameter: text" = past auth on both the PAYG and Subscription keys); `speech-02-hd`/`-turbo` (2.6/2.8 exist as products — TokenHub even hosts speech-2.8; ⚠ whether the t2a_v2 model enum accepts 2.x ids, pin live); voice_setting{voice_id,speed,vol,pitch} + audio_setting{sample_rate,bitrate,format,channel}; `output_format: url\|hex` with **hex the default**; streaming = hex PCM chunks. **No ASR** (live 404 on /v1/audio/transcriptions; /models carries no speech ids) | api.minimax.io/v1/t2a_v2, same `MINIMAX_API_KEY` | ✅ | ✅ **wireable** (TTS; voice-clone/design flows + async long-TTS = non-goals v1) | **1** |
@@ -321,7 +321,43 @@ audio + audio-chat-completions + pricing; live /models 2026-10-26.
 
 ## Phase 1 — quick wins
 
-### 2. xAI (`grok`) — TTS + ASR
+### 2. xAI (`grok`) — TTS + ASR — ✅ SHIPPED + LIVE-VERIFIED 2026-10-26
+
+**Shipped as specced, with these live-verified pins (gateway battery on our
+funded key, 2026-10-26):**
+
+- Statics exactly as specced: `grok/grok-tts` (named static, model-less
+  upstream) + `grok/grok-voice-transcribe-2.0` (real id).
+- TTS: `{input, voice?}` works voice-less through the full gateway default
+  chain — the aggregator injects the campaign default `alloy`, and the
+  provider maps exactly that constant to xAI's own default `eve` (every
+  other voice passes through verbatim). mp3 = `audio/mpeg` ADTS layer III
+  128kbps 24kHz mono (same profile as OpenAI), wav = RIFF PCM16 mono 24kHz.
+  Latency pins: 46.8KB mp3 in **0.66s**, 122.4KB wav in **0.85s** — an order
+  of magnitude faster than openai's ~1.6–5.9s. Voice inventory live-pinned
+  via GET /v1/tts/voices: **28 multilingual voices** (docs name only
+  eve/ara/rex). response_format honored set = mp3/wav/pcm only — the
+  gateway's OpenAI-mirrored route schema rejects xAI-native mulaw/alaw
+  before the provider (spec correction: the codec table's "honor the
+  OpenAI-common three" reading is the shipped behavior). speed outside
+  0.7–1.5 honest-400s pre-wire (upstream enforces the same range with
+  `{"error":"speed must be between 0.7 and 1.5"}`). instructions honest-400
+  (speech tags are the xAI steering knob).
+- ASR: multipart happy path (file part LAST per docs), `{text, language,
+  duration, words[]}` envelope kept on json, per-word `segments[]`
+  synthesized for verbose_json, srt/vtt rendered gateway-side (one cue per
+  word — no phrase segmentation invented), `text` = bare transcript.
+  Round-trip on a TTS-generated wav in **0.46s** with exact per-word
+  timestamps. prompt/temperature honest-400 (keyterms are the xAI biasing
+  knob, not wired).
+- Error posture: bogus voice = upstream **404** (live-found — not 400 as the
+  docs pages imply) `{"error":"TTS synthesis failed: Voice '…' not found"}`,
+  surfaced verbatim in the gateway's generic envelope. xAI's error envelope
+  is a plain `{"error":"…"}` string, not OpenAI's error object.
+- Pricing: NOT published on the REST caps pages (WS lane bills per input
+  character) — unpinned, documented as such in the guide.
+- Non-goals kept: WS streaming variants, Custom Voices API, with_timestamps
+  JSON variant, diarize/keyterm/multichannel/ITN knobs.
 
 **Upstream contract** (docs.x.ai audio capability pages, 2026-10-26;
 live /models carries NO audio ids — these are model-less/endpoint APIs):

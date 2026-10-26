@@ -221,11 +221,15 @@ describe('provider catalog', () => {
   it('claims chat, stream, image-generation and image-edit for the grok catalog entry', () => {
     // Edit-campaign round E1 (2026-10-13): the grok image static gains the
     // edit lane, mirroring the openai descriptor's capability ordering.
+    // Audio Phase 1 (2026-10-26): the model-less /v1/tts + /v1/stt lanes add
+    // both speech capabilities.
     expect(getProviderDescriptor('grok')?.capabilities).toEqual([
       'chat',
       'stream',
       'image-generation',
-      'image-edit'
+      'image-edit',
+      'speech-generation',
+      'speech-transcription'
     ]);
   });
 
