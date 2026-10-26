@@ -1132,6 +1132,183 @@ describe('snapGeminiImageAspectRatio', () => {
   });
 });
 
+describe('GeminiProvider speechGeneration', () => {
+  // A real RIFF header on the fixture payload so the b64 unwrap is exercised.
+  const WAV_B64 = Buffer.from(new Uint8Array([0x52, 0x49, 0x46, 0x46, 0x10, 0x00, 0x00, 0x00])).toString(
+    'base64'
+  );
+
+  const speechResponse = (blocks: FixtureContentBlock[]) =>
+    okResponse({
+      id: 'v1_ChdZOVBmYW9QZE1KNkQ2OTRQMHB5aG1BWg',
+      status: 'completed',
+      usage: { total_tokens: 87 },
+      steps: [{ type: 'model_output', content: blocks }]
+    });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('posts the structured_speech_config dialect and unwraps the audio block to wav bytes', async () => {
+    const fetchMock = vi.fn(async () =>
+      speechResponse([{ type: 'audio', data: WAV_B64, mime_type: 'audio/wav' }])
+    );
+    const provider = new GeminiProvider({ fetch: fetchMock });
+
+    const response = await provider.speechGeneration({
+      model: 'gemini/gemini-3.8-flash-tts',
+      providerModel: 'gemini-3.8-flash-tts',
+      credential: fixtureCredential,
+      input: 'Have a wonderful day!',
+      voice: 'Puck',
+      responseFormat: 'wav'
+    });
+
+    expect(response.contentType).toBe('audio/wav');
+    expect(Array.from(response.audio)).toEqual([0x52, 0x49, 0x46, 0x46, 0x10, 0x00, 0x00, 0x00]);
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe(`${GEMINI_DEFAULT_BASE_URL}/v1beta/interactions`);
+    expect(init.headers).toEqual(createGeminiHeaders(fixtureCredential));
+    // The live-pinned dialect (2026-10-27): speakers[0].voice is a plain
+    // STRING — the nested prebuilt_voice_config form 400s upstream.
+    expect(JSON.parse(String(init.body))).toEqual({
+      model: 'gemini-3.8-flash-tts',
+      input: [{ type: 'text', text: 'Have a wonderful day!' }],
+      response_format: { type: 'audio' },
+      generation_config: {
+        structured_speech_config: { speakers: [{ voice: 'Puck' }] }
+      }
+    });
+  });
+
+  it('maps the gateway default voice "alloy" to Kore and lets an omitted format serve wav', async () => {
+    const fetchMock = vi.fn(async () =>
+      speechResponse([{ type: 'audio', data: WAV_B64, mime_type: 'audio/wav' }])
+    );
+    const provider = new GeminiProvider({ fetch: fetchMock });
+
+    await provider.speechGeneration({
+      model: 'gemini/gemini-3.8-flash-tts',
+      providerModel: 'gemini-3.8-flash-tts',
+      credential: fixtureCredential,
+      input: 'hello',
+      voice: 'alloy'
+    });
+
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(String(init.body))).toMatchObject({
+      generation_config: { structured_speech_config: { speakers: [{ voice: 'Kore' }] } }
+    });
+  });
+
+  it('honest-400s every non-wav response_format (incl. the route-injected mp3 default), speed, and instructions', async () => {
+    const fetchMock = vi.fn();
+    const provider = new GeminiProvider({ fetch: fetchMock });
+
+    for (const extra of [{ responseFormat: 'mp3' }, { responseFormat: 'pcm' }, { speed: 1.5 }, { instructions: 'cheerful' }]) {
+      const error = await provider
+        .speechGeneration({
+          model: 'gemini/gemini-3.8-flash-tts',
+          providerModel: 'gemini-3.8-flash-tts',
+          credential: fixtureCredential,
+          input: 'hi',
+          voice: 'Kore',
+          ...extra
+        })
+        .catch((caught: unknown) => caught);
+
+      expect(error).toBeInstanceOf(InvalidRequestError);
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('surfaces upstream voice failures verbatim (interactions string-code envelope)', async () => {
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            error: { message: "Voice 'NotAVoice' not found.", code: 'invalid_request' }
+          }),
+          { status: 400 }
+        )
+    );
+    const provider = new GeminiProvider({ fetch: fetchMock });
+
+    const error = await provider
+      .speechGeneration({
+        model: 'gemini/gemini-3.8-flash-tts',
+        providerModel: 'gemini-3.8-flash-tts',
+        credential: fixtureCredential,
+        input: 'hi',
+        voice: 'NotAVoice',
+        responseFormat: 'wav'
+      })
+      .catch((caught: unknown) => caught);
+
+    expect((error as Error).message).toContain('Gemini speech failed (400)');
+    expect((error as Error).message).toContain("Voice 'NotAVoice' not found.");
+  });
+
+  it('concatenates audio blocks across model_output steps and throws on a text-only reply', async () => {
+    const fetchMock = vi.fn(async () =>
+      speechResponse([
+        { type: 'audio', data: WAV_B64, mime_type: 'audio/wav' },
+        textBlock('done')
+      ])
+    );
+    const provider = new GeminiProvider({ fetch: fetchMock });
+
+    const response = await provider.speechGeneration({
+      model: 'gemini/gemini-3.8-flash-tts',
+      providerModel: 'gemini-3.8-flash-tts',
+      credential: fixtureCredential,
+      input: 'hi',
+      voice: 'Kore',
+      responseFormat: 'wav'
+    });
+    expect(response.audio.length).toBe(8);
+
+    const empty = vi.fn(async () =>
+      okResponse({
+        status: 'completed',
+        steps: [{ type: 'model_output', content: [textBlock('refused')] }]
+      })
+    );
+    const providerEmpty = new GeminiProvider({ fetch: empty });
+    const error = await providerEmpty
+      .speechGeneration({
+        model: 'gemini/gemini-3.8-flash-tts',
+        providerModel: 'gemini-3.8-flash-tts',
+        credential: fixtureCredential,
+        input: 'hi',
+        voice: 'Kore',
+        responseFormat: 'wav'
+      })
+      .catch((caught: unknown) => caught);
+
+    expect((error as Error).message).toContain('Gemini speech returned no audio');
+  });
+
+  it('throws the missing-credential error before any fetch for speech', async () => {
+    const fetchMock = vi.fn();
+    const provider = new GeminiProvider({ fetch: fetchMock });
+
+    const error = await provider
+      .speechGeneration({
+        model: 'gemini/gemini-3.8-flash-tts',
+        providerModel: 'gemini-3.8-flash-tts',
+        input: 'hi',
+        voice: 'Kore',
+        responseFormat: 'wav'
+      })
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(ProviderCredentialMissingError);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
 it('exports the gemini provider id and the x-goog-api-key header helper', () => {
   expect(GEMINI_PROVIDER_ID).toBe('gemini');
   // Curated trio, verbatim — the listModels filter keys off exactly these.

@@ -256,12 +256,14 @@ describe('provider catalog', () => {
     ]);
   });
 
-  it('claims image-generation and image-edit for the gemini catalog entry', () => {
+  it('claims image-generation, image-edit and speech-generation for the gemini catalog entry', () => {
     // Edit-campaign round E3 (2026-10-13): the Interactions-API connector
     // gains reference-block editing on the same statics (inline base64 refs).
+    // Audio Phase 2 (2026-10-27): TTS rides the SAME interactions endpoint.
     expect(getProviderDescriptor('gemini')?.capabilities).toEqual([
       'image-generation',
-      'image-edit'
+      'image-edit',
+      'speech-generation'
     ]);
   });
 

@@ -1292,6 +1292,25 @@ export function createDefaultModelRegistry(
         target: 'gemini/gemini-nano-banana-2.1',
         displayName: 'Image Fast GM',
         kind: 'image' as const
+      },
+      // Audio statics (2026-10-27 audio Phase 2, roadmap spec #6): TTS rides
+      // the SAME /v1beta/interactions connector — the 3.8 generation pair
+      // (live on upstream /models; voice design/replication variants are
+      // non-goals, 3.1-preview/2.5 stay un-curated like the image lane's
+      // older tiers). kind:'audio' per decision #7.
+      {
+        id: 'gemini/gemini-3.8-flash-tts',
+        provider: 'gemini',
+        providerModel: 'gemini-3.8-flash-tts',
+        displayName: 'Gemini 3.8 Flash TTS',
+        kind: 'audio' as const
+      },
+      {
+        id: 'gemini/gemini-3.8-flash-lite-tts',
+        provider: 'gemini',
+        providerModel: 'gemini-3.8-flash-lite-tts',
+        displayName: 'Gemini 3.8 Flash Lite TTS',
+        kind: 'audio' as const
       }
     );
   }
