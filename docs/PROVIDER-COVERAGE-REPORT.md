@@ -21,7 +21,7 @@ The full-landscape accounting. "Have" = shipped and live-verified on our keys un
 
 ### Have
 
-- **33 connectors** — 16 API (PAYG) · 3 subscription-key · 2 OAuth/CLI-subscription · 11 web/client-protocol · 1 generic (8 host presets + self-hosted), ~115 curated model ids + runtime `/models` dynamic sync on 24 providers (`cohere` joined 2026-10-26 hermetic-first — live-verification on its dynamic lane rides the pending funded-key pass).
+- **33 connectors** — 16 API (PAYG) · 3 subscription-key · 2 OAuth/CLI-subscription · 11 web/client-protocol · 1 generic (12 host presets + self-hosted), ~126 curated model ids + runtime `/models` dynamic sync on 24 providers (`cohere` joined 2026-10-26 hermetic-first — live-verification on its dynamic lane rides the pending funded-key pass).
 - **Every surface streams incrementally** where a stream exists: `/v1/chat/completions`, `/v1/messages` (native `streamMessages` on anthropic, zai-subscription, qwencloud-PAYG, deepseek, kimi, minimax — translated for the rest), `/v1/responses` in three tiers (native openai + perplexity passthrough / translated-from-chat / buffered lifecycle). Buffered single-delta remains only for codex + openai-subscription (no streaming method — deliberate).
 - **Tools** on 15 connectors (both OpenAI and Anthropic envelopes + `/v1/responses` flat items); anything else answers an honest 400.
 - **Image generation on 18 connectors** (`openai`, `openai-subscription`, `zai-web`, `qwen-web`, `qwencloud-web`, `gemini-web`, `grok-web`, `minimax-web`, `qwencloud`, `openrouter`, `grok`, `hunyuan`, `minimax`, `minimax-token-plan`, `nim`, `gemini`, `zai`, `openai-compatible`) — generation half of the campaign COMPLETE (17 live-verified on our keys; `openai-compatible` at the hermetic tier — its groq preset's chat lane went live 2026-10-24, the image-host presets are parked by choice, §0 Hold).
@@ -123,7 +123,7 @@ Legend — **OC** = reachable via `/v1/chat/completions`: ✅ native streaming �
 | `mimo-web` | `MIMO_WEB_TOKEN` | mimo-v2.6-flash, mimo-v2.6-pro | ✅ | ✓ | ultraspeed-studio rejected in-stream → un-curated |
 | `minimax-web` | `MINIMAX_WEB_TOKEN` | minimax-m3.1-flash, minimax-m3, minimax-m3:thinking, **image-01** (image) | ✅ | ✓ | Two rotating JWTs + MD5 signature; **registry re-pinned 2026-10-22** (maintenance sweep): M3.1-Flash graduated from -Preview (same effort-ladder object, live-green on the new id) and the M2.7 pair left the free-tier config listing (1406010011 "explicit model is not registered") — dropped; **image generation shipped + live-verified 2026-10-12** (Phase 4 round 13): `minimax-web/image-01` on the SAME signed chat bridge — the composer's "Image Generation" button is cosmetic, images ride the ordinary chat SSE as an agentic `connector__matrix__generate_image` tool loop (node ids in tool-result frames → drive download-url API → pre-signed public OSS JPEG); size → 6-value aspect ratio + 1K/2K/4K long-side ladder, n batched in one turn ≤4, watermark baked, agent rewrites (and can SUBSTITUTE) prompts — MINIMAX-WEB-GUIDE.md "Image generation" |
 
-### Group E — Generic connector · 1 (expands to 8+N)
+### Group E — Generic connector · 1 (expands to 12+N)
 
 | Provider | Config | Curated models | OC | AC |
 |---|---|---|---|---|
