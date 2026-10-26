@@ -2292,4 +2292,39 @@ describe.skipIf(!RUN)('audio lanes (real calls)', () => {
       console.log(`[integration] gemini audio ok in ${Date.now() - started}ms`);
     }
   );
+
+  it.skipIf(!ready.mimo)(
+    'mimo: chat-dialect TTS wav + ASR round-trip (retirement-flagged lane)',
+    { timeout: 180_000 },
+    async (ctx) => {
+      if (!asrFixture) {
+        ctx.skip();
+      }
+      const started = Date.now();
+      const tts = await ai!.getAggregator().createSpeechGeneration({
+        body: {
+          model: 'mimo/mimo-v2.5-tts',
+          input: 'Hello from the MiMo audio lane.',
+          voice: 'Mia',
+          instructions: 'Speak with a cheerful tone.',
+          response_format: 'wav'
+        }
+      });
+      expect(tts.contentType).toBe('audio/wav');
+      // RIFF magic on the unwrapped message.audio.data bytes.
+      expect(tts.audio.subarray(0, 4)).toEqual(new Uint8Array([0x52, 0x49, 0x46, 0x46]));
+      expect(tts.audio.length).toBeGreaterThan(20_000);
+
+      const asr = await ai!.getAggregator().createSpeechTranscription({
+        body: {
+          model: 'mimo/mimo-v2.5-asr',
+          file: asrFixture!,
+          response_format: 'json'
+        }
+      });
+      expect(asr.text.toLowerCase()).toContain('fox');
+      expect(asr.usage).toMatchObject({ seconds: expect.any(Number) });
+      console.log(`[integration] mimo audio ok in ${Date.now() - started}ms`, asr.usage);
+    }
+  );
 });

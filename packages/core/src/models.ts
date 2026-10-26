@@ -595,6 +595,25 @@ export function createDefaultModelRegistry(
         provider: 'mimo',
         providerModel: 'mimo-v2.6-pro-ultraspeed',
         displayName: 'MiMo V2.6 Pro UltraSpeed via Xiaomi MiMo API'
+      },
+      // Audio statics (2026-10-27 audio Phase 2, roadmap spec #7): the WHOLE
+      // audio family rides the retirement-flagged V2.5 series — the four ids
+      // still served at wiring (live /models 2026-10-27) but the V2.5 text
+      // models died 2026-10-21, so re-verify before relying on these. The
+      // voiceclone/voicedesign variants are non-goals (named voices only).
+      {
+        id: 'mimo/mimo-v2.5-tts',
+        provider: 'mimo',
+        providerModel: 'mimo-v2.5-tts',
+        displayName: 'MiMo V2.5 TTS',
+        kind: 'audio' as const
+      },
+      {
+        id: 'mimo/mimo-v2.5-asr',
+        provider: 'mimo',
+        providerModel: 'mimo-v2.5-asr',
+        displayName: 'MiMo V2.5 ASR',
+        kind: 'audio' as const
       }
     );
   }

@@ -319,18 +319,21 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
     id: 'mimo',
     displayName: 'MiMo API',
     kind: 'api',
-    summary: "Pay-as-you-go Xiaomi MiMo API — the V2.6 series, thinking by default.",
+    summary: "Pay-as-you-go Xiaomi MiMo API — the V2.6 series + retirement-flagged V2.5 audio.",
     description:
       "Xiaomi MiMo's official OpenAI-compatible API at api.xiaomimimo.com — pay-as-you-go keys " +
       'from platform.xiaomimimo.com serve the V2.6 series (mimo-v2.6-flash, mimo-v2.6-pro and ' +
-      'mimo-v2.6-pro-ultraspeed), all thinking by default. Set MIMO_API_KEY to a key from ' +
-      'platform.xiaomimimo.com. See docs/MIMO-GUIDE.md.',
+      'mimo-v2.6-pro-ultraspeed), all thinking by default. Audio rides the chat-completions ' +
+      'dialect on the retirement-flagged V2.5 series: mimo-v2.5-tts (text in an assistant-role ' +
+      'message, 8 voices + default, WAV) and mimo-v2.5-asr (bare input_audio part, mp3/wav, ' +
+      '$0.074/h) — re-verify on every probe round (the V2.5 text models died 2026-10-21). ' +
+      'Set MIMO_API_KEY to a key from platform.xiaomimimo.com. See docs/MIMO-GUIDE.md.',
     auth: {
       methods: ['api-key'],
       preferred: 'api-key',
       envVars: ['MIMO_API_KEY']
     },
-    capabilities: ['chat', 'stream'],
+    capabilities: ['chat', 'stream', 'speech-generation', 'speech-transcription'],
     defaultEnabled: false,
     enableEnvVar: 'ENABLE_MIMO_PROVIDER'
   },

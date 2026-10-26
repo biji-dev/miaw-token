@@ -57,10 +57,12 @@ When `ENABLE_MIMO_PROVIDER=true`, Miaw Token adds these model IDs:
 | Model | Provider | Notes |
 | --- | --- | --- |
 | `mimo/mimo-v2.6-flash` | `mimo` | Fast V2.6 tier, **thinking on by default**. |
-| `mimo/mimo-v2.6-pro` | `mimo` | Flagship V2.6 tier, thinking on by default. |
+| `mimo/mimo-v2.6-pro` | `mimo` | Flagship V2.6 tier, thinking by default. |
 | `mimo/mimo-v2.6-pro-ultraspeed` | `mimo` | Same flagship at ~20× output speed (premium rate). |
+| `mimo/mimo-v2.5-tts` | `mimo` | TTS on the chat dialect (audio static, `kind:'audio'`). |
+| `mimo/mimo-v2.5-asr` | `mimo` | ASR on the chat dialect (audio static, `kind:'audio'`). |
 
-Only the current V2.6 ids are curated. The V2.5 series is marked **"Offline Soon"** upstream and is deliberately **not** curated or aliased — requesting stale model versions is exactly the kind of drift this provider refuses to paper over. The provider also refreshes the live catalog from `GET /models` (60s TTL), but the dynamic listing is filtered to the curated V2.6 chat ids: the upstream endpoint mixes in the V2.5 family plus `asr`/`tts` voice models this provider cannot serve.
+Only the current V2.6 ids are curated for chat. The V2.5 series is marked **"Offline Soon"** upstream and is deliberately **not** curated or aliased **for chat** — requesting stale model versions is exactly the kind of drift this provider refuses to paper over. **The one deliberate V2.5 exception is audio** (2026-10-27, audio Phase 2): the whole audio family rides the V2.5 series and the four ids (`mimo-v2.5-tts`/`-asr`/`-tts-voiceclone`/`-tts-voicedesign`) were still served at wiring — `mimo-v2.5-tts` + `mimo-v2.5-asr` are curated as audio statics behind the standing **retirement flag** (re-verify on every probe round; the lane parks the day the ids die — the V2.5 *text* models already died 2026-10-21). The voiceclone/voicedesign variants are non-goals (named voices only). The provider also refreshes the live catalog from `GET /models` (60s TTL), but the dynamic listing is filtered to the curated V2.6 chat ids: the upstream endpoint mixes in the V2.5 family plus `asr`/`tts` voice models the chat surface cannot serve (the audio statics are the audio catalog — the same statics-not-filter-loosening rule as every campaign).
 
 All three models stream their reasoning as separate `reasoning_content` deltas before the answer content. Thinking output counts against `max_tokens`, so give reasoning-heavy calls generous headroom (the integration tests use 4096).
 
@@ -71,6 +73,44 @@ ANTHROPIC_BASE_URL=http://127.0.0.1:3000 \
 ANTHROPIC_API_KEY=dev-local-key \
 claude -p "hello" --model mimo/mimo-v2.6-pro
 ```
+
+## Audio (TTS + ASR on the chat dialect, retirement-flagged)
+
+MiMo serves audio through the SAME `POST /v1/chat/completions` endpoint with two V2.5-series models (audio Phase 2, roadmap spec #7; dialect live-pinned on our key 2026-10-27). ⚠ **Retirement flag**: the V2.5 text models were retired 2026-10-21; the four audio ids still serve today — treat every probe round as re-verification.
+
+**TTS — `mimo/mimo-v2.5-tts`**: the synthesis text rides an **assistant**-role message (the trap — the dialect is chat-shaped), an optional **user** message carries the style instruction, and the request-level `audio:{voice, format}` selects voice + container. The reply's `choices[0].message.audio.data` (b64 RIFF PCM16 mono 24kHz WAV) unwraps to raw bytes on `/v1/audio/speech`.
+
+| Gateway param | Upstream | Rule |
+| --- | --- | --- |
+| `input` | assistant-role message content | verbatim |
+| `instructions` | user-role style message (FIRST) | the one chat-dialect style lane — honored (probe-verified: "Speak with a cheerful tone" styles the render) |
+| `voice` | `audio.voice` | the 8 built-ins — 冰糖/茉莉/苏打/白桦 (zh), Mia/Chloe/Milo/Dean (en) — plus `mimo_default`, to which the gateway's default `alloy` maps |
+| `response_format` | `audio.format` | **`wav` only** — pcm16 is the headerless streaming lane and everything else (including the route's format-less mp3 default) honest-400s naming wav |
+| `speed` | — | honest 400 — no knob |
+
+**ASR — `mimo/mimo-v2.5-asr`** (`/v1/audio/transcriptions`): the upload re-encodes to a single **bare `input_audio` part** — `{type:"input_audio", input_audio:{data:<b64>, format:"mp3"\|"wav"}}` with **NO text part** (upstream 400s `ASR request must not include text parts; text prompt is injected by the gateway`). The transcript rides `choices[0].message.content` → `{text}`; the usage block meters `audio_tokens` + audio `seconds` and passes through on json. `language`/`prompt`/`temperature` honest-400 (the dialect takes the audio alone); `srt`/`vtt` honest-400 (no timestamps); uploads outside mp3/wav honest-400 (no transcoding). **$0.074/hour** (TTS free for a limited time per the console).
+
+Live pins (2026-10-27): TTS "Hello from the MiMo audio lane." + cheerful style + Mia → **92.2KB RIFF WAV**; ASR round-trip on the openai TTS fixture → exact transcript, `usage {audio_tokens: 22, seconds: 4}`.
+
+```bash
+curl http://127.0.0.1:3000/v1/audio/speech \
+  -H "Authorization: Bearer dev-local-key" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "mimo/mimo-v2.5-tts",
+    "input": "Hello from the MiMo audio lane.",
+    "voice": "Mia",
+    "instructions": "Speak with a cheerful tone.",
+    "response_format": "wav"
+  }' -o mimo-tts.wav
+
+curl http://127.0.0.1:3000/v1/audio/transcriptions \
+  -H "Authorization: Bearer dev-local-key" \
+  -F model=mimo/mimo-v2.5-asr \
+  -F file=@fixture.mp3
+```
+
+Streaming variants (`delta.audio` PCM16LE chunks), voiceclone/voicedesign, and singing tags are non-goals v1.
 
 ## Local Integration Test
 

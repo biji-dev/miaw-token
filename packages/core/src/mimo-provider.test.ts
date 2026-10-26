@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { InvalidRequestError, ProviderCredentialMissingError } from './errors.js';
 import { MimoProvider, MIMO_DEFAULT_BASE_URL } from './mimo-provider.js';
 
 // Innocuous fixture value on purpose: the commit-checker flags key-shaped
@@ -250,6 +251,279 @@ describe('MimoProvider', () => {
     const provider = new MimoProvider({ fetch: fetchMock });
 
     expect(await provider.listModels({})).toEqual([]);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('MimoProvider speechGeneration (audio Phase 2, spec #7)', () => {
+  // A real RIFF header on the fixture payload so the b64 unwrap is exercised.
+  const WAV_B64 = Buffer.from(new Uint8Array([0x52, 0x49, 0x46, 0x46, 0x10, 0x00, 0x00, 0x00])).toString(
+    'base64'
+  );
+
+  const ttsResponse = () =>
+    new Response(
+      JSON.stringify({
+        id: 'chatcmpl_mimo_tts',
+        model: 'mimo-v2.5-tts',
+        choices: [
+          {
+            index: 0,
+            message: { role: 'assistant', content: '', audio: { data: WAV_B64 } },
+            finish_reason: 'stop'
+          }
+        ],
+        usage: { prompt_tokens: 166, completion_tokens: 14 }
+      }),
+      { status: 200, headers: { 'content-type': 'application/json' } }
+    );
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('posts the chat dialect (assistant-role text + audio request) and unwraps message.audio.data', async () => {
+    const fetchMock = vi.fn(async () => ttsResponse());
+    const provider = new MimoProvider({ fetch: fetchMock });
+
+    const response = await provider.speechGeneration({
+      model: 'mimo/mimo-v2.5-tts',
+      providerModel: 'mimo-v2.5-tts',
+      credential: fixtureCredential,
+      input: 'Hello from the MiMo audio lane.',
+      voice: 'Mia',
+      responseFormat: 'wav'
+    });
+
+    expect(response.contentType).toBe('audio/wav');
+    expect(Array.from(response.audio)).toEqual([0x52, 0x49, 0x46, 0x46, 0x10, 0x00, 0x00, 0x00]);
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe(`${MIMO_DEFAULT_BASE_URL}/chat/completions`);
+    // THE TRAP: synthesis text rides an ASSISTANT-role message.
+    expect(JSON.parse(String(init.body))).toEqual({
+      model: 'mimo-v2.5-tts',
+      messages: [{ role: 'assistant', content: 'Hello from the MiMo audio lane.' }],
+      audio: { voice: 'Mia', format: 'wav' }
+    });
+  });
+
+  it('maps the gateway default voice "alloy" to mimo_default and folds instructions into the style user message', async () => {
+    const fetchMock = vi.fn(async () => ttsResponse());
+    const provider = new MimoProvider({ fetch: fetchMock });
+
+    await provider.speechGeneration({
+      model: 'mimo/mimo-v2.5-tts',
+      providerModel: 'mimo-v2.5-tts',
+      credential: fixtureCredential,
+      input: 'hello',
+      voice: 'alloy',
+      instructions: 'Speak with a cheerful tone.',
+      responseFormat: 'wav'
+    });
+
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(String(init.body))).toMatchObject({
+      // Style instruction FIRST (user role), synthesis text LAST (assistant).
+      messages: [
+        { role: 'user', content: 'Speak with a cheerful tone.' },
+        { role: 'assistant', content: 'hello' }
+      ],
+      audio: { voice: 'mimo_default', format: 'wav' }
+    });
+  });
+
+  it('honest-400s non-wav response_format (incl. the injected mp3 default) and speed', async () => {
+    const fetchMock = vi.fn();
+    const provider = new MimoProvider({ fetch: fetchMock });
+
+    for (const extra of [{ responseFormat: 'mp3' }, { responseFormat: 'pcm16' }, { speed: 1.2 }]) {
+      const error = await provider
+        .speechGeneration({
+          model: 'mimo/mimo-v2.5-tts',
+          providerModel: 'mimo-v2.5-tts',
+          credential: fixtureCredential,
+          input: 'hi',
+          voice: 'Mia',
+          ...extra
+        })
+        .catch((caught: unknown) => caught);
+
+      expect(error).toBeInstanceOf(InvalidRequestError);
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('surfaces upstream failures verbatim', async () => {
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(JSON.stringify({ error: { code: '400', message: 'voice not found' } }), {
+          status: 400,
+          headers: { 'content-type': 'application/json' }
+        })
+    );
+    const provider = new MimoProvider({ fetch: fetchMock });
+
+    const error = await provider
+      .speechGeneration({
+        model: 'mimo/mimo-v2.5-tts',
+        providerModel: 'mimo-v2.5-tts',
+        credential: fixtureCredential,
+        input: 'hi',
+        voice: 'NotAVoice',
+        responseFormat: 'wav'
+      })
+      .catch((caught: unknown) => caught);
+
+    expect((error as Error).message).toContain('MiMo TTS failed (400)');
+    expect((error as Error).message).toContain('voice not found');
+  });
+
+  it('throws the missing-credential error before any fetch for TTS', async () => {
+    const fetchMock = vi.fn();
+    const provider = new MimoProvider({ fetch: fetchMock });
+
+    const error = await provider
+      .speechGeneration({
+        model: 'mimo/mimo-v2.5-tts',
+        providerModel: 'mimo-v2.5-tts',
+        input: 'hi',
+        voice: 'Mia',
+        responseFormat: 'wav'
+      })
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(ProviderCredentialMissingError);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('MimoProvider speechTranscription (audio Phase 2, spec #7)', () => {
+  const asrResponse = () =>
+    new Response(
+      JSON.stringify({
+        id: 'chatcmpl_mimo_asr',
+        model: 'mimo-v2.5-asr',
+        choices: [
+          {
+            index: 0,
+            message: { role: 'assistant', content: 'The quick brown fox jumps over the lazy dog.' },
+            finish_reason: 'stop'
+          }
+        ],
+        usage: { prompt_tokens: 43, completion_tokens: 15, seconds: 4, prompt_tokens_details: { audio_tokens: 22 } }
+      }),
+      { status: 200, headers: { 'content-type': 'application/json' } }
+    );
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('posts the BARE input_audio part (no text part) and passes usage through on json', async () => {
+    const fetchMock = vi.fn(async () => asrResponse());
+    const provider = new MimoProvider({ fetch: fetchMock });
+    const payload = new Uint8Array([0x49, 0x44, 0x33, 0x04]);
+
+    const response = await provider.speechTranscription({
+      model: 'mimo/mimo-v2.5-asr',
+      providerModel: 'mimo-v2.5-asr',
+      credential: fixtureCredential,
+      file: { data: payload, filename: 'clip.mp3', contentType: 'audio/mpeg' },
+      responseFormat: 'json'
+    });
+
+    expect(response.text).toBe('The quick brown fox jumps over the lazy dog.');
+    expect(response.usage).toMatchObject({ seconds: 4 });
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe(`${MIMO_DEFAULT_BASE_URL}/chat/completions`);
+    expect(JSON.parse(String(init.body))).toEqual({
+      model: 'mimo-v2.5-asr',
+      messages: [
+        {
+          role: 'user',
+          content: [
+            {
+              type: 'input_audio',
+              input_audio: { data: Buffer.from(payload).toString('base64'), format: 'mp3' }
+            }
+          ]
+        }
+      ]
+    });
+  });
+
+  it('serves text as {text} alone and derives wav from the content-type', async () => {
+    const fetchMock = vi.fn(async () => asrResponse());
+    const provider = new MimoProvider({ fetch: fetchMock });
+
+    const response = await provider.speechTranscription({
+      model: 'mimo/mimo-v2.5-asr',
+      providerModel: 'mimo-v2.5-asr',
+      credential: fixtureCredential,
+      file: { data: new Uint8Array([0x52, 0x49]), filename: 'clip.wav', contentType: 'audio/wav' },
+      responseFormat: 'text'
+    });
+
+    expect(response).toEqual({ text: 'The quick brown fox jumps over the lazy dog.' });
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(String(init.body))).toMatchObject({
+      messages: [{ content: [{ input_audio: { format: 'wav' } }] }]
+    });
+  });
+
+  it('honest-400s srt/vtt, unsupported upload formats, and the prompt/language/temperature knobs', async () => {
+    const fetchMock = vi.fn();
+    const provider = new MimoProvider({ fetch: fetchMock });
+
+    const cases: Array<Parameters<MimoProvider['speechTranscription']>[0]> = [
+      {
+        model: 'mimo/mimo-v2.5-asr',
+        providerModel: 'mimo-v2.5-asr',
+        credential: fixtureCredential,
+        file: { data: new Uint8Array([1]), filename: 'clip.flac', contentType: 'audio/flac' },
+        responseFormat: 'srt'
+      },
+      {
+        model: 'mimo/mimo-v2.5-asr',
+        providerModel: 'mimo-v2.5-asr',
+        credential: fixtureCredential,
+        file: { data: new Uint8Array([1]), filename: 'clip.flac', contentType: 'audio/flac' }
+      },
+      {
+        model: 'mimo/mimo-v2.5-asr',
+        providerModel: 'mimo-v2.5-asr',
+        credential: fixtureCredential,
+        file: { data: new Uint8Array([1]), filename: 'clip.mp3', contentType: 'audio/mpeg' },
+        prompt: 'bias the transcript'
+      },
+      {
+        model: 'mimo/mimo-v2.5-asr',
+        providerModel: 'mimo-v2.5-asr',
+        credential: fixtureCredential,
+        file: { data: new Uint8Array([1]), filename: 'clip.mp3', contentType: 'audio/mpeg' },
+        temperature: 0.5
+      }
+    ];
+    for (const request of cases) {
+      const error = await provider.speechTranscription(request).catch((caught: unknown) => caught);
+      expect(error).toBeInstanceOf(InvalidRequestError);
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('throws the missing-credential error before any fetch for ASR', async () => {
+    const fetchMock = vi.fn();
+    const provider = new MimoProvider({ fetch: fetchMock });
+
+    const error = await provider
+      .speechTranscription({
+        model: 'mimo/mimo-v2.5-asr',
+        providerModel: 'mimo-v2.5-asr',
+        file: { data: new Uint8Array([1]), filename: 'clip.mp3', contentType: 'audio/mpeg' }
+      })
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(ProviderCredentialMissingError);
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });

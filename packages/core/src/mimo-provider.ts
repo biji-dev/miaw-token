@@ -1,11 +1,15 @@
-import { ProviderCredentialMissingError } from './errors.js';
+import { InvalidRequestError, ProviderCredentialMissingError } from './errors.js';
 import type {
+  OpenAITranscriptionResponse,
   ProviderAdapter,
   ProviderChatCompletionRequest,
   ProviderCredential,
   ProviderModelListRequest,
+  ProviderSpeechRequest,
+  ProviderSpeechResult,
   ProviderStreamEvent,
-  ProviderTextResult
+  ProviderTextResult,
+  ProviderTranscriptionRequest
 } from './types.js';
 
 export const MIMO_PROVIDER_ID = 'mimo';
@@ -118,6 +122,153 @@ export class MimoProvider implements ProviderAdapter {
     return (data.data ?? [])
       .map((model) => model.id)
       .filter((id): id is string => typeof id === 'string' && id.length > 0);
+  }
+
+  /**
+   * TTS on the chat-completions dialect (audio Phase 2, roadmap spec #7;
+   * live-pinned on our key 2026-10-27): the synthesis text rides an
+   * **assistant**-role message (the trap — user-role text 400s), an optional
+   * user message carries the style instruction (the gateway `instructions`
+   * maps there), and the request-level `audio:{voice, format}` selects the
+   * voice + container. The reply's `choices[0].message.audio.data` (b64,
+   * RIFF PCM16 mono 24kHz WAV when format "wav") unwraps to raw bytes with
+   * the text `content` empty. response_format: "wav" only — pcm16 is the
+   * headerless streaming container (honest 400, no transcoding); the
+   * route-injected mp3 default 400s the same way. Voice set: the 8 built-ins
+   * (冰糖/茉莉/苏打/白桦 zh, Mia/Chloe/Milo/Dean en) + `mimo_default`, to
+   * which the gateway's injected `alloy` maps. speed has no knob.
+   *
+   * ⚠ RETIREMENT FLAG: the whole audio family rides the V2.5 series (the
+   * V2.5 *text* models were retired 2026-10-21); the four audio ids still
+   * served at wiring — re-verify on every probe round, park the lane the
+   * day the ids die.
+   */
+  async speechGeneration(request: ProviderSpeechRequest): Promise<ProviderSpeechResult> {
+    const credential = assertMimoCredential(request.credential);
+
+    if (request.responseFormat !== undefined && request.responseFormat !== 'wav') {
+      throw new InvalidRequestError(
+        `Invalid response_format "${request.responseFormat}" for MiMo speech — the chat dialect's audio ` +
+          'container is "wav" (RIFF PCM16 mono 24kHz); "pcm16" is the headerless streaming lane (a non-goal) ' +
+          'and nothing else is served. Request "wav" explicitly — see docs/MIMO-GUIDE.md.'
+      );
+    }
+
+    if (request.speed !== undefined) {
+      throw new InvalidRequestError(
+        'MiMo speech does not support the "speed" parameter — the chat dialect exposes no speed knob ' +
+          '(style steering rides "instructions", which becomes the style user message) — see docs/MIMO-GUIDE.md.'
+      );
+    }
+
+    const body = {
+      model: request.providerModel,
+      // Style instruction FIRST (user role), synthesis text LAST (assistant
+      // role) — the documented message order; both live-probed 2026-10-27.
+      messages: [
+        ...(request.instructions !== undefined
+          ? [{ role: 'user' as const, content: request.instructions }]
+          : []),
+        { role: 'assistant' as const, content: request.input }
+      ],
+      audio: {
+        voice: request.voice === 'alloy' ? MIMO_TTS_DEFAULT_VOICE : request.voice,
+        format: 'wav'
+      }
+    };
+
+    const response = await this.fetchFn(`${this.baseUrl}/chat/completions`, {
+      method: 'POST',
+      headers: createMimoHeaders(credential),
+      body: JSON.stringify(body)
+    });
+
+    if (!response.ok) {
+      throw new Error(`MiMo TTS failed (${response.status}): ${await response.text()}`);
+    }
+
+    const data = (await response.json()) as {
+      choices?: Array<{ message?: { audio?: { data?: unknown }; content?: unknown } }>;
+    };
+    const audioData = data.choices?.[0]?.message?.audio?.data;
+    if (typeof audioData !== 'string' || audioData.length === 0) {
+      throw new Error(`MiMo TTS returned no audio data: ${JSON.stringify(data).slice(0, 200)}`);
+    }
+
+    return {
+      audio: new Uint8Array(Buffer.from(audioData, 'base64')),
+      contentType: 'audio/wav'
+    };
+  }
+
+  /**
+   * ASR on the SAME chat-completions dialect (spec #7; live-pinned
+   * 2026-10-27): a SINGLE user message whose content is one bare
+   * `{type:"input_audio", input_audio:{data, format:"mp3"|"wav"}}` part —
+   * NO text part (upstream 400s "ASR request must not include text parts;
+   * text prompt is injected by the gateway"), so the gateway `prompt` (and
+   * language/temperature, which the dialect has no knob for) honest-400.
+   * The transcript rides `choices[0].message.content`; the usage block
+   * meters audio_tokens + audio `seconds` and passes through on json.
+   */
+  async speechTranscription(request: ProviderTranscriptionRequest): Promise<OpenAITranscriptionResponse> {
+    const credential = assertMimoCredential(request.credential);
+
+    const format = request.responseFormat ?? 'json';
+    if (format === 'srt' || format === 'vtt') {
+      throw new InvalidRequestError(
+        `MiMo transcription cannot produce "${format}" — the chat dialect answers a plain transcript with no ` +
+          'timestamps. Use json or text — see docs/MIMO-GUIDE.md.'
+      );
+    }
+
+    const audioFormat = mimoAsrInputFormat(request.file);
+    if (request.language !== undefined || request.prompt !== undefined || request.temperature !== undefined) {
+      throw new InvalidRequestError(
+        'MiMo transcription does not support "language", "prompt", or "temperature" — the ASR chat dialect ' +
+          'takes the audio part alone (upstream 400s any text part with "ASR request must not include text parts") ' +
+          '— see docs/MIMO-GUIDE.md.'
+      );
+    }
+
+    const response = await this.fetchFn(`${this.baseUrl}/chat/completions`, {
+      method: 'POST',
+      headers: createMimoHeaders(credential),
+      body: JSON.stringify({
+        model: request.providerModel,
+        messages: [
+          {
+            role: 'user',
+            content: [
+              {
+                type: 'input_audio',
+                input_audio: {
+                  data: Buffer.from(new Uint8Array(request.file.data)).toString('base64'),
+                  format: audioFormat
+                }
+              }
+            ]
+          }
+        ]
+      })
+    });
+
+    if (!response.ok) {
+      throw new Error(`MiMo transcription failed (${response.status}): ${await response.text()}`);
+    }
+
+    const data = (await response.json()) as {
+      choices?: Array<{ message?: { content?: unknown } }>;
+      usage?: Record<string, unknown>;
+    };
+    const content = data.choices?.[0]?.message?.content;
+    if (typeof content !== 'string') {
+      throw new Error(`MiMo transcription returned no text: ${JSON.stringify(data).slice(0, 200)}`);
+    }
+    if (format === 'text') {
+      return { text: content };
+    }
+    return { text: content, ...(data.usage !== undefined ? { usage: data.usage } : {}) };
   }
 
   private async *parseMimoSse(response: Response, model: string): AsyncIterable<ProviderStreamEvent> {
@@ -250,5 +401,35 @@ function assertMimoCredential(credential: ProviderCredential | undefined): Provi
   throw new ProviderCredentialMissingError(
     'MiMo credentials are missing. Set MIMO_API_KEY to an API key from ' +
       'platform.xiaomimimo.com before using this provider (see docs/MIMO-GUIDE.md).'
+  );
+}
+
+// Audio dialect constants (audio Phase 2, spec #7; live-pinned 2026-10-27).
+// The 8 built-in voices are 冰糖/茉莉/苏打/白桦 (zh) + Mia/Chloe/Milo/Dean
+// (en); the injected gateway default `alloy` maps to the upstream's own
+// neutral default.
+const MIMO_TTS_DEFAULT_VOICE = 'mimo_default';
+
+/** mp3|wav only — the ASR dialect's documented input enum, derived from the upload's content-type (filename extension as the fallback). */
+function mimoAsrInputFormat(file: {
+  data: Uint8Array;
+  filename?: string;
+  contentType?: string;
+}): 'mp3' | 'wav' {
+  const mime = (file.contentType ?? '').toLowerCase();
+  if (mime === 'audio/mpeg' || mime === 'audio/mp3') {
+    return 'mp3';
+  }
+  if (mime === 'audio/wav' || mime === 'audio/x-wav' || mime === 'audio/wave') {
+    return 'wav';
+  }
+  const extension = (file.filename ?? '').toLowerCase().split('.').pop() ?? '';
+  if (extension === 'mp3' || extension === 'wav') {
+    return extension;
+  }
+  throw new InvalidRequestError(
+    `MiMo transcription accepts mp3 and wav uploads only (got content-type "${file.contentType ?? 'none'}", ` +
+      `filename "${file.filename ?? 'none'}") — the ASR chat dialect's input_audio format enum is ` +
+      '"mp3"|"wav" and the gateway does not transcode — see docs/MIMO-GUIDE.md.'
   );
 }
