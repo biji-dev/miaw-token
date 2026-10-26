@@ -127,6 +127,10 @@ export function humanizeModelName(modelId: string): string {
     body = body.slice(0, body.length - variant.length - 1);
   }
 
+  // Month-year snapshot suffixes (Cohere's command-a-plus-05-2026) drop as a
+  // whole — the bare-year rule below would otherwise strand the month ("05").
+  body = body.replace(/-\d{2}-\d{4}$/, '');
+
   const parts = body
     .toLowerCase()
     .split(/[-_]+/)

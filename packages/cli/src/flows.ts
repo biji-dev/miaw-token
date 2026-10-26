@@ -1122,6 +1122,44 @@ export async function setupMistralApiKey(deps: FlowDeps): Promise<void> {
   deps.log('mistral-medium-3.5.');
 }
 
+export const COHERE_DASHBOARD_URL = 'https://dashboard.cohere.com';
+
+export async function setupCohereApiKey(deps: FlowDeps): Promise<void> {
+  const env = await readMergedEnv(deps);
+
+  if (env.COHERE_API_KEY) {
+    deps.log(`A Cohere API key is already set (${maskKey(env.COHERE_API_KEY)}).`);
+    if (!(await deps.prompts.confirm('Replace it?', { default: false }))) {
+      return;
+    }
+  }
+
+  deps.log('How to get a Cohere API key:');
+  deps.log(`  1. Sign in at ${COHERE_DASHBOARD_URL}.`);
+  deps.log('  2. Create a key under API keys (trial keys are self-serve;');
+  deps.log('     production keys are pay-as-you-go per token).');
+  deps.log('  3. The catalog is curated to the post-2025-09-wave Command A');
+  deps.log('     family — command-a-plus-05-2026 (the May 2026 MoE flagship),');
+  deps.log('     command-a-03-2025 and command-a-reasoning-08-2025. Everything');
+  deps.log('     older died in the 2025-09 deprecation wave and stays out, as');
+  deps.log('     do the embed/rerank families (chat connector only).');
+
+  if (await deps.prompts.confirm('Open dashboard.cohere.com in your browser now?', { default: true })) {
+    deps.openBrowser(COHERE_DASHBOARD_URL);
+    deps.log(`If nothing opens, visit ${COHERE_DASHBOARD_URL} manually.`);
+  }
+
+  const key = await deps.prompts.password('Paste your Cohere API key');
+  await updateEnvFile(deps.envFilePath, {
+    COHERE_API_KEY: key,
+    ENABLE_COHERE_PROVIDER: 'true'
+  });
+  deps.log(`Saved COHERE_API_KEY and ENABLE_COHERE_PROVIDER=true to ${deps.envFilePath}.`);
+  deps.log('Requests bill per token against your Cohere account (trial keys');
+  deps.log('are rate-limited). Curated models: command-a-plus-05-2026,');
+  deps.log('command-a-03-2025, command-a-reasoning-08-2025.');
+}
+
 export const NVIDIA_BUILD_URL = 'https://build.nvidia.com';
 
 export async function setupNvidiaApiKey(deps: FlowDeps): Promise<void> {

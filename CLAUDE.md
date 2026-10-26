@@ -148,6 +148,7 @@ ENABLE_HUNYUAN_PROVIDER=true             # Tencent Hunyuan official API (HUNYUAN
 ENABLE_MINIMAX_PROVIDER=true             # MiniMax official API (MINIMAX_API_KEY)
 ENABLE_MINIMAX_TOKEN_PLAN_PROVIDER=true   # MiniMax Token Plan subscription (MINIMAX_TOKEN_PLAN_API_KEY)
 ENABLE_MISTRAL_PROVIDER=true             # Mistral La Plateforme official API (MISTRAL_API_KEY)
+ENABLE_COHERE_PROVIDER=true              # Cohere official API, compatibility/v1 Chat lane (COHERE_API_KEY)
 ENABLE_NVIDIA_PROVIDER=true              # NVIDIA NIM official API (NVIDIA_API_KEY)
 ENABLE_GEMINI_PROVIDER=true              # Gemini direct API — Nano Banana image generation (GEMINI_API_KEY)
 ENABLE_ZAI_PROVIDER=true                 # Z.AI PAYG API — image generation (ZAI_API_KEY)
@@ -173,6 +174,7 @@ MINIMAX_API_KEY=                         # pay-as-you-go; platform.minimax.io PA
 MINIMAX_TOKEN_PLAN_API_KEY=               # Subscription Key (sk-cp-…); platform.minimax.io Billing → Token Plan — NOT the PAYG key
 MINIMAX_WEB_TOKEN=                       # session blob from npm run auth:minimax-web (JWT pair + fingerprint; auto-renews on 401)
 MISTRAL_API_KEY=                         # pay-as-you-go; console.mistral.ai (La Plateforme; Vibe Pro's $30/mo credits spend from the same key)
+COHERE_API_KEY=                          # pay-as-you-go (trial keys self-serve); dashboard.cohere.com — compatibility/v1 Chat lane, Command A family
 NVIDIA_API_KEY=                          # nvapi-… key from build.nvidia.com (trial ~1k credits historically, migrating to PAYG)
 PERPLEXITY_API_KEY=                      # pay-as-you-go; console.perplexity.ai (Agent API at api.perplexity.ai/v1; Router API is separate limited-preview)
 QODER_API_KEY=                            # Qoder PAT (pt-…); api.qoder.com/v1 Forward API, plan credits — Bearer-rejected for this PAT class (qoder-web serves the same PAT)
@@ -207,6 +209,7 @@ The `docs/` directory doubles as the source of the VitePress developer-guides si
 - `docs/MINIMAX-GUIDE.md` — MiniMax official API (PAYG API Key vs Token Plan Subscription Key, M3 tiered pricing, Token Plan connector section, Anthropic-compat + Responses follow-up surfaces)
 - `docs/MINIMAX-WEB-GUIDE.md` — MiniMax Agent free web chat (signed-fingerprint bridge, JWT pair + renewal, M3.1-Flash-Preview/M3/M2.7 free-tier curation)
 - `docs/MISTRAL-GUIDE.md` — Mistral La Plateforme official API (pay-as-you-go, Vibe credits note, deprecated Magistral/Devstral/Pixtral warning)
+- `docs/COHERE-GUIDE.md` — Cohere official API (compatibility/v1 Chat lane, pay-as-you-go, 2025-09 deprecation-wave curation, 401 {id,message} envelope)
 - `docs/NIM-GUIDE.md` — NVIDIA NIM official API (Nemotron family, default-on reasoning, public /models catalog, 403 problem+json bad-key shape)
 - `docs/PERPLEXITY-GUIDE.md` — Perplexity Agent API (Responses protocol, curated open-weight quartet, Router preview note)
 - `docs/QODER-GUIDE.md` — Qoder Forward API (PAT, plan credits, tier vocabulary, live-block note)

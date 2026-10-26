@@ -296,14 +296,18 @@ export function ModelSidebar({
     replace(next);
   };
 
-  const matchesFilters = (provider: ProviderInfo) =>
-    (typeFilter.size === 0 || typeFilter.has(provider.kind === 'web' ? 'web' : 'api')) &&
-    // Dual-billing platforms (anthropic: OAuth subs or console PAYG key)
-    // answer to either chip.
-    (billingFilter.size === 0 ||
-      (providerBilling(provider.id) === 'both'
-        ? billingFilter.has('subs') || billingFilter.has('metered')
-        : billingFilter.has(providerBilling(provider.id))));
+  const matchesFilters = (provider: ProviderInfo) => {
+    const billing = providerBilling(provider.id);
+    return (
+      (typeFilter.size === 0 || typeFilter.has(provider.kind === 'web' ? 'web' : 'api')) &&
+      // Dual-billing platforms (anthropic: OAuth subs or console PAYG key)
+      // answer to either chip.
+      (billingFilter.size === 0 ||
+        (billing === 'both'
+          ? billingFilter.has('subs') || billingFilter.has('metered')
+          : billingFilter.has(billing)))
+    );
+  };
 
   const matchesKind = (model: ModelInfo) =>
     kindFilter.size === 0 || kindFilter.has(modelKind(model));

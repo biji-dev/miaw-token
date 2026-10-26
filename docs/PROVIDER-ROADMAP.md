@@ -14,9 +14,9 @@ section and the Current state table for what is already implemented
 image-generation + image-edit campaigns are documented in
 `docs/IMAGE-GENERATION-ROADMAP.md` with run-log entries below).
 
-## Current state (2026-10-25)
+## Current state (2026-10-26)
 
-Thirty-two connectors exist; every cataloged id has a working adapter (no
+Thirty-three connectors exist; every cataloged id has a working adapter (no
 stubs):
 
 | Provider id | Transport | Guide |
@@ -47,13 +47,14 @@ stubs):
 | `minimax` | API key — MiniMax PAYG (`api.minimax.io/v1`), pay-per-token | `minimax` |
 | `minimax-web` | Web HTTP — MiniMax Agent (agent.minimax.io) signed-fingerprint bridge (two rotating JWTs + MD5 `x-signature`/`yy` over an ordered query; renewal on 401) | `minimax-web` |
 | `mistral` | API key — Mistral La Plateforme (`api.mistral.ai/v1`), pay-per-token | `mistral` |
+| `cohere` | API key — Cohere compatibility/v1 Chat lane (`api.cohere.com/compatibility/v1`), pay-as-you-go; hermetic-first (no key at wiring — live /models + chat pins pending a funded key; bad-key 401 envelope live-probed) | `cohere` |
 | `nim` | API key — NVIDIA NIM (`integrate.api.nvidia.com/v1`), trial credits / PAYG migration | `nim` |
 | `gemini` | API key — Google AI direct (`generativelanguage.googleapis.com`, AI Studio key; `x-goog-api-key` header, not Bearer) — image-only connector, no chat surface; image ✅ `POST /v1/images/generations` via the Interactions API (`/v1beta/interactions`) | `gemini` |
 | `zai` | API key — Z.AI PAYG open platform (`api.z.ai/api/paas/v4`, console key, Bearer) — image-only connector (PAYG images); image ✅ `/v1/images/generations` via `api.z.ai/api/paas/v4` | `zai-api` |
 | `openai-compatible` (+ `openai-compatible:<name>` endpoints) | Bearer `/chat/completions` per endpoint; multi-endpoint via `.miaw/openai-compatible.json` | [OpenAI-compatible guide](/openai-compatible) |
 
 Covered vendors: OpenAI, Anthropic, Google, Z.ai (Zhipu), Qwen (Alibaba),
-DeepSeek, Xiaomi, xAI, Moonshot, Tencent, MiniMax, Mistral, NVIDIA — plus every
+DeepSeek, Xiaomi, xAI, Moonshot, Tencent, MiniMax, Mistral, Cohere, NVIDIA — plus every
 OpenRouter-routed vendor via the
 `openrouter` aggregator.
 Everything else is a gap —
@@ -133,7 +134,7 @@ appeared as a connectable API tier in the playground.
 | # | Item | Shape | Spec |
 | --- | --- | --- | --- |
 | 1 | **anthropic direct-API tier** — surface the console API-key credential as a first-class path on the existing `anthropic` connector (Connect screen shows browser-login **and** API-key entry), re-curate the stale lineup (`claude-haiku-4-5` retirement window has passed; `claude-haiku-5-5` shipped Oct 7), live-verify every surface **on the key credential** (direct tier has only ever been proven via OAuth) | Dedicated session, effort **S-M** | Part B §14 |
-| 2 | **Cohere** (`cohere`) — the one remaining first-party lab API with a real self-serve surface (Command A+ flagship, OpenAI-compatible Chat v2, trial keys) | Dedicated session, effort **S** (mistral-lineage thin provider) | Part B §15 |
+| 2 | **Cohere** (`cohere`) — the one remaining first-party lab API with a real self-serve surface (Command A+ flagship, OpenAI-compatible Chat v2, trial keys) | Dedicated session, effort **S** (mistral-lineage thin provider) — **✅ shipped 2026-10-26 hermetic-first** (Part B §15; live /models + chat pins pending a funded key) | Part B §15 |
 | 3 | **Inference-host preset pack** — Cerebras, SambaNova, Nebius, Chutes, Baseten, DeepInfra, Fireworks (+ Hyperbolic) are all OpenAI-compatible inference hosts; they belong to the `openai-compatible` preset lane, not dedicated connectors. One session adding catalog presets + docs table rows + free-tier notes | Single session, effort **S** | Row 9 lane (no new Part B spec — the compat guide governs) |
 
 **Skip verdicts (recorded, not queued):**
@@ -2251,6 +2252,41 @@ end-to-end in one session.
 - Commits 80ee368 (feat) / 80d610e (tests) / ae8daa2 (docs); suite
   2033/112 on the round's HEAD.
 
+#### cohere round (2026-10-26)
+
+Part B §15, branch `feat/cohere-connector` — the last first-party lab
+connector, **hermetic-first** (no `COHERE_API_KEY` in `.env` at round
+time; the queue note's contingency). Thin `CohereProvider` cloned from
+the mistral lineage on the OpenAI-compat Chat lane
+(`api.cohere.com/compatibility/v1`): `max_tokens` body, real SSE with
+`stream_options.include_usage` from the first call, deferred closing
+chunk, verbatim upstream errors, block-array content defense (mistral
+thinking-shape), tools forwarded both surfaces (supportsTools
+docs-derived, live round-trip pending). **Live-pinned without a key
+(bogus/no-auth probes 2026-10-26):** bad key answers 401 with Cohere's
+own `{"id":"<uuid>","message":"Incorrect API key provided: ***…robe.
+You can find your API key at https://dashboard.cohere.com/api-keys."}`
+envelope on BOTH `/models` and `/chat/completions` (key masked
+mid-string upstream); no-auth variant `{"id":"…","message":"no api key
+supplied"}`; advisory `x-api-warning` (API version) header on responses.
+**Docs-derived (pin on first funded key):** curated trio
+`command-a-plus-05-2026` / `command-a-03-2025` /
+`command-a-reasoning-08-2025` (the dated A+ spelling is what
+docs.cohere.com lists — not the bare `command-a-plus` this roadmap
+sketched), the authed `/models` listing, usage-chunk position, identity
+self-report, tool round-trips. Full standard footprint: credentials +
+aggregator allowlist filter + barrel, ai catalog (`defaultEnabled:
+false` + `ENABLE_COHERE_PROVIDER`, opt-out in server env — the queue
+note's `defaultEnabled: true` would have made the flag
+un-disableable), server env + `MIAW_INTEGRATION=1` case (gated on the
+key), playground (pink `#ec8ee0` band, hand-drawn open-C mark — no
+Cohere icon in Simple Icons, month-year humanize rule so `-05-2026`
+drops whole), CLI setup flow, `.env.example` + CLAUDE.md, COHERE-GUIDE
++ vitepress. Rider: `npm run typecheck` was red on main since 3bcd05b
+(both-billing ternary re-called `providerBilling`), fixed by hoisting
+the const. Suite **2089 passed / 121 integration-skipped** on the
+round's HEAD; hermetic cohere suite 22/22. **Open:** funded-key live
+pass (see §15 rider).
 ## Cross-cutting architecture decisions
 
 Apply these to every connector below; they are the reuse map.
@@ -4202,7 +4238,7 @@ playground Connect flow shows both paths; guide + config docs updated.
 
 ---
 
-## 15. Cohere (`cohere`) — Tier 5, API only — queued 2026-10-25
+## 15. Cohere (`cohere`) — Tier 5, API only — ✅ SHIPPED (hermetic) 2026-10-26 — live pins pending a funded key
 
 **Why:** the last first-party lab with a self-serve API that matters.
 Command A+ (May 2026, MoE 218B-total/25B-active) is the current
@@ -4245,6 +4281,47 @@ new connector.
 **Effort:** **S**. **Risks:** model-id surface churn since the research
 snapshot (mitigated: live `/models` probe first, dynamic sync + curated
 statics); usage-block shape on the compat endpoint (pin live).
+
+**Implementation (2026-10-26, branch `feat/cohere-connector`,
+hermetic-first):** a thin dedicated `CohereProvider` cloned from the
+mistral lineage, as planned. `COHERE_API_KEY` was **not present in
+`.env`** at round time, so the round ran hermetic-first per the queue
+note and the live-verification half is explicitly deferred: what IS
+live-pinned (bogus-key probes 2026-10-26, no valid key needed) — the
+bad-key envelope is Cohere's own `{"id":"<uuid>","message":"Incorrect
+API key provided: ***********robe. You can find your API key at
+https://dashboard.cohere.com/api-keys."}` on **both** `/models` and
+`/chat/completions` (HTTP 401; the key arrives masked mid-string
+upstream), the no-auth variant reads `{"id":"…","message":"no api key
+supplied"}`, and responses carry an advisory `x-api-warning: Please set
+an API version…` header (requests succeed without one). Curated trio is
+**docs.cohere.com-derived** (checked 2026-10-26): `command-a-plus-05-2026`
+(flagship; note the dated spelling — the roadmap's bare
+`command-a-plus` is not what the docs list), `command-a-03-2025`,
+`command-a-reasoning-08-2025` — nothing pre-2025-09-wave. What's
+deferred to the first funded-key pass: the authed `/models` listing
+(exact ids/aliases), chat echo + usage-block position on the compat
+lane, the identity self-report, tool-call round-trips (supportsTools is
+docs-derived), the `MIAW_INTEGRATION=1` case (wired, gated on
+`COHERE_API_KEY` presence) and the playground Test round-trip. Playback
+hue: brand pink `#ec8ee0` band (clear of qoder fuchsia `#d946ef` and
+minimax rose `#ff3763`); no Cohere mark in Simple Icons — hand-drawn
+bold open-C (qoder ring-and-tail precedent); humanize gained a
+month-year snapshot rule so `-05-2026` suffixes drop whole. Catalog
+`defaultEnabled: false` + `ENABLE_COHERE_PROVIDER` (server env opt-out
+`!== 'false'`), mistral-lineage convention — not the `defaultEnabled:
+true` the queue note sketched (that would make the flag un-disableable).
+
+### Requirements beyond the standard footprint
+
+- Company `cohere` + icon; humanize. Guide: `COHERE-GUIDE.md` (key
+  acquisition, trial-key rate limits, deprecation-wave curation,
+  pending-live-pins disclosure).
+- Integration: live chat + stream case (wired, awaiting the key).
+- **Open rider:** when a `COHERE_API_KEY` lands in `.env`, re-pin the
+  curated ids against the live `/models` listing, run the
+  `MIAW_INTEGRATION=1` cohere case + playground Test, and flip this
+  section to LIVE-VERIFIED.
 
 **Verification checklist:** offline suite green; hermetic provider tests
 (auth, SSE, error envelope); `MIAW_INTEGRATION=1` cohere cases

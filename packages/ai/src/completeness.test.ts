@@ -32,6 +32,7 @@ const ALL_FLAGS_ON = {
   enableMinimaxTokenPlanProvider: true,
   enableMinimaxWebProvider: true,
   enableMistralProvider: true,
+  enableCohereProvider: true,
   enablePerplexityProvider: true,
   enableNvidiaProvider: true,
   enableGeminiProvider: true,
@@ -225,6 +226,12 @@ const PROVIDER_CASES = [
     model: 'mistral/mistral-large-4',
     providerModel: 'mistral-large-4',
     flags: { enableMistralProvider: true }
+  },
+  {
+    id: 'cohere',
+    model: 'cohere/command-a-plus-05-2026',
+    providerModel: 'command-a-plus-05-2026',
+    flags: { enableCohereProvider: true }
   },
   // Perplexity Agent API: the curated quartet, double-prefixed ids over the
   // upstream perplexity/* slugs (openrouter/nim precedent).

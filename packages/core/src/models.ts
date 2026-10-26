@@ -54,6 +54,7 @@ export function createDefaultModelRegistry(
     enableMinimaxTokenPlanProvider?: boolean;
     enableMinimaxWebProvider?: boolean;
     enableMistralProvider?: boolean;
+    enableCohereProvider?: boolean;
     enablePerplexityProvider?: boolean;
     enableNvidiaProvider?: boolean;
     enableGeminiProvider?: boolean;
@@ -991,6 +992,42 @@ export function createDefaultModelRegistry(
         provider: 'mistral',
         providerModel: 'mistral-medium-3.5',
         displayName: 'Mistral Medium 3.5 via Mistral API'
+      }
+    );
+  }
+
+  if (options.enableCohereProvider) {
+    // Curated to the post-2025-09-wave Command A family — the classic
+    // Generate API and every pre-Command-A model died in that deprecation
+    // wave, so nothing older is curated. Ids are docs.cohere.com-derived
+    // (checked 2026-10-26): command-a-plus-05-2026 is the May 2026 MoE
+    // flagship (218B-total/25B-active, 128k ctx / 64k out),
+    // command-a-03-2025 the 256k generalist, command-a-reasoning-08-2025
+    // the think-first variant. The authed /models listing could not be
+    // probed at curation time (no COHERE_API_KEY on hand) — re-pin against
+    // the live listing when a key lands. Specialist siblings
+    // (vision/translate), the r7b small, the r/r-plus pair and every
+    // embed/rerank/parse/transcribe entry stay un-curated (chat connector
+    // only). The dynamic /models sync allowlists the same
+    // COHERE_CURATED_MODELS ids, so un-curated ids never route.
+    models.push(
+      {
+        id: 'cohere/command-a-plus-05-2026',
+        provider: 'cohere',
+        providerModel: 'command-a-plus-05-2026',
+        displayName: 'Command A+ via Cohere API'
+      },
+      {
+        id: 'cohere/command-a-03-2025',
+        provider: 'cohere',
+        providerModel: 'command-a-03-2025',
+        displayName: 'Command A via Cohere API'
+      },
+      {
+        id: 'cohere/command-a-reasoning-08-2025',
+        provider: 'cohere',
+        providerModel: 'command-a-reasoning-08-2025',
+        displayName: 'Command A Reasoning via Cohere API'
       }
     );
   }

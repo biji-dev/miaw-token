@@ -43,6 +43,10 @@ const BRAND_PATHS: Record<string, string> = {
   // Simple Icons' Mistral pixel-M (CC0) — the stacked-bar mark.
   mistral:
     'M17.143 3.429v3.428h-3.429v3.429h-3.428V6.857H6.857V3.43H3.43v13.714H0v3.428h10.286v-3.428H6.857v-3.429h3.429v3.429h3.429v-3.429h3.428v3.429h-3.428v3.428H24v-3.428h-3.43V3.429z',
+  // Hand-drawn bold open C (the Cohere mark) — no Cohere icon is available
+  // in Simple Icons; a thick C-ring with a right-side gap stays in family
+  // with the other hand-drawn marks (qoder ring-and-tail precedent).
+  cohere: 'M18.43 4.34A10 10 0 1 0 18.43 19.66L16.18 16.98A6.5 6.5 0 1 1 16.18 7.02Z',
   // Simple Icons' Perplexity mark (CC0, slug `perplexity`).
   perplexity:
     'M22.398 7.09h-2.31V.068l-7.51 6.354V.158h-1.156v6.196L4.49 0v7.09H1.602v10.397H4.49V24l6.933-6.36v6.201h1.155v-6.047l6.932 6.181v-6.488h2.888zm-3.466-4.531v4.53h-5.355zm-13.286.067l4.869 4.464h-4.87zM2.758 16.332V8.245h7.847L4.49 14.36v1.972zm2.888 5.04v-6.534l5.776-5.776v7.011zm12.708.025l-5.776-5.15V9.061l5.776 5.776zm2.889-5.065H19.51V14.36l-6.115-6.115h7.848z',

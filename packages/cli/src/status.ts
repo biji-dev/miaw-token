@@ -665,6 +665,14 @@ export async function collectStatus(options: StatusOptions = {}): Promise<Status
       hint: env.MISTRAL_API_KEY ? maskCredentialValue(env.MISTRAL_API_KEY) : undefined
     },
     {
+      id: 'cohere',
+      displayName: 'Cohere API (Command A family, pay-as-you-go)',
+      configured: Boolean(env.COHERE_API_KEY),
+      enabled: env.ENABLE_COHERE_PROVIDER !== 'false',
+      source: env.COHERE_API_KEY ? 'env COHERE_API_KEY' : undefined,
+      hint: env.COHERE_API_KEY ? maskCredentialValue(env.COHERE_API_KEY) : undefined
+    },
+    {
       id: 'perplexity',
       displayName: 'Perplexity Agent API (pay-as-you-go)',
       configured: Boolean(env.PERPLEXITY_API_KEY),

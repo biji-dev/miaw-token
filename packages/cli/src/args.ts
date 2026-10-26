@@ -1,4 +1,4 @@
-export const SETUP_TARGETS = ['all', 'claude', 'chatgpt', 'chatgpt-web', 'gemini-web', 'gemini', 'zai', 'zai-api', 'zai-web', 'qwen-web', 'qwencloud', 'qwencloud-web', 'deepseek', 'deepseek-web', 'mimo', 'mimo-web', 'openrouter', 'grok', 'grok-web', 'kimi', 'kimi-web', 'qoder', 'qoder-web', 'hunyuan', 'minimax', 'minimax-token-plan', 'minimax-web', 'mistral', 'nim', 'openai-compatible', 'perplexity', 'openai', 'codex'] as const;
+export const SETUP_TARGETS = ['all', 'claude', 'chatgpt', 'chatgpt-web', 'gemini-web', 'gemini', 'zai', 'zai-api', 'zai-web', 'qwen-web', 'qwencloud', 'qwencloud-web', 'deepseek', 'deepseek-web', 'mimo', 'mimo-web', 'openrouter', 'grok', 'grok-web', 'kimi', 'kimi-web', 'qoder', 'qoder-web', 'hunyuan', 'minimax', 'minimax-token-plan', 'minimax-web', 'mistral', 'cohere', 'nim', 'openai-compatible', 'perplexity', 'openai', 'codex'] as const;
 export type SetupTarget = (typeof SETUP_TARGETS)[number];
 
 export type CliCommand =
@@ -47,6 +47,7 @@ Setup targets:
   minimax-token-plan  MiniMax Token Plan subscription key, flat-fee with quota windows (opens platform.minimax.io)
   minimax-web  MiniMax Agent web chat, free signed-fingerprint bridge (browser login capture)
   mistral      Mistral API key, La Plateforme pay-as-you-go (opens console.mistral.ai)
+  cohere       Cohere API key, pay-as-you-go Command A family (opens dashboard.cohere.com)
   nim          NVIDIA NIM API key, Nemotron family (opens build.nvidia.com)
   openai-compatible  Any OpenAI-compatible endpoint — host preset (Groq, SiliconFlow, …)
                or self-hosted vLLM/ollama (writes .miaw/openai-compatible.json)
