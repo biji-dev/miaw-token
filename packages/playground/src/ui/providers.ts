@@ -21,6 +21,7 @@ export type ProviderHue =
   | 'tencent'
   | 'minimax'
   | 'mistral'
+  | 'cohere'
   | 'nvidia'
   | 'perplexity'
   | 'qoder'
@@ -48,6 +49,7 @@ const COMPANIES: Record<string, CompanyMeta> = {
   tencent: { displayName: 'Tencent', monogram: 'T', hue: 'tencent' },
   minimax: { displayName: 'MiniMax', monogram: 'MX', hue: 'minimax' },
   mistral: { displayName: 'Mistral', monogram: 'M', hue: 'mistral' },
+  cohere: { displayName: 'Cohere', monogram: 'C', hue: 'cohere' },
   nvidia: { displayName: 'NVIDIA', monogram: 'NV', hue: 'nvidia' },
   perplexity: { displayName: 'Perplexity', monogram: 'P', hue: 'perplexity' },
   // Qoder is its own group like OpenRouter: an Alibaba product, but its
@@ -97,6 +99,7 @@ const META: Record<string, PlatformMeta> = {
   'minimax-token-plan': { displayName: 'MiniMax Token Plan', company: 'minimax', billing: 'subs', monogram: 'MT' },
   'minimax-web': { displayName: 'MiniMax Web', company: 'minimax', billing: 'subs', monogram: 'MW' },
   mistral: { displayName: 'Mistral API', company: 'mistral', billing: 'metered', monogram: 'MA' },
+  cohere: { displayName: 'Cohere API', company: 'cohere', billing: 'metered', monogram: 'CH' },
   perplexity: {
     displayName: 'Perplexity Agent API',
     company: 'perplexity',
@@ -145,6 +148,10 @@ const HUE_AVATAR_CLASSES: Record<ProviderHue, string> = {
   // orange and Xiaomi's #ff6900 already own the orange band and MiniMax's
   // #ff3763 the rose band — the mid #FA500F would read as a third orange.
   mistral: 'bg-[#e10500]/15 text-[#b00500] dark:text-[#ff7066] ring-[#e10500]/30',
+  // Cohere's brand pink (#EC8EE0 band) — lighter and warmer than Qoder's
+  // fuchsia (#d946ef) and clearly off MiniMax's rose (#ff3763), so the band
+  // itself anchors the hue.
+  cohere: 'bg-[#ec8ee0]/15 text-[#a1388f] dark:text-[#f5bff0] ring-[#ec8ee0]/30',
   // NVIDIA's eye-green brand mark (#76B900) — the only green hue in the map
   // (Tailwind's emerald-500 #10b981 is a different family), so the brand
   // value itself anchors it.
@@ -173,6 +180,7 @@ const HUE_CHIP_CLASSES: Record<ProviderHue, string> = {
   tencent: 'border-[#12b7f5]/40 bg-[#12b7f5]/10 text-[#0369a1] dark:text-[#7dd3fc]',
   minimax: 'border-[#ff3763]/40 bg-[#ff3763]/10 text-[#d61f52] dark:text-[#ff7d9d]',
   mistral: 'border-[#e10500]/40 bg-[#e10500]/10 text-[#b00500] dark:text-[#ff7066]',
+  cohere: 'border-[#ec8ee0]/40 bg-[#ec8ee0]/10 text-[#a1388f] dark:text-[#f5bff0]',
   nvidia: 'border-[#76b900]/40 bg-[#76b900]/10 text-[#5a8f00] dark:text-[#a3d94a]',
   perplexity: 'border-[#20808d]/40 bg-[#20808d]/10 text-[#136e7a] dark:text-[#5cc4d1]',
   qoder: 'border-[#d946ef]/40 bg-[#d946ef]/10 text-[#a21caf] dark:text-[#f0abfc]',
@@ -465,6 +473,11 @@ const LINKS: Record<string, ProviderLinks> = {
     docs: '/docs/mistral',
     cli: 'npm run setup mistral',
     setup: { label: 'Create a Mistral API key (La Plateforme)', url: 'https://console.mistral.ai' }
+  },
+  cohere: {
+    docs: '/docs/cohere',
+    cli: 'npm run setup cohere',
+    setup: { label: 'Create a Cohere API key', url: 'https://dashboard.cohere.com/api-keys' }
   },
   perplexity: {
     docs: '/docs/perplexity',

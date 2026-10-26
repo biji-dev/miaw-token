@@ -19,6 +19,12 @@ describe('humanizeModelName', () => {
     expect(humanizeModelName('chatgpt-web/gpt-5-6')).toBe('GPT 5.6');
   });
 
+  it('drops month-year snapshot suffixes whole (Cohere Command A family)', () => {
+    expect(humanizeModelName('cohere/command-a-plus-05-2026')).toBe('Command A Plus');
+    expect(humanizeModelName('cohere/command-a-03-2025')).toBe('Command A');
+    expect(humanizeModelName('cohere/command-a-reasoning-08-2025')).toBe('Command A Reasoning');
+  });
+
   it('keeps brands and known acronyms intact', () => {
     expect(humanizeModelName('openai/chatgpt-image-latest')).toBe('ChatGPT Image Latest');
     expect(humanizeModelName('zai-web/GLM-5-Turbo')).toBe('GLM 5 Turbo');
