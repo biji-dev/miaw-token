@@ -10,14 +10,25 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
     id: 'openai',
     displayName: 'OpenAI API',
     kind: 'api',
-    summary: 'Pay-as-you-go OpenAI platform API — GPT chat, responses, and images.',
-    description: 'Official OpenAI platform API for chat, responses, and images.',
+    summary: 'Pay-as-you-go OpenAI platform API — GPT chat, responses, images, and audio (TTS + ASR).',
+    description:
+      'Official OpenAI platform API for chat, responses, images, and audio ' +
+      '(text-to-speech on /v1/audio/speech, transcription on /v1/audio/transcriptions).',
     auth: {
       methods: ['api-key'],
       preferred: 'api-key',
       envVars: ['OPENAI_API_KEY']
     },
-    capabilities: ['chat', 'stream', 'responses', 'image-generation', 'image-edit', 'messages'],
+    capabilities: [
+      'chat',
+      'stream',
+      'responses',
+      'image-generation',
+      'image-edit',
+      'speech-generation',
+      'speech-transcription',
+      'messages'
+    ],
     defaultEnabled: true
   },
   {

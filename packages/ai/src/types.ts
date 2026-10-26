@@ -13,7 +13,9 @@ export type AiCapability =
   | 'messages'
   | 'responses'
   | 'image-generation'
-  | 'image-edit';
+  | 'image-edit'
+  | 'speech-generation'
+  | 'speech-transcription';
 
 export type AiAuthMethod = 'oauth' | 'api-key' | 'external';
 
@@ -60,8 +62,8 @@ export interface ModelInfo {
   providerModel: string;
   displayName?: string;
   aliases: string[];
-  /** Chat vs image generation — set on curated image statics; absent on dynamic-sync ids (fall back to id-pattern). */
-  kind?: 'chat' | 'image';
+  /** Chat vs image vs audio — set on curated statics; absent on dynamic-sync ids (fall back to id-pattern). */
+  kind?: 'chat' | 'image' | 'audio';
 }
 
 export interface ProviderInfo {
