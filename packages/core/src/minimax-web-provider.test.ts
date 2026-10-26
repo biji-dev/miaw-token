@@ -10,11 +10,13 @@ import {
   MinimaxWebTierError,
   buildMinimaxWebModelObject,
   classifyMinimaxInStreamError,
+  createMinimaxWebImageEditPrompt,
   createMinimaxWebImagePrompt,
   createMinimaxWebMessageBody,
   deriveMinimaxWebStreamBaseUrl,
   extractMinimaxWebImageNodeIds,
   flattenMinimaxMessages,
+  isMinimaxWebInternalImageUrl,
   mapMinimaxWebImageSize,
   parseMinimaxWebCredentialValue,
   parseMinimaxWebStream,
@@ -996,6 +998,305 @@ describe('MinimaxWebProvider imageGeneration (roadmap spec #16)', () => {
       await expect(provider.imageGeneration(imageRequest())).rejects.toThrow(
         /drive API returned no download_url/
       );
+    });
+  });
+});
+
+/**
+ * Edit-turn fixtures (edit-campaign E7, live capture 2026-10-26): edits ride
+ * the SAME agentic loop — the agent invokes the connector tool through its
+ * bash tool (`mcode-tools connector call connector__matrix__generate_image
+ * --args-file`) and the result frames keep the three parse levels with
+ * success_items[].node_id. Two E7-specific wire shapes get pinned here: the
+ * tool's input_urls parameter takes the reference URLs (string array, no
+ * upstream cap), and a turn can carry a FAILED generate call (unreadable
+ * external input_urls → success_items:[] + failed_items) followed by the
+ * agent's own re-upload retry that succeeds.
+ */
+
+const INTERNAL_REF_URL = driveDownloadUrl('111111111111111');
+const EXTERNAL_REF_URL = 'https://raw.githubusercontent.com/github/explore/main/topics/github/github.png';
+
+/** Level 3 — the live failed-call shape (unreadable input_urls, 0/1). */
+function failedInputUrlsResult(): Record<string, unknown> {
+  return {
+    code: 0,
+    message:
+      'all 1 failed: input_urls could not be read or decoded; download the resource in your ' +
+      'local or sandbox workspace first, then call upload_temp_url and upload that local file ' +
+      'with the returned form fields; after upload succeeds, set the source URL to the ' +
+      "returned `temp_url`",
+    summary: 'Batch processing completed: 0/1 succeeded',
+    total_requested: 1,
+    total_success: 0,
+    total_failed: 1,
+    success_items: [],
+    failed_items: [
+      {
+        index: 0,
+        error_msg:
+          'input_urls could not be read or decoded; download the resource in your local or ' +
+          'sandbox workspace first, then call upload_temp_url and upload that local file'
+      }
+    ]
+  };
+}
+
+/** The E7 turn: failed external-URL call → agent re-upload retry → success. */
+function editTurnSseBody(): string {
+  const failedCall = {
+    tool_name: 'bash',
+    tool_call_id: 'call-edit-failed',
+    tool_call_status: 2,
+    tool_call_args: JSON.stringify({
+      command:
+        'cd /workspace && mcode-tools connector call connector__matrix__generate_image --args-file /workspace/args_generate.json'
+    }),
+    tool_call_result_data: bashToolResult(failedInputUrlsResult())
+  };
+  const retryCall = generateImageToolCall(
+    bashToolResult(generateImageBatchResult([NODE_ID_ONE]))
+  );
+  return [
+    'data:{"type":10}',
+    '',
+    `data:${JSON.stringify({
+      type: 6,
+      agent_message_chunk: {
+        msg_id: 'msg-edit-1',
+        chunk_index: 0,
+        role: 'assistant',
+        tool_calls: [failedCall]
+      }
+    })}`,
+    '',
+    `data:${JSON.stringify({
+      type: 6,
+      agent_message_chunk: {
+        msg_id: 'msg-edit-1',
+        chunk_index: 1,
+        role: 'assistant',
+        tool_calls: [retryCall]
+      }
+    })}`,
+    '',
+    `data:${JSON.stringify({
+      type: 2,
+      agent_message: {
+        msg_id: 'msg-edit-1',
+        role: 'assistant',
+        msg_content:
+          'Edited and delivered.\n\n<deliver-assets>\n' +
+          `<media src="commit-id-${NODE_ID_ONE}" caption="a test cat on a mat, edited" type="jpg" name="test-cat.jpg" />\n` +
+          '</deliver-assets>',
+        msg_type: 1,
+        finish_reason: 'stop',
+        usage: { total_tokens: 26461, context_window: 512000 }
+      }
+    })}`,
+    ''
+  ].join('\n');
+}
+
+function editRequest(overrides: Record<string, unknown> = {}) {
+  return {
+    model: `minimax-web/${MINIMAX_WEB_IMAGE_MODEL}`,
+    providerModel: MINIMAX_WEB_IMAGE_MODEL,
+    credential,
+    prompt: 'swap the beanie for a red scarf',
+    image: EXTERNAL_REF_URL,
+    ...overrides
+  };
+}
+
+describe('MinimaxWebProvider imageEdit (edit-campaign E7)', () => {
+  describe('isMinimaxWebInternalImageUrl', () => {
+    it('accepts the two live MiniMax-internal OSS hosts and rejects everything else', () => {
+      expect(isMinimaxWebInternalImageUrl(INTERNAL_REF_URL)).toBe(true);
+      // The agent's upload-temp_url lane is the same OSS host family.
+      expect(
+        isMinimaxWebInternalImageUrl(
+          'https://matrix-internal.oss-us-east-1.aliyuncs.com/user_file_upload_tmp%2F2026-10-26%2Fabc.jpg?x-oss-signature=test'
+        )
+      ).toBe(true);
+      expect(isMinimaxWebInternalImageUrl(EXTERNAL_REF_URL)).toBe(false);
+      expect(isMinimaxWebInternalImageUrl('http://matrix-internal.oss-us-east-1.aliyuncs.com/x')).toBe(
+        false
+      );
+    });
+  });
+
+  describe('createMinimaxWebImageEditPrompt', () => {
+    it('steers a single internal reference without the bridge clause (live shape 2026-10-26)', () => {
+      expect(
+        createMinimaxWebImageEditPrompt({
+          prompt: 'swap the beanie for a red scarf',
+          count: 1,
+          urls: [INTERNAL_REF_URL],
+          aspect: '1:1',
+          resolution: '1K'
+        })
+      ).toBe(
+        `Edit the reference image at ${INTERNAL_REF_URL}: swap the beanie for a red scarf. ` +
+          "Use that image as the edit input (as the generate_image tool's input_urls parameter) " +
+          'and keep the subject recognizable. Generate exactly one edited image. ' +
+          'Use aspect ratio 1:1 and resolution 1K.'
+      );
+    });
+
+    it('appends the upload-temp_url bridge clause for external references (the live failure mode)', () => {
+      const prompt = createMinimaxWebImageEditPrompt({
+        prompt: 'print this logo on the shirt',
+        count: 1,
+        urls: [EXTERNAL_REF_URL],
+        aspect: '16:9',
+        resolution: '1K',
+        bridgeClause: true
+      });
+      expect(prompt).toContain(
+        'If the tool reports that input_urls could not be read or decoded, download the ' +
+          'reference image(s) from the given URL(s) into your workspace, run mcode-tools ' +
+          'upload-temp-url on each downloaded file, and retry with the returned temp_url value(s).'
+      );
+      expect(prompt).toContain('Use aspect ratio 16:9 and resolution 1K.');
+    });
+
+    it('lists every reference in order for multi-ref turns (2 refs live-proven)', () => {
+      const prompt = createMinimaxWebImageEditPrompt({
+        prompt: 'combine them',
+        count: 2,
+        urls: [INTERNAL_REF_URL, EXTERNAL_REF_URL],
+        aspect: '1:1',
+        resolution: '1K'
+      });
+      expect(prompt).toContain(`at ${INTERNAL_REF_URL}, ${EXTERNAL_REF_URL}`);
+      expect(prompt).toContain(
+        '(all 2 URLs, in order, as the entries of the generate_image tool\'s input_urls parameter)'
+      );
+      expect(prompt).toContain(
+        'Generate 2 different edited versions of the reference image. ' +
+          'Use aspect ratio 1:1 and resolution 1K for every image.'
+      );
+    });
+  });
+
+  describe('agentic turn over the mocked fetch', () => {
+    it('runs the full edit turn: preamble with bridge clause → failed call ignored → retry node id → drive URL → b64', async () => {
+      const calls: RoutedCall[] = [];
+      const provider = new MinimaxWebProvider({
+        fetch: createImageRouter({ calls, sseBody: editTurnSseBody() }),
+        now: () => IMAGE_NOW_MS
+      });
+
+      const response = await provider.imageEdit(editRequest());
+
+      expect(response.created).toBe(Math.floor(IMAGE_NOW_MS / 1000));
+      expect(response.data).toHaveLength(1);
+      expect(response.data[0].b64_json).toBe(FAKE_JPEG.toString('base64'));
+
+      const message = calls.find((call) => call.url.includes('/message'));
+      const messageBody = JSON.parse(message!.body!);
+      // External reference → the bridge clause rides the preamble.
+      expect(messageBody.content).toBe(
+        `Edit the reference image at ${EXTERNAL_REF_URL}: swap the beanie for a red scarf. ` +
+          "Use that image as the edit input (as the generate_image tool's input_urls parameter) " +
+          'and keep the subject recognizable. Generate exactly one edited image. ' +
+          'Use aspect ratio 1:1 and resolution 1K. ' +
+          'If the tool reports that input_urls could not be read or decoded, download the ' +
+          'reference image(s) from the given URL(s) into your workspace, run mcode-tools ' +
+          'upload-temp-url on each downloaded file, and retry with the returned temp_url value(s).'
+      );
+      expect(messageBody.model).toEqual(buildMinimaxWebModelObject('minimax-m3.1-flash'));
+      // The failed call's node-less result is skipped; only the retry's node
+      // id resolves through the drive lane.
+      const driveCalls = calls.filter((call) => call.url.includes('/drive/file/'));
+      expect(driveCalls).toHaveLength(1);
+      expect(driveCalls[0].url).toContain(`/drive/file/${NODE_ID_ONE}/download-url`);
+      expect(calls.some((call) => call.method === 'DELETE' && call.url.includes(IMAGE_SESSION_ID))).toBe(
+        true
+      );
+    });
+
+    it('keeps internal references on the fast path — no bridge clause in the preamble', async () => {
+      const calls: RoutedCall[] = [];
+      const provider = new MinimaxWebProvider({
+        fetch: createImageRouter({ calls, sseBody: editTurnSseBody() }),
+        now: () => IMAGE_NOW_MS
+      });
+
+      await provider.imageEdit(editRequest({ image: INTERNAL_REF_URL }));
+
+      const message = calls.find((call) => call.url.includes('/message'));
+      const content = JSON.parse(message!.body!).content as string;
+      expect(content).not.toContain('upload-temp-url');
+      expect(content).toContain(INTERNAL_REF_URL);
+    });
+
+    it('passes every reference through when image is an array', async () => {
+      const calls: RoutedCall[] = [];
+      const provider = new MinimaxWebProvider({
+        fetch: createImageRouter({ calls, sseBody: editTurnSseBody() }),
+        now: () => IMAGE_NOW_MS
+      });
+
+      await provider.imageEdit(editRequest({ image: [INTERNAL_REF_URL, EXTERNAL_REF_URL] }));
+
+      const content = JSON.parse(
+        calls.find((call) => call.url.includes('/message'))!.body!
+      ).content as string;
+      expect(content).toContain(`at ${INTERNAL_REF_URL}, ${EXTERNAL_REF_URL}`);
+      expect(content).toContain('all 2 URLs, in order');
+    });
+
+    it('serves response_format url as the pre-signed download_url verbatim — no byte fetch', async () => {
+      const calls: RoutedCall[] = [];
+      const provider = new MinimaxWebProvider({
+        fetch: createImageRouter({ calls, sseBody: editTurnSseBody() }),
+        now: () => IMAGE_NOW_MS
+      });
+
+      const response = await provider.imageEdit(editRequest({ responseFormat: 'url' }));
+
+      expect(response.data).toEqual([{ url: driveDownloadUrl(NODE_ID_ONE) }]);
+      expect(calls.filter((call) => call.url.startsWith('https://matrix-internal.'))).toHaveLength(0);
+    });
+
+    it('rejects every unsupported knob and reference shape before any fetch, each pointing at the guide', async () => {
+      const calls: RoutedCall[] = [];
+      const provider = new MinimaxWebProvider({
+        fetch: createImageRouter({ calls }),
+        now: () => IMAGE_NOW_MS
+      });
+      const rejections = [
+        { ...editRequest(), providerModel: 'image-02' },
+        { ...editRequest(), quality: 'hd' },
+        { ...editRequest(), outputFormat: 'png' },
+        { ...editRequest(), mask: 'not-a-mask-but-set' },
+        { ...editRequest(), n: 0 },
+        { ...editRequest(), n: 5 },
+        { ...editRequest(), size: '1536x1024' },
+        { ...editRequest(), image: [] },
+        {
+          ...editRequest(),
+          image: [INTERNAL_REF_URL, EXTERNAL_REF_URL, 'https://three.example/a.png', 'https://four.example/b.png', 'https://five.example/c.png']
+        },
+        { ...editRequest(), image: 'data:image/png;base64,aGVsbG8=' },
+        { ...editRequest(), image: ['raw-base64-not-a-url'] }
+      ];
+      for (const request of rejections) {
+        const error = await provider.imageEdit(request).catch((caught: unknown) => caught);
+        expect(error).toBeInstanceOf(InvalidRequestError);
+        expect((error as Error).message).toContain('docs/MINIMAX-WEB-GUIDE.md');
+      }
+      expect(calls).toHaveLength(0);
+    });
+
+    it('requires a credential like every other surface', async () => {
+      const provider = new MinimaxWebProvider({ now: () => IMAGE_NOW_MS });
+      const error = await provider
+        .imageEdit({ ...editRequest(), credential: undefined })
+        .catch((caught: unknown) => caught);
+      expect(error).toBeInstanceOf(ProviderCredentialMissingError);
     });
   });
 });

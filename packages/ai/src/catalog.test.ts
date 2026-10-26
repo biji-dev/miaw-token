@@ -268,6 +268,18 @@ describe('provider catalog', () => {
     ]);
   });
 
+  it('claims chat, stream, messages, image-generation and image-edit for the minimax-web catalog entry', () => {
+    // Edit-campaign round E7 (2026-10-26): the agentic input_urls i2i lane on
+    // the same image-01 static (public http(s) URL references only).
+    expect(getProviderDescriptor('minimax-web')?.capabilities).toEqual([
+      'chat',
+      'stream',
+      'messages',
+      'image-generation',
+      'image-edit'
+    ]);
+  });
+
   it('returns undefined for unknown providers', () => {
     expect(getProviderDescriptor('not-a-provider')).toBeUndefined();
   });

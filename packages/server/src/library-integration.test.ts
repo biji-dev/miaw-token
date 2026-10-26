@@ -1243,6 +1243,45 @@ describe.skipIf(!RUN)('minimax-web web-bridge specifics (real calls)', () => {
     }
   );
 
+  it.skipIf(!ready['minimax-web'])(
+    'edits a generated reference through /v1/images/edits (E7 input_urls lane)',
+    { timeout: 360_000 },
+    async () => {
+      // Edit-campaign E7 (2026-10-26): generate a small reference, then edit
+      // its pre-signed OSS URL through the edit surface — the reference
+      // passes verbatim into the tool's input_urls (internal-URL fast path).
+      const reference = await ai!.getAggregator().createImageGeneration({
+        body: {
+          model: 'minimax-web/image-01',
+          prompt: 'a plain green ceramic mug on a white table, studio light',
+          n: 1,
+          size: '1024x1024',
+          response_format: 'url'
+        }
+      });
+      const referenceUrl = reference.data[0]?.url;
+      expect(typeof referenceUrl).toBe('string');
+
+      const edited = await ai!.getAggregator().createImageEdit({
+        body: {
+          model: 'minimax-web/image-01',
+          prompt: 'keep the same mug, change its color to deep blue',
+          image: referenceUrl!,
+          n: 1,
+          size: '1024x1024'
+        }
+      });
+      expect(edited.data).toHaveLength(1);
+      const bytes = Buffer.from(edited.data[0].b64_json ?? '', 'base64');
+      expect(bytes.length).toBeGreaterThan(10_000); // a real image, not a stub
+      // The container is upstream-decided per render (JPEG and PNG both
+      // live-observed 2026-10-26) — accept either, require a real signature.
+      const isJpeg = bytes[0] === 0xff && bytes[1] === 0xd8;
+      const isPng = bytes[0] === 0x89 && bytes.subarray(1, 4).toString('hex') === '504e47';
+      expect(isJpeg || isPng).toBe(true);
+    }
+  );
+
   it(
     'surfaces the honest re-login error for a dead session (live renewal attempt)',
     { timeout: 60_000 },
