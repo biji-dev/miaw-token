@@ -2385,3 +2385,193 @@ describe.skipIf(!RUN)('audio lanes (real calls)', () => {
     }
   );
 });
+
+// --- Audio as chat INPUT, the Part C battery (real calls) --------------------
+//
+// PC-10 discipline: NEVER trust the model's self-report ("I can't hear
+// audio" while demonstrably hearing — 3 of 7 spec-round lanes did that).
+// Assert the whisper-verified transcript CONTENT and the audio-token meter
+// (usage.prompt_tokens_details.audio_tokens). Fixture = the campaign's
+// "marigold seventy-two" clip, minted + whisper-verified per run.
+describe.skipIf(!RUN)('audio input on chat (Part C, real calls)', () => {
+  const PHRASE = 'The secret phrase is marigold seventy-two.';
+  let marigoldWavB64: string | undefined;
+
+  it.skipIf(!ready.openai)(
+    'mints + whisper-verifies the marigold fixture via the Phase-0 lanes',
+    { timeout: 120_000 },
+    async () => {
+      const tts = await ai!.getAggregator().createSpeechGeneration({
+        body: { model: 'openai/gpt-4o-mini-tts', input: PHRASE, voice: 'alloy', response_format: 'wav' }
+      });
+      expect(tts.contentType).toBe('audio/wav');
+      expect(tts.audio.length).toBeGreaterThan(50_000);
+
+      const whisper = await ai!.getAggregator().createSpeechTranscription({
+        body: {
+          model: 'openai/whisper-1',
+          file: { data: tts.audio, filename: 'fixture.wav', contentType: 'audio/wav' },
+          response_format: 'json'
+        }
+      });
+      // The fixture must provably carry the phrase before any chat lane is
+      // trusted (whisper-1 renders it "marigold 72").
+      expect(whisper.text.toLowerCase()).toContain('marigold');
+      expect(whisper.text.toLowerCase()).toContain('72');
+
+      marigoldWavB64 = Buffer.from(tts.audio).toString('base64');
+      console.log(`[integration] marigold fixture: ${tts.audio.length}B wav, whisper: ${whisper.text}`);
+    }
+  );
+
+  it.skipIf(!ready.openai)(
+    'openai: gpt-audio-1.5 hears the clip — audio_tokens metered (self-report ignored)',
+    { timeout: 180_000 },
+    async (ctx) => {
+      if (!marigoldWavB64) {
+        ctx.skip();
+      }
+      const started = Date.now();
+      const response = await ai!.getAggregator().createChatCompletion({
+        body: {
+          model: 'openai/gpt-audio-1.5',
+          messages: [
+            {
+              role: 'user',
+              content: [
+                { type: 'text', text: 'Describe everything you can hear in this audio clip.' },
+                { type: 'input_audio', input_audio: { data: marigoldWavB64!, format: 'wav' } }
+              ]
+            }
+          ]
+        }
+      });
+
+      const content = response.choices[0]?.message?.content ?? '';
+      const audioTokens = response.usage?.prompt_tokens_details?.audio_tokens;
+      // PC-10: the METER is the hearing evidence for the deflecting gpt-audio
+      // family (battery 2026-10-27: canned refusals while metering
+      // audio_tokens); the transcript check is informational.
+      expect(typeof content).toBe('string');
+      expect(content.length).toBeGreaterThan(0);
+      expect(typeof audioTokens).toBe('number');
+      expect(audioTokens as number).toBeGreaterThan(0);
+      console.log(
+        `[integration] openai gpt-audio-1.5 ok in ${Date.now() - started}ms — audio_tokens=${audioTokens}, says: ${content.slice(0, 140)}`
+      );
+    }
+  );
+
+  it.skipIf(!ready.openrouter)(
+    'openrouter: qwen3.8-omni-flash quotes the phrase verbatim + audio_tokens metered',
+    { timeout: 180_000 },
+    async (ctx) => {
+      if (!marigoldWavB64) {
+        ctx.skip();
+      }
+      const started = Date.now();
+      const response = await ai!.getAggregator().createChatCompletion({
+        body: {
+          model: 'openrouter/qwen/qwen3.8-omni-flash',
+          messages: [
+            {
+              role: 'user',
+              content: [
+                { type: 'text', text: 'Transcribe this audio clip exactly.' },
+                { type: 'input_audio', input_audio: { data: marigoldWavB64!, format: 'wav' } }
+              ]
+            }
+          ]
+        }
+      });
+
+      const content = (response.choices[0]?.message?.content ?? '').toLowerCase();
+      // Battery pins: qwen omni transcribes VERBATIM but meters audio_tokens
+      // 0 through OR — the transcript content is this lane's PC-10 evidence.
+      expect(content).toMatch(/marigold/);
+      expect(content).toMatch(/72|seventy/);
+      console.log(`[integration] openrouter omni ok in ${Date.now() - started}ms`, response.usage);
+    }
+  );
+
+  it.skipIf(!ready.mistral)(
+    'mistral: voxtral-small-latest via the audio_url data-URL shape — transcript right after the canned "unable to hear" preamble',
+    { timeout: 180_000 },
+    async (ctx) => {
+      if (!marigoldWavB64) {
+        ctx.skip();
+      }
+      const started = Date.now();
+      const response = await ai!.getAggregator().createChatCompletion({
+        body: {
+          model: 'mistral/voxtral-small-latest',
+          messages: [
+            {
+              role: 'user',
+              content: [
+                { type: 'text', text: 'Describe everything you can hear in this audio clip.' },
+                {
+                  type: 'audio_url',
+                  audio_url: { url: `data:audio/wav;base64,${marigoldWavB64!}` }
+                }
+              ]
+            }
+          ]
+        }
+      });
+
+      const content = (response.choices[0]?.message?.content ?? '').toLowerCase();
+      // The battery pinned the trap: a canned "unable to hear audio clips
+      // directly" preamble followed by the verbatim transcript. Content +
+      // meter, never the preamble. (audio_tokens 375 on the input_audio
+      // shape — the live-through-gateway round 2026-10-28 matched it.)
+      expect(content).toMatch(/marigold/);
+      expect(response.usage?.prompt_tokens_details?.audio_tokens ?? 0).toBeGreaterThan(0);
+      console.log(`[integration] mistral voxtral ok in ${Date.now() - started}ms`, response.usage);
+    }
+  );
+
+  it.skipIf(!ready.openai || !ready.openrouter || !ready.mistral)(
+    'honest 400s fire pre-flight: bogus b64, flac format, http URL (no tokens spent)',
+    { timeout: 30_000 },
+    async (ctx) => {
+      if (!marigoldWavB64) {
+        ctx.skip();
+      }
+      const aggregator = ai!.getAggregator();
+      const bodies = [
+        { model: 'openai/gpt-audio-1.5', messages: [{ role: 'user', content: [{ type: 'input_audio', input_audio: { data: '%%not-b64%%', format: 'wav' } }] }] },
+        { model: 'openai/gpt-audio-1.5', messages: [{ role: 'user', content: [{ type: 'input_audio', input_audio: { data: marigoldWavB64!, format: 'flac' } }] }] },
+        { model: 'openai/gpt-audio-1.5', messages: [{ role: 'user', content: [{ type: 'audio_url', audio_url: { url: 'https://example.com/clip.wav' } }] }] }
+      ];
+      for (const body of bodies) {
+        await expect(aggregator.createChatCompletion({ body: body as never })).rejects.toThrow();
+      }
+      // And the gate: audio to a text-only connector (anthropic resolves the
+      // model, the chat gate fires before any upstream call).
+      await expect(
+        aggregator.createChatCompletion({
+          body: {
+            model: 'anthropic/claude-sonnet-5-5',
+            messages: [{ role: 'user', content: [{ type: 'input_audio', input_audio: { data: marigoldWavB64!, format: 'wav' } }] }]
+          } as never
+        })
+      ).rejects.toThrow(/audio-input/);
+    }
+  );
+
+  it.skipIf(!ready.openai || !ready.mistral)(
+    'lists the audio-input statics on /v1/models (gpt-audio pair + voxtral chat)',
+    { timeout: 60_000 },
+    async () => {
+      const ids = ai!.listModels().map((model) => model.id);
+      expect(ids).toContain('openai/gpt-audio-1.5');
+      expect(ids).toContain('openai/gpt-audio-mini');
+      expect(ids).toContain('mistral/voxtral-small-latest');
+      // The audioInput signal rides the statics (PC-5).
+      const flagged = ai!.listModels().filter((model) => model.audioInput).map((model) => model.id);
+      expect(flagged).toContain('openai/gpt-audio-1.5');
+      expect(flagged).toContain('mistral/voxtral-small-latest');
+    }
+  );
+});

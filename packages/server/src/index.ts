@@ -144,7 +144,7 @@ export function buildServer(options: ServerOptions = {}): FastifyInstance {
           tags: ['OpenAI-compatible'],
           summary: 'Create a chat completion.',
           description:
-            'OpenAI-compatible chat completion. Set `stream` to true for an SSE response of `chat.completion.chunk` events, flushed incrementally as the provider produces them. Works with any model id or alias from `GET /v1/models`.',
+            'OpenAI-compatible chat completion. Set `stream` to true for an SSE response of `chat.completion.chunk` events, flushed incrementally as the provider produces them. Works with any model id or alias from `GET /v1/models`. Message content may be an array of parts on the audio-input lane (input_audio / audio_url, wav|mp3 base64 — audio roadmap Part C) — served by the audio-input connectors (openai, openrouter, mistral); other connectors honest-400 audio parts.',
           body: { $ref: 'OpenAIChatCompletionRequest#' }
         }
       },
