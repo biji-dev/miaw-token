@@ -284,6 +284,35 @@ describe('provider catalog', () => {
     ]);
   });
 
+  it('claims audio-input for the C-2 native-dialect catalog entries (qwencloud, mimo, nim)', () => {
+    // Part C C-2 (2026-10-28): the three native dialects join the audio-input
+    // set — qwencloud omni (data-URL translation), the mimo V2.6 chat trio
+    // (verbatim), nim omni (audio_url re-type).
+    expect(getProviderDescriptor('qwencloud')?.capabilities).toEqual([
+      'chat',
+      'stream',
+      'messages',
+      'image-generation',
+      'image-edit',
+      'speech-generation',
+      'speech-transcription',
+      'audio-input'
+    ]);
+    expect(getProviderDescriptor('mimo')?.capabilities).toEqual([
+      'chat',
+      'stream',
+      'speech-generation',
+      'speech-transcription',
+      'audio-input'
+    ]);
+    expect(getProviderDescriptor('nim')?.capabilities).toEqual([
+      'chat',
+      'stream',
+      'image-generation',
+      'audio-input'
+    ]);
+  });
+
   it('claims chat, stream, messages, image-generation and image-edit for the minimax-web catalog entry', () => {
     // Edit-campaign round E7 (2026-10-26): the agentic input_urls i2i lane on
     // the same image-01 static (public http(s) URL references only).

@@ -164,14 +164,17 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
       'multimodal endpoint (qwen-image-3.0-pro flagship, wan2.7-image, z-image-turbo). ' +
       'Audio (2026-10-27, audio Phase 2): qwen3-tts-flash TTS on the same multimodal path ' +
       '(17 system voices, WAV via signed OSS url, ≤600 chars) and qwen3-asr-flash ASR on ' +
-      'the chat lane (data-URL input_audio dialect). Set QWENCLOUD_API_KEY to a key from ' +
+      'the chat lane (data-URL input_audio dialect). Chat audio INPUT (2026-10-28, Part C ' +
+      'C-2): the omni statics (qwen3.5-omni-flash/-plus, qwen3.8-omni-flash) take ' +
+      'input_audio content parts on chat/completions, translated to the data-URL dialect. ' +
+      'Set QWENCLOUD_API_KEY to a key from ' +
       'home.qwencloud.com/api-keys. See docs/QWENCLOUD-GUIDE.md.',
     auth: {
       methods: ['api-key'],
       preferred: 'api-key',
       envVars: ['QWENCLOUD_API_KEY']
     },
-    capabilities: ['chat', 'stream', 'messages', 'image-generation', 'image-edit', 'speech-generation', 'speech-transcription'],
+    capabilities: ['chat', 'stream', 'messages', 'image-generation', 'image-edit', 'speech-generation', 'speech-transcription', 'audio-input'],
     defaultEnabled: false,
     enableEnvVar: 'ENABLE_QWENCLOUD_PROVIDER'
   },
@@ -323,11 +326,13 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
     id: 'mimo',
     displayName: 'MiMo API',
     kind: 'api',
-    summary: "Pay-as-you-go Xiaomi MiMo API — the V2.6 series + retirement-flagged V2.5 audio.",
+    summary: "Pay-as-you-go Xiaomi MiMo API — natively audio-capable V2.6 chat + V2.5 TTS/ASR.",
     description:
       "Xiaomi MiMo's official OpenAI-compatible API at api.xiaomimimo.com — pay-as-you-go keys " +
       'from platform.xiaomimimo.com serve the V2.6 series (mimo-v2.6-flash, mimo-v2.6-pro and ' +
-      'mimo-v2.6-pro-ultraspeed), all thinking by default. Audio rides the chat-completions ' +
+      'mimo-v2.6-pro-ultraspeed), all thinking by default. V2.6 landed NATIVELY audio-capable ' +
+      'for chat (2026-10-28, Part C C-2): the trio takes input_audio content parts on ' +
+      'chat/completions, forwarded verbatim. TTS/ASR ride the chat-completions ' +
       'dialect on the retirement-flagged V2.5 series: mimo-v2.5-tts (text in an assistant-role ' +
       'message, 8 voices + default, WAV) and mimo-v2.5-asr (bare input_audio part, mp3/wav, ' +
       '$0.074/h) — re-verify on every probe round (the V2.5 text models died 2026-10-21). ' +
@@ -337,7 +342,7 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
       preferred: 'api-key',
       envVars: ['MIMO_API_KEY']
     },
-    capabilities: ['chat', 'stream', 'speech-generation', 'speech-transcription'],
+    capabilities: ['chat', 'stream', 'speech-generation', 'speech-transcription', 'audio-input'],
     defaultEnabled: false,
     enableEnvVar: 'ENABLE_MIMO_PROVIDER'
   },
@@ -622,14 +627,18 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
     id: 'nim',
     displayName: 'NVIDIA NIM API',
     kind: 'api',
-    summary: 'NVIDIA NIM API — Nemotron chat + FLUX images on nvapi- keys.',
+    summary: 'NVIDIA NIM API — Nemotron chat (audio-capable omni) + FLUX images on nvapi- keys.',
     description:
       "NVIDIA's official NIM API at integrate.api.nvidia.com/v1 — OpenAI-compatible " +
       'chat completions for the Nemotron model family, keyed with nvapi- keys from ' +
       'build.nvidia.com. The catalog is curated to the Nemotron 3 Ultra 550B-A55B ' +
-      'flagship and the Nemotron 3.5 Lightning fast companion (the ~80-id public ' +
-      'catalog mixes in guard models, embedders and legacy generations). Nemotron ' +
-      'reasoning is on by default and streams as reasoning_content. ' +
+      'flagship, the Nemotron 3.5 Lightning fast companion and the audio-capable ' +
+      'Nemotron 3 Nano Omni reasoning model (the ~80-id public catalog mixes in guard ' +
+      'models, embedders and legacy generations). Nemotron ' +
+      'reasoning is on by default and streams as reasoning_content. Chat audio INPUT ' +
+      '(2026-10-28, Part C C-2): the omni static takes audio content parts on ' +
+      'chat/completions, translated to the audio_url data-URL dialect (OpenAI ' +
+      'input_audio is silently dropped upstream). ' +
       'Hosted FLUX.1-schnell and FLUX.1-dev image generation ride per-model genai endpoints on ai.api.nvidia.com (a different host from chat, same key), returning base64 JPEG. ' +
       'Set NVIDIA_API_KEY to an API key from build.nvidia.com. ' +
       'See docs/NIM-GUIDE.md.',
@@ -638,7 +647,7 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
       preferred: 'api-key',
       envVars: ['NVIDIA_API_KEY']
     },
-    capabilities: ['chat', 'stream', 'image-generation'],
+    capabilities: ['chat', 'stream', 'image-generation', 'audio-input'],
     defaultEnabled: false,
     enableEnvVar: 'ENABLE_NVIDIA_PROVIDER'
   },
