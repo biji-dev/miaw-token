@@ -133,7 +133,9 @@ export {
 export {
   anthropicMessagesCarryAudio,
   chatMessagesHaveAudio,
+  chatMessagesToNimAudioDialect,
   chatMessagesToOpenAiAudioDialect,
+  chatMessagesToQwencloudAudioDialect,
   flattenChatContentToText,
   flattenChatMessagesForTextProviders,
   normalizeChatContent,

@@ -1101,3 +1101,94 @@ describe('NimProvider imageGeneration', () => {
     );
   });
 });
+
+// --- Audio input on the chat lane (audio roadmap Part C, C-2) ---------------
+// The nim dialect: the whole audio part RE-TYPES to audio_url with a data-URL
+// — OpenAI input_audio is silently dropped upstream (spec #12), so the
+// verbatim shape must never reach the nim wire.
+describe('NimProvider audio-input chat (Part C)', () => {
+  const OMNI_ID = 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning';
+  const fixtureRequest = (content: unknown) => ({
+    model: `nim/${OMNI_ID}`,
+    providerModel: OMNI_ID,
+    credential: fixtureCredential,
+    messages: [{ role: 'user' as const, content: content as never }]
+  });
+
+  it('declares supportsAudioInput and re-types audio parts to the audio_url data-URL dialect (sync)', async () => {
+    const fetchMock = vi.fn(async () =>
+      new Response(
+        JSON.stringify({
+          id: 'chatcmpl_omni_1',
+          model: OMNI_ID,
+          choices: [
+            {
+              index: 0,
+              message: { role: 'assistant', content: 'The secret phrase is marigold 72.' },
+              finish_reason: 'stop'
+            }
+          ],
+          usage: { prompt_tokens: 30, completion_tokens: 20 }
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      )
+    );
+    const provider = new NimProvider({ fetch: fetchMock });
+    expect(provider.supportsAudioInput).toBe(true);
+
+    const result = await provider.chatCompletion(
+      fixtureRequest([
+        { type: 'text', text: 'Describe everything you can hear in this audio clip.' },
+        { type: 'audio', data: 'AAEC', format: 'wav' }
+      ])
+    );
+
+    const body = JSON.parse((fetchMock.mock.calls[0]?.[1] as { body: string }).body);
+    expect(body.messages[0].content).toEqual([
+      { type: 'text', text: 'Describe everything you can hear in this audio clip.' },
+      { type: 'audio_url', audio_url: { url: 'data:audio/wav;base64,AAEC' } }
+    ]);
+    // The silently-dropped shape never rides the nim wire.
+    expect(JSON.stringify(body.messages)).not.toContain('input_audio');
+    expect(result.usage).toEqual({ inputTokens: 30, outputTokens: 20 });
+  });
+
+  it('forwards the same dialect on the stream lane (PC-8: audio in, text out)', async () => {
+    const fetchMock = vi.fn(async () =>
+      sseResponse([
+        'data: {"id":"v1","object":"chat.completion.chunk","created":1,"model":"' + OMNI_ID + '","choices":[{"index":0,"delta":{"role":"assistant","reasoning_content":"hmm"},"finish_reason":null}]}\n\n',
+        'data: {"id":"v1","object":"chat.completion.chunk","created":1,"model":"' + OMNI_ID + '","choices":[{"index":0,"delta":{"content":"marigold 72"},"finish_reason":"stop"}]}\n\n',
+        'data: {"id":"v1","object":"chat.completion.chunk","created":1,"model":"' + OMNI_ID + '","choices":[{"index":0,"delta":{},"finish_reason":null}],"usage":{"prompt_tokens":9,"completion_tokens":2,"prompt_tokens_details":{"audio_tokens":41}}}\n\n',
+        'data: [DONE]\n\n'
+      ])
+    );
+    const provider = new NimProvider({ fetch: fetchMock });
+
+    const events = await collectStream(
+      provider,
+      fixtureRequest([{ type: 'audio', data: 'AAEC', format: 'mp3' }])
+    );
+
+    const body = JSON.parse((fetchMock.mock.calls[0]?.[1] as { body: string }).body);
+    expect(body.messages[0].content).toEqual([
+      { type: 'audio_url', audio_url: { url: 'data:audio/mpeg;base64,AAEC' } }
+    ]);
+    // The meter passes through when upstream sends the detail block (PC-10).
+    const closing = events.at(-1)?.data as { usage?: Record<string, unknown> };
+    expect(closing.usage).toEqual({
+      prompt_tokens: 9,
+      completion_tokens: 2,
+      prompt_tokens_details: { audio_tokens: 41 }
+    });
+  });
+
+  it('leaves plain-string message traffic byte-identical (back-compat)', async () => {
+    const fetchMock = vi.fn(async () => createChatCompletionResponse());
+    const provider = new NimProvider({ fetch: fetchMock });
+
+    await provider.chatCompletion(fixtureRequest('hello'));
+
+    const body = JSON.parse((fetchMock.mock.calls[0]?.[1] as { body: string }).body);
+    expect(body.messages).toEqual([{ role: 'user', content: 'hello' }]);
+  });
+});

@@ -2531,6 +2531,160 @@ describe.skipIf(!RUN)('audio input on chat (Part C, real calls)', () => {
     }
   );
 
+  it.skipIf(!ready.qwencloud)(
+    'qwencloud C-2: qwen3.5-omni-flash hears the clip via the data-URL dialect — audio_tokens metered',
+    { timeout: 180_000 },
+    async (ctx) => {
+      if (!marigoldWavB64) {
+        ctx.skip();
+      }
+      const started = Date.now();
+      const response = await ai!.getAggregator().createChatCompletion({
+        body: {
+          model: 'qwencloud/qwen3.5-omni-flash',
+          messages: [
+            {
+              role: 'user',
+              content: [
+                { type: 'text', text: 'Describe everything you can hear in this audio clip.' },
+                { type: 'input_audio', input_audio: { data: marigoldWavB64!, format: 'wav' } }
+              ]
+            }
+          ]
+        }
+      });
+
+      const content = (response.choices[0]?.message?.content ?? '').toLowerCase();
+      // Battery pins: transcript verbatim + audio_tokens 23 (the spec-round
+      // number on this exact fixture). Content AND meter, never self-report.
+      expect(content).toMatch(/marigold/);
+      expect(content).toMatch(/72|seventy/);
+      expect(response.usage?.prompt_tokens_details?.audio_tokens ?? 0).toBeGreaterThan(0);
+      console.log(
+        `[integration] qwencloud omni ok in ${Date.now() - started}ms — audio_tokens=${response.usage?.prompt_tokens_details?.audio_tokens}, says: ${content.slice(0, 140)}`
+      );
+    }
+  );
+
+  it.skipIf(!ready.qwencloud)(
+    'qwencloud C-2: the other omni statics serve the same dialect (3.5-plus + 3.8-flash)',
+    { timeout: 240_000 },
+    async (ctx) => {
+      if (!marigoldWavB64) {
+        ctx.skip();
+      }
+      for (const model of ['qwencloud/qwen3.5-omni-plus', 'qwencloud/qwen3.8-omni-flash']) {
+        const response = await ai!.getAggregator().createChatCompletion({
+          body: {
+            model,
+            messages: [
+              {
+                role: 'user',
+                content: [
+                  { type: 'text', text: 'Transcribe this audio clip exactly.' },
+                  { type: 'input_audio', input_audio: { data: marigoldWavB64!, format: 'wav' } }
+                ]
+              }
+            ]
+          }
+        });
+        const content = (response.choices[0]?.message?.content ?? '').toLowerCase();
+        expect(content).toMatch(/marigold/);
+        console.log(`[integration] ${model} ok`, response.usage);
+      }
+    }
+  );
+
+  it.skipIf(!ready.mimo)(
+    'mimo C-2: mimo-v2.6-flash hears the clip natively (verbatim dialect) — audio_tokens metered',
+    { timeout: 180_000 },
+    async (ctx) => {
+      if (!marigoldWavB64) {
+        ctx.skip();
+      }
+      const started = Date.now();
+      const response = await ai!.getAggregator().createChatCompletion({
+        body: {
+          model: 'mimo/mimo-v2.6-flash',
+          messages: [
+            {
+              role: 'user',
+              content: [
+                { type: 'text', text: 'Describe everything you can hear in this audio clip.' },
+                { type: 'input_audio', input_audio: { data: marigoldWavB64!, format: 'wav' } }
+              ]
+            }
+          ]
+        }
+      });
+
+      const content = (response.choices[0]?.message?.content ?? '').toLowerCase();
+      // Battery pins: transcript verbatim + audio_tokens 22 (V2.6 landed
+      // natively — the no-text-part rule is the V2.5 ASR lane's, not chat's).
+      expect(content).toMatch(/marigold/);
+      expect(content).toMatch(/72|seventy/);
+      expect(response.usage?.prompt_tokens_details?.audio_tokens ?? 0).toBeGreaterThan(0);
+      console.log(
+        `[integration] mimo v2.6-flash ok in ${Date.now() - started}ms — audio_tokens=${response.usage?.prompt_tokens_details?.audio_tokens}, says: ${content.slice(0, 140)}`
+      );
+
+      // The pro sibling is a shipped static on the same dialect — verify it
+      // once too (flash is the pinned lane; pro shares the family wire).
+      const pro = await ai!.getAggregator().createChatCompletion({
+        body: {
+          model: 'mimo/mimo-v2.6-pro',
+          messages: [
+            {
+              role: 'user',
+              content: [
+                { type: 'text', text: 'Transcribe this audio clip exactly.' },
+                { type: 'input_audio', input_audio: { data: marigoldWavB64!, format: 'wav' } }
+              ]
+            }
+          ]
+        }
+      });
+      expect((pro.choices[0]?.message?.content ?? '').toLowerCase()).toMatch(/marigold/);
+      console.log('[integration] mimo v2.6-pro ok', pro.usage);
+    }
+  );
+
+  it.skipIf(!ready.nim)(
+    'nim C-2: nemotron-3-nano-omni hears the clip via the audio_url re-type (input_audio would be silently dropped)',
+    { timeout: 240_000 },
+    async (ctx) => {
+      if (!marigoldWavB64) {
+        ctx.skip();
+      }
+      const started = Date.now();
+      const response = await ai!.getAggregator().createChatCompletion({
+        body: {
+          model: 'nim/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning',
+          messages: [
+            {
+              role: 'user',
+              content: [
+                { type: 'text', text: 'Describe everything you can hear in this audio clip.' },
+                { type: 'input_audio', input_audio: { data: marigoldWavB64!, format: 'wav' } }
+              ]
+            }
+          ]
+        }
+      });
+
+      const content = (response.choices[0]?.message?.content ?? '').toLowerCase();
+      // Spec #12: the audio_url dialect is the ONLY serving form (input_audio
+      // silently dropped, 200 + "I cannot hear any audio"). The gateway
+      // re-types, so the transcript must carry the phrase; the meter was NOT
+      // pinned by the spec round — log whatever upstream reports (PC-10 pin).
+      expect(content).toMatch(/marigold/);
+      expect(content).toMatch(/72|seventy/);
+      console.log(
+        `[integration] nim omni ok in ${Date.now() - started}ms — usage=${JSON.stringify(response.usage)}, says: ${content.slice(0, 140)}`
+      );
+    }
+  );
+
   it.skipIf(!ready.openai || !ready.openrouter || !ready.mistral)(
     'honest 400s fire pre-flight: bogus b64, flac format, http URL (no tokens spent)',
     { timeout: 30_000 },
@@ -2572,6 +2726,25 @@ describe.skipIf(!RUN)('audio input on chat (Part C, real calls)', () => {
       const flagged = ai!.listModels().filter((model) => model.audioInput).map((model) => model.id);
       expect(flagged).toContain('openai/gpt-audio-1.5');
       expect(flagged).toContain('mistral/voxtral-small-latest');
+    }
+  );
+
+  it.skipIf(!ready.qwencloud || !ready.mimo || !ready.nim)(
+    'lists the C-2 audio-input statics (qwencloud omni trio + mimo V2.6 chat trio + nim omni)',
+    { timeout: 60_000 },
+    async () => {
+      const flagged = ai!.listModels().filter((model) => model.audioInput).map((model) => model.id);
+      for (const id of [
+        'qwencloud/qwen3.5-omni-flash',
+        'qwencloud/qwen3.5-omni-plus',
+        'qwencloud/qwen3.8-omni-flash',
+        'mimo/mimo-v2.6-flash',
+        'mimo/mimo-v2.6-pro',
+        'mimo/mimo-v2.6-pro-ultraspeed',
+        'nim/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning'
+      ]) {
+        expect(flagged).toContain(id);
+      }
     }
   );
 });

@@ -1523,3 +1523,116 @@ describe('QwencloudProvider speechTranscription (audio Phase 2, spec #8)', () =>
     expect((error as Error).message).toContain('The provided URL does not appear to be valid');
   });
 });
+
+// --- Audio input on the chat lane (audio roadmap Part C, C-2) ---------------
+// The qwencloud dialect: input_audio with `data` = data-URL (the DashScope
+// quirk the ASR lane pinned — bare b64 400s upstream), format riding alongside.
+describe('QwencloudProvider audio-input chat (Part C)', () => {
+  const fixtureRequest = (content: unknown, providerModel = 'qwen3.5-omni-flash') => ({
+    model: `qwencloud/${providerModel}`,
+    providerModel,
+    credential: paygCredential,
+    messages: [{ role: 'user' as const, content: content as never }]
+  });
+
+  it('declares supportsAudioInput and wraps b64 into the data-URL input_audio dialect (sync)', async () => {
+    const fetchMock = vi.fn(async () =>
+      new Response(
+        JSON.stringify({
+          id: 'chatcmpl_omni_1',
+          model: 'qwen3.5-omni-flash',
+          choices: [
+            {
+              index: 0,
+              message: { role: 'assistant', content: 'The secret phrase is marigold 72.' },
+              finish_reason: 'stop'
+            }
+          ],
+          usage: {
+            prompt_tokens: 41,
+            completion_tokens: 14,
+            prompt_tokens_details: { audio_tokens: 23 }
+          }
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      )
+    );
+    const provider = new QwencloudProvider({ fetch: fetchMock });
+    expect(provider.supportsAudioInput).toBe(true);
+
+    const result = await provider.chatCompletion(
+      fixtureRequest([
+        { type: 'text', text: 'Describe everything you can hear in this audio clip.' },
+        { type: 'audio', data: 'AAEC', format: 'wav' }
+      ])
+    );
+
+    const body = JSON.parse((fetchMock.mock.calls[0]?.[1] as { body: string }).body);
+    // data-URL in `data` — the Phase-2 ASR-lane quirk, same on omni chat —
+    // with the format field alongside (the live-pinned wire).
+    expect(body.messages[0].content).toEqual([
+      { type: 'text', text: 'Describe everything you can hear in this audio clip.' },
+      { type: 'input_audio', input_audio: { data: 'data:audio/wav;base64,AAEC', format: 'wav' } }
+    ]);
+    // The thinking switch never rides omni ids (the pinned wire has none).
+    expect(body.enable_thinking).toBeUndefined();
+
+    // PC-10: the upstream audio-token meter maps into the hub usage.
+    expect(result.usage).toEqual({
+      inputTokens: 41,
+      outputTokens: 14,
+      audioInputTokens: 23
+    });
+  });
+
+  it('derives mp3 mimes as audio/mpeg in the data-URL wrap', async () => {
+    const fetchMock = vi.fn(async () => createChatCompletionResponse());
+    const provider = new QwencloudProvider({ fetch: fetchMock });
+
+    await provider.chatCompletion(fixtureRequest([{ type: 'audio', data: 'AAEC', format: 'mp3' }]));
+
+    const body = JSON.parse((fetchMock.mock.calls[0]?.[1] as { body: string }).body);
+    expect(body.messages[0].content).toEqual([
+      { type: 'input_audio', input_audio: { data: 'data:audio/mpeg;base64,AAEC', format: 'mp3' } }
+    ]);
+  });
+
+  it('forwards the same dialect on the stream lane and carries the audio-token detail block (PC-8/PC-10)', async () => {
+    const fetchMock = vi.fn(async () =>
+      sseResponse([
+        'data: {"id":"v1","object":"chat.completion.chunk","created":1,"model":"qwen3.5-omni-flash","choices":[{"index":0,"delta":{"role":"assistant","content":""},"finish_reason":null}]}\n\n',
+        'data: {"id":"v1","object":"chat.completion.chunk","created":1,"model":"qwen3.5-omni-flash","choices":[{"index":0,"delta":{"content":"marigold 72"},"finish_reason":"stop"}],"usage":{"prompt_tokens":9,"completion_tokens":2,"prompt_tokens_details":{"audio_tokens":23}}}\n\n',
+        'data: [DONE]\n\n'
+      ])
+    );
+    const provider = new QwencloudProvider({ fetch: fetchMock });
+
+    const events = await collectStream(
+      provider,
+      fixtureRequest([{ type: 'audio', data: 'AAEC', format: 'wav' }], 'qwen3.8-omni-flash')
+    );
+
+    const body = JSON.parse((fetchMock.mock.calls[0]?.[1] as { body: string }).body);
+    expect(body.messages[0].content).toEqual([
+      { type: 'input_audio', input_audio: { data: 'data:audio/wav;base64,AAEC', format: 'wav' } }
+    ]);
+    expect(body.enable_thinking).toBeUndefined();
+    const closing = events.at(-1)?.data as { usage?: Record<string, unknown> };
+    expect(closing.usage).toEqual({
+      prompt_tokens: 9,
+      completion_tokens: 2,
+      prompt_tokens_details: { audio_tokens: 23 }
+    });
+  });
+
+  it('keeps enable_thinking on qwen3 TEXT ids (existing lane untouched) and string content byte-identical', async () => {
+    const fetchMock = vi.fn(async () => createChatCompletionResponse());
+    const provider = new QwencloudProvider({ fetch: fetchMock });
+
+    await provider.chatCompletion(fixtureRequest('hello', 'qwen3.8-max'));
+
+    const body = JSON.parse((fetchMock.mock.calls[0]?.[1] as { body: string }).body);
+    expect(body.messages).toEqual([{ role: 'user', content: 'hello' }]);
+    expect(body.enable_thinking).toBe(true);
+  });
+});

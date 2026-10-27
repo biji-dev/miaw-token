@@ -2727,7 +2727,7 @@ describe('Aggregator', () => {
     ]);
   });
 
-  it('syncs the nim catalog allowlisted to the curated Nemotron chat ids', async () => {
+  it('syncs the nim catalog allowlisted to the curated Nemotron chat ids (audio-input omni included)', async () => {
     const aggregator = new Aggregator({
       registry: [],
       providers: {
@@ -2736,12 +2736,13 @@ describe('Aggregator', () => {
           async listModels() {
             // The live /models catalog is public and carries ~80 multi-vendor
             // ids (guard models, embedders, rerankers, video/ocr adapters,
-            // legacy generations) — only the curated chat pair may route.
+            // legacy generations) — only the curated ids may route.
             return [
               'nvidia/nemotron-3-ultra-550b-a55b',
               'nvidia/nemotron-3.5-lightning-30b-a3b',
               'nvidia/llama-3.1-nemoguard-8b-content-safety',
               'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning',
+              'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free',
               'nvidia/embed-qa-4',
               'nvidia/llama-3.1-nemotron-70b-instruct'
             ];
@@ -2756,10 +2757,13 @@ describe('Aggregator', () => {
     expect(ids).toEqual(
       expect.arrayContaining([
         'nim/nvidia/nemotron-3-ultra-550b-a55b',
-        'nim/nvidia/nemotron-3.5-lightning-30b-a3b'
+        'nim/nvidia/nemotron-3.5-lightning-30b-a3b',
+        // Part C C-2: the omni reasoning nano is the audio-input chat id —
+        // curated, allowlisted, audioInput-flagged in the static registry.
+        'nim/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning'
       ])
     );
-    expect(ids.filter((id) => /nemoguard|omni|embed|70b-instruct/.test(id))).toEqual([]);
+    expect(ids.filter((id) => /nemoguard|embed|70b-instruct|:free/.test(id))).toEqual([]);
   });
 
   it('refreshes dynamic models at most once per TTL window', async () => {
@@ -5406,7 +5410,7 @@ describe('audio content-parts lane (Part C)', () => {
 
     await expect(
       aggregator.createChatCompletion({ authToken: 'local-key', body: audioPartsBody() })
-    ).rejects.toThrow(/audio-input.*openai, openrouter, mistral/s);
+    ).rejects.toThrow(/audio-input.*openai, openrouter, mistral, qwencloud, mimo, nim/s);
 
     // Streaming shares the gate.
     await expect(
@@ -5565,11 +5569,14 @@ describe('audio content-parts lane (Part C)', () => {
     ).rejects.toThrow(/not supported on \/v1\/messages.*chat\/completions/s);
   });
 
-  it('carries the gpt-audio statics and the voxtral/OR audio-input statics in the registry (PC-5)', () => {
+  it('carries the gpt-audio statics and the C-1/C-2 audio-input statics in the registry (PC-5)', () => {
     const aggregator = new Aggregator({
       registry: createDefaultModelRegistry({
         enableOpenrouterProvider: true,
-        enableMistralProvider: true
+        enableMistralProvider: true,
+        enableQwencloudProvider: true,
+        enableMimoProvider: true,
+        enableNvidiaProvider: true
       })
     });
 
@@ -5579,12 +5586,51 @@ describe('audio content-parts lane (Part C)', () => {
       'openai/gpt-audio-mini',
       'openrouter/qwen/qwen3.8-omni-flash',
       'openrouter/openai/gpt-audio-mini',
-      'mistral/voxtral-small-latest'
+      'mistral/voxtral-small-latest',
+      // C-2 native dialects: qwencloud omni statics + the nim omni static are
+      // NEW Part C statics (kind 'chat', audioInput signal).
+      'qwencloud/qwen3.5-omni-flash',
+      'qwencloud/qwen3.5-omni-plus',
+      'qwencloud/qwen3.8-omni-flash',
+      'nim/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning'
     ]) {
       expect(models).toEqual(
         expect.arrayContaining([expect.objectContaining({ id, audioInput: true, kind: 'chat' })])
       );
     }
+    // The mimo V2.6 trio are PRE-EXISTING chat statics that gained the
+    // audioInput signal in C-2 (no kind field — the id-pattern fallback
+    // classifies them as chat, as before).
+    for (const id of ['mimo/mimo-v2.6-flash', 'mimo/mimo-v2.6-pro', 'mimo/mimo-v2.6-pro-ultraspeed']) {
+      expect(models).toEqual(
+        expect.arrayContaining([expect.objectContaining({ id, audioInput: true })])
+      );
+    }
+  });
+
+  it('keeps the QwenCloud dynamic sync free of omni ids (curated statics only, PC-5)', async () => {
+    const aggregator = new Aggregator({
+      registry: createDefaultModelRegistry({ enableQwencloudProvider: true }),
+      providers: {
+        qwencloud: {
+          id: 'qwencloud',
+          async listModels() {
+            return ['qwen3.8-max', 'qwen3.5-omni-flash', 'qwen3.8-omni-flash', 'qwen3.5-tts-preview'];
+          }
+        }
+      }
+    });
+    await aggregator.refreshDynamicModels();
+
+    const ids = aggregator.listModels().map((model) => model.id);
+    expect(ids).toContain('qwencloud/qwen3.8-max');
+    // The omni chat statics serve exactly once (the dynamic filter drops the
+    // upstream twins — audio-input ids are curated statics ONLY).
+    expect(ids.filter((id) => id === 'qwencloud/qwen3.5-omni-flash')).toHaveLength(1);
+    expect(ids.filter((id) => id === 'qwencloud/qwen3.8-omni-flash')).toHaveLength(1);
+    // And the un-curated upstream families stay out of the dynamic catalog
+    // entirely (fake ids here — the shipped tts/asr statics are the catalog).
+    expect(ids).not.toContain('qwencloud/qwen3.5-tts-preview');
   });
 
   it('keeps the OpenRouter dynamic sync free of audio-marketed families (curated statics only)', async () => {

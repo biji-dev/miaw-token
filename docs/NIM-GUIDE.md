@@ -122,11 +122,11 @@ Notes and quirks (live-probed 2026-10-10 unless stated):
 
 Chat completions cannot serve the flux ids — they are never on `/models` and the dynamic sync allowlists `NVIDIA_CURATED_MODELS` — so the images endpoint is their only surface on Miaw Token.
 
-## Audio — not served (ASR parked; omni input dialect pinned 2026-10-27)
+## Audio — ASR parked; audio INPUT chat wired on the omni static (C-2, 2026-10-28)
 
 The audio campaign's Phase 4 round probe-pinned both audio questions on
-our funded key; the connector has no audio methods and answers the
-honest `unsupported_operation` 400:
+our funded key; hosted ASR stays parked, and audio-INPUT chat is now WIRED
+(audio roadmap Part C, C-2 — live-verified through the gateway 2026-10-28):
 
 - **Hosted ASR: the endpoint family is gone.** The whole `/v1/asr/`
   route family 404s on `ai.api.nvidia.com` AND `integrate.api.nvidia.com`
@@ -139,19 +139,37 @@ honest `unsupported_operation` 400:
   docs-era hosted-canary endpoints no longer exist — the same
   docs-lag class as the Kontext preview (E5). No hosted TTS exists
   either.
-- **Audio-INPUT chat works on the omni model — with a dialect trap
-  (pinned for the future chat-with-audio campaign, not wired)**:
-  `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning` (the one audio-ish id
-  in the live 85-id `/models`) silently DROPS the OpenAI
-  `{"type":"input_audio","input_audio":{"data":"<b64>","format":"wav"}}`
-  part — HTTP 200, no error, and the model answers "I cannot hear any
-  audio". The serving dialect is
-  `{"type":"audio_url","audio_url":{"url":"data:audio/wav;base64,…"}}` —
-  probe-verified: the model correctly described a 0.6s 440Hz test beep
-  ("A sharp, high-pitched electronic beep sounds briefly", 200/4.8s; one
-  transient 60s timeout observed on first attempt — retry clean). Any
-  future `input_audio` normalization must translate to `audio_url`
-  data-URLs for NIM.
+- **Audio-INPUT chat is live on `nim/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning`**
+  (the one audio-ish id in the live 85-id `/models`): the static takes audio
+  content parts on `POST /v1/chat/completions`, and the gateway RE-TYPES
+  them to the serving dialect — `{"type":"audio_url","audio_url":{"url":"data:audio/wav;base64,…"}}`
+  — because upstream **silently DROPS** the OpenAI `input_audio` part
+  (HTTP 200, no error, the model answers "I cannot hear any audio"; the
+  Phase-4 probe pin). The re-type is exactly the trap the gateway's
+  capability gate exists to pre-empt on every other connector. Live pin on
+  the whisper-verified "marigold seventy-two" fixture (2026-10-28, PC-10):
+  transcript verbatim + voice/tone characterization in ~9s, **no
+  `prompt_tokens_details.audio_tokens` detail block** (usage reports plain
+  prompt/completion only — a transcript-only lane; the passthrough stays
+  defensive if NVIDIA meters later). Reasoning rides `reasoning_content`
+  as usual.
+
+```bash
+curl http://127.0.0.1:3000/v1/chat/completions \
+  -H "Authorization: Bearer dev-local-key" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "nim/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+    "messages": [{"role":"user","content":[
+      {"type":"text","text":"Describe everything you can hear in this audio clip."},
+      {"type":"input_audio","input_audio":{"data":"'"$(base64 -i clip.wav)"'","format":"wav"}}
+    ]}]
+  }'
+```
+
+(The boundary accepts all three gateway audio shapes — see
+[AI-API.md](./AI-API.md); whatever enters, the wire to NVIDIA is always
+`audio_url`.)
 
 ## Local Integration Test
 

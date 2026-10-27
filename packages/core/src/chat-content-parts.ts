@@ -47,6 +47,12 @@ const MIME_TO_FORMAT: Record<string, AudioInputFormat> = {
   mp3: 'mp3'
 };
 
+/** PC-6: mimes derived per format — no transcoding, no client-supplied mime. */
+const AUDIO_INPUT_MIME_BY_FORMAT: Record<AudioInputFormat, string> = {
+  wav: 'audio/wav',
+  mp3: 'audio/mpeg'
+};
+
 function audioScopeError(detail: string): InvalidRequestError {
   return new InvalidRequestError(
     `${detail} — the content-parts lane is audio-input only (wav/mp3 base64 via input_audio or audio_url data-URL parts; ` +
@@ -240,6 +246,63 @@ export function chatMessagesToOpenAiAudioDialect(messages: ChatMessage[]): OpenA
               : {
                   type: 'input_audio' as const,
                   input_audio: { data: part.data, format: part.format }
+                }
+          )
+  }));
+}
+
+/**
+ * The qwencloud `input_audio` dialect (Part C translation table, C-2): the
+ * SAME shape as the verbatim dialect EXCEPT `data` carries the base64 payload
+ * wrapped as a `data:audio/<mime>;base64,…` URL — the DashScope-compatible
+ * quirk the Phase-2 ASR lane pinned (bare b64 400s upstream). The `format`
+ * field rides alongside, as live-pinned on the omni chat lane (2026-10-27).
+ */
+export function chatMessagesToQwencloudAudioDialect(messages: ChatMessage[]): OpenAiAudioChatMessage[] {
+  return messages.map((message) => ({
+    ...message,
+    content:
+      typeof message.content === 'string'
+        ? message.content
+        : message.content.map((part) =>
+            part.type === 'text'
+              ? { type: 'text' as const, text: part.text }
+              : {
+                  type: 'input_audio' as const,
+                  input_audio: {
+                    data: `data:${AUDIO_INPUT_MIME_BY_FORMAT[part.format]};base64,${part.data}`,
+                    format: part.format
+                  }
+                }
+          )
+  }));
+}
+
+/**
+ * The nim `audio_url` dialect (Part C translation table, C-2): the whole audio
+ * part is RE-TYPED to `{type:'audio_url', audio_url:{url:'data:…'}}` —
+ * integrate.api.nvidia.com SILENTLY DROPS OpenAI `input_audio` parts (200 +
+ * "I cannot hear any audio", spec #12), so the verbatim shape must never be
+ * forwarded there. Text parts ride as text parts alongside.
+ */
+export type NimAudioChatMessage = Omit<ChatMessage, 'content'> & {
+  content: string | Array<{ type: 'text'; text: string } | { type: 'audio_url'; audio_url: { url: string } }>;
+};
+
+export function chatMessagesToNimAudioDialect(messages: ChatMessage[]): NimAudioChatMessage[] {
+  return messages.map((message) => ({
+    ...message,
+    content:
+      typeof message.content === 'string'
+        ? message.content
+        : message.content.map((part) =>
+            part.type === 'text'
+              ? { type: 'text' as const, text: part.text }
+              : {
+                  type: 'audio_url' as const,
+                  audio_url: {
+                    url: `data:${AUDIO_INPUT_MIME_BY_FORMAT[part.format]};base64,${part.data}`
+                  }
                 }
           )
   }));
