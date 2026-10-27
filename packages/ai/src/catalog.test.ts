@@ -271,14 +271,16 @@ describe('provider catalog', () => {
     // Edit-campaign round E6 (2026-10-13): the aggregator image statics gain
     // the edit lane on the same images endpoint. Audio Phase 1 (2026-10-26):
     // the announced Audio APIs lanes (drifted model set) add both speech
-    // capabilities.
+    // capabilities. Part C (2026-10-27): verbatim input_audio passthrough on
+    // a curated audio-in shortlist adds 'audio-input'.
     expect(getProviderDescriptor('openrouter')?.capabilities).toEqual([
       'chat',
       'stream',
       'image-generation',
       'image-edit',
       'speech-generation',
-      'speech-transcription'
+      'speech-transcription',
+      'audio-input'
     ]);
   });
 

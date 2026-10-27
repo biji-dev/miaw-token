@@ -4528,3 +4528,262 @@ describe('server per-request params passthrough (service_tier + provider_options
     expect(body.model).toBe('test-upstream-model');
   });
 });
+
+// --- Audio content-parts lane over HTTP (audio roadmap Part C, C-1) ---------
+//
+// The gateway-boundary contract end to end: Fastify validation accepts the
+// parts shapes (so OUR named 400s fire, not ajv's), the PC-4 gate and PC-1
+// surface pins speak through the OpenAI error envelope, and the PC-10
+// audio-token meter surfaces in the response usage.
+describe('server audio content-parts (Part C)', () => {
+  const B64 = 'AAEC';
+
+  function audioChatBody(content: unknown, model = 'coding-fast') {
+    return { model, messages: [{ role: 'user', content }] };
+  }
+
+  function buildAudioServer(provider: ProviderAdapter) {
+    return buildServer({
+      gatewayApiKeys: ['local-key'],
+      registry: [{ id: 'coding-fast', provider: provider.id, providerModel: 'stub-model', target: 'stub/model' }],
+      providers: { [provider.id]: provider }
+    });
+  }
+
+  const audioCapableProvider: ProviderAdapter = {
+    id: 'openai',
+    supportsAudioInput: true,
+    async chatCompletion(request) {
+      return {
+        id: 'chatcmpl_audio_http',
+        model: request.providerModel,
+        content: 'The secret phrase is marigold 72.',
+        usage: { inputTokens: 50, outputTokens: 8, audioInputTokens: 35 }
+      };
+    }
+  };
+
+  const textOnlyProvider: ProviderAdapter = {
+    id: 'openai',
+    async chatCompletion() {
+      return { id: 'chatcmpl_never', model: 'stub-model', content: 'should not get here' };
+    }
+  };
+
+  it('accepts input_audio parts on /v1/chat/completions and meters audio tokens (PC-10)', async () => {
+    const app = buildAudioServer(audioCapableProvider);
+
+    const response = await app.inject({
+      method: 'POST',
+      url: '/v1/chat/completions',
+      headers: { authorization: 'Bearer local-key' },
+      payload: audioChatBody([
+        { type: 'text', text: 'Describe everything you can hear in this audio clip.' },
+        { type: 'input_audio', input_audio: { data: B64, format: 'wav' } }
+      ])
+    });
+
+    expect(response.statusCode).toBe(200);
+    const body = response.json();
+    expect(body.choices[0].message.content).toContain('marigold');
+    expect(body.usage).toEqual({
+      prompt_tokens: 50,
+      completion_tokens: 8,
+      prompt_tokens_details: { audio_tokens: 35 }
+    });
+  });
+
+  it('accepts the audio_url data-URL shape through the same lane', async () => {
+    const app = buildAudioServer(audioCapableProvider);
+
+    const response = await app.inject({
+      method: 'POST',
+      url: '/v1/chat/completions',
+      headers: { authorization: 'Bearer local-key' },
+      payload: audioChatBody([
+        { type: 'audio_url', audio_url: { url: `data:audio/mpeg;base64,${B64}` } }
+      ])
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json().usage.prompt_tokens_details).toEqual({ audio_tokens: 35 });
+  });
+
+  it('honest-400s audio parts on a provider without the dialect, naming the audio-input connectors (PC-4)', async () => {
+    const app = buildAudioServer(textOnlyProvider);
+
+    const response = await app.inject({
+      method: 'POST',
+      url: '/v1/chat/completions',
+      headers: { authorization: 'Bearer local-key' },
+      payload: audioChatBody([{ type: 'input_audio', input_audio: { data: B64, format: 'wav' } }])
+    });
+
+    expect(response.statusCode).toBe(400);
+    const body = response.json();
+    expect(body.error.code).toBe('unsupported_operation');
+    expect(body.error.message).toMatch(/openai, openrouter, mistral/);
+  });
+
+  it('honest-400s boundary violations with named errors (format enum, http URL, image parts, bogus b64)', async () => {
+    const app = buildAudioServer(audioCapableProvider);
+
+    const cases: Array<{ payload: unknown; match: RegExp }> = [
+      {
+        payload: audioChatBody([{ type: 'input_audio', input_audio: { data: B64, format: 'flac' } }]),
+        match: /wav.*mp3|mp3.*wav/
+      },
+      {
+        payload: audioChatBody([{ type: 'audio_url', audio_url: { url: 'https://cdn.example.com/a.wav' } }]),
+        match: /http\(s\) URL/
+      },
+      {
+        payload: audioChatBody([{ type: 'image_url', image_url: { url: 'data:image/png;base64,AAEC' } }]),
+        match: /image part/
+      },
+      {
+        payload: audioChatBody([{ type: 'input_audio', input_audio: { data: '%%%', format: 'wav' } }]),
+        match: /base64/
+      }
+    ];
+
+    for (const testCase of cases) {
+      const response = await app.inject({
+        method: 'POST',
+        url: '/v1/chat/completions',
+        headers: { authorization: 'Bearer local-key' },
+        payload: testCase.payload as Record<string, unknown>
+      });
+      expect(response.statusCode).toBe(400);
+      expect(response.json().error.message).toMatch(testCase.match);
+    }
+  });
+
+  it('honest-400s the audio-OUTPUT request keys (modalities, audio — PC-7)', async () => {
+    const app = buildAudioServer(audioCapableProvider);
+
+    for (const extra of [{ modalities: ['text', 'audio'] }, { audio: { voice: 'alloy' } }]) {
+      const response = await app.inject({
+        method: 'POST',
+        url: '/v1/chat/completions',
+        headers: { authorization: 'Bearer local-key' },
+        payload: { ...audioChatBody('hello'), ...extra }
+      });
+      expect(response.statusCode).toBe(400);
+      expect(response.json().error.message).toMatch(/Audio OUTPUT chat is not supported/);
+    }
+  });
+
+  it('honest-400s audio parts on /v1/responses naming /v1/chat/completions (PC-1 parity pin)', async () => {
+    const app = buildAudioServer(audioCapableProvider);
+
+    const response = await app.inject({
+      method: 'POST',
+      url: '/v1/responses',
+      headers: { authorization: 'Bearer local-key' },
+      payload: {
+        model: 'coding-fast',
+        input: [
+          { role: 'user', content: [{ type: 'input_audio', input_audio: { data: B64, format: 'wav' } }] }
+        ]
+      }
+    });
+
+    expect(response.statusCode).toBe(400);
+    expect(response.json().error.message).toMatch(/not available on \/v1\/responses[\s\S]*\/v1\/chat\/completions/);
+  });
+
+  it('honest-400s audio blocks on /v1/messages naming /v1/chat/completions (PC-1)', async () => {
+    const app = buildAudioServer(audioCapableProvider);
+
+    const response = await app.inject({
+      method: 'POST',
+      url: '/v1/messages',
+      headers: { authorization: 'Bearer local-key', 'x-api-key': 'local-key' },
+      payload: {
+        model: 'coding-fast',
+        max_tokens: 64,
+        messages: [{ role: 'user', content: [{ type: 'audio', source: { type: 'base64' } }] }]
+      }
+    });
+
+    expect(response.statusCode).toBe(400);
+    // Anthropic-shaped error envelope on this surface.
+    const body = response.json();
+    expect(body.type).toBe('error');
+    expect(body.error.message).toMatch(/not supported on \/v1\/messages[\s\S]*\/v1\/chat\/completions/);
+  });
+
+  it('streams audio-input chat as plain text SSE (PC-8: audio in, text out)', async () => {
+    const streamingProvider: ProviderAdapter = {
+      id: 'openai',
+      supportsAudioInput: true,
+      async *streamChatCompletion(request) {
+        expect(request.messages[0]?.content).toEqual([
+          { type: 'text', text: 'transcribe' },
+          { type: 'audio', data: B64, format: 'wav' }
+        ]);
+        yield {
+          type: 'chat.completion.chunk',
+          data: {
+            id: 'chatcmpl_audio_sse',
+            object: 'chat.completion.chunk',
+            created: 1,
+            model: request.providerModel,
+            choices: [{ index: 0, delta: { role: 'assistant', content: 'marigold 72' }, finish_reason: null }]
+          }
+        };
+        yield {
+          type: 'chat.completion.chunk',
+          data: {
+            id: 'chatcmpl_audio_sse',
+            object: 'chat.completion.chunk',
+            created: 1,
+            model: request.providerModel,
+            choices: [{ index: 0, delta: {}, finish_reason: 'stop' }],
+            usage: { prompt_tokens: 9, completion_tokens: 2, prompt_tokens_details: { audio_tokens: 22 } }
+          }
+        };
+      }
+    };
+    const app = buildAudioServer(streamingProvider);
+
+    const response = await app.inject({
+      method: 'POST',
+      url: '/v1/chat/completions',
+      headers: { authorization: 'Bearer local-key' },
+      payload: {
+        model: 'coding-fast',
+        stream: true,
+        messages: [
+          {
+            role: 'user',
+            content: [
+              { type: 'text', text: 'transcribe' },
+              { type: 'input_audio', input_audio: { data: B64, format: 'wav' } }
+            ]
+          }
+        ]
+      }
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.body).toContain('marigold 72');
+    expect(response.body).toContain('"audio_tokens":22');
+    expect(response.body.trimEnd().endsWith('data: [DONE]')).toBe(true);
+  });
+
+  it('lists the gpt-audio statics on /v1/models (kind chat — the TTS/ASR statics stay the audio surface)', async () => {
+    const app = buildServer({ gatewayApiKeys: ['local-key'] });
+
+    const response = await app.inject({
+      method: 'GET',
+      url: '/v1/models',
+      headers: { authorization: 'Bearer local-key' }
+    });
+
+    const ids = (response.json().data as Array<{ id: string }>).map((model) => model.id);
+    expect(ids).toContain('openai/gpt-audio-1.5');
+    expect(ids).toContain('openai/gpt-audio-mini');
+  });
+});

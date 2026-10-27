@@ -1,4 +1,5 @@
 import { normalizeChatFinishReason, toProviderToolCalls } from './openai-chat-sse.js';
+import { chatMessagesToOpenAiAudioDialect } from './chat-content-parts.js';
 import { InvalidRequestError, ProviderCredentialMissingError } from './errors.js';
 import type {
   OpenAITranscriptionResponse,
@@ -22,9 +23,16 @@ export const MISTRAL_DEFAULT_BASE_URL = 'https://api.mistral.ai/v1';
 // `mistral-large-latest` and `mistral-medium-latest`/`-3-5`/`-2604`/`-3`
 // are aliases resolving to the same models; Medium 3.5 is listed verbatim
 // with the dot. Deprecated Magistral/Devstral/Pixtral families and the
-// embed/ocr/voxtral/moderation/codestral/ministral/labs entries stay
-// un-curated.
-export const MISTRAL_CURATED_MODELS = ['mistral-large-4', 'mistral-medium-3.5'];
+// embed/ocr/moderation/codestral/ministral/labs entries stay un-curated.
+// Voxtral CHAT (audio Part C): voxtral-small-latest is live-pinned on our
+// key (audio_tokens 375, transcript verbatim; re-verified through the
+// gateway 2026-10-28). The docs-derived voxtral-mini-latest does NOT exist
+// upstream (live 400 "Invalid model", code 1500) — dropped.
+export const MISTRAL_CURATED_MODELS = [
+  'mistral-large-4',
+  'mistral-medium-3.5',
+  'voxtral-small-latest'
+];
 
 type FetchLike = typeof fetch;
 
@@ -38,6 +46,7 @@ export interface MistralProviderOptions {
 type MistralSseUsage = {
   prompt_tokens?: number;
   completion_tokens?: number;
+  prompt_tokens_details?: { audio_tokens?: number };
 };
 
 interface MistralChunk {
@@ -53,6 +62,9 @@ interface MistralChunk {
 export class MistralProvider implements ProviderAdapter {
   readonly id = MISTRAL_PROVIDER_ID;
   readonly supportsTools = true;
+  // Chat-audio-input dialect (audio roadmap Part C, C-1): verbatim OpenAI
+  // input_audio b64+format — live-pinned 2026-10-27 on voxtral-small-latest.
+  readonly supportsAudioInput = true;
   private readonly baseUrl: string;
   private readonly fetchFn: FetchLike;
   private readonly now: () => number;
@@ -84,7 +96,11 @@ export class MistralProvider implements ProviderAdapter {
         message?: { content?: unknown; tool_calls?: unknown };
         finish_reason?: string | null;
       }>;
-      usage?: { prompt_tokens?: number; completion_tokens?: number };
+      usage?: {
+        prompt_tokens?: number;
+        completion_tokens?: number;
+        prompt_tokens_details?: { audio_tokens?: number };
+      };
     };
 
     return {
@@ -99,7 +115,12 @@ export class MistralProvider implements ProviderAdapter {
       content: mistralContentToString(data.choices?.[0]?.message?.content),
       usage: {
         inputTokens: data.usage?.prompt_tokens,
-        outputTokens: data.usage?.completion_tokens
+        outputTokens: data.usage?.completion_tokens,
+        // Voxtral chat meters audio input tokens (live 2026-10-27: 375 on
+        // the marigold fixture) — surfaced for the Part C battery (PC-10).
+        ...(data.usage?.prompt_tokens_details?.audio_tokens !== undefined
+          ? { audioInputTokens: data.usage.prompt_tokens_details.audio_tokens }
+          : {})
       },
       // Live shape (2026-10-08): mistral tool_calls items carry an extra
       // `index` field; the shared helper tolerates that (and grok's missing
@@ -312,7 +333,12 @@ export class MistralProvider implements ProviderAdapter {
         lastUsage
           ? {
               prompt_tokens: lastUsage.prompt_tokens,
-              completion_tokens: lastUsage.completion_tokens
+              completion_tokens: lastUsage.completion_tokens,
+              // Audio-input metering rides the closing chunk when upstream
+              // sends the detail block (Part C, PC-10).
+              ...(lastUsage.prompt_tokens_details !== undefined
+                ? { prompt_tokens_details: lastUsage.prompt_tokens_details }
+                : {})
             }
           : undefined
       );
@@ -430,7 +456,7 @@ function createMistralChatBody(
 ): Record<string, unknown> {
   return {
     model: request.providerModel,
-    messages: request.messages,
+    messages: chatMessagesToOpenAiAudioDialect(request.messages),
     temperature: request.temperature,
     max_tokens: request.maxTokens,
     stream,

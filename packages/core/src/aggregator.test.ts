@@ -5331,3 +5331,306 @@ describe('Aggregator service_tier + provider_options plumbing', () => {
     expect(response).toEqual({ created: 1, data: [{ b64_json: 'x' }] });
   });
 });
+
+// --- Audio content-parts lane (audio roadmap Part C, C-1) -------------------
+//
+// The hub lane end-to-end at the aggregator level: boundary normalization,
+// the PC-4 capability gate, PC-2 flatten back-compat, the PC-1 surface pins,
+// and the PC-7 audio-output request keys.
+describe('audio content-parts lane (Part C)', () => {
+  const B64 = 'AAEC';
+
+  function audioPartsBody(): OpenAIChatCompletionRequest {
+    return {
+      model: 'coding-fast',
+      messages: [
+        {
+          role: 'user',
+          content: [
+            { type: 'text', text: 'describe everything you can hear' },
+            { type: 'input_audio', input_audio: { data: B64, format: 'wav' } }
+          ]
+        }
+      ]
+    };
+  }
+
+  it('routes audio parts to audio-capable providers normalized to the internal audio part', async () => {
+    const chatCompletion = vi.fn(async () => ({
+      id: 'chatcmpl_audio',
+      model: 'gpt-6.1-sol',
+      content: 'a clip',
+      usage: { inputTokens: 10, outputTokens: 5, audioInputTokens: 35 }
+    }));
+    const aggregator = new Aggregator({
+      registry: createDefaultModelRegistry(),
+      gatewayApiKeys: ['local-key'],
+      providers: {
+        openai: { id: 'openai', supportsAudioInput: true, chatCompletion }
+      }
+    });
+
+    const response = await aggregator.createChatCompletion({
+      authToken: 'local-key',
+      body: audioPartsBody()
+    });
+
+    expect(chatCompletion).toHaveBeenCalledWith(
+      expect.objectContaining({
+        messages: [
+          {
+            role: 'user',
+            content: [
+              { type: 'text', text: 'describe everything you can hear' },
+              { type: 'audio', data: B64, format: 'wav' }
+            ]
+          }
+        ]
+      })
+    );
+    // PC-10: audio input tokens meter into OpenAI's detail block.
+    expect(response.usage).toEqual({
+      prompt_tokens: 10,
+      completion_tokens: 5,
+      prompt_tokens_details: { audio_tokens: 35 }
+    });
+  });
+
+  it('honest-400s audio parts on providers without an audio dialect, naming the audio-input connectors (PC-4)', async () => {
+    const chatCompletion = vi.fn(async () => ({ id: 'x', model: 'm', content: '' }));
+    const aggregator = new Aggregator({
+      registry: createDefaultModelRegistry(),
+      gatewayApiKeys: ['local-key'],
+      providers: { openai: { id: 'openai', chatCompletion } }
+    });
+
+    await expect(
+      aggregator.createChatCompletion({ authToken: 'local-key', body: audioPartsBody() })
+    ).rejects.toThrow(/audio-input.*openai, openrouter, mistral/s);
+
+    // Streaming shares the gate.
+    await expect(
+      aggregator.streamChatCompletion({ authToken: 'local-key', body: audioPartsBody() }).next()
+    ).rejects.toThrow(/audio-input/);
+
+    expect(chatCompletion).not.toHaveBeenCalled();
+  });
+
+  it('honest-400s audio parts on a zai-web-flipped OpenAIProvider instance (no silent sidecar forwarding)', async () => {
+    const aggregator = new Aggregator({
+      registry: [
+        { id: 'zai-web/glm-5.3', provider: 'zai-web', providerModel: 'glm-5.3' }
+      ],
+      gatewayApiKeys: ['local-key'],
+      providers: {
+        'zai-web': { id: 'zai-web', chatCompletion: async () => ({ id: 'x', model: 'glm-5.3', content: '' }) }
+      }
+    });
+
+    await expect(
+      aggregator.createChatCompletion({
+        authToken: 'local-key',
+        body: { ...audioPartsBody(), model: 'zai-web/glm-5.3' }
+      })
+    ).rejects.toThrow(/audio-input/);
+  });
+
+  it('flattens text-parts arrays for dialect-less providers — string traffic untouched (PC-2)', async () => {
+    const chatCompletion = vi.fn(async () => ({
+      id: 'chatcmpl_flat',
+      model: 'gpt-6.1-sol',
+      content: 'ok'
+    }));
+    const aggregator = new Aggregator({
+      registry: createDefaultModelRegistry(),
+      gatewayApiKeys: ['local-key'],
+      providers: { openai: { id: 'openai', chatCompletion } }
+    });
+
+    await aggregator.createChatCompletion({
+      authToken: 'local-key',
+      body: {
+        model: 'coding-fast',
+        messages: [{ role: 'user', content: [{ type: 'text', text: 'hello' }, { type: 'text', text: ' world' }] }]
+      }
+    });
+
+    expect(chatCompletion).toHaveBeenCalledWith(
+      expect.objectContaining({ messages: [{ role: 'user', content: 'hello world' }] })
+    );
+  });
+
+  it('normalizes null assistant content to empty string (pre-existing convention preserved)', async () => {
+    const chatCompletion = vi.fn(async () => ({ id: 'x', model: 'm', content: '' }));
+    const aggregator = new Aggregator({
+      registry: createDefaultModelRegistry(),
+      gatewayApiKeys: ['local-key'],
+      providers: { openai: { id: 'openai', chatCompletion } }
+    });
+
+    await aggregator.createChatCompletion({
+      authToken: 'local-key',
+      body: {
+        model: 'coding-fast',
+        messages: [{ role: 'assistant', content: null as unknown as string, tool_calls: [] }]
+      }
+    });
+
+    expect(chatCompletion).toHaveBeenCalledWith(
+      expect.objectContaining({ messages: [{ role: 'assistant', content: '', tool_calls: [] }] })
+    );
+  });
+
+  it('honest-400s boundary violations before any provider call (bad format, http URL, image parts, bogus b64)', async () => {
+    const chatCompletion = vi.fn(async () => ({ id: 'x', model: 'm', content: '' }));
+    const aggregator = new Aggregator({
+      registry: createDefaultModelRegistry(),
+      gatewayApiKeys: ['local-key'],
+      providers: { openai: { id: 'openai', supportsAudioInput: true, chatCompletion } }
+    });
+
+    const badBodies = [
+      [{ type: 'input_audio', input_audio: { data: B64, format: 'flac' } }],
+      [{ type: 'audio_url', audio_url: { url: 'https://x.example/a.wav' } }],
+      [{ type: 'image_url', image_url: { url: 'data:image/png;base64,AAEC' } }],
+      [{ type: 'input_audio', input_audio: { data: '%%%not-b64%%%', format: 'wav' } }]
+    ];
+    const messages = badBodies.map((content) => [{ role: 'user' as const, content }]);
+    for (const badMessages of messages) {
+      await expect(
+        aggregator.createChatCompletion({
+          authToken: 'local-key',
+          body: { model: 'coding-fast', messages: badMessages }
+        })
+      ).rejects.toThrow();
+      expect(chatCompletion).not.toHaveBeenCalled();
+    }
+  });
+
+  it('honest-400s the audio-OUTPUT request keys modalities/audio (PC-7)', async () => {
+    const aggregator = new Aggregator({
+      registry: createDefaultModelRegistry(),
+      gatewayApiKeys: ['local-key']
+    });
+
+    for (const extra of [{ modalities: ['text', 'audio'] }, { audio: { voice: 'alloy' } }]) {
+      await expect(
+        aggregator.createChatCompletion({
+          authToken: 'local-key',
+          body: { ...audioPartsBody(), ...(extra as object) }
+        })
+      ).rejects.toThrow(/Audio OUTPUT chat is not supported/);
+    }
+  });
+
+  it('honest-400s audio parts on /v1/responses naming /v1/chat/completions (PC-1 parity pin)', async () => {
+    const aggregator = new Aggregator({
+      registry: createDefaultModelRegistry(),
+      gatewayApiKeys: ['local-key']
+    });
+
+    await expect(
+      aggregator.createResponse({
+        authToken: 'local-key',
+        body: {
+          model: 'coding-fast',
+          input: [
+            { role: 'user', content: [{ type: 'input_audio', input_audio: { data: B64, format: 'wav' } }] }
+          ]
+        }
+      })
+    ).rejects.toThrow(/not available on \/v1\/responses.*chat\/completions/s);
+  });
+
+  it('honest-400s audio blocks on /v1/messages naming /v1/chat/completions (PC-1)', async () => {
+    const aggregator = new Aggregator({
+      registry: createDefaultModelRegistry(),
+      gatewayApiKeys: ['local-key']
+    });
+
+    await expect(
+      aggregator.createAnthropicMessage({
+        authToken: 'local-key',
+        body: {
+          model: 'coding-fast',
+          max_tokens: 64,
+          messages: [
+            {
+              role: 'user',
+              content: [{ type: 'audio', source: { type: 'base64' } }]
+            }
+          ]
+        }
+      })
+    ).rejects.toThrow(/not supported on \/v1\/messages.*chat\/completions/s);
+  });
+
+  it('carries the gpt-audio statics and the voxtral/OR audio-input statics in the registry (PC-5)', () => {
+    const aggregator = new Aggregator({
+      registry: createDefaultModelRegistry({
+        enableOpenrouterProvider: true,
+        enableMistralProvider: true
+      })
+    });
+
+    const models = aggregator.listModels();
+    for (const id of [
+      'openai/gpt-audio-1.5',
+      'openai/gpt-audio-mini',
+      'openrouter/qwen/qwen3.8-omni-flash',
+      'openrouter/openai/gpt-audio-mini',
+      'mistral/voxtral-small-latest'
+    ]) {
+      expect(models).toEqual(
+        expect.arrayContaining([expect.objectContaining({ id, audioInput: true, kind: 'chat' })])
+      );
+    }
+  });
+
+  it('keeps the OpenRouter dynamic sync free of audio-marketed families (curated statics only)', async () => {
+    // PC-5: audio-input ids enter the catalog as curated statics ONLY — the
+    // dynamic /models filter drops the audio-marketed families while general
+    // multimodal fleets (google gemini) stay in the text catalog.
+    const aggregator = new Aggregator({
+      registry: createDefaultModelRegistry({ enableOpenrouterProvider: true }),
+      providers: {
+        openrouter: {
+          id: 'openrouter',
+          async listModels() {
+            return [
+              'openai/gpt-5.5',
+              'google/gemini-4-argon',
+              'qwen/qwen3.8-omni-flash',
+              'mistralai/voxtral-small-24b-2507',
+              'openai/gpt-audio',
+              'thinkingmachines/inkling',
+              'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free',
+              'xiaomi/mimo-v2.5'
+            ];
+          }
+        }
+      }
+    });
+    await aggregator.refreshDynamicModels();
+
+    const ids = aggregator.listModels().map((model) => model.id);
+    expect(ids).toContain('openrouter/openai/gpt-5.5');
+    expect(ids).toContain('openrouter/google/gemini-4-argon');
+    // Curated audio statics serve exactly once (the dynamic filter drops the
+    // upstream twins, so no duplicate entries ride in from /models).
+    for (const curated of [
+      'openrouter/qwen/qwen3.8-omni-flash',
+      'openrouter/openai/gpt-audio',
+      'openrouter/mistralai/voxtral-small-24b-2507'
+    ]) {
+      expect(ids.filter((id) => id === curated)).toHaveLength(1);
+    }
+    // Live-round drops (2026-10-28) never enter the catalog: inkling
+    // (Together rejects our wav AND mp3 fixtures), nemotron-omni:free (404
+    // against the immutable data_collection:'deny' policy), and
+    // mimo-v2.6-pro (audio-marketed, not curated — mimo-v2.6-flash/pro chat
+    // statics pre-date Part C and stay text-only signals).
+    expect(ids).not.toContain('openrouter/thinkingmachines/inkling');
+    expect(ids).not.toContain('openrouter/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free');
+  });
+});

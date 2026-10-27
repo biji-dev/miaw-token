@@ -1,4 +1,5 @@
 import { parseAnthropicSseStream } from './anthropic-sse.js';
+import { flattenChatMessagesForTextProviders } from './chat-content-parts.js';
 import type {
   AnthropicMessageContent,
   AnthropicToolChoice,
@@ -224,8 +225,12 @@ function safeJsonParse(raw: string): Record<string, unknown> {
 export function openAiChatRequestToAnthropic(
   request: ProviderChatCompletionRequest
 ): ProviderAnthropicMessageRequest {
+  // Part C (PC-2): the Anthropic surface has no audio dialect, so part-array
+  // content flattens to text here (the aggregator's gate already rejects
+  // audio parts before an anthropic-bound chat request reaches this bridge).
+  const requestMessages = flattenChatMessagesForTextProviders(request.messages);
   // System messages become the top-level system string; empty ones drop.
-  const systemParts = request.messages
+  const systemParts = requestMessages
     .filter((message) => message.role === 'system')
     .map((message) => message.content)
     .filter((content) => content.trim().length > 0);
@@ -243,7 +248,7 @@ export function openAiChatRequestToAnthropic(
     }
   };
 
-  for (const message of request.messages) {
+  for (const message of requestMessages) {
     if (message.role === 'system') {
       continue;
     }

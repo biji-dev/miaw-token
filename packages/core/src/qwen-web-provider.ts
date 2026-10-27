@@ -1,4 +1,5 @@
 import { InvalidRequestError, ProviderCredentialMissingError } from './errors.js';
+import { flattenChatMessagesForTextProviders } from './chat-content-parts.js';
 import type {
   OpenAIImageData,
   OpenAIImagesResponse,
@@ -555,7 +556,7 @@ export class QwenWebProvider implements ProviderAdapter {
           parentId: null,
           childrenIds: [],
           role: 'user',
-          content: flattenQwenMessages(request.messages),
+          content: flattenQwenMessages(flattenChatMessagesForTextProviders(request.messages)),
           user_action: 'chat',
           files: [],
           timestamp,

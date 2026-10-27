@@ -127,6 +127,18 @@ const anthropicContentBlockItemSchema = {
         },
         is_error: { type: 'boolean' }
       }
+    },
+    // Loose audio branch (audio roadmap Part C): admits an audio-shaped block
+    // so the aggregator's NAMED honest-400 fires ("send audio parts on
+    // /v1/chat/completions") instead of ajv's generic anyOf rejection. No
+    // Anthropic audio block is served v1 — this branch exists for error
+    // quality only.
+    {
+      type: 'object',
+      required: ['type'],
+      properties: {
+        type: { type: 'string', enum: ['audio'] }
+      }
     }
   ]
 };
@@ -141,6 +153,73 @@ const anthropicToolDefItemSchema = {
   }
 };
 
+// Chat content parts (audio roadmap Part C): text parts plus the three
+// client audio shapes the boundary normalizes (input_audio b64, input_audio
+// data-URL-in-data, audio_url data-URL). Loose on purpose — deep validation
+// (format enum, mime agreement, base64) is the boundary normalizer's job in
+// core; this schema only admits the shapes so OUR named 400s fire.
+const chatContentPartItemSchema = {
+  anyOf: [
+    {
+      type: 'object',
+      required: ['type', 'text'],
+      properties: {
+        type: { type: 'string', enum: ['text'] },
+        text: { type: 'string' }
+      }
+    },
+    {
+      type: 'object',
+      required: ['type', 'input_audio'],
+      properties: {
+        type: { type: 'string', enum: ['input_audio'] },
+        input_audio: {
+          type: 'object',
+          required: ['data'],
+          properties: {
+            data: {
+              type: 'string',
+              description: 'Base64 audio, or a data:audio/wav|mpeg;base64,… data-URL (normalized on intake).'
+            },
+            // No enum here on purpose: out-of-enum formats must reach the
+            // boundary normalizer so ITS named error fires ("wav or mp3, no
+            // transcoding") instead of ajv's generic one.
+            format: { type: 'string', description: '"wav" or "mp3" (validated at the boundary).' }
+          }
+        }
+      }
+    },
+    {
+      type: 'object',
+      required: ['type', 'audio_url'],
+      properties: {
+        type: { type: 'string', enum: ['audio_url'] },
+        audio_url: {
+          type: 'object',
+          required: ['url'],
+          properties: {
+            url: {
+              type: 'string',
+              description: 'data:audio/wav|mpeg;base64,… data-URL (http(s) URLs are rejected — no server-side fetching).'
+            }
+          }
+        }
+      }
+    },
+    // Catch-all (any string "type"): every other part shape — image_url
+    // (PC-3 pins its named scope error), unknown types — reaches the
+    // boundary normalizer, whose named error carries the specifics; ajv's
+    // generic anyOf rejection is reserved for non-parts (no string "type").
+    {
+      type: 'object',
+      required: ['type'],
+      properties: {
+        type: { type: 'string' }
+      }
+    }
+  ]
+};
+
 const chatMessageSchema: SharedSchema = {
   $id: 'ChatMessage',
   type: 'object',
@@ -148,8 +227,18 @@ const chatMessageSchema: SharedSchema = {
   properties: {
     role: { type: 'string' },
     content: {
-      anyOf: [{ type: 'string' }, { type: 'null' }],
-      description: 'Message text; real OpenAI clients send null on tool-call-only assistant messages.'
+      // Array branch FIRST: with Fastify's default ajv coerceTypes: 'array',
+      // an anyOf listing the string branch before an array branch rejects
+      // array values outright (the tool_result content note above).
+      anyOf: [
+        { type: 'array', items: chatContentPartItemSchema },
+        { type: 'string' },
+        { type: 'null' }
+      ],
+      description:
+        'Message text, or content parts for the audio-input lane (audio roadmap Part C): text parts plus ' +
+        'input_audio / audio_url audio parts (wav|mp3 base64; data-URL forms normalized on intake). Plain strings ' +
+        'keep working everywhere; audio parts route only to audio-input connectors (openai, openrouter, mistral).'
     },
     tool_calls: {
       type: 'array',
@@ -232,7 +321,12 @@ const openAiChatCompletionResponseSchema: SharedSchema = {
       type: 'object',
       properties: {
         prompt_tokens: { type: 'integer' },
-        completion_tokens: { type: 'integer' }
+        completion_tokens: { type: 'integer' },
+        prompt_tokens_details: {
+          type: 'object',
+          description: 'Token detail block; audio-input requests meter audio_tokens here (Part C, PC-10).',
+          properties: { audio_tokens: { type: 'integer' } }
+        }
       }
     }
   }
@@ -318,9 +412,17 @@ const openAiResponseRequestSchema: SharedSchema = {
   properties: {
     model: { type: 'string' },
     input: {
+      // Array branch FIRST: Fastify's ajv runs coerceTypes, and with the
+      // string branch listed first a SINGLE-ELEMENT input array is coerced
+      // toward the scalar branch and rejected outright (the message-content
+      // note above — same coercion family, pinned live while wiring the
+      // Part C audio-parts test battery).
       anyOf: [
-        { type: 'string' },
-        { type: 'array', items: { anyOf: [{ $ref: 'ChatMessage#' }, { $ref: 'ResponsesInputItem#' }] } }
+        {
+          type: 'array',
+          items: { anyOf: [{ $ref: 'ChatMessage#' }, { $ref: 'ResponsesInputItem#' }] }
+        },
+        { type: 'string' }
       ],
       description:
         'Prompt text, conversation messages, or Responses function-call items (function_call and function_call_output).'

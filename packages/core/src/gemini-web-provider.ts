@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { InvalidRequestError, ProviderCredentialMissingError } from './errors.js';
+import { flattenChatMessagesForTextProviders } from './chat-content-parts.js';
 import type {
   ChatMessage,
   OpenAIImageData,
@@ -574,7 +575,7 @@ export class GeminiWebProvider implements ProviderAdapter {
     const bootstrap = await this.getBootstrap(session, forceRefresh);
 
     const response = await this.postStreamGenerateTurn(
-      flattenGeminiMessages(request.messages),
+      flattenGeminiMessages(flattenChatMessagesForTextProviders(request.messages)),
       session,
       bootstrap,
       modelEntry

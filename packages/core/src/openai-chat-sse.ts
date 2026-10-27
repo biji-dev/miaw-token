@@ -3,6 +3,7 @@ import type { ProviderStreamEvent, ProviderToolCall } from './types.js';
 type ChatSseUsage = {
   prompt_tokens?: number;
   completion_tokens?: number;
+  prompt_tokens_details?: { audio_tokens?: number };
 };
 
 interface ChatSseChunk {
@@ -128,7 +129,12 @@ export async function* parseOpenAiChatSse(
       lastUsage
         ? {
             prompt_tokens: lastUsage.prompt_tokens,
-            completion_tokens: lastUsage.completion_tokens
+            completion_tokens: lastUsage.completion_tokens,
+            // Audio-input metering rides the closing chunk when upstream
+            // sends the detail block (audio roadmap Part C, PC-10).
+            ...(lastUsage.prompt_tokens_details !== undefined
+              ? { prompt_tokens_details: lastUsage.prompt_tokens_details }
+              : {})
           }
         : undefined
     );

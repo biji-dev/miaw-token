@@ -1,4 +1,5 @@
 import { ProviderCredentialMissingError } from './errors.js';
+import { flattenChatMessagesForTextProviders } from './chat-content-parts.js';
 import type {
   ProviderAdapter,
   ProviderChatCompletionRequest,
@@ -536,7 +537,7 @@ export class KimiWebProvider implements ProviderAdapter {
           createKimiChatRequestBody(
             wireModel,
             thinkingRequested,
-            flattenKimiMessages(request.messages)
+            flattenKimiMessages(flattenChatMessagesForTextProviders(request.messages))
           )
         )
       });

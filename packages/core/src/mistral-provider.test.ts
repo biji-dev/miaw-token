@@ -259,7 +259,14 @@ describe('MistralProvider', () => {
       { index: 0, delta: { content: 'mia' }, finish_reason: null }
     ]);
     expect(chunks.at(-1)?.choices).toEqual([{ index: 0, delta: {}, finish_reason: 'stop' }]);
-    expect(chunks.at(-1)?.usage).toEqual({ prompt_tokens: 11, completion_tokens: 5 });
+    // Part C (PC-10): the upstream prompt_tokens_details block rides the
+    // closing chunk verbatim when present (mistral meters audio_tokens there
+    // on the voxtral chat lane).
+    expect(chunks.at(-1)?.usage).toEqual({
+      prompt_tokens: 11,
+      completion_tokens: 5,
+      prompt_tokens_details: { cached_tokens: 0 }
+    });
   });
 
   it('keeps the last usage when a surface reports it inline and trailing', async () => {
@@ -895,5 +902,99 @@ describe('MistralProvider', () => {
 
       expect((error as Error).message).toContain('Mistral transcription failed (404)');
     });
+  });
+});
+
+// --- Audio input on the chat lane (audio roadmap Part C, C-1) ---------------
+describe('MistralProvider audio-input chat (Part C)', () => {
+  const fixtureRequest = (content: unknown) => ({
+    model: 'mistral/voxtral-small-latest',
+    providerModel: 'voxtral-small-latest',
+    credential: fixtureCredential,
+    messages: [{ role: 'user' as const, content: content as never }]
+  });
+
+  it('declares supportsAudioInput and forwards the verbatim input_audio dialect (sync)', async () => {
+    const fetchMock = vi.fn(async () =>
+      new Response(
+        JSON.stringify({
+          id: 'chatcmpl_voxtral_1',
+          model: 'voxtral-small-latest',
+          choices: [
+            {
+              index: 0,
+              message: { role: 'assistant', content: 'The secret phrase is marigold 72.' },
+              finish_reason: 'stop'
+            }
+          ],
+          usage: {
+            prompt_tokens: 420,
+            completion_tokens: 12,
+            prompt_tokens_details: { audio_tokens: 375 }
+          }
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      )
+    );
+    const provider = new MistralProvider({ fetch: fetchMock });
+    expect(provider.supportsAudioInput).toBe(true);
+
+    const result = await provider.chatCompletion(
+      fixtureRequest([
+        { type: 'text', text: 'Describe everything you can hear in this audio clip.' },
+        { type: 'audio', data: 'AAEC', format: 'wav' }
+      ])
+    );
+
+    const body = JSON.parse((fetchMock.mock.calls[0]?.[1] as { body: string }).body);
+    // Verbatim b64+format in OpenAI's input_audio shape — no data-URL, no re-typing.
+    expect(body.messages[0].content).toEqual([
+      { type: 'text', text: 'Describe everything you can hear in this audio clip.' },
+      { type: 'input_audio', input_audio: { data: 'AAEC', format: 'wav' } }
+    ]);
+
+    // PC-10: the upstream audio-token meter maps into the hub usage.
+    expect(result.usage).toEqual({
+      inputTokens: 420,
+      outputTokens: 12,
+      audioInputTokens: 375
+    });
+  });
+
+  it('forwards the same dialect on the stream lane (PC-8: audio in, text out)', async () => {
+    const fetchMock = vi.fn(async () =>
+      sseResponse([
+        'data: {"id":"v1","object":"chat.completion.chunk","created":1,"model":"voxtral-small-latest","choices":[{"index":0,"delta":{"role":"assistant","content":""},"finish_reason":null}]}\n\n',
+        'data: {"id":"v1","object":"chat.completion.chunk","created":1,"model":"voxtral-small-latest","choices":[{"index":0,"delta":{"content":"heard it"},"finish_reason":"stop"}],"usage":{"prompt_tokens":9,"completion_tokens":2,"prompt_tokens_details":{"audio_tokens":22}}}\n\n',
+        'data: [DONE]\n\n'
+      ])
+    );
+    const provider = new MistralProvider({ fetch: fetchMock });
+
+    const events = await collectStream(
+      provider,
+      fixtureRequest([{ type: 'audio', data: 'AAEC', format: 'mp3' }])
+    );
+
+    const body = JSON.parse((fetchMock.mock.calls[0]?.[1] as { body: string }).body);
+    expect(body.messages[0].content).toEqual([
+      { type: 'input_audio', input_audio: { data: 'AAEC', format: 'mp3' } }
+    ]);
+    const closing = events.at(-1)?.data as { usage?: Record<string, unknown> };
+    expect(closing.usage).toEqual({
+      prompt_tokens: 9,
+      completion_tokens: 2,
+      prompt_tokens_details: { audio_tokens: 22 }
+    });
+  });
+
+  it('leaves plain-string message traffic byte-identical (back-compat)', async () => {
+    const fetchMock = vi.fn(async () => createChatCompletionResponse());
+    const provider = new MistralProvider({ fetch: fetchMock });
+
+    await provider.chatCompletion(fixtureRequest('hello'));
+
+    const body = JSON.parse((fetchMock.mock.calls[0]?.[1] as { body: string }).body);
+    expect(body.messages).toEqual([{ role: 'user', content: 'hello' }]);
   });
 });

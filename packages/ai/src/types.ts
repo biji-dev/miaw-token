@@ -15,7 +15,8 @@ export type AiCapability =
   | 'image-generation'
   | 'image-edit'
   | 'speech-generation'
-  | 'speech-transcription';
+  | 'speech-transcription'
+  | 'audio-input';
 
 export type AiAuthMethod = 'oauth' | 'api-key' | 'external';
 
@@ -64,6 +65,8 @@ export interface ModelInfo {
   aliases: string[];
   /** Chat vs image vs audio — set on curated statics; absent on dynamic-sync ids (fall back to id-pattern). */
   kind?: 'chat' | 'image' | 'audio';
+  /** Chat model accepts audio content parts (audio roadmap Part C, PC-5; curated statics only). */
+  audioInput?: boolean;
 }
 
 export interface ProviderInfo {

@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { ProviderCredentialMissingError } from './errors.js';
+import { flattenChatMessagesForTextProviders } from './chat-content-parts.js';
 import type {
   ChatMessage,
   ProviderAdapter,
@@ -760,7 +761,11 @@ export function buildChatgptConversationMessages(messages: ChatMessage[]): {
   messages: Array<Record<string, unknown>>;
 } {
   const parentMessageId = randomUUID();
-  const usable = messages.filter((message) => message.content.trim().length > 0);
+  // Part C (PC-2): web conversations are text-only — part-array content
+  // flattens before the transcript build (audio never reaches the web bridge;
+  // the aggregator's gate rejects it first).
+  const flat = flattenChatMessagesForTextProviders(messages);
+  const usable = flat.filter((message) => message.content.trim().length > 0);
   const systemText = usable
     .filter((message) => message.role === 'system')
     .map((message) => message.content.trim())

@@ -2,6 +2,23 @@ export type ProviderId = 'openai' | 'anthropic' | string;
 
 export type ChatRole = 'system' | 'user' | 'assistant' | 'tool';
 
+/**
+ * Audio-input formats on the chat content-parts lane (audio roadmap Part C,
+ * PC-6): the OpenAI `input_audio` enum, no transcoding. Mimes derive
+ * (`audio/wav`, `audio/mpeg`).
+ */
+export type AudioInputFormat = 'wav' | 'mp3';
+
+/**
+ * Hub content parts (audio roadmap Part C, PC-2): `text` is the plain part;
+ * `audio` is the CANONICAL internal form every client audio shape normalizes
+ * to at the boundary (`chat-content-parts.ts`) and every wired provider
+ * translates from — never sent upstream as-is.
+ */
+export type ChatContentPart =
+  | { type: 'text'; text: string }
+  | { type: 'audio'; data: string; format: AudioInputFormat };
+
 // OpenAI-shaped (the internal hub format)
 export interface ProviderToolCall {
   id: string;
@@ -34,7 +51,13 @@ export interface ProviderToolCallDelta {
 
 export interface ChatMessage {
   role: ChatRole;
-  content: string;
+  /**
+   * Plain text, or content parts on the audio-input lane (Part C): text
+   * parts plus the canonical internal audio part. Text-parts arrays flatten
+   * back to strings for providers without an audio dialect (PC-2), so
+   * string traffic is untouched everywhere.
+   */
+  content: string | ChatContentPart[];
   /** Assistant tool-call requests (role `'assistant'`). */
   tool_calls?: ProviderToolCall[];
   /** Tool-result correlation id (role `'tool'`). */
@@ -76,6 +99,10 @@ export interface OpenAIChatCompletionResponse {
   usage?: {
     prompt_tokens?: number;
     completion_tokens?: number;
+    /** OpenAI detail block; the audio-input lane meters `audio_tokens` here (PC-10). */
+    prompt_tokens_details?: {
+      audio_tokens?: number;
+    };
   };
 }
 
@@ -317,6 +344,8 @@ export interface ProviderTextResult {
   usage?: {
     inputTokens?: number;
     outputTokens?: number;
+    /** Audio input tokens metered by the upstream (`prompt_tokens_details.audio_tokens`). */
+    audioInputTokens?: number;
   };
   toolCalls?: ProviderToolCall[];
   finishReason?: 'stop' | 'length' | 'tool_calls' | 'content_filter';
@@ -347,6 +376,9 @@ export interface ProviderChatCompletionChunk {
   usage?: {
     prompt_tokens?: number;
     completion_tokens?: number;
+    prompt_tokens_details?: {
+      audio_tokens?: number;
+    };
   };
 }
 
@@ -432,6 +464,12 @@ export interface ProviderAdapter {
   id: ProviderId;
   /** Whether the provider can carry OpenAI-shaped tools end to end. */
   readonly supportsTools?: boolean;
+  /**
+   * Whether the provider's chat lane accepts audio content parts (audio
+   * roadmap Part C, PC-4): audio parts + provider without this flag →
+   * honest 400 at the aggregator, before any provider sees the request.
+   */
+  readonly supportsAudioInput?: boolean;
   chatCompletion?(request: ProviderChatCompletionRequest): Promise<ProviderTextResult>;
   streamChatCompletion?(
     request: ProviderChatCompletionRequest
@@ -470,6 +508,12 @@ export interface ModelDefinition {
   displayName?: string;
   /** Chat vs image vs audio — set on image/audio statics; dynamic-sync ids carry none (consumer falls back to id-pattern). */
   kind?: 'chat' | 'image' | 'audio';
+  /**
+   * Chat-audio-input signal (Part C, PC-5): set on curated statics whose
+   * model accepts audio content parts. `kind` stays `'chat'` — the
+   * `kind:'audio'` statics are the TTS/ASR surface.
+   */
+  audioInput?: boolean;
 }
 
 export interface ProviderCredential {

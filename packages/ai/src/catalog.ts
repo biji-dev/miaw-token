@@ -10,10 +10,11 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
     id: 'openai',
     displayName: 'OpenAI API',
     kind: 'api',
-    summary: 'Pay-as-you-go OpenAI platform API — GPT chat, responses, images, and audio (TTS + ASR).',
+    summary: 'Pay-as-you-go OpenAI platform API — GPT chat, responses, images, and audio in and out.',
     description:
       'Official OpenAI platform API for chat, responses, images, and audio ' +
-      '(text-to-speech on /v1/audio/speech, transcription on /v1/audio/transcriptions).',
+      '(text-to-speech on /v1/audio/speech, transcription on /v1/audio/transcriptions, and audio as chat INPUT — ' +
+      'input_audio content parts on /v1/chat/completions for the gpt-audio pair).',
     auth: {
       methods: ['api-key'],
       preferred: 'api-key',
@@ -27,6 +28,7 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
       'image-edit',
       'speech-generation',
       'speech-transcription',
+      'audio-input',
       'messages'
     ],
     defaultEnabled: true
@@ -379,13 +381,16 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
       'gemini-3.1-flash-tts-preview TTS (pcm-only, Gemini prebuilt voices), ' +
       'whisper-large-v3 ASR (served via Groq, json/verbose_json) and chirp-3 ASR; ' +
       'the announced openai/voxtral TTS ids no longer serve. ' +
+      'Audio as chat INPUT (2026-10-28, Part C): input_audio content parts on chat/completions, ' +
+      'verbatim passthrough on a live-verified shortlist (qwen3.8-omni-flash, the openai gpt-audio pair, ' +
+      'voxtral-small-24b). ' +
       'Set OPENROUTER_API_KEY to a key from openrouter.ai/keys. See docs/OPENROUTER-GUIDE.md.',
     auth: {
       methods: ['api-key'],
       preferred: 'api-key',
       envVars: ['OPENROUTER_API_KEY']
     },
-    capabilities: ['chat', 'stream', 'image-generation', 'image-edit', 'speech-generation', 'speech-transcription'],
+    capabilities: ['chat', 'stream', 'image-generation', 'image-edit', 'speech-generation', 'speech-transcription', 'audio-input'],
     defaultEnabled: false,
     enableEnvVar: 'ENABLE_OPENROUTER_PROVIDER'
   },
@@ -555,14 +560,16 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
       'six en_paul_* ivc voices, pcm/wav/mp3/flac/opus, no speed/instructions — strict ' +
       'schema) + transcription on /v1/audio/transcriptions (mistral usage block with ' +
       'audio_tokens; no timestamps — json/text only). ' +
-      'Set MISTRAL_API_KEY to an API key from console.mistral.ai. ' +
+      'Audio as chat INPUT (2026-10-28, Part C): input_audio content parts on chat/completions, ' +
+      'verbatim passthrough on voxtral-small-latest chat (audio_tokens metered; the docs-derived mini id does not exist upstream). ' +
+      'Set MISTRAL_API_KEY to a key from console.mistral.ai. ' +
       'See docs/MISTRAL-GUIDE.md.',
     auth: {
       methods: ['api-key'],
       preferred: 'api-key',
       envVars: ['MISTRAL_API_KEY']
     },
-    capabilities: ['chat', 'stream', 'speech-generation', 'speech-transcription'],
+    capabilities: ['chat', 'stream', 'speech-generation', 'speech-transcription', 'audio-input'],
     defaultEnabled: false,
     enableEnvVar: 'ENABLE_MISTRAL_PROVIDER'
   },

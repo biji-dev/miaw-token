@@ -94,7 +94,13 @@ describe('parseOpenAiChatSse', () => {
     };
     expect(closing.model).toBe('deepseek-flash');
     expect(closing.choices[0]?.finish_reason).toBe('stop');
-    expect(closing.usage).toEqual({ prompt_tokens: 42, completion_tokens: 48 });
+    // Part C (PC-10): prompt_tokens_details rides the closing chunk verbatim
+    // when upstream sends it (audio_tokens metering on the audio-input lane).
+    expect(closing.usage).toEqual({
+      prompt_tokens: 42,
+      completion_tokens: 48,
+      prompt_tokens_details: { cached_tokens: 0 }
+    });
   });
 
   it('emits the incremental lifecycle for the zai-web sidecar shape (no role field, no usage ever, bursts; recorded live 2026-10-08)', async () => {

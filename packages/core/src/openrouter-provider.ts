@@ -1,4 +1,5 @@
 import { normalizeChatFinishReason, toProviderToolCalls } from './openai-chat-sse.js';
+import { chatMessagesToOpenAiAudioDialect } from './chat-content-parts.js';
 import { InvalidRequestError, ProviderCredentialMissingError } from './errors.js';
 import type {
   OpenAIImagesResponse,
@@ -99,6 +100,7 @@ export interface OpenrouterProviderOptions {
 type OpenrouterSseUsage = {
   prompt_tokens?: number;
   completion_tokens?: number;
+  prompt_tokens_details?: { audio_tokens?: number };
 };
 
 type OpenrouterSseError = {
@@ -120,6 +122,11 @@ interface OpenrouterChunk {
 export class OpenrouterProvider implements ProviderAdapter {
   readonly id = OPENROUTER_PROVIDER_ID;
   readonly supportsTools = true;
+  // Chat-audio-input dialect (audio roadmap Part C, C-1): verbatim OpenAI
+  // input_audio passthrough — live-pinned 2026-10-27 on qwen/qwen3.8-omni-
+  // flash AND openai/gpt-audio-mini (the openai/* images-lane 401 trap does
+  // NOT extend to audio chat).
+  readonly supportsAudioInput = true;
   private readonly baseUrl: string;
   private readonly fetchFn: FetchLike;
   private readonly now: () => number;
@@ -149,7 +156,11 @@ export class OpenrouterProvider implements ProviderAdapter {
         message?: { content?: string; tool_calls?: unknown };
         finish_reason?: string | null;
       }>;
-      usage?: { prompt_tokens?: number; completion_tokens?: number };
+      usage?: {
+        prompt_tokens?: number;
+        completion_tokens?: number;
+        prompt_tokens_details?: { audio_tokens?: number };
+      };
     };
 
     return {
@@ -158,7 +169,10 @@ export class OpenrouterProvider implements ProviderAdapter {
       content: data.choices?.[0]?.message?.content ?? '',
       usage: {
         inputTokens: data.usage?.prompt_tokens,
-        outputTokens: data.usage?.completion_tokens
+        outputTokens: data.usage?.completion_tokens,
+        ...(data.usage?.prompt_tokens_details?.audio_tokens !== undefined
+          ? { audioInputTokens: data.usage.prompt_tokens_details.audio_tokens }
+          : {})
       },
       // Not probed this round — treated as documented OpenAI-style
       // (tools / tool_choice / delta.tool_calls / finish_reason:'tool_calls').
@@ -492,7 +506,12 @@ export class OpenrouterProvider implements ProviderAdapter {
         lastUsage
           ? {
               prompt_tokens: lastUsage.prompt_tokens,
-              completion_tokens: lastUsage.completion_tokens
+              completion_tokens: lastUsage.completion_tokens,
+              // Audio-input metering rides the closing chunk when upstream
+              // sends the detail block (Part C, PC-10).
+              ...(lastUsage.prompt_tokens_details !== undefined
+                ? { prompt_tokens_details: lastUsage.prompt_tokens_details }
+                : {})
             }
           : undefined
       );
@@ -612,7 +631,7 @@ function createOpenrouterChatBody(
 ): Record<string, unknown> {
   return {
     model: request.providerModel,
-    messages: request.messages,
+    messages: chatMessagesToOpenAiAudioDialect(request.messages),
     temperature: request.temperature,
     max_tokens: request.maxTokens,
     stream,

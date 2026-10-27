@@ -131,6 +131,16 @@ export {
   toolCallsToAnthropicToolUseBlocks
 } from './anthropic-chat-bridge.js';
 export {
+  anthropicMessagesCarryAudio,
+  chatMessagesHaveAudio,
+  chatMessagesToOpenAiAudioDialect,
+  flattenChatContentToText,
+  flattenChatMessagesForTextProviders,
+  normalizeChatContent,
+  normalizeChatRequestMessages,
+  responsesInputCarriesAudio
+} from './chat-content-parts.js';
+export {
   chatChunksToResponsesEvents,
   chatToolCallsToResponsesOutputItems,
   chatToolsToResponsesTools,
@@ -544,6 +554,8 @@ export type {
   AnthropicToolResultBlock,
   AnthropicToolUseBlock,
   ChatMessage,
+  ChatContentPart,
+  AudioInputFormat,
   CredentialStore,
   GatewayAuthenticator,
   ModelDefinition,

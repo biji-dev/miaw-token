@@ -17,6 +17,7 @@ import {
   OpenAITranscriptionResponse
 } from './types.js';
 import { InvalidRequestError } from './errors.js';
+import { chatMessagesToOpenAiAudioDialect } from './chat-content-parts.js';
 import {
   parseAnthropicSseStream,
   toProviderTextResult,
@@ -88,6 +89,10 @@ export class OpenAIProvider implements ProviderAdapter {
   // Not `readonly`: createDefaultProviders flips sidecar instances (zai-web)
   // to false, mirroring the `responses` hiding below.
   supportsTools = true;
+  // Chat-audio-input dialect (audio roadmap Part C, C-1): openai IS the
+  // reference — the hub's internal audio part maps verbatim onto OpenAI's
+  // input_audio shape. Mutable for the same zai-web flip reason.
+  supportsAudioInput = true;
   private readonly baseUrl: string;
   readonly streamIncludeUsage: boolean;
 
@@ -102,7 +107,7 @@ export class OpenAIProvider implements ProviderAdapter {
       headers: createOpenAIHeaders(request.credential),
       body: JSON.stringify({
         model: request.providerModel,
-        messages: request.messages,
+        messages: chatMessagesToOpenAiAudioDialect(request.messages),
         temperature: request.temperature,
         // Current OpenAI chat models (gpt-5 family and newer) reject
         // max_tokens; the limit parameter is max_completion_tokens.
@@ -128,6 +133,11 @@ export class OpenAIProvider implements ProviderAdapter {
         message?: { content?: string; tool_calls?: unknown };
         finish_reason?: string | null;
       }>;
+      usage?: {
+        prompt_tokens?: number;
+        completion_tokens?: number;
+        prompt_tokens_details?: { audio_tokens?: number };
+      };
     };
 
     return {
@@ -135,7 +145,18 @@ export class OpenAIProvider implements ProviderAdapter {
       model: data.model ?? request.providerModel,
       content: data.choices?.[0]?.message?.content ?? '',
       toolCalls: toProviderToolCalls(data.choices?.[0]?.message?.tool_calls),
-      finishReason: normalizeChatFinishReason(data.choices?.[0]?.finish_reason)
+      finishReason: normalizeChatFinishReason(data.choices?.[0]?.finish_reason),
+      ...(data.usage
+        ? {
+            usage: {
+              inputTokens: data.usage.prompt_tokens,
+              outputTokens: data.usage.completion_tokens,
+              ...(data.usage.prompt_tokens_details?.audio_tokens !== undefined
+                ? { audioInputTokens: data.usage.prompt_tokens_details.audio_tokens }
+                : {})
+            }
+          }
+        : {})
     };
   }
 
@@ -147,7 +168,7 @@ export class OpenAIProvider implements ProviderAdapter {
       headers: createOpenAIHeaders(request.credential),
       body: JSON.stringify({
         model: request.providerModel,
-        messages: request.messages,
+        messages: chatMessagesToOpenAiAudioDialect(request.messages),
         temperature: request.temperature,
         // Current OpenAI chat models (gpt-5 family and newer) reject
         // max_tokens; the limit parameter is max_completion_tokens.
@@ -719,6 +740,9 @@ export function createDefaultProviders(
     (zaiWeb as Partial<Pick<OpenAIProvider, 'responses'>>).responses = undefined;
     // Sidecar tool support is unknown; keep the aggregator's tools gate closed.
     (zaiWeb as Partial<Pick<OpenAIProvider, 'supportsTools'>>).supportsTools = false;
+    // The sidecar is a text-only chat bridge (chat.z.ai) — keep the Part C
+    // audio-input gate closed for zai-web ids instead of forwarding parts.
+    (zaiWeb as Partial<Pick<OpenAIProvider, 'supportsAudioInput'>>).supportsAudioInput = false;
     // image.z.ai bridge (2026-10-10 image round): overrides the inherited
     // OpenAIProvider.imageGeneration (which would POST the chat sidecar) with the
     // direct image.z.ai implementation; edits stay a follow-up round, so the

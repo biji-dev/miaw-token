@@ -1,4 +1,5 @@
 import { ProviderCredentialMissingError } from './errors.js';
+import { flattenChatMessagesForTextProviders } from './chat-content-parts.js';
 import type {
   ProviderAdapter,
   ProviderChatCompletionRequest,
@@ -240,7 +241,7 @@ export class DeepseekWebProvider implements ProviderAdapter {
         chat_session_id: sessionId,
         parent_message_id: null,
         model_type: modelType,
-        prompt: flattenDeepseekMessages(request.messages),
+        prompt: flattenDeepseekMessages(flattenChatMessagesForTextProviders(request.messages)),
         ref_file_ids: [],
         thinking_enabled: thinkingEnabled,
         search_enabled: false,

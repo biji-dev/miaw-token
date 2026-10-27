@@ -218,6 +218,60 @@ other connector answers both routes with an honest 400
 `unsupported_operation` until its campaign phase ships (Phase 4
 conditionals: hunyuan mall probe-first, nim canary probe-first, cohere
 behind the funded-key rider; see the roadmap).
+### Audio input on chat — content parts on `POST /v1/chat/completions`
+
+Audio as chat INPUT (audio roadmap Part C, C-1 — live-verified 2026-10-28):
+a message `content` may be an array of parts on `/v1/chat/completions`.
+Plain strings keep working everywhere; text-only parts flatten back to
+strings on connectors without an audio dialect.
+
+Three client audio shapes are accepted at the boundary (all normalized to
+one internal audio part; `wav` | `mp3` base64 only, no transcoding):
+
+```json
+{"role":"user","content":[
+  {"type":"text","text":"Describe everything you can hear in this audio clip."},
+  {"type":"input_audio","input_audio":{"data":"<base64>","format":"wav"}},
+  {"type":"audio_url","audio_url":{"url":"data:audio/wav;base64,<base64>"}}
+]}
+```
+
+- `input_audio` with bare base64 + `format` is the OpenAI reference shape
+  (primary); a `data:audio/wav;base64,…` data-URL may also ride IN `data`
+  (the qwencloud-ecosystem form, normalized on intake, never forwarded
+  as-is); `audio_url` with a data-URL is the de-facto industry shape.
+- Honest 400s at the boundary: formats outside `wav`/`mp3`, non-audio
+  data-URL mimes, mime/format disagreements, invalid base64, `image_url`
+  parts (vision parts are their own future campaign), unknown part types.
+- **http(s) audio URLs are rejected** — the gateway does no server-side
+  audio fetching (SSRF posture unchanged); big clips belong on the multipart
+  `/v1/audio/transcriptions` route. Size rides the 50MB route bodyLimit.
+- **The capability gate (honest 400)**: audio parts on a connector without
+  a chat-audio dialect are never forwarded — silently-dropped audio is
+  pre-empted at the gateway (the upstream failure class where a model
+  answers "I cannot hear any audio" while ignoring the part). Audio-input
+  connectors today: **openai, openrouter, mistral**.
+- `/v1/responses` and `/v1/messages` honest-400 audio parts naming
+  `/v1/chat/completions` (parity pins: OpenAI's own Responses API rejects
+  `input_audio`; the gateway serves no Anthropic audio block v1). Audio
+  OUTPUT chat (`modalities`, request-level `audio`) honest-400s naming
+  `/v1/audio/speech` (decision PC-7).
+- Streaming: audio in the request, text out — audio parts ride the existing
+  SSE lanes unchanged, and `usage.prompt_tokens_details.audio_tokens`
+  meters where upstream reports it.
+
+Curated audio-input statics (`kind:'chat'` + the `audioInput` signal — the
+`kind:'audio'` statics above remain the TTS/ASR surface): `openai/gpt-audio-1.5`
++ `openai/gpt-audio-mini` · `openrouter/qwen/qwen3.8-omni-flash`,
+`openrouter/openai/gpt-audio` + `-mini`, `openrouter/mistralai/voxtral-small-24b-2507`
+· `mistral/voxtral-small-latest`.
+
+One verification warning for anyone building on this (campaign pin PC-10):
+omni models routinely CLAIM they cannot hear audio while demonstrably
+processing it — gpt-audio-1.5 answered "I can't determine the content of the
+audio clip without being provided with the actual audio" while metering
+`audio_tokens: 38`. Check the transcript content and the audio-token meter,
+never the model's self-report.
 
 ## Reasoning effort
 
