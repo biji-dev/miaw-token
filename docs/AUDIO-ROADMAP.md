@@ -18,6 +18,36 @@ confirmed with our own key before being treated as truth.
 
 ## Current state (2026-10-26)
 
+**Part C SPECCED 2026-10-27 (design pass, docs-only — the campaign's
+last open design item)**: chat-with-audio is now a full executable spec
+(the Part C section below) built on a live dialect battery — one
+whisper-verified 3.5s speech fixture ("The secret phrase is marigold
+seventy-two", made through the Phase-0 TTS lane) probed every funded
+candidate, **seven lanes GREEN with dialects live-pinned**: openai
+(`input_audio` b64 verbatim; `/v1/responses` live-400s "Audio input is
+not available" — chat/completions-only even upstream), mistral voxtral
+(verbatim b64, audio_tokens 375, transcript quoted right after a canned
+"unable to hear" line), openrouter (verbatim passthrough; openai/gpt-
+audio-mini SERVES via OR — the images-lane openai/* 401 trap does not
+extend to audio chat), qwencloud omni (`data` = data-URL inside
+`input_audio`, the ASR-lane quirk), **mimo-v2.6 (V2.6 LANDED on the
+native catalog — audio-input chat green, un-retiring the family for the
+chat half; the V2.5 tts/asr retirement flag stands separately)**, nim
+(`audio_url` data-URL re-verified on speech), and gemini (interactions
+`{type:'audio', data:b64, mime_type}` block on regular chat models —
+pinned but the connector has NO chat method → conditional). Standing
+verdict changes: OR's audio-input catalog drifted 5 → ~20+ ids;
+deepinfra hosts both Voxtral chat models ($0.003/min, keyless preset).
+Verdicts: **6 wireable** (openai, openrouter, mistral, qwencloud, mimo,
+nim) + conditionals (gemini behind a chat-lane scope decision,
+compat-deepinfra behind the keyless posture, siliconflow doc-check);
+audio-OUTPUT chat ruled OUT of scope v1 (the TTS surface covers it —
+decision PC-7). Phases C-1 (hub content-parts lane + the passthrough
+trio) → C-2 (three native dialects) → C-3 (conditionals). The hub is
+text-only today (`ChatMessage.content: string`) — the content-parts
+lane is the campaign's one architectural add. No code this round;
+no catalog changes.
+
 **Phase 4 RESOLVED 2026-10-27 (specs #11–#13 — the conditionals round;
 CAMPAIGN COMPLETE at 10 connectors, no new wires)**: every conditional
 probed on our funded keys, all three parked with live evidence —
@@ -160,9 +190,9 @@ choice). All three Phase 4 conditionals resolved 2026-10-27 with probe
 evidence: hunyuan mall and nim hosted ASR parked red (listed-but-not-
 callable / endpoint family gone), cohere still waiting on its funded key.
 Everything else is an honest 400 forever, or a realtime/music scope
-exclusion. The campaign's remaining living work is Part C chat-with-audio
-(the nim omni `audio_url` data-URL dialect is now pinned) and the two
-external riders.
+exclusion. The campaign's remaining living work is the **Part C wires
+(SPECCED 2026-10-27 — full spec below: 6 wireable + 2 conditionals,
+phases C-1…C-3)** and the two external riders.
 
 ## Gateway surface (Part A) — what we expose
 
@@ -208,7 +238,7 @@ green first, then live round through the gateway with our own key).
 | **2 — native dialects** | `gemini` (TTS on the SAME interactions connector) · `mimo` (chat-completions audio dialect, V2.5-retirement caveat) · `qwencloud` (DashScope-native TTS proven + ASR one-probe) · `zai` (ASR multipart) | per-provider translation tables, still REST; gemini is nearly free architecturally — **IN FLIGHT 2026-10-27: `gemini` ✅ (spec #6 — dialect live-corrected to structured_speech_config speakers-string) · `mimo` ✅ (spec #7 — ids alive at wiring, bare-input_audio ASR dialect) · `qwencloud` ✅ (spec #8 — TTS OSS-url + ASR live-found on the chat lane) · `zai` ✅ (spec #9 — glm-asr-2512 multipart, image-only connector gains audio cleanly) — PHASE 2 COMPLETE** |
 | **3 — generic lane** | `openai-compatible` audio passthrough (per-preset dialect table; groq preset live round, keyless presets hermetic) + Part C chat-audio opener if scheduled (openai `gpt-audio-1.5` + OR audio-input models) | the compat image round's structure replays; chat-audio needs its own design pass (content-part normalization across chat translators) — **✅ SHIPPED + LIVE-VERIFIED 2026-10-27 (spec #10): dialect table groq/deepinfra/siliconflow/sambanova + audioModels config + capability gating; groq ASR fully live (whisper pair × json/verbose_json/text, srt/vtt pre-wire 400 = groq's native enum); groq TTS account-blocked on the console terms gate — one-click rider on dedi; keyless lanes hermetic by choice; connectors-with-audio 9 → 10** |
 | **4 — conditional/stretch** | `hunyuan` mall (probe-first: indextts-2 TTS; music = scope decision) · `nim` canary ASR + nemotron-omni (probe-first, preview-NIM caution) · `cohere` ASR (funded-key rider) · scope decisions below | each gated on an unknown — cheap probes first, park on red — **✅ RESOLVED 2026-10-27 (all verdicts, no wires): hunyuan RED (mall skeleton registered, every lane closed — spec #11) · nim ASR RED (whole `/v1/asr/` family 404, catalog downloadable-only — spec #12) + omni audio-input GREEN as the Part C lead-in (`audio_url` data-URL dialect; `input_audio` silently dropped) · cohere still parked (no key — spec #13) · groq orpheus rider re-probed: terms gate STILL up (`model_terms_required`)** |
-| **Part C — chat with audio** | input_audio content parts end-to-end (openai, openrouter audio models, mimo-asr already speaks it, gemini interactions audio blocks, nim omni) + audio-OUTPUT chat (openai modalities; mimo TTS dialect is already chat-shaped) | follow-up campaign after the TTS/ASR halves ship, mirroring how edits followed generation |
+| **Part C — chat with audio** | input_audio content parts end-to-end: hub content-parts lane + per-provider translation table + honest-400 gate; 6 wires across 3 phases (openai/OR/mistral passthrough → qwencloud/mimo/nim dialects → gemini/compat conditionals); audio-OUTPUT chat OUT of scope v1 | **SPECCED 2026-10-27 (design pass, docs-only)** — live dialect battery on a whisper-verified speech fixture: 7 lanes GREEN with pinned dialects (see the Part C section: matrix + gateway surface + decisions PC-1…PC-10 + phases C-1…C-3); wires pending |
 
 **Scope decisions flagged for the user** (defaults chosen, cheap to
 reverse): music generation (mureka-music-v9 via hunyuan; qwen mall also
@@ -1101,23 +1131,238 @@ TTS. Wire when the key lands; a hermetic-first round mirroring the chat
 connector's is acceptable if the rider stays open. The connector's
 honest-400 structural gate keeps answering meanwhile.
 
-## Part C — chat with audio (follow-up campaign, queued not specced)
+## Part C — chat with audio (SPECCED 2026-10-27, wires pending)
 
-The `input_audio` content part on `/v1/chat/completions` (and audio-
-output chat via `modalities`+`audio`): openai `gpt-audio-1.5`/`mini`
-($32/$64 and $10/$20 per 1M audio tok in/out), openrouter's 5 audio
-models, mimo-asr (already chat-shaped), gemini interactions audio
-blocks, nim nemotron-omni, qwen omni family. **Dialect note pinned
-2026-10-27 (the Phase 4 probe): content-part normalization cannot be
-1:1 `input_audio` everywhere — nim's omni lane SILENTLY DROPS the
-OpenAI `input_audio` part and only serves `audio_url` with a data:
-URL** (spec #12) — the design pass needs a per-provider audio-part
-translation table exactly like the TTS voice/format tables. Needs its
-own design pass (content-part normalization through every chat
-translator, audio-out envelope on both surfaces) — spec it after the
-TTS/ASR halves ship, the way image edits followed generation.
-Audio-OUTPUT chat beyond openai is thin (mimo TTS dialect; qwen omni ⚠)
-— scope to input-first.
+Audio as chat INPUT: voice clips riding `/v1/chat/completions` turns as
+message content parts. This section is the design-pass spec (docs-only
+round, no code): capability matrix over all 33 connectors, gateway
+surface, per-provider translation table, and phases C-1…C-3 — each
+phase executable by a fresh session from this text alone, the same
+contract Parts A/B carry.
+
+**The load-bearing structural fact: the gateway's chat hub is text-only
+today.** `ChatMessage.content: string` (`packages/core/src/types.ts`,
+the hub format every provider translator consumes) and the published
+route schema types content `string|null` (`packages/server/src/
+openapi.ts` `ChatMessage#`). No content-parts lane exists anywhere —
+Part C is therefore a **hub-format campaign first** (content parts
+enter, get normalized once at the boundary) and a **translation-table
+campaign second** (exactly the TTS voice/format-table pattern, Part A
+decision #3): every provider speaks a different audio-part shape —
+three of the seven live-pinned dialects are not even the OpenAI
+`input_audio` form.
+
+### Live dialect battery (2026-10-27 — the evidence base)
+
+One fixture, eight probes, all on our funded keys. Fixture: a 3.5s
+168KB WAV (24kHz mono PCM16) generated through the Phase-0 TTS lane
+(openai gpt-4o-mini-tts, voice alloy) saying *"The secret phrase is
+marigold seventy-two"* — whisper-1 transcribes it verbatim ("The secret
+phrase is marigold 72."), so any chat model that echoes the phrase
+provably heard the audio. Prompt used everywhere: "Describe everything
+you can hear in this audio clip." (and variants).
+
+| Connector | Upstream audio-in dialect (live-pinned) | Probe result |
+| --- | --- | --- |
+| `openai` | **verbatim `input_audio` b64+format** — `{type:"input_audio", input_audio:{data:<b64>, format:"wav"}}` | gpt-audio-1.5 200/2.1s: refused "secret phrase" **extraction** — a phrase that appears ONLY in the audio = demonstrably heard; gpt-audio-mini 200s with `usage.prompt_tokens_details.audio_tokens:35` metered but canned-deflects on every describe/transcribe phrasing (see the self-report trap below). **`/v1/responses` REJECTS input_audio**: live 400 `"Audio input is not available."` — audio-input chat is chat/completions-only on OpenAI's own surface |
+| `openrouter` | **verbatim `input_audio` b64+format passthrough** | qwen/qwen3.8-omni-flash 200/3.6s, transcript quoted verbatim; **openai/gpt-audio-mini via OR also 200 (audio_tokens 35)** — the images-lane openai/* 401 trap does NOT extend to audio chat |
+| `mistral` | **verbatim `input_audio` b64+format** | voxtral-small-latest 200/1.6s, `audio_tokens:375`, transcript quoted verbatim — immediately after a canned "I'm unable to hear audio clips directly" preamble (the self-report trap) |
+| `qwencloud` | **`input_audio` shape with `data` = data-URL** (`data:audio/wav;base64,…`) — the SAME quirk the Phase-2 ASR lane pinned (bare b64 400s there, presumed same here) | qwen3.5-omni-flash 200/1.2s, `audio_tokens:23`, transcript verbatim + even characterized the voice as "somewhat robotic or synthesized" |
+| `mimo` | **verbatim `input_audio` b64+format on the V2.6 ids** | mimo-v2.6-flash 200/7.9s, `audio_tokens:22`, transcript verbatim — **V2.6 LANDED on the native catalog** (`mimo-v2.6-flash`/`-pro`/`-pro-ultraspeed` in live /models; V2.5's retirement flag was text-models-only) |
+| `nim` | **`audio_url` with data-URL** — `input_audio` SILENTLY DROPPED upstream (spec #12; NEVER forward verbatim) | re-verified on the speech fixture: 200/7.3s, detailed description incl. verbatim transcript, accent, room-reverb characterization |
+| `gemini` | **interactions input block `{type:"audio", data:<bare b64>, mime_type:"audio/wav"}`** (no data: prefix) | gemini-3.8-flash 200/8.1s, `usage.input_tokens_by_modality` carries `{modality:"audio", tokens:88}`, transcript verbatim ("adult female … marigold 72" — alloy IS female) — dialect pinned for whenever the connector grows a chat lane (**it has NO chat method today**, PC-9) |
+
+**The canned self-report trap (pin PC-10):** omni models routinely CLAIM
+they cannot hear audio while demonstrably processing it — mistral
+quoted the full transcript one sentence after "I'm unable to hear
+audio clips directly"; gpt-audio-1.5 refused to extract a phrase that
+existed only in the audio; gpt-audio-mini deflects consistently yet
+meters audio_tokens. **Live verification must check transcript CONTENT
+and audio-token metering, never the model's self-report.** (This is
+also why the gateway's honest-400 gate matters: a silently-dropped part
+produces exactly this class of confident nonsense.)
+
+**Catalog drift found during the sweep** (all free /models pulls,
+2026-10-27): OpenRouter's audio-input chat set grew from the intake's
+5 ids to **~20+** (public catalog `architecture.input_modalities`
+includes audio): the google gemini fleet (gemini-4-argon down through
+2.5-flash-lite, incl. `:batch` variants), xiaomi mimo-v2.6-pro/
+-pro-ultraspeed/-flash + mimo-v2.5, qwen/qwen3.8-omni-flash,
+thinkingmachines/inkling + inkling-small (+`:free`), meta/muse-spark-
+open + muse-wonder, perceptron/perceptron-mk1.5, typesafe/jev-router,
+mistralai/voxtral-small-24b-2507, nvidia/nemotron-3-nano-omni-…:free,
+openrouter/auto — plus **openai/gpt-audio + gpt-audio-mini (the only
+ids advertising out:text+audio)**. qwencloud carries FOUR omni chat
+generations on our key (qwen3.5-omni-plus, qwen3.5-omni-flash,
+qwen3.8-omni-flash, qwen3-omni-flash — non-realtime only; the
+`-realtime` twins are WS non-goals). mimo's native catalog = the 4
+V2.5 audio ids + the 3 V2.6 chat ids. deepinfra's public catalog hosts
+**mistralai/Voxtral-Mini-3B-2507 + Voxtral-Small-24B-2507** (audio-in
+chat at $0.003/min audio input, model-page priced). xai, zai, minimax,
+groq: **zero audio-capable chat ids** (live pulls today).
+
+### Part C capability matrix — all 33 connectors
+
+Verdicts for the chat-audio-input half only (TTS/ASR verdicts live in
+the Part A matrix above; a connector can be ✅ there and N/A here).
+
+| Provider | Chat-audio verdict | Evidence |
+| --- | --- | --- |
+| `openai` | ✅ **WIREABLE (Phase C-1)** — the reference: gpt-audio-1.5 + gpt-audio-mini | dialect live-pinned 2026-10-27 (table above); pricing from intake: audio tok in/out $32/$64 (1.5) and $10/$20 (mini) per 1M — re-pin on the guide |
+| `openrouter` | ✅ **WIREABLE (Phase C-1)** — passthrough on the audio-in catalog set | qwen3.8-omni-flash + openai/gpt-audio-mini both 200 live; curate a static shortlist (PC-5) |
+| `mistral` | ✅ **WIREABLE (Phase C-1)** — voxtral-small-latest (+voxtral-mini-latest, same lane) | dialect live-pinned 2026-10-27 |
+| `qwencloud` | ✅ **WIREABLE (Phase C-2)** — omni statics, data-URL translation | qwen3.5-omni-flash live 200; 4 generations in catalog |
+| `mimo` | ✅ **WIREABLE (Phase C-2)** — V2.6 chat statics, verbatim b64 | mimo-v2.6-flash live 200; V2.6 un-retires the family (V2.5 tts/asr flag stands separately) |
+| `nim` | ✅ **WIREABLE (Phase C-2)** — omni static, audio_url translation | spec #12 + speech re-verify 2026-10-27 |
+| `gemini` | 🟡 **CONDITIONAL (Phase C-3)** — dialect live-pinned BUT the connector has no chat method (image/audio-only by design) | gemini-3.8-flash audio block 200 live; needs a gemini-chat-lane decision first (PC-9) |
+| `openai-compatible` | 🟡 **CONDITIONAL (Phase C-3)** — deepinfra preset hosts both Voxtral chat models ($0.003/min); keyless preset → the standing hermetic-by-choice posture | deepinfra public catalog 2026-10-27; groq preset = N/A (no audio-chat ids live) |
+| siliconflow preset | 🟡 **CONDITIONAL-doc (Phase C-3)** — catalog auth-walled, docs path moved; may host omni chat ⚠ | unverifiable keylessly 2026-10-27; re-check with catalog access |
+| `anthropic` | N/A — permanent | doc-cited: "Audio input is not supported; it is ignored and stripped from input" |
+| `grok` (xAI) | N/A — no audio chat ids in live /models (2026-10-27); grok voice = WS realtime (decision #9) | live catalog + standing docs pins |
+| `minimax` + `minimax-token-plan` | N/A — no audio ids in live /models (2026-10-27); t2a family is TTS-only, no omni chat product | live catalog |
+| `zai` | N/A — llms.txt: audio = glm-asr-2512 only (no hosted voice chat; GLM voice models are CN/open-weights) | llms.txt + live /models (2026-10-27) |
+| `hunyuan` | N/A — Phase 4 pinned: no chat-routable audio services exist | spec #11 |
+| `cohere` | N/A (for this half) — Command chat is text-only; Transcribe is the ASR half's funded-key rider | docs-derived, standing |
+| `deepseek` + `deepseek-web`, `kimi` + `kimi-web`, `perplexity`, `zai-subscription`, `qoder` + `qoder-web`, `codex`, `openai-subscription` | N/A — permanent (text-only surfaces; standing matrix rows above) | standing pins |
+| web tiers (`zai-web`, `qwen-web`, `qwencloud-web`, `mimo-web`, `minimax-web`, `chatgpt-web`, `gemini-web`, `grok-web`) | N/A v1 — voice features are app-side players or realtime transports, not chat-SSE payloads; audio-asset-in-chat-SSE would reopen | standing matrix rows |
+
+Reading: **6 connectors wireable now** (openai, openrouter, mistral,
+qwencloud, mimo, nim) + 2 conditionals (gemini behind a scope decision,
+compat-deepinfra behind the keyless posture) + 1 doc-conditional
+(siliconflow). Everything else is an honest 400 forever.
+
+### Gateway surface (Part C) — what we expose
+
+- **`POST /v1/chat/completions` grows content-parts messages.** A
+  message `content` becomes `string | parts[]` (parts = `{type:'text',
+  text}` and the audio shapes below). Plain-string content keeps
+  working everywhere (back-compat is absolute — the array form is
+  additive).
+- **Three client audio shapes accepted at the boundary**, normalized
+  once to an internal audio part (canonical: `{type:'audio', data:
+  <b64>, format:'wav'|'mp3'}` on the hub):
+  1. `{type:'input_audio', input_audio:{data:'<b64>', format:'wav'|'mp3'}}`
+     — the OpenAI reference shape (primary, documented in the route
+     schema);
+  2. `{type:'input_audio', input_audio:{data:'data:audio/wav;base64,…',
+     format:'wav'}}` — the qwencloud-ecosystem data-URL-in-data form
+     (normalized on intake, never forwarded as-is);
+  3. `{type:'audio_url', audio_url:{url:'data:audio/wav;base64,…'}}` —
+     the de-facto industry shape (ChatGLM/qwen ecosystems; the form nim
+     actually serves).
+  **http(s) audio URLs honest-400 v1** — no server-side audio fetching
+  (SSRF surface unchanged); the multipart ASR route stays the file
+  surface for big clips. Mismatched data-URL mime/format honest-400.
+- **`/v1/responses` honest-400 on audio parts** — parity pin: OpenAI's
+  own Responses API rejects input_audio (live 400 "Audio input is not
+  available", 2026-10-27). No gateway invention ahead of upstream.
+- **`/v1/messages` honest-400 on audio parts** — Anthropic defines no
+  audio content-block type; v1 invents no cross-surface shapes. The
+  error names `/v1/chat/completions` as the audio-capable surface.
+- **Audio-OUTPUT chat (`modalities`, request-level `audio`) is OUT of
+  scope v1** (PC-7) — those request keys honest-400 naming the omission.
+
+### Cross-cutting decisions (Part C)
+
+Numbered PC-1…PC-10; implementation sessions treat these as settled
+unless a live round contradicts them (then update this file first —
+the standing roadmap rule, top of file).
+
+1. **Chat/completions is the only audio-input surface v1** (with the
+   two honest-400 parity/scope pins above). Responses-surface audio
+   waits for OpenAI to ship it upstream first; messages-surface audio
+   waits for an Anthropic block type or explicit user ask.
+2. **Normalize once at the boundary, translate once at the provider.**
+   The hub carries the internal audio part; every provider's chat
+   translator maps it to its dialect from the table (next section).
+   Text-parts arrays flatten to plain strings for providers with no
+   dialect entry, so legacy text traffic is untouched.
+3. **`image_url` parts are NOT in Part C** — honest 400 naming the
+   audio scope (a vision content-parts lane would be its own campaign
+   on the same hub plumbing; the door is open, not walked through).
+4. **Structural honest-400 gate, pre-wire, on the aggregator**: audio
+   part present + provider has no chat-audio dialect entry (capability
+   absent) → 400 `unsupported_operation`-family naming the capability
+   and the audio-capable connectors. **Audio is never forwarded
+   verbatim to a lane not in the table** — the nim silent-drop class of
+   failure is pre-empted at the gateway, not discovered by the user.
+5. **Catalog signal**: `AiCapability` gains `'audio-input'` (provider
+   capabilities arrays); `ModelInfo` gains `audioInput?: boolean` on
+   curated statics; **`kind` stays `'chat'`** (these are chat models —
+   the `kind:'audio'` statics are the TTS/ASR surface). Curation rule
+   restated for the chat half: audio-chat ids enter the catalog as
+   curated statics ONLY; the dynamic-sync filters stay untouched
+   (gpt-audio/voxtral/omni/realtime families never flow in via filter
+   loosening — Part A Phase-0 rule, unchanged).
+6. **Formats: `wav` | `mp3`** (the OpenAI input_audio enum) — anything
+   else honest-400; no transcoding (Part A decision #3 posture); mimes
+   derived (`audio/wav`, `audio/mpeg`). Size rides the 50MB route
+   bodyLimit (the gemini-edit raise) — no separate audio cap; the 25MB
+   cap remains the ASR multipart lane's.
+7. **Audio-OUTPUT chat is OUT of scope v1.** The TTS surface covers the
+   need end-to-end; only openai serves audio-out chat on
+   chat/completions (`modalities:['text','audio']` + `audio:{voice,
+   format}`) and OR's openai/gpt-audio pair advertises it — thin,
+   single-vendor, and it would drag audio-out envelopes through every
+   translator. mimo/qwen chat-shaped TTS = the already-shipped TTS
+   lanes; gemini native-audio + everyone's live/realtime = decision #9
+   non-goals. Revisit only on explicit user ask.
+8. **Streaming: audio input rides the existing chat SSE lanes
+   unchanged** — audio in the REQUEST, text out (token streaming is
+   untouched). No audio-out streaming (PC-7).
+9. **gemini is a Phase C-3 decision, not a wire**: the connector is
+   deliberately image/audio-only (no chat methods — `GeminiProvider`
+   implements imageGeneration/imageEdit/speechGeneration/listModels).
+   Chat-with-audio on gemini = add a chat lane to the connector
+   (interactions-chat translation) FIRST — its own scope decision with
+   its own round; the audio-block dialect is pinned and waiting.
+10. **Verification methodology for every wire round**: assert the
+    transcript CONTENT (a distinctive spoken phrase — reuse the
+    "marigold seventy-two" fixture recipe, regenerate via the Phase-0
+    TTS lane) AND the audio-token meter (`prompt_tokens_details.
+    audio_tokens` / `input_tokens_by_modality` where upstream meters
+    it). Never accept the model's self-report — 3 of 7 pinned lanes
+    answered a canned "I can't hear audio" line while provably hearing
+    (battery table above).
+
+### Per-provider audio-part translation table (the C-2 deliverable shape)
+
+| Connector | Hub audio part → upstream | Notes |
+| --- | --- | --- |
+| `openai` | `input_audio {data:<b64>, format}` verbatim | reference; audio_tokens metered upstream |
+| `openrouter` | `input_audio {data:<b64>, format}` verbatim | any audio-in catalog id; openai/* ids serve (no 401 trap) |
+| `mistral` | `input_audio {data:<b64>, format}` verbatim | voxtral chat ids only (transcribe/tts/realtime ids are other surfaces) |
+| `qwencloud` | `input_audio {data:'data:audio/<fmt>;base64,…', format}` — **data-URL string in `data`** | the Phase-2 ASR-lane quirk, same on omni chat (live-pinned) |
+| `mimo` | `input_audio {data:<b64>, format}` verbatim | V2.6 chat ids; the V2.5-ASR bare-part/no-text rule is that lane's, not chat's |
+| `nim` | `audio_url {url:'data:audio/<fmt>;base64,…'}` — **whole part re-typed** | `input_audio` is SILENTLY DROPPED upstream — the trap PC-4 exists for |
+| `gemini` (future chat lane) | interactions input block `{type:'audio', data:<bare b64>, mime_type}` | pinned 2026-10-27; blocked on PC-9 |
+| `openai-compatible` deepinfra preset | `input_audio {data:<b64>, format}` passthrough presumed (vLLM-style serving) ⚠ pin live when wired | Voxtral-Mini-3B + Small-24B; hermetic-by-choice until a key |
+
+### Delivery phases (Part C)
+
+| Phase | Content | Why this order |
+| --- | --- | --- |
+| **C-1 — hub lane + passthrough trio** | content-parts on the hub format (`ChatMessage.content` union + normalized audio part) + route/openapi schema growth + the aggregator honest-400 gate (PC-4) + `'audio-input'` capability/`audioInput` statics plumbing + three wires: `openai` (gpt-audio-1.5 + gpt-audio-mini statics), `openrouter` (curated audio-in shortlist — suggest the qwen omni, voxtral-small, nemotron omni, inkling, openai pair; effort-cheap verbatim), `mistral` (voxtral-small-latest + voxtral-mini-latest) | the hub format is the round's only architectural work; all three dialects are verbatim b64 so the translation table starts with identity entries; one session |
+| **C-2 — native dialects** | `qwencloud` (omni statics: qwen3.5-omni-flash minimum, the 4-generation set per the newest-generation rule; data-URL translation) · `mimo` (mimo-v2.6-flash/-pro statics) · `nim` (omni static; audio_url re-type translation) | translation-table entries only — the hub lane shipped in C-1; one session |
+| **C-3 — conditionals** | `gemini` (PC-9 scope decision: a gemini chat lane or permanent deferral) · compat `deepinfra` voxtral statics (hermetic posture; live ride only if a key ever lands) · siliconflow re-check · standing riders unaffected | each gated on an external unknown or a scope call, exactly like Phase 4 |
+
+Per-phase requirement details a fresh session needs: upstream
+contracts = the live battery table + each connector's shipped provider
+file (openai near-passthrough; openrouter chat provider already
+normalizes messages; mistral chat provider likewise; qwencloud/mimo/nim
+chat providers gain a content-part step in their existing message
+translation). Tests per the standard audio-round footprint (Part A
+decision #8) + content-part specifics: boundary normalization (three
+shapes in), flatten-back-compat (string traffic unchanged), honest-400s
+(http URL, bad mime, format enum, image_url scope, no-capability
+provider), translation-table payload shapes per dialect, and the PC-10
+live verification battery (transcript content + audio-token meter) per
+connector. Guides: audio-input section per wired connector's guide;
+coverage rows + this file's status flips on ship.
+
+**End state at C-2**: 6 connectors with chat-audio input
+(connectors-with-audio stays 10 on the TTS/ASR half — this matrix counts
+the chat half separately); C-3 potentially 8.
 
 ## Sources (index)
 
@@ -1141,3 +1386,12 @@ cohere.com/blog/transcribe + docs.cohere.com compatibility-api;
 platform.claude.com OpenAI-SDK compat (audio stripped);
 docs.perplexity.ai; kimi.com help center; console.groq.com docs;
 docs.deepinfra.com; docs.siliconflow.com; docs.sambanova.ai.
+
+Part C design pass (2026-10-27): the dialect battery above (8 chat
+calls + 1 TTS fixture + 1 whisper sanity on the funded OPENAI /
+MISTRAL / OPENROUTER / QWENCLOUD / MIMO / NVIDIA / GEMINI keys);
+catalog pulls openai/mistral/mimo/zai/xai/groq/minimax (authenticated)
++ openrouter/deepinfra (public, modality metadata) + qwencloud
+compatible-mode; deepinfra.com Voxtral-Small-24B-2507 model page
+($0.003/min audio input); siliconflow docs 404 (path moved) — the
+conditional row's ⚠.
