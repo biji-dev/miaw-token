@@ -68,11 +68,24 @@ The curated static set keeps the sidebar usable before the first live sync:
 | Mistral Large 4 | `mistral/mistral-large-4` |
 | Mistral Medium 3.5 | `mistral/mistral-medium-3.5` |
 
-**Live-verified 2026-10-03** (on the then-flagship `mistral-large-2512`; Large 4 was released 2026-10-06 and is the flagship now): the `/models` listing carries the generalist pair plus aliases and specialized families — the Large 4 flagship is the **`mistral-large-4`** id (live `/models` also serves the dated `mistral-large-4-0`; `mistral-large-latest` remains an alias), and Medium 3.5 is listed **verbatim with the dot** (`mistral-medium-3.5`, alongside `-latest`/`-3-5`/`-2604`/`-3` aliases resolving to the same model). Chat echoes the requested id exactly, so the curated spellings are stable. The dynamic sync is allowlisted to `MISTRAL_CURATED_MODELS` in `packages/core/src/mistral-provider.ts` — the deprecated Magistral/Devstral/Pixtral families, the Ministral smalls, Codestral, Voxtral, embed/OCR/moderation entries, and the third-party Z.AI GLM listings never route (widen the allowlist to serve them). The curated map is swappable in `packages/core/src/models.ts` when Mistral ships new ids.
+**Live-verified 2026-10-03** (on the then-flagship `mistral-large-2512`; Large 4 was released 2026-10-06 and is the flagship now): the `/models` listing carries the generalist pair plus aliases and specialized families — the Large 4 flagship is the **`mistral-large-4`** id (live `/models` also serves the dated `mistral-large-4-0`; `mistral-large-latest` remains an alias), and Medium 3.5 is listed **verbatim with the dot** (`mistral-medium-3.5`, alongside `-latest`/`-3-5`/`-2604`/`-3` aliases resolving to the same model). Chat echoes the requested id exactly, so the curated spellings are stable. The dynamic sync is allowlisted to `MISTRAL_CURATED_MODELS` in `packages/core/src/mistral-provider.ts` — the generalist pair plus the voxtral-small-latest chat id (Part C); the deprecated Magistral/Devstral/Pixtral families, the Ministral smalls, Codestral, the other Voxtral ids, embed/OCR/moderation entries, and the third-party Z.AI GLM listings never route (widen the allowlist to serve them). The curated map is swappable in `packages/core/src/models.ts` when Mistral ships new ids.
 
 Neither curated model **thinks by default**: Large 3 advertises `reasoning: false`, and Medium 3.5's `reasoning: true` capability does not fire on plain chat completions — both stream plain content with no `reasoning_content` field (live-verified on trivial and identity prompts). Usage reports `prompt_tokens`/`completion_tokens`/`total_tokens` with `prompt_tokens_details.cached_tokens` and a `service_tier` field.
 
 ## Audio (Voxtral TTS + ASR)
+
+Audio as chat INPUT is wired on the voxtral CHAT lane (audio roadmap Part C,
+C-1 — live-verified 2026-10-28): `mistral/voxtral-small-latest` takes
+`input_audio` content parts verbatim on `POST /v1/chat/completions` (all
+gateway boundary shapes normalize onto it; see [AI-API.md](./AI-API.md)).
+On the whisper-verified marigold fixture: **`audio_tokens: 375` metered**,
+transcript verbatim — sometimes preceded by a canned "I'm unable to hear
+audio clips directly" preamble (the pinned self-report trap: the transcript
+and the meter are the evidence, never the preamble). The docs-derived
+`voxtral-mini-latest` twin is NOT curated: live 400 `"Invalid model:
+voxtral-mini-latest"` (code 1500) — the id does not exist on La
+Plateforme. The tts/transcribe voxtral statics below are the TTS/ASR
+surface, a different lane from this chat id.
 
 Mistral serves the Voxtral audio family on the same `api.mistral.ai/v1` base with the `MISTRAL_API_KEY` key (live-verified 2026-10-26 on our funded key; 17 voxtral ids in `/models` — the realtime `*-realtime-*` variants are WebSocket non-goals):
 

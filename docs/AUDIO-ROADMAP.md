@@ -18,6 +18,38 @@ confirmed with our own key before being treated as truth.
 
 ## Current state (2026-10-26)
 
+**Phase C-1 SHIPPED + LIVE-VERIFIED 2026-10-28 (hub lane + the passthrough
+trio)**: the hub content-parts lane is real — `ChatMessage.content` is
+`string | parts[]` (canonical internal audio part
+`{type:'audio', data:b64, format:'wav'|'mp3'}`), the boundary
+(`packages/core/src/chat-content-parts.ts`) normalizes all three client
+shapes (input_audio b64 · input_audio data-URL-in-data · audio_url
+data-URL), and three wires serve it: **openai** (gpt-audio-1.5 +
+gpt-audio-mini statics), **openrouter** (curated shortlist), **mistral**
+(voxtral-small-latest) — all verbatim `input_audio` passthrough.
+**connectors-with-audio-input: 0 → 3.** Live through the gateway on a
+freshly minted + whisper-verified marigold fixture, PC-10 discipline
+(transcript content + `usage.prompt_tokens_details.audio_tokens`, never
+self-report — gpt-audio-1.5 claimed "no audio provided" while metering
+audio_tokens 38, twice): openai pair meters 35 (mini transcribes
+"Marigold, 72"), OR qwen3.8-omni-flash transcribes verbatim but meters 0
+(transcript is that lane's evidence), OR gpt-audio-mini via audio_url
+meters 35 while canned-deflecting, mistral voxtral-small-latest meters
+**375** (the exact battery number) with verbatim transcript. Streaming
+lanes ride unchanged (audio in, text out, meter on the closing chunk).
+Honest-error battery: flac/bogus-b64/http-URL/image-part/mime-mismatch/
+unknown-type/PC-7 modalities+audio keys/responses+messages surface pins —
+all named 400s; the PC-4 gate names the audio-capable connectors
+(deepseek/anthropic probes verified). Three live-round DROPS pinned:
+**inkling** (Together rejects BOTH our wav "Ill-formed WAVE file" AND mp3
+"only WAV"), **nemotron-omni:free** (404 "No endpoints found matching
+your data policy (Free model training)" — structurally incompatible with
+the immutable `data_collection:'deny'`), **voxtral-mini-latest** (upstream
+400 "Invalid model" — the id does not exist). Bonus fix: the
+`/v1/responses` input schema's string-before-array anyOf silently 400'd
+every SINGLE-ELEMENT input array (ajv coerceTypes — pre-existing, now
+array-first). C-2 (qwencloud/mimo/nim dialects) is next.
+
 **Part C SPECCED 2026-10-27 (design pass, docs-only — the campaign's
 last open design item)**: chat-with-audio is now a full executable spec
 (the Part C section below) built on a live dialect battery — one
@@ -582,7 +614,7 @@ voxtral ids):
 - TTS `POST https://api.mistral.ai/v1/audio/speech`: body `{input,
   model, voice_id, response_format (pcm|wav|mp3|flac|opus), stream
   (bool), ref_audio (cloning reference — non-goal v1), phoneme_hints,
-  prompt_cache_key, metadata}`. Response JSON `{audio_data: <b64>}`;
+  prompt_cache_key, metadata}`. Response JSON `{audio_data:BASE64}`;
   `stream:true` → SSE speech events (non-goal). Models:
   `voxtral-mini-tts-3` / `-3-0` / `voxtral-mini-tts-2603` /
   `voxtral-mini-tts-latest`; ~30 built-in voices (voice list endpoint
@@ -714,8 +746,8 @@ battery on our funded key, 2026-10-27):**
 - Same endpoint the image methods already use:
   `POST generativelanguage.googleapis.com/v1beta/interactions`,
   `x-goog-api-key`. TTS = `response_format: {type:'audio'}` +
-  `generation_config.speech_config`: single voice `[{voice:
-  {prebuilt_voice_config: {voice_name: "<voice>"}}}]` or multi-speaker
+  `generation_config.speech_config`: single voice
+  `[{voice: {prebuilt_voice_config: {voice_name: "VOICE"}}}]` or multi-speaker
   `{speakers: [...]}`; `speech_metadata` annotations steer style
   (non-goal v1 — plain voices only). Delivery steering rides the text
   prompt itself.
@@ -1105,8 +1137,9 @@ funded key:
 in the live 85-id `/models` (re-verified at probe time). On
 `integrate.api.nvidia.com/v1/chat/completions`:
 
-- OpenAI's `input_audio` part shape (`{"type":"input_audio",
-  "input_audio":{"data":"<b64>","format":"wav"}}`) → **HTTP 200 but the
+- OpenAI's `input_audio` part shape
+  (`{"type":"input_audio","input_audio":{"data":"BASE64","format":"wav"}}`)
+  → **HTTP 200 but the
   audio is SILENTLY DROPPED** — the model's reasoning + answer both say
   no audio was provided ("I cannot hear any audio as none was
   provided"). No error, no hint: the lane accepts the part and discards
@@ -1208,9 +1241,9 @@ the Part A matrix above; a connector can be ✅ there and N/A here).
 
 | Provider | Chat-audio verdict | Evidence |
 | --- | --- | --- |
-| `openai` | ✅ **WIREABLE (Phase C-1)** — the reference: gpt-audio-1.5 + gpt-audio-mini | dialect live-pinned 2026-10-27 (table above); pricing from intake: audio tok in/out $32/$64 (1.5) and $10/$20 (mini) per 1M — re-pin on the guide |
-| `openrouter` | ✅ **WIREABLE (Phase C-1)** — passthrough on the audio-in catalog set | qwen3.8-omni-flash + openai/gpt-audio-mini both 200 live; curate a static shortlist (PC-5) |
-| `mistral` | ✅ **WIREABLE (Phase C-1)** — voxtral-small-latest (+voxtral-mini-latest, same lane) | dialect live-pinned 2026-10-27 |
+| `openai` | ✅ **WIRED (C-1, 2026-10-28)** — the reference: gpt-audio-1.5 + gpt-audio-mini | live through the gateway: audio_tokens 35 on both; mini transcribes the fixture ("Marigold, 72"); /v1/responses audio stays honest-400 (parity pin) |
+| `openrouter` | ✅ **WIRED (C-1, 2026-10-28)** — verbatim passthrough on a 4-static shortlist | statics qwen3.8-omni-flash + openai/gpt-audio + -mini + mistralai/voxtral-small-24b-2507, all live-verified through the gateway; inkling + nemotron-omni:free dropped with pinned upstream failures |
+| `mistral` | ✅ **WIRED (C-1, 2026-10-28)** — voxtral-small-latest only | live through the gateway: audio_tokens 375 (the battery number), transcript verbatim; voxtral-mini-latest DROPPED — upstream 400 "Invalid model" (docs-derived id that does not exist) |
 | `qwencloud` | ✅ **WIREABLE (Phase C-2)** — omni statics, data-URL translation | qwen3.5-omni-flash live 200; 4 generations in catalog |
 | `mimo` | ✅ **WIREABLE (Phase C-2)** — V2.6 chat statics, verbatim b64 | mimo-v2.6-flash live 200; V2.6 un-retires the family (V2.5 tts/asr flag stands separately) |
 | `nim` | ✅ **WIREABLE (Phase C-2)** — omni static, audio_url translation | spec #12 + speech re-verify 2026-10-27 |
@@ -1226,8 +1259,8 @@ the Part A matrix above; a connector can be ✅ there and N/A here).
 | `deepseek` + `deepseek-web`, `kimi` + `kimi-web`, `perplexity`, `zai-subscription`, `qoder` + `qoder-web`, `codex`, `openai-subscription` | N/A — permanent (text-only surfaces; standing matrix rows above) | standing pins |
 | web tiers (`zai-web`, `qwen-web`, `qwencloud-web`, `mimo-web`, `minimax-web`, `chatgpt-web`, `gemini-web`, `grok-web`) | N/A v1 — voice features are app-side players or realtime transports, not chat-SSE payloads; audio-asset-in-chat-SSE would reopen | standing matrix rows |
 
-Reading: **6 connectors wireable now** (openai, openrouter, mistral,
-qwencloud, mimo, nim) + 2 conditionals (gemini behind a scope decision,
+Reading: **3 wired** (openai, openrouter, mistral — C-1) + **3 wireable
+next** (qwencloud, mimo, nim — C-2) + 2 conditionals (gemini behind a scope decision,
 compat-deepinfra behind the keyless posture) + 1 doc-conditional
 (siliconflow). Everything else is an honest 400 forever.
 
@@ -1239,8 +1272,8 @@ compat-deepinfra behind the keyless posture) + 1 doc-conditional
   working everywhere (back-compat is absolute — the array form is
   additive).
 - **Three client audio shapes accepted at the boundary**, normalized
-  once to an internal audio part (canonical: `{type:'audio', data:
-  <b64>, format:'wav'|'mp3'}` on the hub):
+  once to an internal audio part (canonical:
+  `{type:'audio', data:BASE64, format:'wav'|'mp3'}` on the hub):
   1. `{type:'input_audio', input_audio:{data:'<b64>', format:'wav'|'mp3'}}`
      — the OpenAI reference shape (primary, documented in the route
      schema);
@@ -1342,7 +1375,7 @@ the standing roadmap rule, top of file).
 
 | Phase | Content | Why this order |
 | --- | --- | --- |
-| **C-1 — hub lane + passthrough trio** | content-parts on the hub format (`ChatMessage.content` union + normalized audio part) + route/openapi schema growth + the aggregator honest-400 gate (PC-4) + `'audio-input'` capability/`audioInput` statics plumbing + three wires: `openai` (gpt-audio-1.5 + gpt-audio-mini statics), `openrouter` (curated audio-in shortlist — suggest the qwen omni, voxtral-small, nemotron omni, inkling, openai pair; effort-cheap verbatim), `mistral` (voxtral-small-latest + voxtral-mini-latest) | the hub format is the round's only architectural work; all three dialects are verbatim b64 so the translation table starts with identity entries; one session |
+| **C-1 — hub lane + passthrough trio** | content-parts on the hub format (`ChatMessage.content` union + normalized audio part) + route/openapi schema growth + the aggregator honest-400 gate (PC-4) + `'audio-input'` capability/`audioInput` statics plumbing + three wires: `openai` (gpt-audio-1.5 + gpt-audio-mini statics), `openrouter` (curated audio-in shortlist — suggest the qwen omni, voxtral-small, nemotron omni, inkling, openai pair; effort-cheap verbatim), `mistral` (voxtral-small-latest + voxtral-mini-latest) | **✅ SHIPPED + LIVE-VERIFIED 2026-10-28** — hub lane + gate + PC-7 pins + audio-token meter passthrough (`prompt_tokens_details.audio_tokens` on sync + SSE closing chunks); shortlist pruned live (inkling/nemotron:free dropped, pinned); voxtral-mini dropped (invalid upstream id); bonus: the responses-input single-element-array ajv fix |
 | **C-2 — native dialects** | `qwencloud` (omni statics: qwen3.5-omni-flash minimum, the 4-generation set per the newest-generation rule; data-URL translation) · `mimo` (mimo-v2.6-flash/-pro statics) · `nim` (omni static; audio_url re-type translation) | translation-table entries only — the hub lane shipped in C-1; one session |
 | **C-3 — conditionals** | `gemini` (PC-9 scope decision: a gemini chat lane or permanent deferral) · compat `deepinfra` voxtral statics (hermetic posture; live ride only if a key ever lands) · siliconflow re-check · standing riders unaffected | each gated on an external unknown or a scope call, exactly like Phase 4 |
 

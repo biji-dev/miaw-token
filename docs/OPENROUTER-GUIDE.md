@@ -70,7 +70,7 @@ To connect third-party clients to this provider through Miaw Token, see [THIRD-P
 
 ## Models
 
-OpenRouter exposes ~500 models — the full list is fetched live from `GET /api/v1/models` (60s TTL) and joined into the unified catalog; only audio/realtime/embedding families are filtered out, while image-output models (the Gemini "nano banana" image family, `openai/gpt-5-image`) are kept — the playground's **image** filter classifies them from the id. Model ids are `vendor/model` pairs under the `openrouter/` provider prefix, so the playground's family picker groups them by vendor (DeepSeek, Z.AI, OpenAI, Anthropic, Google, Qwen, Moonshot, …).
+OpenRouter exposes ~500 models — the full list is fetched live from `GET /api/v1/models` (60s TTL) and joined into the unified catalog; audio-marketed families (audio/tts/realtime/embedding/video plus the omni/voxtral/inkling/muse/perceptron/jev-router/mimo-v2 audio-input set — curated statics only, see "Audio input on chat") are filtered out, while image-output models (the Gemini "nano banana" image family, `openai/gpt-5-image`) are kept — the playground's **image** filter classifies them from the id. Model ids are `vendor/model` pairs under the `openrouter/` provider prefix, so the playground's family picker groups them by vendor (DeepSeek, Z.AI, OpenAI, Anthropic, Google, Qwen, Moonshot, …).
 
 The curated static set (top-20 from the live catalog on 2026-09-30, mirroring the provider roadmap's rankings) keeps the sidebar usable before the first live sync:
 
@@ -230,7 +230,35 @@ curl http://127.0.0.1:3000/v1/audio/transcriptions \
   -F file=@any-audio.mp3
 ```
 
-Non-goals here: streaming audio, the audio-INPUT chat models in the catalog (5 ids like `openai/gpt-audio` — Part C of the audio campaign), realtime anything.
+Non-goals here: streaming audio, realtime anything. The audio-INPUT chat models are NOW WIRED — see "Audio input on chat" below.
+
+## Audio input on chat (Part C)
+
+Audio as chat INPUT rides `POST /v1/chat/completions` as message content
+parts (audio roadmap Part C, C-1 — live-verified through the gateway
+2026-10-28 on the whisper-verified "marigold seventy-two" fixture).
+OpenRouter speaks the verbatim OpenAI `input_audio` dialect — the gateway
+normalizes every accepted client shape onto it; see
+[AI-API.md](./AI-API.md) for the full boundary contract (shapes, formats,
+honest 400s, the capability gate).
+
+Curated audio-in statics (all `kind:'chat'` + the `audioInput` signal;
+audio-marketed families stay OUT of the dynamic /models sync — curated
+statics only, PC-5):
+
+| Static | Live evidence (2026-10-28) |
+| --- | --- |
+| `openrouter/qwen/qwen3.8-omni-flash` | transcribes the fixture VERBATIM ("the secret phrase is marigold seventy two.") in 2.5 s — but meters `audio_tokens: 0` through OR (the transcript is this lane's evidence) |
+| `openrouter/openai/gpt-audio` + `-mini` | the `openai/*` provider-401 trap does NOT extend to audio chat; `gpt-audio-mini` meters `audio_tokens: 35` on both the `input_audio` and `audio_url` shapes (and canned-deflects on "describe" phrasings while doing it — the self-report trap) |
+| `openrouter/mistralai/voxtral-small-24b-2507` | transcribes verbatim, `audio_tokens: 3` |
+
+Two live-round DROPS, pinned: `thinkingmachines/inkling` (Together's audio
+pipeline rejects BOTH OpenAI-TTS wav — "Ill-formed WAVE file: data chunk" —
+AND mp3 — "only WAV is supported"; re-probe if their decoder matures) and
+`nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free` (404 "No endpoints
+found matching your data policy (Free model training)" — the `:free`
+endpoints require a training allowance the gateway's immutable
+`data_collection: 'deny'` privacy default can never grant).
 
 ## Routing preferences
 
