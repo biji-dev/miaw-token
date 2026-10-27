@@ -5,6 +5,7 @@ import {
   ModelNotFoundError,
   ProviderUnavailableError,
   UnsupportedOperationError,
+  flattenChatMessagesForTextProviders,
   openAICompatibleKeyBindings,
   type AggregatorOptions,
   type AnthropicMessageRequest,
@@ -375,7 +376,8 @@ export class MiawAI {
         providerModel: model.providerModel,
         displayName: model.displayName,
         aliases: model.target ? [model.target] : [],
-        ...(model.kind ? { kind: model.kind } : {})
+        ...(model.kind ? { kind: model.kind } : {}),
+        ...(model.audioInput ? { audioInput: true } : {})
       }));
   }
 
@@ -634,7 +636,10 @@ export class MiawAI {
     return {
       model: request.model,
       max_tokens: request.maxTokens ?? DEFAULT_ANTHROPIC_MAX_TOKENS,
-      messages: messages.map((message) => ({
+      // Part C (PC-2): the Anthropic surface has no audio dialect — part-array
+      // content flattens to text on the unified facade's /v1/messages path
+      // (audio parts on providers without a dialect 400 at the chat gate).
+      messages: flattenChatMessagesForTextProviders(messages).map((message) => ({
         role: message.role === 'assistant' ? ('assistant' as const) : ('user' as const),
         content: message.content
       })),
