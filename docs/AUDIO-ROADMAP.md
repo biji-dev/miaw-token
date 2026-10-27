@@ -18,6 +18,33 @@ confirmed with our own key before being treated as truth.
 
 ## Current state (2026-10-26)
 
+**Phase 4 RESOLVED 2026-10-27 (specs #11–#13 — the conditionals round;
+CAMPAIGN COMPLETE at 10 connectors, no new wires)**: every conditional
+probed on our funded keys, all three parked with live evidence —
+**hunyuan mall = RED** (the audio ids are listed+priced on our key but no
+public serving lane exists: chat 400s "model or service ID … does not
+exist", `/v1/audio/*` 404s, the `/api/` async family is video-only, and
+the `/wand/` router's audio service skeleton — `tts`/`dubbing`/
+`minimax-tts`, submit-POST/query-GET grammar — rejects every action form
+with `action "…" not allowed`; no docs anywhere in CN/intl/CLI/community —
+spec #11 below), **nim hosted ASR = RED** (the whole `/v1/asr/` family
+404s on ai.api.nvidia.com — canary-1b/-asr/-v2/-flash AND parakeet +
+whisper controls; the build.nvidia.com ASR catalog is downloadable-only
+today — spec #12), **cohere = still parked** (no `COHERE_API_KEY` in
+`.env` at round start — spec #13 unchanged). Two riders re-checked free:
+**groq orpheus TTS still account-blocked** on the console terms gate
+(`model_terms_required` re-probed 2026-10-27 — dedi's one-click acceptance
+still pending, both models), and the **nim omni audio-input probe came
+back GREEN** — `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning` accepts
+audio on the integrate chat lane ONLY as `{"type":"audio_url","audio_url":
+{"url":"data:audio/wav;base64,…"}}` (the OpenAI `input_audio` part shape
+is syntactically accepted but SILENTLY DROPPED — the model answers "I
+cannot hear any audio"; the audio_url data-URL form answered a correct
+description of the probe beep, 200/4.8s) — pinned as the Part C lead-in
+below, NOT wired this round. Remaining work in the campaign: Part C
+chat-with-audio (now with the nim dialect pinned) + the two external
+riders (groq console terms acceptance, cohere funded key).
+
 **Phase 3 SHIPPED + LIVE-VERIFIED 2026-10-27 (spec #10 — the generic
 lane)**: `openai-compatible` audio passthrough — `speechGeneration` +
 `speechTranscription` on the provider with a per-preset dialect table
@@ -108,9 +135,9 @@ Live-probe evidence is from this round unless noted.
 | `qwencloud` | API | **TTS live-proven on OUR host + key 2026-10-26**: `POST maas.qwencloudapi.com/api/v1/services/aigc/multimodal-generation/generation` with `{model:"qwen3-tts-flash"}` → `{"code":"InvalidParameter","message":"The voice property is required."}` (past auth AND model validation — the same multimodal-generation path family as our image lane); dialect `{model, input:{text ≤600 chars, voice ("Cherry", …17 system voices), language_type}}` → `output.audio.{url (WAV, 24h) | data (b64, streaming)}`; ¥0.733924/10k chars intl. ASR: `qwen-audio-3.0-asr-flash` (+3.1 with HTTP-SSE streaming results) on the non-realtime ASR surface + async filetrans variant (⚠ exact path on the maas host — docs describe dashscope-intl, our host mirrors the services tree, pin with one probe). Omni family (qwen3.5/3.8-omni) = audio-input chat (Part C). Realtime/s2s/livetranslate variants = WebSocket non-goals | maas.qwencloudapi.com/api/v1/services/…, same PAYG `QWENCLOUD_API_KEY` (`sk-ws-…`) | ✅ | ✅ **WIRED + LIVE-VERIFIED 2026-10-27 (Phase 2, spec #8 — both lanes)** — statics `qwencloud/qwen3-tts-flash` + `qwencloud/qwen3-asr-flash`; ASR lane live-found: **qwen3-asr-flash on the chat-compatible endpoint with data-URL input_audio** (bare b64 400s; filetrans path+async-header proven but unwired non-goal); TTS OSS-url downloaded server-side; wav-only; alloy→Cherry | **2 ✅** |
 | `zai` | API | **ASR only**: `glm-asr-2512` on `POST api.z.ai/api/paas/v4/audio/transcriptions` — multipart `{model, stream, file}`, ≤30s / ≤25MB, same base + PAYG key family as our image connector (docs.z.ai/guides/audio/glm-asr-2512; the llms.txt index confirms **no TTS endpoint exists** — GLM-TTS is open-weights only). ⚠ not in /models (like the image statics — the statics are the catalog) | api.z.ai/api/paas/v4/audio/transcriptions, same `ZAI_API_KEY` (funded — the image round topped it up) | ✅ | ✅ **WIRED + LIVE-VERIFIED 2026-10-27 (Phase 2, spec #9 — the image-only connector gains its FIRST non-image capability)** — static `zai/glm-asr-2512`; multipart `{model, stream:false, file}` → already-OpenAI-shaped envelope `{text, usage}` passthrough; srt/vtt + language/prompt/temperature honest-400; the image-only connector needed NO special handling (statics + capability data flow) | **2 ✅** |
 | `openai-compatible` | Generic | per-preset audio, OpenAI-shaped where it exists: **groq** (funded key!) — ASR `whisper-large-v3` $0.111/h + `-turbo` $0.04/h on `/openai/v1/audio/transcriptions`, TTS = `canopylabs/orpheus-v1-english` + `orpheus-arabic-saudi` (the playai-tts replacement, deprecated 2025-12-23) — all 4 ids live on our key today; **deepinfra** — `/v1/audio/speech` TTS + whisper ASR (audio plane on `/v1`, NOT the chat preset's `/v1/openai`); **siliconflow** — `/v1/audio/speech` TTS only (CosyVoice2 `model:voice` ids; ASR lane not OpenAI-shaped, not curated); **sambanova** — ASR only, CamelCase `Whisper-Large-v3`, json/text only (their docs: verbose_json/srt/vtt answer plain text — pre-wired 400 instead), temperature undocumented → 400, ~30s/448-token community ceiling noted in the guide; **novita** — TTS product exists, API shape ⚠ (NOT curated, verify before curating); together/cerebras/fireworks/chutes/nebius/baseten/hyperbolic — no OpenAI-shaped audio | generic `POST {base}/audio/speech` + `/audio/transcriptions` passthrough | 🟡 groq ✅; the rest keyless presets | ✅ **WIRED + LIVE-VERIFIED 2026-10-27 (Phase 3, spec #10)** — dialect table (4 presets) + `audioModels` config + capability claims gated on the table (custom hosts = passthrough both halves); statics: groq orpheus pair + whisper pair, deepinfra Kokoro/Qwen3-TTS + whisper pair (public-/models-verified), siliconflow CosyVoice2, sambanova Whisper-Large-v3; groq ASR live through the gateway (json/verbose_json/text; srt/vtt pre-wire 400 EXACTLY matches groq's native enum `[json text verbose_json]`); groq TTS = **console terms gate (`model_terms_required`) — happy path rides dedi's one-click acceptance**; keyless lanes hermetic by choice (the standing preset posture); the non-chat sync filter gained orpheus/kokoro/cosyvoice/playai families | **3 ✅** |
-| `hunyuan` | API | **the multi-vendor audio mall** — live /models on our key today: `indextts-2` (Bilibili zero-shot voice-clone TTS, ~$1.6/1M tokens, documented), `mureka-music-v9` (Kunlun music generation, documented), `wand-dubbing-sts-v1` (timbre-conversion dubbing, documented), plus `hy-asr-3.0-preview`, `wand-asr-v1`, `minimax-speech-02/2.6/2.8-hd/turbo`, `minimax-voice-clone/design` (in /models, thinner docs). ⚠ endpoint shapes undocumented in the intl docs — probe-first round | tokenhub-intl.tencentcloudmaas.com/v1/…, same `HUNYUAN_API_KEY` | ✅ | 🟡 **conditional** — TTS (indextts-2) probe-first; music = flagged scope decision; ASR + minimax-speech-hosted = stretch (the latter dominated by native minimax anyway) | **4** |
-| `nim` | API | ASR hosted NIMs: `canary-1b(-asr/-v2)` on ai.api.nvidia.com (build.nvidia.com model card; custom non-OpenAI payload ⚠; newer canary-v2/parakeet-v3 NOT yet hosted per NVIDIA forum). Audio-INPUT chat: `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning` — the ONE audio-ish id in the 85-id live /models (⚠ input_audio acceptance on the integrate host, one probe). No hosted TTS | ai.api.nvidia.com/v1/… genai-style endpoints (the image-lane precedent), same `NVIDIA_API_KEY` | ✅ | 🟡 **stretch** — cheap probes first, park on red (the NIM Kontext preview precedent says preview NIMs bite) | **4** |
-| `cohere` | API | **ASR only**: Cohere Transcribe (open-weights Conformer ASR, 14 languages, released 2026-03) served via the **OpenAI-SDK-compatible Audio Transcriptions API** on the compat lane; no TTS | api.cohere.com compatibility lane | ❌ no `COHERE_API_KEY` (the standing rider) | 🟡 **conditional** — wireable the moment the funded-key rider clears; hermetic-first acceptable | **4** |
+| `hunyuan` | API | **the multi-vendor audio mall** — live /models on our key today: `indextts-2` (Bilibili zero-shot voice-clone TTS, ~$1.6/1M tokens, documented), `mureka-music-v9` (Kunlun music generation, documented), `wand-dubbing-sts-v1` (timbre-conversion dubbing, documented), plus `hy-asr-3.0-preview`, `wand-asr-v1`, `wand-dubbing-clone-v1/v2`, `minimax-speech-02/2.6/2.8-hd/turbo`, `minimax-voice-clone/design` (in /models, thinner docs) | tokenhub-intl.tencentcloudmaas.com/v1/…, same `HUNYUAN_API_KEY` | ✅ | 🔴 **PARKED 2026-10-27 (Phase 4 probe round — listed but not publicly callable)**: chat lane 400s the ids ("The model or service ID indextts-2 does not exist"); `/v1/audio/speech`+`/transcriptions` = 404 no-route; the `/api/` async family exists for video ONLY (audio models rejected as nonexistent service); the `/wand/` router HAS an audio service skeleton — families `tts`/`dubbing`/`minimax-tts` registered with a `POST /wand/<svc>/<action>` submit + GET query grammar ("submit requires POST") — but every action form probed (`sync`/`async` × v0–v9, ~70 other request_type words) answers `service "…": action "…" not allowed`; CN+intl docs, the TokenHub CLI (TTS explicitly unsupported), and the community publish nothing. Re-probe when the docs grow an audio invocation guide (spec #11) | **4 🔴** |
+| `nim` | API | ASR hosted NIMs: `canary-1b(-asr/-v2)` on ai.api.nvidia.com (build.nvidia.com model card; custom non-OpenAI payload ⚠; newer canary-v2/parakeet-v3 NOT yet hosted per NVIDIA forum). Audio-INPUT chat: `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning` — the ONE audio-ish id in the 85-id live /models (⚠ input_audio acceptance on the integrate host, one probe). No hosted TTS | ai.api.nvidia.com/v1/… genai-style endpoints (the image-lane precedent), same `NVIDIA_API_KEY` | ✅ | 🔴 **hosted ASR PARKED 2026-10-27 (Phase 4 probe round)**: the entire `/v1/asr/` family 404s on both hosts (canary-1b/-asr/-v2/-flash + parakeet-tdt-0.6b + whisper-large-v3 controls all "404 page not found") — the build.nvidia.com ASR catalog (10 models) is downloadable-only today, the canary-1b-asr page is Riva-tagged; **omni audio-input GREEN (Part C lead-in, pinned)**: `input_audio` parts are silently dropped (200 but "I cannot hear any audio"), the serving dialect is `audio_url` with a data: URL — the model correctly described the probe beep (spec #12). No hosted TTS, as specced | **4 🔴 (+ Part C lead)** |
+| `cohere` | API | **ASR only**: Cohere Transcribe (open-weights Conformer ASR, 14 languages, released 2026-03) served via the **OpenAI-SDK-compatible Audio Transcriptions API** on the compat lane; no TTS | api.cohere.com compatibility lane | ❌ no `COHERE_API_KEY` (the standing rider) | 🟡 **conditional — parked, re-checked 2026-10-27 (Phase 4 round start): still no key in `.env`; wireable the moment the funded-key rider clears; hermetic-first acceptable** | **4 🟡** |
 | `anthropic` | API/OAuth | **none** — docs state it outright: "Audio input is not supported; it is ignored and stripped from input" (OpenAI-SDK compat doc); no TTS/ASR products | — | — | N/A — permanent | — |
 | `deepseek` + `deepseek-web` | API/Web | none — live /models = exactly 2 text ids; no audio anywhere in docs | — | — | N/A — permanent | — |
 | `kimi` + `kimi-web` | API/Web | none — Kimi help center: the API "does not currently support TTS or ASR" (Kimi-Audio is open-weights only); live /models = 5 text ids | — | — | N/A — re-check if Moonshot ships a hosted Kimi-Audio | — |
@@ -123,15 +150,19 @@ Live-probe evidence is from this round unless noted.
 | `chatgpt-web`, `gemini-web`, `grok-web` | Web (browser/WS) | voice modes are WebRTC/WebSocket realtime products (GPT-Live, Gemini Live, grok voice) — the exact class decision #9 excludes | — | — | N/A v1 — deliberate (realtime non-goal); audio-asset-in-chat-SSE would reopen | — |
 | `minimax-web` | Web | agent chat bridge; no audio tool observed in any prior round (the image tool was found 2026-10-12; nothing audio equivalent since) | — | — | N/A v1 — re-check if the agent gains an audio/music tool (the image-tool discovery is the precedent) | — |
 
-Reading of the matrix: **10 connectors serve plain TTS/ASR today** —
-openai (reference), grok (TTS+ASR), openrouter (TTS+ASR), mistral
-(TTS+ASR), minimax + token-plan twin (TTS), gemini (TTS), mimo (TTS+ASR,
-retirement-flagged), qwencloud (TTS+ASR), zai (ASR), and the compat
-lane (groq preset TTS+ASR live on the funded key — orpheus TTS behind
-Groq's console terms gate; keyless presets hermetic by choice). Three
-conditionals (hunyuan mall, nim hosted ASR, cohere ASR) sit behind
-probe-first or the funded-key rider. Everything else is an honest 400
-forever, or a realtime/music scope exclusion.
+Reading of the matrix (final, post-Phase 4): **10 connectors serve
+plain TTS/ASR today** — openai (reference), grok (TTS+ASR), openrouter
+(TTS+ASR), mistral (TTS+ASR), minimax + token-plan twin (TTS), gemini
+(TTS), mimo (TTS+ASR, retirement-flagged), qwencloud (TTS+ASR), zai
+(ASR), and the compat lane (groq preset TTS+ASR live on the funded key —
+orpheus TTS behind Groq's console terms gate; keyless presets hermetic by
+choice). All three Phase 4 conditionals resolved 2026-10-27 with probe
+evidence: hunyuan mall and nim hosted ASR parked red (listed-but-not-
+callable / endpoint family gone), cohere still waiting on its funded key.
+Everything else is an honest 400 forever, or a realtime/music scope
+exclusion. The campaign's remaining living work is Part C chat-with-audio
+(the nim omni `audio_url` data-URL dialect is now pinned) and the two
+external riders.
 
 ## Gateway surface (Part A) — what we expose
 
@@ -176,7 +207,7 @@ green first, then live round through the gateway with our own key).
 | **1 — quick wins** | `grok` (tts+stt, documented contracts, funded key) · `openrouter` (both endpoints, announced + documented) · `mistral` (both endpoints, OpenAI-shaped-ish) · `minimax` + token-plan twin (t2a_v2, route already live-proven on both keys) — optionally the compat groq preset if the passthrough lands early — **✅ ALL FOUR SHIPPED + LIVE-VERIFIED 2026-10-26 (specs #2–#5; openrouter announced set drifted live-pinned — see spec #3); groq preset stays Phase 3** | all four are plain REST on existing connectors with funded keys and documented contracts; zero browser/protocol work |
 | **2 — native dialects** | `gemini` (TTS on the SAME interactions connector) · `mimo` (chat-completions audio dialect, V2.5-retirement caveat) · `qwencloud` (DashScope-native TTS proven + ASR one-probe) · `zai` (ASR multipart) | per-provider translation tables, still REST; gemini is nearly free architecturally — **IN FLIGHT 2026-10-27: `gemini` ✅ (spec #6 — dialect live-corrected to structured_speech_config speakers-string) · `mimo` ✅ (spec #7 — ids alive at wiring, bare-input_audio ASR dialect) · `qwencloud` ✅ (spec #8 — TTS OSS-url + ASR live-found on the chat lane) · `zai` ✅ (spec #9 — glm-asr-2512 multipart, image-only connector gains audio cleanly) — PHASE 2 COMPLETE** |
 | **3 — generic lane** | `openai-compatible` audio passthrough (per-preset dialect table; groq preset live round, keyless presets hermetic) + Part C chat-audio opener if scheduled (openai `gpt-audio-1.5` + OR audio-input models) | the compat image round's structure replays; chat-audio needs its own design pass (content-part normalization across chat translators) — **✅ SHIPPED + LIVE-VERIFIED 2026-10-27 (spec #10): dialect table groq/deepinfra/siliconflow/sambanova + audioModels config + capability gating; groq ASR fully live (whisper pair × json/verbose_json/text, srt/vtt pre-wire 400 = groq's native enum); groq TTS account-blocked on the console terms gate — one-click rider on dedi; keyless lanes hermetic by choice; connectors-with-audio 9 → 10** |
-| **4 — conditional/stretch** | `hunyuan` mall (probe-first: indextts-2 TTS; music = scope decision) · `nim` canary ASR + nemotron-omni (probe-first, preview-NIM caution) · `cohere` ASR (funded-key rider) · scope decisions below | each gated on an unknown — cheap probes first, park on red |
+| **4 — conditional/stretch** | `hunyuan` mall (probe-first: indextts-2 TTS; music = scope decision) · `nim` canary ASR + nemotron-omni (probe-first, preview-NIM caution) · `cohere` ASR (funded-key rider) · scope decisions below | each gated on an unknown — cheap probes first, park on red — **✅ RESOLVED 2026-10-27 (all verdicts, no wires): hunyuan RED (mall skeleton registered, every lane closed — spec #11) · nim ASR RED (whole `/v1/asr/` family 404, catalog downloadable-only — spec #12) + omni audio-input GREEN as the Part C lead-in (`audio_url` data-URL dialect; `input_audio` silently dropped) · cohere still parked (no key — spec #13) · groq orpheus rider re-probed: terms gate STILL up (`model_terms_required`)** |
 | **Part C — chat with audio** | input_audio content parts end-to-end (openai, openrouter audio models, mimo-asr already speaks it, gemini interactions audio blocks, nim omni) + audio-OUTPUT chat (openai modalities; mimo TTS dialect is already chat-shaped) | follow-up campaign after the TTS/ASR halves ship, mirroring how edits followed generation |
 
 **Scope decisions flagged for the user** (defaults chosen, cheap to
@@ -940,7 +971,9 @@ rest documented-pending-key.
   `model_terms_required` — Groq console terms acceptance (org admin,
   one click per model at the playground link in the error). The error
   surfaces verbatim through the gateway envelope; the TTS happy path
-  re-rides after dedi accepts.
+  re-rides after dedi accepts. **Re-probed 2026-10-27 (Phase 4 rider
+  check): STILL GATED** — `model_terms_required` verbatim on
+  canopylabs/orpheus-v1-english; the rider remains dedi's one-click.
 - The non-chat sync filter gained `orpheus|playai|kokoro|cosyvoice|
   higgs|sense` — groq/deepinfra /models list these families beside
   chat and they must never enter the chat catalog (statics are the
@@ -953,43 +986,120 @@ text-to-speech; docs.sambanova.ai/docs/en/features/audio; novita.ai.
 
 ## Phase 4 — conditional / stretch
 
-### 11. Hunyuan (`hunyuan`) — the TokenHub audio mall (probe-first)
+### 11. Hunyuan (`hunyuan`) — the TokenHub audio mall (probe-first) — 🔴 PARKED 2026-10-27 (probe-pinned)
 
-Live /models on our key today (2026-10-26): `indextts-2`,
-`mureka-music-v9`, `wand-dubbing-sts-v1`, `hy-asr-3.0-preview`,
-`wand-asr-v1`, `minimax-speech-02/2.6/2.8-hd/turbo`,
-`minimax-voice-clone`, `minimax-voice-design`. Documented in the intl
-model list + pricing: indextts-2 (Bilibili zero-shot voice-clone TTS,
-controllable emotion/duration, ≈**$1.6/1M tokens**), mureka-music-v9
-(Kunlun music generation), wand-dubbing-sts-v1 (timbre-conversion
-dubbing). **Endpoint shapes are NOT in the intl docs** — the round is
-explicitly probe-first: cheap empty-body POSTs against plausible mall
-paths (the /v1/wand/... family the image lane mapped), park on red.
-Recommended order: indextts-2 TTS first (documented model + price);
-mureka music only if the user opts into the music scope flag;
-hy-asr/wand-asr next; minimax-speech-hosted NOT wired (dominated by
-native minimax — the mistral-image spec-#14 logic).
+**Verdict: listed but not publicly callable.** The round probed every
+plausible serving lane on the funded key (all cheap — empty/minimal
+bodies stopping at validation; ~120 zero-cost route probes):
 
-### 12. NVIDIA NIM (`nim`) — hosted ASR (probe-first)
+- **Live /models re-verified at probe time** (90 ids total, 15 audio):
+  `indextts-2`, `mureka-music-v9`, `wand-dubbing-sts-v1`,
+  `wand-dubbing-clone-v1/v2`, `hy-asr-3.0-preview`, `wand-asr-v1`,
+  `minimax-speech-02/2.6/2.8-hd/turbo`, `minimax-voice-clone/design` —
+  all `"status":"online"`, no endpoint metadata in the model objects.
+- **Chat lane**: `{model:"indextts-2", messages:[…]}` on
+  `/v1/chat/completions` → 400 `"The model or service ID indextts-2 does
+  not exist"` (the same 401006-family service-gate error the video lane
+  answers) — the mall's audio ids are NOT chat-routable.
+- **OpenAI-shaped audio**: `POST /v1/audio/speech` + `/v1/audio/
+  transcriptions` → `404 page not found` (no route).
+- **The `/api/` async task family** (documented for video:
+  `/api/video/submit` + `/api/video/query`): `/api/video/submit` EXISTS
+  (empty body → 401006 service-gate; with `model:"indextts-2"` → "model
+  or service ID does not exist") but `/api/audio|tts|speech|asr|voice|
+  music|dubbing|stt|transcription/submit` all 404 — the family is
+  video-only.
+- **The `/wand/` router** (the image lane's `/wand/hunyuan-image/
+  v3-generation` family): a two-layer router. Old-style families
+  (`hunyuan-image`, `si-image`, `vidu-image`, `minimax-video-v2`,
+  `kling`, `vega-*`, …) pass unknown ops to the backend (in-band
+  `ResourceUnavailable.InterfaceNotExist`); NEW-style families are
+  router-validated — and three audio services ARE registered: **`tts`,
+  `dubbing`, `minimax-tts`** (detected via `{"code":"400001","message":
+  "invalid segment …"}` on their paths while ~25 other family guesses
+  INE). Their grammar: `POST /v1/wand/<service>/<request_type>_<version>`
+  = submit (GET on the same path → `"submit requires POST"`, so a query
+  shape exists too). Segment form `<word>_v<N>` passes routing and the
+  handler then validates the request_type: known types found =
+  **`sync`, `async`** (e.g. `t2a_v2` → `"unknown request_type \"t2a\""`);
+  but **every action form probed — sync/async × v0–v9 on all three
+  services, `sync_v1` with `{"model":"indextts-2"}` in the body, ~70
+  other request_type words (t2a, tts, speech, sts, clone, asr, pinyin
+  terms, SDK action names, task-lifecycle words) — answers
+  `service "tts": action "…" not allowed`**. The skeleton exists; the
+  vocabulary is unpublished and nothing is enabled.
+- **No documentation anywhere**: CN TokenHub docs (product 1823)
+  invocation guides cover text/image/video/3D only; intl docs (product
+  1300) same; the TokenHub CLI (THCLI, `tencent-tokenhub-cli`) states
+  text-to-speech models are "not supported by the CLI in the current
+  version"; GitHub code search (Cherry Studio's tokenhub transport =
+  image-only, MaxKB's STT = the classic `asr.tencentcloudapi.com` SDK,
+  not the mall) and the community have nothing.
+- **Scope guardrails held**: mureka-music never probed beyond family
+  detection (music = non-goal), minimax-speech-hosted never chased
+  (dominated by native minimax, the spec-#14 logic), console
+  Experience Center not driven (login-walled — the path-source option if
+  a future round gets console access).
 
-Hosted audio NIMs live off the chat /models (85 ids, one omni): the
-canary family on ai.api.nvidia.com (`canary-1b`/`canary-1b-asr`/
-`canary-1b-v2` — ASR + speech translation, custom payload, b64/URL
-audio in JSON ⚠ exact path+shape from the build.nvidia.com try-it);
-newer canary-v2/parakeet-v3 not yet hosted per NVIDIA's own forum.
-`nvidia/nemotron-3-nano-omni-30b-a3b-reasoning` = audio-INPUT chat on
-the integrate host (one probe for input_audio acceptance; Part C if
-green). No hosted TTS. Probe-first, park on red; the Kontext-preview
-precedent (E5 step-0) is the cautionary tale.
+**Re-open triggers**: a TokenHub docs page (CN or intl) grows an audio
+invocation guide; the wand router's action vocabulary lights up (re-run
+`/wand/tts/sync_v1`-class probes — "not allowed" flipping to a param
+error is the signal); or the console Experience Center gains audio
+try-its. The mistral-image precedent applies: a documented red is a
+complete outcome.
 
-### 13. Cohere (`cohere`) — ASR behind the funded-key rider
+### 12. NVIDIA NIM (`nim`) — hosted ASR (probe-first) — 🔴 ASR PARKED 2026-10-27 · ✅ omni audio-input GREEN (Part C lead-in)
 
-Cohere Transcribe (Conformer ASR, 14 languages, 2026-03 wave) served
-through the OpenAI-SDK-compatible **Audio Transcriptions API** on the
-compatibility lane; no TTS. No `COHERE_API_KEY` in `.env` (the standing
-§15 rider) — wire when the key lands; a hermetic-first round mirroring
-the chat connector's is acceptable if the rider stays open past the
-campaign.
+**Hosted ASR verdict: the endpoint family is gone.** Probed on our
+funded key:
+
+- `POST https://ai.api.nvidia.com/v1/asr/nvidia/canary-1b` (+ `-asr`,
+  `-v2`, `-flash`) → **404 page not found** — and the CONTROLS 404
+  identically: `/v1/asr/nvidia/parakeet-tdt-0.6b`, `/v1/asr/nvidia/
+  whisper-large-v3`, and the same paths on `integrate.api.nvidia.com`.
+  The whole `/v1/asr/` hosted family no longer exists.
+- The live build.nvidia.com ASR listing (label=ASR, 10 models) is
+  **downloadable-only** today — every card (parakeet-tdt/ctc family,
+  whisper-large-v3, conformer-ctc) is "Downloadable", none hosted; the
+  `canary-1b-asr` model page still exists but carries the "nvidia riva"
+  tag and no hosted try-it (the Speech NIM docs describe self-hosted
+  Docker containers with gRPC/HTTP, not ai.api.nvidia.com inference).
+  The roadmap's forum-sourced caution ("canary-v2/parakeet-v3 not yet
+  hosted") is now probe-pinned harder: NOTHING is hosted on /v1/asr/.
+  The Kontext-preview precedent (E5 step-0) repeated: the docs-era
+  endpoint set lags reality.
+- **No hosted TTS** (as specced — nothing to probe).
+
+**Omni audio-input (the Part C lead-in probe — GREEN, dialect pinned)**:
+`nvidia/nemotron-3-nano-omni-30b-a3b-reasoning` is the one audio-ish id
+in the live 85-id `/models` (re-verified at probe time). On
+`integrate.api.nvidia.com/v1/chat/completions`:
+
+- OpenAI's `input_audio` part shape (`{"type":"input_audio",
+  "input_audio":{"data":"<b64>","format":"wav"}}`) → **HTTP 200 but the
+  audio is SILENTLY DROPPED** — the model's reasoning + answer both say
+  no audio was provided ("I cannot hear any audio as none was
+  provided"). No error, no hint: the lane accepts the part and discards
+  it — the exact trap a naive Part C wiring would ship.
+- **The serving dialect is `audio_url` with a data: URL**:
+  `{"type":"audio_url","audio_url":{"url":"data:audio/wav;base64,…"}}`
+  → 200 in 4.8s and the model HEARD the probe (a 0.6s 440Hz beep):
+  "A sharp, high-pitched electronic beep sounds briefly", with reasoning
+  analyzing the actual tone/pitch/duration. (One transient 60s timeout
+  observed on the first audio_url attempt — retried clean in 4.8s.)
+
+Pinned for the Part C design pass; deliberately NOT wired this round
+(chat-audio is its own campaign).
+
+### 13. Cohere (`cohere`) — ASR behind the funded-key rider — 🟡 still parked (re-checked 2026-10-27)
+
+Re-checked at Phase 4 round start: **no `COHERE_API_KEY` in `.env`** —
+the standing §15 rider is unchanged. Cohere Transcribe (Conformer ASR,
+14 languages, 2026-03 wave) remains served through the OpenAI-SDK-
+compatible **Audio Transcriptions API** on the compatibility lane; no
+TTS. Wire when the key lands; a hermetic-first round mirroring the chat
+connector's is acceptable if the rider stays open. The connector's
+honest-400 structural gate keeps answering meanwhile.
 
 ## Part C — chat with audio (follow-up campaign, queued not specced)
 
@@ -997,11 +1107,17 @@ The `input_audio` content part on `/v1/chat/completions` (and audio-
 output chat via `modalities`+`audio`): openai `gpt-audio-1.5`/`mini`
 ($32/$64 and $10/$20 per 1M audio tok in/out), openrouter's 5 audio
 models, mimo-asr (already chat-shaped), gemini interactions audio
-blocks, nim nemotron-omni, qwen omni family. Needs its own design pass
-(content-part normalization through every chat translator, audio-out
-envelope on both surfaces) — spec it after the TTS/ASR halves ship,
-the way image edits followed generation. Audio-OUTPUT chat beyond
-openai is thin (mimo TTS dialect; qwen omni ⚠) — scope to input-first.
+blocks, nim nemotron-omni, qwen omni family. **Dialect note pinned
+2026-10-27 (the Phase 4 probe): content-part normalization cannot be
+1:1 `input_audio` everywhere — nim's omni lane SILENTLY DROPS the
+OpenAI `input_audio` part and only serves `audio_url` with a data:
+URL** (spec #12) — the design pass needs a per-provider audio-part
+translation table exactly like the TTS voice/format tables. Needs its
+own design pass (content-part normalization through every chat
+translator, audio-out envelope on both surfaces) — spec it after the
+TTS/ASR halves ship, the way image edits followed generation.
+Audio-OUTPUT chat beyond openai is thin (mimo TTS dialect; qwen omni ⚠)
+— scope to input-first.
 
 ## Sources (index)
 
