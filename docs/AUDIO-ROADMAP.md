@@ -18,21 +18,39 @@ confirmed with our own key before being treated as truth.
 
 ## Current state (2026-10-26)
 
-**Phase 2 IN FLIGHT 2026-10-27** (specs #6–#9): `gemini` shipped +
-live-verified (TTS on the same Interactions connector — the dialect
-live-corrected to `structured_speech_config.speakers:[{voice:"<Name>"}]`,
+**Phase 3 SHIPPED + LIVE-VERIFIED 2026-10-27 (spec #10 — the generic
+lane)**: `openai-compatible` audio passthrough — `speechGeneration` +
+`speechTranscription` on the provider with a per-preset dialect table
+(groq wav-only/200-char/alloy→troy, deepinfra on the `/v1` audio-base
+override + drop-alloy voice, siliconflow CosyVoice2 model:voice TTS-only,
+sambanova Whisper-Large-v3 ASR-only json/text) + `audioModels` config
+curation (the imageModels analog) + `kind:'audio'` statics + capability
+claims gated on the dialect table (custom hosts claim both halves —
+passthrough; audio-less presets claim neither). Live on the funded
+GROQ key through the gateway: both whisper ASR statics × json /
+verbose_json / text (srt/vtt pre-wire 400 matches groq's native enum
+EXACTLY — `[json text verbose_json]`); the orpheus TTS pair reached
+but **account-blocked on Groq's console terms gate
+(`model_terms_required`)** — happy-path TTS rides dedi's one-click
+console acceptance (both models). Keyless lanes hermetic-only by choice
+(the standing preset posture): deepinfra statics id-verified against
+its public /models, siliconflow/sambanova docs-derived. **Connectors
+serving audio: 10 (openai, grok, openrouter, mistral, minimax +
+token-plan twin, gemini, mimo, qwencloud, zai, openai-compatible).**
+Remainder: Phase 4 conditionals (hunyuan mall probe-first, nim canary
+probe-first, cohere funded-key rider) + Part C chat-audio.
+
+**Phase 2 SHIPPED 2026-10-27 (specs #6–#9, all four native-dialect
+connectors)**: `gemini` (TTS on the same Interactions connector — the
+dialect live-corrected to `structured_speech_config.speakers:[{voice:"<Name>"}]`,
 wav-only, statics `gemini/gemini-3.8-flash-tts` + `-flash-lite-tts`);
-`mimo` shipped + live-verified (TTS+ASR chat dialect on the
-retirement-flagged V2.5 ids — alive at wiring, statics
-`mimo/mimo-v2.5-tts` + `mimo/mimo-v2.5-asr`); `qwencloud` shipped +
-live-verified (TTS on multimodal-generation + ASR live-found on the
+`mimo` (TTS+ASR chat dialect on the retirement-flagged V2.5 ids — alive
+at wiring, statics `mimo/mimo-v2.5-tts` + `mimo/mimo-v2.5-asr`);
+`qwencloud` (TTS on multimodal-generation + ASR live-found on the
 chat-compatible lane, statics `qwencloud/qwen3-tts-flash` +
-`qwencloud/qwen3-asr-flash`).
-`zai` shipped + live-verified (glm-asr-2512 multipart,
-the image-only connector's first non-image capability — clean, no special
-handling).
-**Connectors serving audio: 9. Phase 2 COMPLETE (specs #6–#9, all four
-native-dialect connectors).**
+`qwencloud/qwen3-asr-flash`); `zai` (glm-asr-2512 multipart, the
+image-only connector's first non-image capability — clean, no special
+handling). **Connectors serving audio at Phase 2 close: 9.**
 
 **Phase 1 SHIPPED 2026-10-26** (specs #2–#5): the four quick-win
 connectors serve audio through the gateway, live-verified on our funded
@@ -89,7 +107,7 @@ Live-probe evidence is from this round unless noted.
 | `mimo` | API | **TTS + ASR on a chat-completions dialect** (4 ids live on our key today — the whole audio family rides the V2.5 series): TTS `mimo-v2.5-tts` on `/v1/chat/completions` — text goes in an **assistant**-role message, style in a user message, request `audio:{voice, format: wav\|pcm16}` → `choices[0].message.audio.data` b64 (stream: `delta.audio` PCM16LE 24kHz chunks); 8 built-in voices (冰糖/茉莉/苏打/白桦 zh, Mia/Chloe/Milo/Dean en, mimo_default); `-tts-voiceclone` (data-URI sample ≤10MB) + `-tts-voicedesign` variants; **free for a limited time**. ASR `mimo-v2.5-asr` — single `input_audio` content part (mp3/wav only), **$0.074/hour**. ⚠ RETIREMENT RISK: v2.5 *text* models retired 2026-10-21; audio ids still served today but the family is one notice from death | api.xiaomimimo.com/v1/chat/completions, same `MIMO_API_KEY` | ✅ | ✅ **WIRED + LIVE-VERIFIED 2026-10-27 (Phase 2, spec #7 — ids ALIVE at wiring, re-verify every round)** — statics `mimo/mimo-v2.5-tts` + `mimo/mimo-v2.5-asr`; ASR dialect live-pinned: BARE input_audio part, NO text part (upstream 400 "text prompt is injected by the gateway"); wav-only; alloy→mimo_default; instructions = the style user message | **2 ✅** |
 | `qwencloud` | API | **TTS live-proven on OUR host + key 2026-10-26**: `POST maas.qwencloudapi.com/api/v1/services/aigc/multimodal-generation/generation` with `{model:"qwen3-tts-flash"}` → `{"code":"InvalidParameter","message":"The voice property is required."}` (past auth AND model validation — the same multimodal-generation path family as our image lane); dialect `{model, input:{text ≤600 chars, voice ("Cherry", …17 system voices), language_type}}` → `output.audio.{url (WAV, 24h) | data (b64, streaming)}`; ¥0.733924/10k chars intl. ASR: `qwen-audio-3.0-asr-flash` (+3.1 with HTTP-SSE streaming results) on the non-realtime ASR surface + async filetrans variant (⚠ exact path on the maas host — docs describe dashscope-intl, our host mirrors the services tree, pin with one probe). Omni family (qwen3.5/3.8-omni) = audio-input chat (Part C). Realtime/s2s/livetranslate variants = WebSocket non-goals | maas.qwencloudapi.com/api/v1/services/…, same PAYG `QWENCLOUD_API_KEY` (`sk-ws-…`) | ✅ | ✅ **WIRED + LIVE-VERIFIED 2026-10-27 (Phase 2, spec #8 — both lanes)** — statics `qwencloud/qwen3-tts-flash` + `qwencloud/qwen3-asr-flash`; ASR lane live-found: **qwen3-asr-flash on the chat-compatible endpoint with data-URL input_audio** (bare b64 400s; filetrans path+async-header proven but unwired non-goal); TTS OSS-url downloaded server-side; wav-only; alloy→Cherry | **2 ✅** |
 | `zai` | API | **ASR only**: `glm-asr-2512` on `POST api.z.ai/api/paas/v4/audio/transcriptions` — multipart `{model, stream, file}`, ≤30s / ≤25MB, same base + PAYG key family as our image connector (docs.z.ai/guides/audio/glm-asr-2512; the llms.txt index confirms **no TTS endpoint exists** — GLM-TTS is open-weights only). ⚠ not in /models (like the image statics — the statics are the catalog) | api.z.ai/api/paas/v4/audio/transcriptions, same `ZAI_API_KEY` (funded — the image round topped it up) | ✅ | ✅ **WIRED + LIVE-VERIFIED 2026-10-27 (Phase 2, spec #9 — the image-only connector gains its FIRST non-image capability)** — static `zai/glm-asr-2512`; multipart `{model, stream:false, file}` → already-OpenAI-shaped envelope `{text, usage}` passthrough; srt/vtt + language/prompt/temperature honest-400; the image-only connector needed NO special handling (statics + capability data flow) | **2 ✅** |
-| `openai-compatible` | Generic | per-preset audio, OpenAI-shaped where it exists: **groq** (funded key!) — ASR `whisper-large-v3` $0.111/h + `-turbo` $0.04/h on `/openai/v1/audio/transcriptions`, TTS = `canopylabs/orpheus-v1-english` + `orpheus-arabic-saudi` (the playai-tts replacement, deprecated 2025-12-23) — all 4 ids live on our key today; **deepinfra** — `/v1/audio/speech` TTS + whisper ASR; **siliconflow** — `/v1/audio/speech` (CosyVoice2/FunAudioLLM) + ASR; **sambanova** — whisper-large-v3 ASR (community-pinned ~30s/448-token sequence ceiling); **novita** — TTS product exists, API shape ⚠; together/cerebras/fireworks/chutes/nebius/baseten/hyperbolic — no OpenAI-shaped audio | generic `POST {base}/audio/speech` + `/audio/transcriptions` passthrough | 🟡 groq ✅; the rest keyless presets | ✅ **wireable** (generic passthrough + per-preset dialect table; groq preset live-verifiable TODAY; keyless presets hermetic-only, same posture as images) | **3** (groq preset could ride Phase 1) |
+| `openai-compatible` | Generic | per-preset audio, OpenAI-shaped where it exists: **groq** (funded key!) — ASR `whisper-large-v3` $0.111/h + `-turbo` $0.04/h on `/openai/v1/audio/transcriptions`, TTS = `canopylabs/orpheus-v1-english` + `orpheus-arabic-saudi` (the playai-tts replacement, deprecated 2025-12-23) — all 4 ids live on our key today; **deepinfra** — `/v1/audio/speech` TTS + whisper ASR (audio plane on `/v1`, NOT the chat preset's `/v1/openai`); **siliconflow** — `/v1/audio/speech` TTS only (CosyVoice2 `model:voice` ids; ASR lane not OpenAI-shaped, not curated); **sambanova** — ASR only, CamelCase `Whisper-Large-v3`, json/text only (their docs: verbose_json/srt/vtt answer plain text — pre-wired 400 instead), temperature undocumented → 400, ~30s/448-token community ceiling noted in the guide; **novita** — TTS product exists, API shape ⚠ (NOT curated, verify before curating); together/cerebras/fireworks/chutes/nebius/baseten/hyperbolic — no OpenAI-shaped audio | generic `POST {base}/audio/speech` + `/audio/transcriptions` passthrough | 🟡 groq ✅; the rest keyless presets | ✅ **WIRED + LIVE-VERIFIED 2026-10-27 (Phase 3, spec #10)** — dialect table (4 presets) + `audioModels` config + capability claims gated on the table (custom hosts = passthrough both halves); statics: groq orpheus pair + whisper pair, deepinfra Kokoro/Qwen3-TTS + whisper pair (public-/models-verified), siliconflow CosyVoice2, sambanova Whisper-Large-v3; groq ASR live through the gateway (json/verbose_json/text; srt/vtt pre-wire 400 EXACTLY matches groq's native enum `[json text verbose_json]`); groq TTS = **console terms gate (`model_terms_required`) — happy path rides dedi's one-click acceptance**; keyless lanes hermetic by choice (the standing preset posture); the non-chat sync filter gained orpheus/kokoro/cosyvoice/playai families | **3 ✅** |
 | `hunyuan` | API | **the multi-vendor audio mall** — live /models on our key today: `indextts-2` (Bilibili zero-shot voice-clone TTS, ~$1.6/1M tokens, documented), `mureka-music-v9` (Kunlun music generation, documented), `wand-dubbing-sts-v1` (timbre-conversion dubbing, documented), plus `hy-asr-3.0-preview`, `wand-asr-v1`, `minimax-speech-02/2.6/2.8-hd/turbo`, `minimax-voice-clone/design` (in /models, thinner docs). ⚠ endpoint shapes undocumented in the intl docs — probe-first round | tokenhub-intl.tencentcloudmaas.com/v1/…, same `HUNYUAN_API_KEY` | ✅ | 🟡 **conditional** — TTS (indextts-2) probe-first; music = flagged scope decision; ASR + minimax-speech-hosted = stretch (the latter dominated by native minimax anyway) | **4** |
 | `nim` | API | ASR hosted NIMs: `canary-1b(-asr/-v2)` on ai.api.nvidia.com (build.nvidia.com model card; custom non-OpenAI payload ⚠; newer canary-v2/parakeet-v3 NOT yet hosted per NVIDIA forum). Audio-INPUT chat: `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning` — the ONE audio-ish id in the 85-id live /models (⚠ input_audio acceptance on the integrate host, one probe). No hosted TTS | ai.api.nvidia.com/v1/… genai-style endpoints (the image-lane precedent), same `NVIDIA_API_KEY` | ✅ | 🟡 **stretch** — cheap probes first, park on red (the NIM Kontext preview precedent says preview NIMs bite) | **4** |
 | `cohere` | API | **ASR only**: Cohere Transcribe (open-weights Conformer ASR, 14 languages, released 2026-03) served via the **OpenAI-SDK-compatible Audio Transcriptions API** on the compat lane; no TTS | api.cohere.com compatibility lane | ❌ no `COHERE_API_KEY` (the standing rider) | 🟡 **conditional** — wireable the moment the funded-key rider clears; hermetic-first acceptable | **4** |
@@ -105,11 +123,12 @@ Live-probe evidence is from this round unless noted.
 | `chatgpt-web`, `gemini-web`, `grok-web` | Web (browser/WS) | voice modes are WebRTC/WebSocket realtime products (GPT-Live, Gemini Live, grok voice) — the exact class decision #9 excludes | — | — | N/A v1 — deliberate (realtime non-goal); audio-asset-in-chat-SSE would reopen | — |
 | `minimax-web` | Web | agent chat bridge; no audio tool observed in any prior round (the image tool was found 2026-10-12; nothing audio equivalent since) | — | — | N/A v1 — re-check if the agent gains an audio/music tool (the image-tool discovery is the precedent) | — |
 
-Reading of the matrix: **11 connectors can serve plain TTS/ASR today on
-keys in hand** — openai (reference), grok (TTS+ASR), openrouter (TTS+ASR),
-mistral (TTS+ASR), minimax + token-plan twin (TTS), gemini (TTS),
-mimo (TTS+ASR, retirement-flagged), qwencloud (TTS proven + ASR), zai
-(ASR), plus the compat lane's groq preset (TTS+ASR, funded). Three
+Reading of the matrix: **10 connectors serve plain TTS/ASR today** —
+openai (reference), grok (TTS+ASR), openrouter (TTS+ASR), mistral
+(TTS+ASR), minimax + token-plan twin (TTS), gemini (TTS), mimo (TTS+ASR,
+retirement-flagged), qwencloud (TTS+ASR), zai (ASR), and the compat
+lane (groq preset TTS+ASR live on the funded key — orpheus TTS behind
+Groq's console terms gate; keyless presets hermetic by choice). Three
 conditionals (hunyuan mall, nim hosted ASR, cohere ASR) sit behind
 probe-first or the funded-key rider. Everything else is an honest 400
 forever, or a realtime/music scope exclusion.
@@ -156,7 +175,7 @@ green first, then live round through the gateway with our own key).
 | **0 — surface + reference** | gateway routes + aggregator methods + the `openai` provider implementation (TTS trio, ASR quartet; both directions live-verified on our key) + catalog capabilities + `kind:'audio'` plumbing + the honest-400 gate everywhere else | nothing exists today; openai is the protocol reference and the cheapest round (pure passthrough, no dialect) — the campaign's `DEFAULT_*` constants land here — **✅ SHIPPED 2026-10-26 (spec #1 below)** |
 | **1 — quick wins** | `grok` (tts+stt, documented contracts, funded key) · `openrouter` (both endpoints, announced + documented) · `mistral` (both endpoints, OpenAI-shaped-ish) · `minimax` + token-plan twin (t2a_v2, route already live-proven on both keys) — optionally the compat groq preset if the passthrough lands early — **✅ ALL FOUR SHIPPED + LIVE-VERIFIED 2026-10-26 (specs #2–#5; openrouter announced set drifted live-pinned — see spec #3); groq preset stays Phase 3** | all four are plain REST on existing connectors with funded keys and documented contracts; zero browser/protocol work |
 | **2 — native dialects** | `gemini` (TTS on the SAME interactions connector) · `mimo` (chat-completions audio dialect, V2.5-retirement caveat) · `qwencloud` (DashScope-native TTS proven + ASR one-probe) · `zai` (ASR multipart) | per-provider translation tables, still REST; gemini is nearly free architecturally — **IN FLIGHT 2026-10-27: `gemini` ✅ (spec #6 — dialect live-corrected to structured_speech_config speakers-string) · `mimo` ✅ (spec #7 — ids alive at wiring, bare-input_audio ASR dialect) · `qwencloud` ✅ (spec #8 — TTS OSS-url + ASR live-found on the chat lane) · `zai` ✅ (spec #9 — glm-asr-2512 multipart, image-only connector gains audio cleanly) — PHASE 2 COMPLETE** |
-| **3 — generic lane** | `openai-compatible` audio passthrough (per-preset dialect table; groq preset live round, keyless presets hermetic) + Part C chat-audio opener if scheduled (openai `gpt-audio-1.5` + OR audio-input models) | the compat image round's structure replays; chat-audio needs its own design pass (content-part normalization across chat translators) |
+| **3 — generic lane** | `openai-compatible` audio passthrough (per-preset dialect table; groq preset live round, keyless presets hermetic) + Part C chat-audio opener if scheduled (openai `gpt-audio-1.5` + OR audio-input models) | the compat image round's structure replays; chat-audio needs its own design pass (content-part normalization across chat translators) — **✅ SHIPPED + LIVE-VERIFIED 2026-10-27 (spec #10): dialect table groq/deepinfra/siliconflow/sambanova + audioModels config + capability gating; groq ASR fully live (whisper pair × json/verbose_json/text, srt/vtt pre-wire 400 = groq's native enum); groq TTS account-blocked on the console terms gate — one-click rider on dedi; keyless lanes hermetic by choice; connectors-with-audio 9 → 10** |
 | **4 — conditional/stretch** | `hunyuan` mall (probe-first: indextts-2 TTS; music = scope decision) · `nim` canary ASR + nemotron-omni (probe-first, preview-NIM caution) · `cohere` ASR (funded-key rider) · scope decisions below | each gated on an unknown — cheap probes first, park on red |
 | **Part C — chat with audio** | input_audio content parts end-to-end (openai, openrouter audio models, mimo-asr already speaks it, gemini interactions audio blocks, nim omni) + audio-OUTPUT chat (openai modalities; mimo TTS dialect is already chat-shaped) | follow-up campaign after the TTS/ASR halves ship, mirroring how edits followed generation |
 
@@ -890,6 +909,42 @@ keyless presets hermetic-only (the standing by-choice posture).
 **Tests:** hermetic — dialect table, envelope quirks; live — groq
 preset TTS (orpheus) + ASR (whisper-turbo) end-to-end (funded), the
 rest documented-pending-key.
+
+**SHIPPED 2026-10-27 — live pins + deltas from the sweep:**
+
+- Doc sweep deltas: deepinfra's OpenAI-shaped audio plane is pinned by
+  its own api-reference pages at `api.deepinfra.com/v1/audio/*` — NOT
+  under the chat preset's `/v1/openai` base (dialect `audioBaseUrl`
+  override); their TTS schema documents voice as OPTIONAL (→ drop the
+  injected `alloy`, host default applies), formats
+  mp3|opus|flac|wav|pcm + speed 0.25–4; their ASR serves the FULL
+  OpenAI response-format enum incl. srt/vtt. SiliconFlow: TTS-only
+  curated (their ASR lane never materialized as OpenAI-shaped in
+  docs); voice ids are `model:voice` (alloy →
+  `FunAudioLLM/CosyVoice2-0.5B:anna`). SambaNova: the ASR model id is
+  the host's CamelCase `Whisper-Large-v3` (their preset-wide id style);
+  response_format json|text ONLY (docs: the others "return plain
+  text" — pre-wire 400 instead, same for undocumented temperature);
+  whisper NOT in their public /models (7 chat ids only) — docs-derived
+  static. Novita: nothing curated (shape ⚠ held). Groq orpheus: 12
+  voices (6 English + 6 Arabic), wav-only, 200-char input, no
+  speed/instructions; alloy→troy (docs' lead example voice).
+- Live (funded key, through the gateway): whisper-large-v3 +
+  -turbo json 200 (`{text}` + groq's `x_groq.id` kept verbatim —
+  envelope passthrough), verbose_json 200 (task/language English/
+  duration 3.408/segments[]), text 200 (`{text}` wrap); srt/vtt
+  direct-probed natively = 400 `` `response_format` must be one of
+  [json text verbose_json] `` — the pre-wire dialect 400 matches the
+  enum EXACTLY.
+- Live-blocked (account-side): BOTH orpheus TTS models answer
+  `model_terms_required` — Groq console terms acceptance (org admin,
+  one click per model at the playground link in the error). The error
+  surfaces verbatim through the gateway envelope; the TTS happy path
+  re-rides after dedi accepts.
+- The non-chat sync filter gained `orpheus|playai|kokoro|cosyvoice|
+  higgs|sense` — groq/deepinfra /models list these families beside
+  chat and they must never enter the chat catalog (statics are the
+  audio catalog path, the image-campaign rule).
 
 **Sources:** console.groq.com/docs (whisper model pages, deprecations,
 text-to-speech) + live /models 2026-10-26; docs.deepinfra.com/apis/

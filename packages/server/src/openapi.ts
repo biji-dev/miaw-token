@@ -682,7 +682,7 @@ const modelInfoSchema: SharedSchema = {
     providerModel: { type: 'string', description: 'Upstream model name at the provider.' },
     displayName: { type: 'string' },
     aliases: { type: 'array', items: { type: 'string' } },
-    kind: { type: 'string', enum: ['chat', 'image'], description: 'Chat vs image generation — present on curated statics only.' }
+    kind: { type: 'string', enum: ['chat', 'image', 'audio'], description: 'Chat vs image/audio — present on curated statics only.' }
   }
 };
 
@@ -717,7 +717,19 @@ const providerInfoSchema: SharedSchema = {
     },
     capabilities: {
       type: 'array',
-      items: { type: 'string', enum: ['chat', 'stream', 'messages', 'responses', 'image-generation', 'image-edit'] }
+      items: {
+        type: 'string',
+        enum: [
+          'chat',
+          'stream',
+          'messages',
+          'responses',
+          'image-generation',
+          'image-edit',
+          'speech-generation',
+          'speech-transcription'
+        ]
+      }
     },
     credentialConfigured: { type: 'boolean' },
     models: { type: 'array', items: { $ref: 'ModelInfo#' } }

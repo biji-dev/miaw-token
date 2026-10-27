@@ -431,6 +431,7 @@ export {
 } from './zai-provider.js';
 export type { ZaiProviderOptions } from './zai-provider.js';
 export {
+  OPENAI_COMPATIBLE_AUDIO_DIALECTS,
   OPENAI_COMPATIBLE_DEFAULT_ENDPOINTS_FILE,
   OPENAI_COMPATIBLE_ENDPOINTS_FILE_ENV,
   OPENAI_COMPATIBLE_IMAGE_DIALECTS,
@@ -447,11 +448,16 @@ export {
   openAICompatibleEndpointProviderId,
   openAICompatibleEndpointSupportsImageEdits,
   openAICompatibleEndpointSupportsImages,
+  openAICompatibleEndpointSupportsSpeech,
+  openAICompatibleEndpointSupportsTranscription,
   openAICompatibleKeyBindings,
   parseOpenAICompatibleEndpointsFile,
   resolveOpenAICompatibleEndpoints
 } from './openai-compatible-provider.js';
 export type {
+  OpenAICompatibleAudioAsrDialect,
+  OpenAICompatibleAudioDialect,
+  OpenAICompatibleAudioTtsDialect,
   OpenAICompatibleEndpoint,
   OpenAICompatibleEndpointConfig,
   OpenAICompatibleImageDialect,

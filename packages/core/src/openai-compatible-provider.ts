@@ -5,6 +5,7 @@ import {
   toProviderToolCalls
 } from './openai-chat-sse.js';
 import type {
+  OpenAITranscriptionResponse,
   OpenAIImageData,
   OpenAIImagesResponse,
   ProviderAdapter,
@@ -13,8 +14,11 @@ import type {
   ProviderImageEditRequest,
   ProviderImageGenerationRequest,
   ProviderModelListRequest,
+  ProviderSpeechRequest,
+  ProviderSpeechResult,
   ProviderStreamEvent,
-  ProviderTextResult
+  ProviderTextResult,
+  ProviderTranscriptionRequest
 } from './types.js';
 
 export const OPENAI_COMPATIBLE_PROVIDER_ID = 'openai-compatible';
@@ -55,6 +59,13 @@ export interface OpenAICompatiblePreset {
   models: string[];
   /** Curated image-generation ids (kind image statics; empty = no image surface known). */
   imageModels?: string[];
+  /**
+   * Curated audio ids — TTS + ASR together, the openai trio precedent
+   * (kind audio statics; empty = no audio surface known). Audio-capable
+   * presets were doc-verified + (where a public /models exists) id-verified
+   * 2026-10-27, audio roadmap spec #10.
+   */
+  audioModels?: string[];
   notes: string;
 }
 
@@ -66,6 +77,14 @@ export const OPENAI_COMPATIBLE_PRESETS: OpenAICompatiblePreset[] = [
     keyEnv: 'GROQ_API_KEY',
     signupUrl: 'https://console.groq.com/keys',
     models: ['openai/gpt-oss-120b', 'openai/gpt-oss-20b', 'qwen/qwen3.8-27b'],
+    // Audio (roadmap spec #10, live on our key 2026-10-26): orpheus TTS
+    // (wav-only, 200-char input, 6+6 voices) + the whisper ASR pair.
+    audioModels: [
+      'canopylabs/orpheus-v1-english',
+      'canopylabs/orpheus-arabic-saudi',
+      'whisper-large-v3',
+      'whisper-large-v3-turbo'
+    ],
     notes: 'Free tier with per-model TPM/RPD caps; raw speed.'
   },
   {
@@ -107,6 +126,15 @@ export const OPENAI_COMPATIBLE_PRESETS: OpenAICompatiblePreset[] = [
     keyEnv: 'DEEPINFRA_API_KEY',
     signupUrl: 'https://deepinfra.com',
     models: ['deepseek-ai/DeepSeek-V4.1-Flash', 'zai-org/GLM-5.3', 'moonshotai/Kimi-K2.6'],
+    // Audio (roadmap spec #10, public-/models id-verified 2026-10-27): the
+    // OpenAI-shaped audio plane lives on /v1 (NOT the chat preset's
+    // /v1/openai) — see the dialect table's audioBaseUrl override.
+    audioModels: [
+      'hexgrad/Kokoro-82M',
+      'Qwen/Qwen3-TTS',
+      'openai/whisper-large-v3',
+      'openai/whisper-large-v3-turbo'
+    ],
     notes: 'Cheapest open-weight host; note the /v1/openai path suffix; Kimi-K3 left the catalog 2026-10 (K2.6 is the Kimi on-host).'
   },
   {
@@ -127,6 +155,9 @@ export const OPENAI_COMPATIBLE_PRESETS: OpenAICompatiblePreset[] = [
     signupUrl: 'https://cloud.siliconflow.com',
     models: ['Qwen/Qwen3.8-2.4T-A95B', 'zai-org/GLM-5.3', 'deepseek-ai/DeepSeek-V4.1-Flash'],
     imageModels: ['black-forest-labs/FLUX.1-schnell', 'black-forest-labs/FLUX.1-dev', 'black-forest-labs/FLUX.1-Kontext-dev'],
+    // Audio (roadmap spec #10, docs-verified 2026-10-27): TTS only — the
+    // voice id format is `model:voice` (CosyVoice2 system presets).
+    audioModels: ['FunAudioLLM/CosyVoice2-0.5B'],
     notes: 'Cheapest Qwen/GLM/DeepSeek serving; .cn twin at api.siliconflow.cn/v1.'
   },
   {
@@ -145,6 +176,9 @@ export const OPENAI_COMPATIBLE_PRESETS: OpenAICompatiblePreset[] = [
     keyEnv: 'SAMBANOVA_API_KEY',
     signupUrl: 'https://cloud.sambanova.ai/apis',
     models: ['DeepSeek-V3.1', 'Meta-Llama-3.3-70B-Instruct', 'gpt-oss-120b'],
+    // Audio (roadmap spec #10, docs-verified 2026-10-27): ASR only, the
+    // host's own CamelCase spelling; response_format json|text only.
+    audioModels: ['Whisper-Large-v3'],
     notes: 'Fast lane (published ~435 t/s); public /models (no key); no free tier since Aug 2026 — pay-as-you-go credits; un-namespaced CamelCase ids.'
   },
   {
@@ -206,6 +240,8 @@ export interface OpenAICompatibleEndpointConfig {
   models?: string[];
   /** Curated static image-generation ids; defaults to the preset's list (custom hosts: none). */
   imageModels?: string[];
+  /** Curated static audio ids (TTS + ASR together); defaults to the preset's list (custom hosts: none). */
+  audioModels?: string[];
   /** Whether to send stream_options.include_usage (default true). */
   streamUsage?: boolean;
 }
@@ -224,6 +260,8 @@ export interface OpenAICompatibleEndpoint {
   models: string[];
   /** Resolved image statics (config curation else the preset's list); omitted when neither resolves — read via `?? []`. */
   imageModels?: string[];
+  /** Resolved audio statics (config curation else the preset's list); omitted when neither resolves — read via `?? []`. */
+  audioModels?: string[];
   streamUsage: boolean;
 }
 
@@ -236,7 +274,7 @@ const ENDPOINT_NAME_PATTERN = /^[a-z0-9][a-z0-9-]{0,63}$/;
 export function parseOpenAICompatibleEndpointsFile(raw: unknown): OpenAICompatibleEndpointConfig[] {
   if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) {
     throw new Error(
-      'openai-compatible endpoints file must be a JSON object mapping endpoint names to { baseUrl?, keyEnv?, label?, models?, imageModels?, streamUsage? } entries.'
+      'openai-compatible endpoints file must be a JSON object mapping endpoint names to { baseUrl?, keyEnv?, label?, models?, imageModels?, audioModels?, streamUsage? } entries.'
     );
   }
 
@@ -250,7 +288,7 @@ export function parseOpenAICompatibleEndpointsFile(raw: unknown): OpenAICompatib
 
     if (value === null || typeof value !== 'object' || Array.isArray(value)) {
       throw new Error(
-        `openai-compatible endpoint "${name}" must be an object with optional baseUrl, keyEnv, label, models, imageModels and streamUsage fields.`
+        `openai-compatible endpoint "${name}" must be an object with optional baseUrl, keyEnv, label, models, imageModels, audioModels and streamUsage fields.`
       );
     }
 
@@ -289,6 +327,19 @@ export function parseOpenAICompatibleEndpointsFile(raw: unknown): OpenAICompatib
       imageModels = entry.imageModels.map((id) => (id as string).trim());
     }
 
+    let audioModels: string[] | undefined;
+    if (entry.audioModels !== undefined) {
+      if (
+        !Array.isArray(entry.audioModels) ||
+        entry.audioModels.some((id) => typeof id !== 'string' || id.trim().length === 0)
+      ) {
+        throw new Error(
+          `openai-compatible endpoint "${name}": "audioModels" must be an array of non-empty model id strings.`
+        );
+      }
+      audioModels = entry.audioModels.map((id) => (id as string).trim());
+    }
+
     if (entry.streamUsage !== undefined && typeof entry.streamUsage !== 'boolean') {
       throw new Error(`openai-compatible endpoint "${name}": "streamUsage" must be a boolean.`);
     }
@@ -300,6 +351,7 @@ export function parseOpenAICompatibleEndpointsFile(raw: unknown): OpenAICompatib
       label: stringField('label'),
       models,
       imageModels,
+      audioModels,
       streamUsage: entry.streamUsage as boolean | undefined
     });
   }
@@ -338,10 +390,11 @@ export function resolveOpenAICompatibleEndpoints(
   const singleBaseUrl = resolution.baseUrl?.trim().replace(/\/+$/, '');
   if (singleBaseUrl) {
     const preset = findOpenAICompatiblePresetByBaseUrl(singleBaseUrl);
-    // Image statics follow the presetId convention: the key is omitted (not
-    // an empty array) when nothing resolves, matching the exact-shape
+    // Image/audio statics follow the presetId convention: the key is omitted
+    // (not an empty array) when nothing resolves, matching the exact-shape
     // contract the endpoint tests pin.
     const imageModels = preset ? [...(preset.imageModels ?? [])] : [];
+    const audioModels = preset ? [...(preset.audioModels ?? [])] : [];
     endpoints.push({
       providerId: OPENAI_COMPATIBLE_PROVIDER_ID,
       name: '',
@@ -351,6 +404,7 @@ export function resolveOpenAICompatibleEndpoints(
       label: preset?.label ?? hostLabel(singleBaseUrl),
       models: preset ? [...preset.models] : [],
       ...(imageModels.length > 0 ? { imageModels } : {}),
+      ...(audioModels.length > 0 ? { audioModels } : {}),
       streamUsage: true
     });
   }
@@ -369,6 +423,7 @@ export function resolveOpenAICompatibleEndpoints(
     const keyEnv =
       config.keyEnv?.trim() || preset?.keyEnv || defaultKeyEnvForName(config.name);
     const imageModels = config.imageModels ?? (preset ? [...(preset.imageModels ?? [])] : []);
+    const audioModels = config.audioModels ?? (preset ? [...(preset.audioModels ?? [])] : []);
 
     endpoints.push({
       providerId: openAICompatibleEndpointProviderId(config.name),
@@ -379,6 +434,7 @@ export function resolveOpenAICompatibleEndpoints(
       label: config.label?.trim() || preset?.label || config.name,
       models: config.models ?? (preset ? [...preset.models] : []),
       ...(imageModels.length > 0 ? { imageModels } : {}),
+      ...(audioModels.length > 0 ? { audioModels } : {}),
       streamUsage: config.streamUsage ?? true
     });
   }
@@ -407,7 +463,7 @@ export function openAICompatibleKeyBindings(
  * bring-your-catalog philosophy — permissive, not an allowlist.
  */
 const OPENAI_COMPATIBLE_NON_CHAT_MODEL_PATTERN =
-  /audio|tts|realtime|embedding|video|whisper|rerank|moderation|guard|ocr|image|flux|sdxl|stable-diffusion|speaker|voice|speech|bge/i;
+  /audio|tts|realtime|embedding|video|whisper|rerank|moderation|guard|ocr|image|flux|sdxl|stable-diffusion|speaker|voice|speech|bge|orpheus|playai|kokoro|cosyvoice|higgs|sense/i;
 
 export function filterOpenAICompatibleModelIds(ids: string[]): string[] {
   return [...new Set(ids.map((id) => id.trim()))]
@@ -598,6 +654,138 @@ export const OPENAI_COMPATIBLE_IMAGE_EDIT_DIALECTS: Record<string, OpenAICompati
 /** Catalog/UI signal: does this endpoint claim the image-edit surface? Only presets with a doc-verified edit dialect (custom hosts claim nothing — the edit body is per-host, no passthrough). */
 export function openAICompatibleEndpointSupportsImageEdits(presetId: string | undefined): boolean {
   return presetId !== undefined && presetId in OPENAI_COMPATIBLE_IMAGE_EDIT_DIALECTS;
+}
+
+/**
+ * Per-preset TTS dialect (audio roadmap spec #10, doc-verified against each
+ * host's CURRENT docs 2026-10-27 — see the table below for the host facts).
+ * The two OpenAI-shaped audio routes are forwarded; the table carries only
+ * what a host's own docs actually pin, and honest 400s fire for params the
+ * host documents nothing about.
+ */
+export interface OpenAICompatibleAudioTtsDialect {
+  /**
+   * How the gateway voice maps. The aggregator ALWAYS injects a voice
+   * (default 'alloy' — an openai voice no compatible host shares):
+   * 'map-alloy' maps exactly that constant to the host's own default voice
+   * (the grok eve / gemini Kore / mimo mimo_default precedent); any other
+   * voice passes through and an unknown id 400s upstream. 'drop-alloy'
+   * omits the key when the voice is the injected default (hosts whose
+   * schema documents voice as OPTIONAL — the host default voice applies).
+   */
+  voice: { kind: 'map-alloy'; alloyVoice: string } | { kind: 'drop-alloy' };
+  /** Documented response_format values; anything else is an honest 400 (no transcoding, roadmap decision). */
+  responseFormat: readonly string[];
+  /** Forwarded with a documented range check, or 'reject' (host documents no speed knob). */
+  speed: { min: number; max: number } | 'reject';
+  /** Documented input length ceiling (chars), enforced pre-wire; omitted = none documented. */
+  inputMaxLength?: number;
+}
+
+/** Per-preset ASR dialect — same doc-verified posture as the TTS half. */
+export interface OpenAICompatibleAudioAsrDialect {
+  /** Documented response_format values; anything else is an honest 400 naming the set. */
+  responseFormat: readonly string[];
+  /** 'forward' (documented param) | 'reject' (host documents no temperature knob). */
+  temperature: 'forward' | 'reject';
+}
+
+/**
+ * Doc-verified 2026-10-27 host facts behind each entry:
+ *
+ * - groq: `POST {base}/audio/speech` — orpheus TTS is **wav-only**
+ *   (response_format defaults to wav upstream; every other value honest-400s
+ *   pre-wire, INCLUDING the gateway's injected mp3 default — the gemini
+ *   wav-only posture). Input ceiling **200 chars**; voices english
+ *   autumn/diana/hannah (F) + austin/daniel/troy (M), arabic-saudi
+ *   abdullah/fahad/sultan/lulwa/noura/aisha; delivery steering rides
+ *   bracketed tags in the text (English model only), so `instructions`
+ *   honest-400s; no speed knob documented → reject. ASR on
+ *   `{base}/audio/transcriptions` (multipart, whisper family): json |
+ *   verbose_json | text, temperature documented.
+ * - deepinfra: the OpenAI-shaped audio plane lives on `https://api.
+ *   deepinfra.com/v1` — NOT the chat preset's `/v1/openai` base (the
+ *   api-reference pages pin /v1/audio/speech + /v1/audio/transcriptions),
+ *   hence the audioBaseUrl override. TTS: voice OPTIONAL in their schema →
+ *   drop-alloy (the injected default omits the key, the host default voice
+ *   applies); response_format mp3|opus|flac|wav|pcm (default wav upstream —
+ *   the gateway mp3 default is in the enum); speed 0.25–4. ASR: full
+ *   OpenAI enum json|verbose_json|text|srt|vtt, temperature documented.
+ *   Statics id-verified against their PUBLIC /models 2026-10-27.
+ * - siliconflow: `POST {base}/audio/speech` — TTS only (their ASR lane is
+ *   not OpenAI-shaped / not doc-confident, not curated). Voice ids are
+ *   `model:voice` (system presets alex/benjamin/charles/david (M),
+ *   anna/bella/claire/diana (F)) — alloy maps to the CosyVoice2 anna;
+ *   response_format mp3|opus|wav|pcm; speed 0.25–4. sample_rate/gain/
+ *   references have no gateway knob and are never sent.
+ * - sambanova: ASR only on `{base}/audio/transcriptions` — model id is the
+ *   host's own CamelCase `Whisper-Large-v3`; response_format **json|text
+ *   only** (their docs: verbose_json/srt/vtt answer plain text — pre-wired
+ *   as an honest 400 instead); temperature not documented → reject; 25MB
+ *   file ceiling shared with the gateway route cap. TTS: none documented.
+ */
+export interface OpenAICompatibleAudioDialect {
+  /** Audio-route base override when the host splits chat/audio planes (deepinfra). */
+  audioBaseUrl?: string;
+  /** Present = the host documents a TTS lane; absent = honest 400 (no passthrough — the absence is doc-verified). */
+  tts?: OpenAICompatibleAudioTtsDialect;
+  /** Present = the host documents an ASR lane; absent = honest 400. */
+  asr?: OpenAICompatibleAudioAsrDialect;
+}
+
+export const OPENAI_COMPATIBLE_AUDIO_DIALECTS: Record<string, OpenAICompatibleAudioDialect> = {
+  groq: {
+    tts: {
+      voice: { kind: 'map-alloy', alloyVoice: 'troy' },
+      responseFormat: ['wav'],
+      speed: 'reject',
+      inputMaxLength: 200
+    },
+    asr: {
+      responseFormat: ['json', 'verbose_json', 'text'],
+      temperature: 'forward'
+    }
+  },
+  deepinfra: {
+    audioBaseUrl: 'https://api.deepinfra.com/v1',
+    tts: {
+      voice: { kind: 'drop-alloy' },
+      responseFormat: ['mp3', 'opus', 'flac', 'wav', 'pcm'],
+      speed: { min: 0.25, max: 4 }
+    },
+    asr: {
+      responseFormat: ['json', 'verbose_json', 'text', 'srt', 'vtt'],
+      temperature: 'forward'
+    }
+  },
+  siliconflow: {
+    tts: {
+      voice: { kind: 'map-alloy', alloyVoice: 'FunAudioLLM/CosyVoice2-0.5B:anna' },
+      responseFormat: ['mp3', 'opus', 'wav', 'pcm'],
+      speed: { min: 0.25, max: 4 }
+    }
+  },
+  sambanova: {
+    asr: {
+      responseFormat: ['json', 'text'],
+      temperature: 'reject'
+    }
+  }
+};
+
+/**
+ * Catalog/UI signal: does this endpoint claim the audio surfaces? Custom
+ * hosts (presetId undefined) claim both — the passthrough serves any host
+ * implementing the routes; known presets claim exactly the halves their
+ * dialect table entry documents (never for audio-less hosts — the
+ * image-edit capability precedent).
+ */
+export function openAICompatibleEndpointSupportsSpeech(presetId: string | undefined): boolean {
+  return presetId === undefined || Boolean(OPENAI_COMPATIBLE_AUDIO_DIALECTS[presetId]?.tts);
+}
+
+export function openAICompatibleEndpointSupportsTranscription(presetId: string | undefined): boolean {
+  return presetId === undefined || Boolean(OPENAI_COMPATIBLE_AUDIO_DIALECTS[presetId]?.asr);
 }
 
 type FetchLike = typeof fetch;
@@ -1053,6 +1241,231 @@ export class OpenAICompatibleProvider implements ProviderAdapter {
       created: created ?? Math.floor(this.now() / 1000),
       data: images
     };
+  }
+
+  /**
+   * TTS (audio Phase 3, roadmap spec #10) over the OpenAI-shaped
+   * `POST {base}/audio/speech` lane — the image passthrough replays:
+   *
+   * - groq / deepinfra / siliconflow: the dialect table translates the
+   *   always-injected gateway voice + validates response_format/speed/
+   *   input-length against what the host documents (honest 400s, no
+   *   clamping — the gemini wav-only posture); deepinfra's audio plane
+   *   rides its own base override.
+   * - sambanova (dialect entry, no tts): honest 400 — the host documents
+   *   no TTS endpoint.
+   * - presets with NO table entry (together/cerebras/…) and custom/
+   *   self-hosted endpoints: passthrough — every param forwards verbatim
+   *   and a host without the route answers its own error verbatim (the
+   *   image-lane rule).
+   *
+   * Response currency is raw audio bytes + the upstream content-type
+   * (audio-roadmap decision #4).
+   */
+  async speechGeneration(request: ProviderSpeechRequest): Promise<ProviderSpeechResult> {
+    const credential = assertOpenAICompatibleCredential(request.credential, this.id, this.keyEnv);
+    const dialect =
+      this.presetId !== undefined ? OPENAI_COMPATIBLE_AUDIO_DIALECTS[this.presetId] : undefined;
+    const tts = dialect?.tts;
+
+    if (dialect && !tts) {
+      throw new InvalidRequestError(
+        `OpenAI-compatible speech generation [${this.id}] has no TTS lane — this endpoint's dialect ` +
+          'covers transcription only (SambaNova: Whisper-Large-v3 ASR) — see docs/OPENAI-COMPATIBLE-GUIDE.md#audio-tts--asr.'
+      );
+    }
+
+    let body: Record<string, unknown>;
+    if (tts) {
+      // The aggregator injects its mp3 default before dispatch; a direct
+      // provider call without a format gets the same default.
+      const format = request.responseFormat ?? 'mp3';
+      if (!tts.responseFormat.includes(format)) {
+        throw new InvalidRequestError(
+          `Invalid response_format "${format}" for OpenAI-compatible speech [${this.id}] — ` +
+            `the host documents exactly ${tts.responseFormat.join(' | ')} and the gateway does not transcode ` +
+            '(note the route default is mp3 — request the host format explicitly) — see ' +
+            'docs/OPENAI-COMPATIBLE-GUIDE.md#audio-tts--asr.'
+        );
+      }
+
+      if (
+        tts.inputMaxLength !== undefined &&
+        [...request.input].length > tts.inputMaxLength
+      ) {
+        throw new InvalidRequestError(
+          `OpenAI-compatible speech input too long [${this.id}] — ${[...request.input].length} chars, the host caps ` +
+            `${tts.inputMaxLength} (split the text across requests) — see docs/OPENAI-COMPATIBLE-GUIDE.md#audio-tts--asr.`
+        );
+      }
+
+      if (request.instructions !== undefined) {
+        throw new InvalidRequestError(
+          `OpenAI-compatible speech [${this.id}] does not support the "instructions" parameter — no audio-capable ` +
+            'preset documents a delivery-steering knob (steer delivery inside the text itself where the host ' +
+            'supports it, e.g. groq orpheus bracketed tags) — see docs/OPENAI-COMPATIBLE-GUIDE.md#audio-tts--asr.'
+        );
+      }
+
+      if (request.speed !== undefined) {
+        if (tts.speed === 'reject') {
+          throw new InvalidRequestError(
+            `OpenAI-compatible speech [${this.id}] does not support the "speed" parameter — the host documents ` +
+              'no speed knob on the TTS lane — see docs/OPENAI-COMPATIBLE-GUIDE.md#audio-tts--asr.'
+          );
+        }
+        if (request.speed < tts.speed.min || request.speed > tts.speed.max) {
+          throw new InvalidRequestError(
+            `Invalid speed ${request.speed} for OpenAI-compatible speech [${this.id}] — the host accepts ` +
+              `${tts.speed.min}–${tts.speed.max} (no clamping; re-request within the range) — see ` +
+              'docs/OPENAI-COMPATIBLE-GUIDE.md#audio-tts--asr.'
+          );
+        }
+      }
+
+      // The aggregator ALWAYS injects a voice (default 'alloy' — an openai
+      // voice no compatible host shares): map exactly that constant to the
+      // host's own default (grok eve / gemini Kore precedent), or omit it on
+      // hosts whose schema documents voice as optional. Any other voice
+      // passes through and an unknown id 400s upstream.
+      let voice: string | undefined = request.voice;
+      if (voice === 'alloy') {
+        voice = tts.voice.kind === 'map-alloy' ? tts.voice.alloyVoice : undefined;
+      }
+
+      body = {
+        model: request.providerModel,
+        input: request.input,
+        ...(voice !== undefined ? { voice } : {}),
+        response_format: format,
+        ...(request.speed !== undefined ? { speed: request.speed } : {})
+      };
+    } else {
+      // Passthrough — the host governs its own params.
+      body = {
+        model: request.providerModel,
+        input: request.input,
+        voice: request.voice,
+        response_format: request.responseFormat ?? 'mp3',
+        ...(request.speed !== undefined ? { speed: request.speed } : {}),
+        ...(request.instructions !== undefined ? { instructions: request.instructions } : {})
+      };
+    }
+
+    const audioBase = dialect?.audioBaseUrl ?? this.baseUrl;
+    const response = await this.fetchFn(`${audioBase}/audio/speech`, {
+      method: 'POST',
+      headers: createOpenAICompatibleHeaders(credential),
+      body: JSON.stringify(body)
+    });
+
+    if (!response.ok) {
+      // Error envelopes are host-specific, so the body surfaces verbatim.
+      throw new Error(
+        `OpenAI-compatible speech failed [${this.id}] (${response.status}): ${await response.text()}`
+      );
+    }
+
+    return {
+      audio: new Uint8Array(await response.arrayBuffer()),
+      contentType: response.headers.get('content-type') ?? 'audio/mpeg'
+    };
+  }
+
+  /**
+   * ASR (audio Phase 3, roadmap spec #10) over the OpenAI-shaped multipart
+   * `POST {base}/audio/transcriptions` lane — the openai provider's
+   * multipart re-wrap with the per-preset dialect's response_format /
+   * temperature validation (groq whisper pair, deepinfra whisper pair,
+   * sambanova Whisper-Large-v3; siliconflow's dialect covers TTS only →
+   * honest 400). Presets with no table entry and custom hosts get the raw
+   * passthrough — a host without the route answers its own error verbatim.
+   * `json`/`verbose_json` answer JSON (`{text}` minimum, envelope kept);
+   * `text`/`srt`/`vtt` answer plain text wrapped as `{text}` (decision #4).
+   */
+  async speechTranscription(request: ProviderTranscriptionRequest): Promise<OpenAITranscriptionResponse> {
+    const credential = assertOpenAICompatibleCredential(request.credential, this.id, this.keyEnv);
+    const dialect =
+      this.presetId !== undefined ? OPENAI_COMPATIBLE_AUDIO_DIALECTS[this.presetId] : undefined;
+    const asr = dialect?.asr;
+
+    if (dialect && !asr) {
+      throw new InvalidRequestError(
+        `OpenAI-compatible transcription [${this.id}] has no ASR lane — this endpoint's dialect covers ` +
+          'speech generation only (SiliconFlow: CosyVoice2 TTS) — see docs/OPENAI-COMPATIBLE-GUIDE.md#audio-tts--asr.'
+      );
+    }
+
+    if (asr && !asr.responseFormat.includes(request.responseFormat ?? 'json')) {
+      throw new InvalidRequestError(
+        `Invalid response_format "${request.responseFormat}" for OpenAI-compatible transcription [${this.id}] — ` +
+          `the host documents exactly ${asr.responseFormat.join(' | ')} (requesting the others would answer a ` +
+          'wrong-shaped body) — see docs/OPENAI-COMPATIBLE-GUIDE.md#audio-tts--asr.'
+      );
+    }
+
+    if (request.temperature !== undefined && asr?.temperature === 'reject') {
+      throw new InvalidRequestError(
+        `OpenAI-compatible transcription [${this.id}] does not support the "temperature" parameter — the host ` +
+          'documents no sampling knob on the ASR lane — see docs/OPENAI-COMPATIBLE-GUIDE.md#audio-tts--asr.'
+      );
+    }
+
+    const form = new FormData();
+    form.append('model', request.providerModel);
+    // Copy-wrapped so the Blob part is Uint8Array<ArrayBuffer> (the hub
+    // type's buffer is ArrayBufferLike, which Blob rejects).
+    form.append(
+      'file',
+      new Blob([new Uint8Array(request.file.data)], {
+        type: request.file.contentType ?? 'application/octet-stream'
+      }),
+      request.file.filename ?? 'audio'
+    );
+    if (request.language !== undefined) {
+      form.append('language', request.language);
+    }
+    if (request.prompt !== undefined) {
+      form.append('prompt', request.prompt);
+    }
+    form.append('response_format', request.responseFormat ?? 'json');
+    if (request.temperature !== undefined) {
+      form.append('temperature', String(request.temperature));
+    }
+
+    const audioBase = dialect?.audioBaseUrl ?? this.baseUrl;
+    const response = await this.fetchFn(`${audioBase}/audio/transcriptions`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${credential.value}` },
+      body: form
+    });
+
+    if (!response.ok) {
+      throw new Error(
+        `OpenAI-compatible transcription failed [${this.id}] (${response.status}): ${await response.text()}`
+      );
+    }
+
+    const format = request.responseFormat ?? 'json';
+    if (format === 'text' || format === 'srt' || format === 'vtt') {
+      return { text: await response.text() };
+    }
+
+    const text = await response.text();
+    let data: OpenAITranscriptionResponse;
+    try {
+      data = JSON.parse(text) as OpenAITranscriptionResponse;
+    } catch {
+      throw new Error(
+        `OpenAI-compatible transcription returned a non-JSON body [${this.id}]: ${text.slice(0, 200)}`
+      );
+    }
+    if (typeof data.text !== 'string') {
+      throw new Error(
+        `OpenAI-compatible transcription returned no text [${this.id}]: ${text.slice(0, 200)}`
+      );
+    }
+    return data;
   }
 
   /** Per-dialect `size` translation into upstream body keys (see the dialect table). */

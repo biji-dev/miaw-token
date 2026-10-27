@@ -344,6 +344,110 @@ preset key):
 - Together's `kontext-dev` appears only in a compatibility note, not
   their models table — deliberately absent from the dialect.
 
+## Audio (TTS + ASR)
+
+*Added 2026-10-27 (audio campaign Phase 3, `docs/AUDIO-ROADMAP.md`
+spec #10).* The two OpenAI-shaped audio routes replay the image
+passthrough's structure: `POST {base}/audio/speech` (TTS, raw audio
+bytes back with the upstream content-type) and
+`POST {base}/audio/transcriptions` (ASR, multipart; the OpenAI
+`{text}` JSON envelope back), translated per preset where the host's
+own docs pin a dialect and passed through verbatim everywhere else.
+
+### Which presets serve audio
+
+| Preset | TTS | ASR | Notes |
+| --- | --- | --- | --- |
+| `groq` | ✓ orpheus pair | ✓ whisper pair | wav-only TTS, 200-char input ceiling; whisper ASR json/verbose_json/text |
+| `deepinfra` | ✓ | ✓ | the audio plane lives on `https://api.deepinfra.com/v1` — NOT the chat preset's `/v1/openai` base (the gateway overrides per request) |
+| `siliconflow` | ✓ CosyVoice2 | — | voice ids are `model:voice` strings; their ASR lane is not OpenAI-shaped, not curated |
+| `sambanova` | — | ✓ | ASR model id is the host's CamelCase `Whisper-Large-v3`; json/text only |
+| together / cerebras / fireworks / chutes / nebius / baseten / hyperbolic / novita | — | — | no OpenAI-shaped audio documented; requests pass through and the host's own 404/error surfaces verbatim |
+| custom / self-hosted | ✓ (passthrough) | ✓ (passthrough) | every param forwards verbatim — any host implementing the routes works |
+
+Curated audio statics (the `kind:'audio'` catalog entries, TTS + ASR in
+one list — statics are the only catalog path; the live-sync non-chat
+filter keeps audio families out):
+
+- **groq** — `canopylabs/orpheus-v1-english`,
+  `canopylabs/orpheus-arabic-saudi`, `whisper-large-v3`,
+  `whisper-large-v3-turbo`
+- **deepinfra** — `hexgrad/Kokoro-82M`, `Qwen/Qwen3-TTS`,
+  `openai/whisper-large-v3`, `openai/whisper-large-v3-turbo` (ids
+  verified against their public `/models`)
+- **siliconflow** — `FunAudioLLM/CosyVoice2-0.5B`
+- **sambanova** — `Whisper-Large-v3`
+
+Custom endpoints curate their own via the `"audioModels"` config field
+(the `"imageModels"` analog):
+
+```json
+{
+  "work-vllm": {
+    "baseUrl": "http://10.0.0.5:8000/v1",
+    "audioModels": ["whisper-local", "speak-local"]
+  }
+}
+```
+
+### Voices per preset
+
+The gateway's default voice is `alloy` (an OpenAI voice). Each TTS
+dialect translates that injected default so voice-less requests work;
+any other voice passes through and an unknown id errors upstream
+verbatim.
+
+- **groq orpheus** — English (`canopylabs/orpheus-v1-english`):
+  `autumn`, `diana`, `hannah` (female) · `austin`, `daniel`, `troy`
+  (male) — `alloy` maps to `troy`. Arabic
+  (`canopylabs/orpheus-arabic-saudi`): `abdullah`, `fahad`, `sultan`
+  (male) · `lulwa`, `noura`, `aisha` (female). Delivery steering rides
+  bracketed tags in the text (`[cheerfully]`, `[whisper]`, …) on the
+  English model — the `instructions` param honest-400s. Note: the
+  orpheus models sit behind a Groq console terms-acceptance gate
+  (`model_terms_required`) — accept once per model in the Groq
+  playground as the org admin.
+- **deepinfra** — voice is optional in their schema: `alloy` is dropped
+  (the host's default voice applies); per-model voice lists live on
+  each model's page.
+- **siliconflow** — voice ids are `model:voice` strings:
+  `FunAudioLLM/CosyVoice2-0.5B:alex/benjamin/charles/david` (male) ·
+  `:anna/bella/claire/diana` (female); `alloy` maps to
+  `FunAudioLLM/CosyVoice2-0.5B:anna`.
+
+### Honest 400s (the dialect table, doc-verified 2026-10-27)
+
+- **groq TTS** — `response_format` wav only (anything else — including
+  the route's mp3 default — 400s naming the set; the gateway does not
+  transcode); input capped at 200 chars; no `speed` knob, no
+  `instructions`. **groq ASR** — `response_format` json | verbose_json
+  | text (their own enum; srt/vtt 400 pre-wire); `language`, `prompt`
+  and `temperature` forward.
+- **deepinfra** — TTS formats mp3 | opus | flac | wav | pcm, speed
+  0.25–4; ASR serves the full OpenAI response-format enum.
+- **sambanova ASR** — response_format json | text only (their docs say
+  the others answer plain text — pre-wired as an honest 400 instead);
+  no `temperature` knob documented, honest 400. The ~30s/448-token
+  community ceiling from the roadmap applies: long files answer the
+  upstream error verbatim — chunk short.
+- **siliconflow TTS** — formats mp3 | opus | wav | pcm, speed 0.25–4;
+  `sample_rate`/`gain`/`references` have no gateway knob and are never
+  sent.
+
+Everything not listed forwards verbatim on custom hosts (the
+image-lane rule: a host without the route answers its own error, and
+that error surfaces verbatim with the endpoint id).
+
+### Live pins (groq, funded key, 2026-10-27)
+
+Through the gateway: `whisper-large-v3` + `-turbo` transcription on
+json (`{"text": …}` + groq's own `x_groq` id kept), verbose_json
+(`task/language/duration/segments`) and text (`{text}` wrap) all 200;
+srt/vtt answered groq's native enum error
+(`response_format must be one of [json text verbose_json]`) — the
+pre-wire 400 matches it exactly. The orpheus TTS pair reaches Groq but
+sits behind the console terms gate above.
+
 ## Local Integration Test
 
 With a real key in `.env` (single-endpoint mode pointed at a preset):

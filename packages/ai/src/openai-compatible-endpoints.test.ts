@@ -29,7 +29,7 @@ describe('openAICompatibleEndpointDescriptors', () => {
       id: 'openai-compatible:groq',
       displayName: 'Groq',
       auth: { preferred: 'api-key', envVars: ['GROQ_API_KEY'] },
-      capabilities: ['chat', 'stream'],
+      capabilities: ['chat', 'stream', 'speech-generation', 'speech-transcription'],
       defaultEnabled: true
     });
     expect(groq!.description).toContain('https://api.groq.com/openai/v1');
@@ -38,9 +38,10 @@ describe('openAICompatibleEndpointDescriptors', () => {
       id: 'openai-compatible:work-vllm',
       displayName: 'work-vllm',
       auth: { envVars: ['WORK_VLLM_API_KEY'] },
-      // Custom/self-hosted endpoints (no presetId) claim the image surface —
-      // the passthrough dialect serves any host implementing the route.
-      capabilities: ['chat', 'stream', 'image-generation'],
+      // Custom/self-hosted endpoints (no presetId) claim the image + audio
+      // surfaces — the passthrough dialects serve any host implementing
+      // the routes.
+      capabilities: ['chat', 'stream', 'image-generation', 'speech-generation', 'speech-transcription'],
       defaultEnabled: true
     });
   });
@@ -64,12 +65,60 @@ describe('openAICompatibleEndpointDescriptors', () => {
     });
 
     expect(together!.capabilities).toEqual(['chat', 'stream', 'image-generation', 'image-edit']);
-    expect(groq!.capabilities).toEqual(['chat', 'stream']);
-    expect(vllm!.capabilities).toEqual(['chat', 'stream', 'image-generation']);
-    expect(siliconflow!.capabilities).toEqual(['chat', 'stream', 'image-generation', 'image-edit']);
+    expect(groq!.capabilities).toEqual([
+      'chat',
+      'stream',
+      'speech-generation',
+      'speech-transcription'
+    ]);
+    expect(vllm!.capabilities).toEqual([
+      'chat',
+      'stream',
+      'image-generation',
+      'speech-generation',
+      'speech-transcription'
+    ]);
+    expect(siliconflow!.capabilities).toEqual([
+      'chat',
+      'stream',
+      'image-generation',
+      'image-edit',
+      'speech-generation'
+    ]);
     // Roadmap-pinned 2026-10-13: novita's OpenAI-compat lane has no
     // documented image-input — no edit claim.
     expect(novita!.capabilities).not.toContain('image-edit');
+  });
+
+  it('claims the audio halves exactly where the dialect table covers them (audio Phase 3, spec #10)', () => {
+    // groq + deepinfra: both halves. siliconflow: TTS only. sambanova: ASR
+    // only. together (audio-less preset) and novita (shape ⚠ uncurated):
+    // neither. Custom hosts: both (the passthrough).
+    const [together, deepinfra, siliconflow, sambanova, novita, vllm] = openAICompatibleEndpointDescriptors({
+      endpoints: [
+        { name: 'together' },
+        { name: 'deepinfra' },
+        { name: 'siliconflow' },
+        { name: 'sambanova' },
+        { name: 'novita' },
+        { name: 'work-vllm', baseUrl: 'https://vllm.internal/v1' }
+      ]
+    });
+
+    expect(deepinfra!.capabilities).toEqual(
+      expect.arrayContaining(['speech-generation', 'speech-transcription'])
+    );
+    expect(siliconflow!.capabilities).toContain('speech-generation');
+    expect(siliconflow!.capabilities).not.toContain('speech-transcription');
+    expect(sambanova!.capabilities).not.toContain('speech-generation');
+    expect(sambanova!.capabilities).toContain('speech-transcription');
+    expect(together!.capabilities).not.toContain('speech-generation');
+    expect(together!.capabilities).not.toContain('speech-transcription');
+    expect(novita!.capabilities).not.toContain('speech-generation');
+    expect(novita!.capabilities).not.toContain('speech-transcription');
+    expect(vllm!.capabilities).toEqual(
+      expect.arrayContaining(['speech-generation', 'speech-transcription'])
+    );
   });
 });
 
