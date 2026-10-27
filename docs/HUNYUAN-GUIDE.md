@@ -192,6 +192,45 @@ Notes and quirks (live-probed 2026-10-24 unless stated):
 - **Multi-turn editing exists upstream but is out of scope** — v3.5 documents feeding the response's `assembled_history` back for iterative edits; the gateway surface is stateless (single-turn reference-conditioned editing), like every other edit connector.
 - The intermediate tool image URL inside `assembled_history` points at an internal `hunyuan-image-result-tob-*.cos.ap-guangzhou.myqcloud.com` bucket — never fetched by the gateway.
 
+## Audio (TTS + ASR) — not served (parked, probe-pinned 2026-10-27)
+
+TokenHub's /models lists a 15-id audio mall on our key (`indextts-2`,
+`mureka-music-v9`, `wand-dubbing-sts-v1`, `wand-dubbing-clone-v1/v2`,
+`hy-asr-3.0-preview`, `wand-asr-v1`, the `minimax-speech-02/2.6/2.8`
+family, `minimax-voice-clone/design` — all `"online"` and priced, e.g.
+indextts-2 ≈ $1.6/1M tokens), and the audio campaign's Phase 4 round
+probed every plausible serving lane on the funded key. **None is
+publicly callable** — the connector has no audio methods and its honest
+`unsupported_operation` 400 is the truthful answer:
+
+- **Chat lane**: `/v1/chat/completions` with `model:"indextts-2"` → 400
+  `"The model or service ID indextts-2 does not exist"` — the audio ids
+  are not chat-routable services.
+- **OpenAI-shaped audio**: `/v1/audio/speech` + `/v1/audio/transcriptions`
+  → `404 page not found` (no route on the gateway host).
+- **The `/api/` async task family** (documented for video:
+  `/api/video/submit` + `/api/video/query`) rejects audio models as
+  nonexistent services, and no `/api/audio|tts|speech|asr/…` route
+  exists — the family is video-only.
+- **The `/wand/` router** (our image lane's family) has an audio
+  service skeleton registered — families `tts`, `dubbing`,
+  `minimax-tts`, with a `POST /v1/wand/<service>/<request_type>_<version>`
+  submit shape (GET answers `"submit requires POST"`, so a task-query
+  shape exists too) — but every action form probed (sync/async × v0–v9
+  across all three services and ~70 other request_type words) answers
+  `400 {"code":"400001","message":"service \"tts\": action \"…\" not
+  allowed"}`. The vocabulary is unpublished; nothing is enabled.
+- Nothing in the CN or intl docs (invocation guides cover
+  text/image/video/3D only), the TokenHub CLI states text-to-speech
+  models are unsupported, and the community (Cherry Studio, MaxKB,
+  GitHub at large) has no mall-audio calls.
+
+**Re-open triggers**: a TokenHub audio invocation guide (CN product 1823
+or intl product 1300), or the wand actions lighting up (a one-probe
+re-check: `POST /v1/wand/tts/sync_v1` — "not allowed" flipping to a
+param error is the signal). Full probe trail in
+`docs/AUDIO-ROADMAP.md` spec #11.
+
 ## Local Integration Test
 
 All hunyuan surfaces below were crosschecked live with a funded key on 2026-10-02 (intl TokenHub, Singapore; re-verified end-to-end 2026-10-06 with the same key — catalog unchanged, integration 2/2, card Test, streamed round-trip): `GET /v1/models` (the 86-id multi-vendor TokenHub catalog; the allowlist carves out exactly the Hunyuan chat pair), `/v1/chat/completions` non-stream on hy4-preview (model echo, `reasoning_content` in the message, usage with `completion_tokens_details.reasoning_tokens` + `prompt_tokens_details.cached_tokens`), SSE on hy4-preview (role frame → `reasoning_content` deltas → content deltas → finish_reason frame → **trailing choices-empty usage chunk** — usage rides ONLY there, no inline copy like kimi's — then `data: [DONE]`), the bad-key bodies per surface, the `MIAW_INTEGRATION=1` cases (2/2), the playground Test action ("✓ works") and a real streamed chat round-trip through the web UI, and this page at `/docs/hunyuan`. The image surface was live-verified 2026-10-10 (see [Image generation](#image-generation)): service-gate probe GREEN, gateway happy path (11s → real 1024×1024 PNG), size passthrough exact at off-preset 1448×724 and extreme 2048×512, alias routing, all five honest-400 envelopes, the in-band moderation channel surfaced verbatim end-to-end, `kind` + capabilities on `/v1/ai/providers`, and a hy4-preview chat regression. The image-EDIT surface was live-verified 2026-10-24 (edit campaign E4 — see [Image editing](#image-editing)): both lanes round-tripped through the gateway (v3 200/11.5s with the `revised_prompt` echo; v3.5 200/9.2s), both edits vision-verified, all honest-400 envelopes verbatim, the `MIAW_INTEGRATION=1` suite gained two edit cases (hunyuan 4/4 with the chat regression + identity crosscheck), and the playground lists the new `hunyuan/hy-image-v3.5-preview` static (Tencent family, image classification) with the card Test action green. If a page here 404s after editing guides, rebuild the site (`npm run docs:site`) — the gateway serves the built dist.

@@ -122,6 +122,37 @@ Notes and quirks (live-probed 2026-10-10 unless stated):
 
 Chat completions cannot serve the flux ids — they are never on `/models` and the dynamic sync allowlists `NVIDIA_CURATED_MODELS` — so the images endpoint is their only surface on Miaw Token.
 
+## Audio — not served (ASR parked; omni input dialect pinned 2026-10-27)
+
+The audio campaign's Phase 4 round probe-pinned both audio questions on
+our funded key; the connector has no audio methods and answers the
+honest `unsupported_operation` 400:
+
+- **Hosted ASR: the endpoint family is gone.** The whole `/v1/asr/`
+  route family 404s on `ai.api.nvidia.com` AND `integrate.api.nvidia.com`
+  — not just the canary set (`canary-1b`, `-asr`, `-v2`, `-flash`) but
+  the controls too (`parakeet-tdt-0.6b`, `whisper-large-v3`). The live
+  build.nvidia.com ASR listing (10 models) is **downloadable-only**
+  today — every card is "Downloadable", none hosted; the `canary-1b-asr`
+  page exists but is Riva-tagged (the Speech NIM docs describe
+  self-hosted Docker containers, not hosted inference). The
+  docs-era hosted-canary endpoints no longer exist — the same
+  docs-lag class as the Kontext preview (E5). No hosted TTS exists
+  either.
+- **Audio-INPUT chat works on the omni model — with a dialect trap
+  (pinned for the future chat-with-audio campaign, not wired)**:
+  `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning` (the one audio-ish id
+  in the live 85-id `/models`) silently DROPS the OpenAI
+  `{"type":"input_audio","input_audio":{"data":"<b64>","format":"wav"}}`
+  part — HTTP 200, no error, and the model answers "I cannot hear any
+  audio". The serving dialect is
+  `{"type":"audio_url","audio_url":{"url":"data:audio/wav;base64,…"}}` —
+  probe-verified: the model correctly described a 0.6s 440Hz test beep
+  ("A sharp, high-pitched electronic beep sounds briefly", 200/4.8s; one
+  transient 60s timeout observed on first attempt — retry clean). Any
+  future `input_audio` normalization must translate to `audio_url`
+  data-URLs for NIM.
+
 ## Local Integration Test
 
 **The NIM surfaces below were crosschecked live with a working key on 2026-10-04:** `GET /v1/models` (public — it answers 200 even without a key; ~80 ids, the allowlist carves out exactly the curated pair), `/v1/chat/completions` non-stream on both curated ids (exact model echo, `reasoning_content` + `content`, usage inline), SSE on the flagship (role frame riding the **first reasoning delta** → reasoning_content deltas → content deltas → finish chunk → **usage rides only the trailing choices-empty chunk** → `data: [DONE]`; without `stream_options.include_usage` no usage chunk arrives at all), the bad-key **403** body, and the unknown-model **404** plain-text body.
