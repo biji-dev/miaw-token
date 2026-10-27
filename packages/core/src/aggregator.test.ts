@@ -886,6 +886,38 @@ describe('Aggregator', () => {
     expect(response).toEqual({ created: 1, data: [{ b64_json: 'x' }] });
   });
 
+  it('audio statics land in the registry as kind-audio entries (audio Phase 3, groq preset audioModels)', () => {
+    // The config-file endpoint { name: 'groq' } resolves with presetId
+    // 'groq', so the preset's curated audioModels land as
+    // `openai-compatible:groq/…` kind-audio statics — TTS + ASR ids in one
+    // list, the openai trio precedent.
+    const registry = createDefaultModelRegistry({
+      enableOpenaiCompatibleProvider: true,
+      openaiCompatibleEndpoints: [{ name: 'groq' }]
+    });
+
+    const audioStatics = registry
+      .list()
+      .filter((model) => model.provider === 'openai-compatible:groq' && model.kind === 'audio');
+    expect(audioStatics).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: 'openai-compatible:groq/canopylabs/orpheus-v1-english',
+          provider: 'openai-compatible:groq',
+          providerModel: 'canopylabs/orpheus-v1-english',
+          kind: 'audio'
+        }),
+        expect.objectContaining({
+          id: 'openai-compatible:groq/whisper-large-v3-turbo',
+          provider: 'openai-compatible:groq',
+          providerModel: 'whisper-large-v3-turbo',
+          kind: 'audio'
+        })
+      ])
+    );
+    expect(audioStatics).toHaveLength(4);
+  });
+
   it('routes image edits for the openrouter image static to the provider imageEdit', async () => {
     // The mock supplies imageEdit: the aggregator routes on the registry
     // entry regardless of whether the real OpenrouterProvider method exists
@@ -3152,6 +3184,12 @@ describe('openai-compatible registry + dynamic models', () => {
       'openai-compatible/openai/gpt-oss-120b',
       'openai-compatible/openai/gpt-oss-20b',
       'openai-compatible/qwen/qwen3.8-27b',
+      // The env single base matched the groq preset, so its curated audio
+      // statics land too (audio Phase 3, spec #10) — after chat, kind 'audio'.
+      'openai-compatible/canopylabs/orpheus-v1-english',
+      'openai-compatible/canopylabs/orpheus-arabic-saudi',
+      'openai-compatible/whisper-large-v3',
+      'openai-compatible/whisper-large-v3-turbo',
       'openai-compatible:siliconflow/Qwen/Qwen3.8-2.4T-A95B',
       'openai-compatible:siliconflow/zai-org/GLM-5.3',
       'openai-compatible:siliconflow/deepseek-ai/DeepSeek-V4.1-Flash',
@@ -3161,7 +3199,10 @@ describe('openai-compatible registry + dynamic models', () => {
       // imageModels (task 188).
       'openai-compatible:siliconflow/black-forest-labs/FLUX.1-schnell',
       'openai-compatible:siliconflow/black-forest-labs/FLUX.1-dev',
-      'openai-compatible:siliconflow/black-forest-labs/FLUX.1-Kontext-dev'
+      'openai-compatible:siliconflow/black-forest-labs/FLUX.1-Kontext-dev',
+      // siliconflow's curated audio static (audio Phase 3, spec #10): the
+      // CosyVoice2 TTS id rides the same per-endpoint loop after images.
+      'openai-compatible:siliconflow/FunAudioLLM/CosyVoice2-0.5B'
     ]);
   });
 

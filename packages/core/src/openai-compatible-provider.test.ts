@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { InvalidRequestError, ProviderCredentialMissingError } from './errors.js';
 import {
+  OPENAI_COMPATIBLE_AUDIO_DIALECTS,
   OPENAI_COMPATIBLE_IMAGE_DIALECTS,
   OPENAI_COMPATIBLE_IMAGE_EDIT_DIALECTS,
   OPENAI_COMPATIBLE_KEY_ENV,
@@ -15,6 +16,8 @@ import {
   openAICompatibleEndpointProviderId,
   openAICompatibleEndpointSupportsImageEdits,
   openAICompatibleEndpointSupportsImages,
+  openAICompatibleEndpointSupportsSpeech,
+  openAICompatibleEndpointSupportsTranscription,
   openAICompatibleKeyBindings,
   isOpenAICompatibleProviderId,
   parseOpenAICompatibleEndpointsFile,
@@ -2272,6 +2275,694 @@ describe('OpenAICompatibleProvider imageEdit', () => {
   });
 });
 
+describe('OpenAICompatibleProvider speechGeneration', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  const apiKey = {
+    provider: 'openai-compatible',
+    type: 'api-key' as const,
+    value: 'compat-audio-key-fixture'
+  };
+
+  function wavResponse(): Response {
+    return new Response(new Uint8Array([1, 2, 3]), {
+      status: 200,
+      headers: { 'content-type': 'audio/wav' }
+    });
+  }
+
+  function groqProvider(fetchSpy: typeof fetch): OpenAICompatibleProvider {
+    return new OpenAICompatibleProvider({
+      id: 'openai-compatible:groq',
+      baseUrl: GROQ_BASE_URL,
+      keyEnv: 'GROQ_API_KEY',
+      presetId: 'groq',
+      fetch: fetchSpy
+    });
+  }
+
+  it('serves the groq dialect: wav explicit, alloy→troy, body shape exact', async () => {
+    const fetchMock = vi.fn(async () => wavResponse());
+    const result = await groqProvider(fetchMock).speechGeneration({
+      model: 'openai-compatible:groq/canopylabs/orpheus-v1-english',
+      providerModel: 'canopylabs/orpheus-v1-english',
+      credential: apiKey,
+      input: 'Hello [cheerfully] from the gateway.',
+      // alloy = the aggregator's injected default; the dialect maps it.
+      voice: 'alloy',
+      responseFormat: 'wav'
+    });
+
+    expect(result.audio).toEqual(new Uint8Array([1, 2, 3]));
+    expect(result.contentType).toBe('audio/wav');
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe(`${GROQ_BASE_URL}/audio/speech`);
+    expect(JSON.parse(init.body as string)).toEqual({
+      model: 'canopylabs/orpheus-v1-english',
+      input: 'Hello [cheerfully] from the gateway.',
+      voice: 'troy',
+      response_format: 'wav'
+    });
+  });
+
+  it('honors an explicit host voice verbatim (no mapping outside alloy)', async () => {
+    const fetchMock = vi.fn(async () => wavResponse());
+    await groqProvider(fetchMock).speechGeneration({
+      model: 'openai-compatible:groq/canopylabs/orpheus-v1-english',
+      providerModel: 'canopylabs/orpheus-v1-english',
+      credential: apiKey,
+      input: 'Hello.',
+      voice: 'hannah',
+      responseFormat: 'wav'
+    });
+
+    expect(JSON.parse((fetchMock.mock.calls[0] as [string, RequestInit])[1].body as string)).toMatchObject({
+      voice: 'hannah'
+    });
+  });
+
+  it('honest-400s the mp3 route default on the wav-only dialect (the gemini posture)', async () => {
+    const fetchMock = vi.fn(async () => wavResponse());
+    const error = await groqProvider(fetchMock)
+      .speechGeneration({
+        model: 'openai-compatible:groq/canopylabs/orpheus-v1-english',
+        providerModel: 'canopylabs/orpheus-v1-english',
+        credential: apiKey,
+        input: 'Hello.',
+        voice: 'troy',
+        responseFormat: 'mp3'
+      })
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(InvalidRequestError);
+    expect((error as Error).message).toContain('wav');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('honest-400s groq-only constraints pre-wire: 200-char input, speed, instructions', async () => {
+    const fetchMock = vi.fn(async () => wavResponse());
+    const provider = groqProvider(fetchMock);
+    const base = {
+      model: 'openai-compatible:groq/canopylabs/orpheus-v1-english',
+      providerModel: 'canopylabs/orpheus-v1-english',
+      credential: apiKey,
+      voice: 'troy',
+      responseFormat: 'wav'
+    } as const;
+
+    const tooLong = await provider
+      .speechGeneration({ ...base, input: 'a'.repeat(201) })
+      .catch((caught: unknown) => caught);
+    expect(tooLong).toBeInstanceOf(InvalidRequestError);
+    expect((tooLong as Error).message).toContain('201 chars');
+
+    const speed = await provider
+      .speechGeneration({ ...base, input: 'Hello.', speed: 1.2 })
+      .catch((caught: unknown) => caught);
+    expect(speed).toBeInstanceOf(InvalidRequestError);
+    expect((speed as Error).message).toContain('no speed knob');
+
+    const instructions = await provider
+      .speechGeneration({ ...base, input: 'Hello.', instructions: 'Be warm.' })
+      .catch((caught: unknown) => caught);
+    expect(instructions).toBeInstanceOf(InvalidRequestError);
+    expect((instructions as Error).message).toContain('instructions');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('surfaces upstream TTS errors verbatim with the endpoint id', async () => {
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(JSON.stringify({ error: { message: 'Voice "zzz" not found' } }), {
+          status: 400,
+          headers: { 'content-type': 'application/json' }
+        })
+    );
+
+    const error = await groqProvider(fetchMock)
+      .speechGeneration({
+        model: 'openai-compatible:groq/canopylabs/orpheus-v1-english',
+        providerModel: 'canopylabs/orpheus-v1-english',
+        credential: apiKey,
+        input: 'Hello.',
+        voice: 'zzz',
+        responseFormat: 'wav'
+      })
+      .catch((caught: unknown) => caught);
+
+    expect((error as Error).message).toContain('[openai-compatible:groq]');
+    expect((error as Error).message).toContain('not found');
+  });
+
+  it('deepinfra: audio plane rides the /v1 base override and the injected alloy voice is dropped', async () => {
+    const fetchMock = vi.fn(async () => wavResponse());
+    const provider = new OpenAICompatibleProvider({
+      id: 'openai-compatible:deepinfra',
+      baseUrl: 'https://api.deepinfra.com/v1/openai',
+      keyEnv: 'DEEPINFRA_API_KEY',
+      presetId: 'deepinfra',
+      fetch: fetchMock
+    });
+
+    await provider.speechGeneration({
+      model: 'openai-compatible:deepinfra/hexgrad/Kokoro-82M',
+      providerModel: 'hexgrad/Kokoro-82M',
+      credential: apiKey,
+      input: 'Hello from Kokoro.',
+      voice: 'alloy',
+      responseFormat: 'mp3',
+      speed: 1.5
+    });
+
+    // NOT https://api.deepinfra.com/v1/openai/audio/speech — the OpenAI
+    // audio plane lives beside, not under, the chat preset's /v1/openai.
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('https://api.deepinfra.com/v1/audio/speech');
+    expect(JSON.parse(init.body as string)).toEqual({
+      model: 'hexgrad/Kokoro-82M',
+      input: 'Hello from Kokoro.',
+      response_format: 'mp3',
+      speed: 1.5
+    });
+  });
+
+  it('deepinfra: speed outside the documented 0.25–4 honest-400s', async () => {
+    const fetchMock = vi.fn(async () => wavResponse());
+    const provider = new OpenAICompatibleProvider({
+      id: 'openai-compatible:deepinfra',
+      baseUrl: 'https://api.deepinfra.com/v1/openai',
+      presetId: 'deepinfra',
+      fetch: fetchMock
+    });
+
+    const error = await provider
+      .speechGeneration({
+        model: 'openai-compatible:deepinfra/hexgrad/Kokoro-82M',
+        providerModel: 'hexgrad/Kokoro-82M',
+        credential: apiKey,
+        input: 'Hello.',
+        voice: 'alloy',
+        responseFormat: 'mp3',
+        speed: 5
+      })
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(InvalidRequestError);
+    expect((error as Error).message).toContain('0.25–4');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('siliconflow: alloy maps to the CosyVoice2 model:voice id', async () => {
+    const fetchMock = vi.fn(async () => wavResponse());
+    const provider = new OpenAICompatibleProvider({
+      id: 'openai-compatible:siliconflow',
+      baseUrl: 'https://api.siliconflow.com/v1',
+      presetId: 'siliconflow',
+      fetch: fetchMock
+    });
+
+    await provider.speechGeneration({
+      model: 'openai-compatible:siliconflow/FunAudioLLM/CosyVoice2-0.5B',
+      providerModel: 'FunAudioLLM/CosyVoice2-0.5B',
+      credential: apiKey,
+      input: 'Hello.',
+      voice: 'alloy',
+      responseFormat: 'mp3'
+    });
+
+    expect(JSON.parse((fetchMock.mock.calls[0] as [string, RequestInit])[1].body as string)).toMatchObject({
+      voice: 'FunAudioLLM/CosyVoice2-0.5B:anna',
+      response_format: 'mp3'
+    });
+  });
+
+  it('sambanova (ASR-only dialect): TTS honest-400s naming the lane it does serve', async () => {
+    const fetchMock = vi.fn(async () => wavResponse());
+    const provider = new OpenAICompatibleProvider({
+      id: 'openai-compatible:sambanova',
+      baseUrl: 'https://api.sambanova.ai/v1',
+      presetId: 'sambanova',
+      fetch: fetchMock
+    });
+
+    const error = await provider
+      .speechGeneration({
+        model: 'openai-compatible:sambanova/anything',
+        providerModel: 'anything',
+        credential: apiKey,
+        input: 'Hello.',
+        voice: 'alloy',
+        responseFormat: 'mp3'
+      })
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(InvalidRequestError);
+    expect((error as Error).message).toContain('no TTS lane');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('custom hosts get the raw passthrough: every param forwards verbatim', async () => {
+    const fetchMock = vi.fn(async () => wavResponse());
+    const provider = new OpenAICompatibleProvider({
+      id: 'openai-compatible:work-vllm',
+      baseUrl: 'http://10.0.0.5:8000/v1',
+      fetch: fetchMock
+    });
+
+    await provider.speechGeneration({
+      model: 'openai-compatible:work-vllm/speak-1',
+      providerModel: 'speak-1',
+      credential: apiKey,
+      input: 'Hello.',
+      voice: 'alloy',
+      responseFormat: 'flac',
+      speed: 0.9,
+      instructions: 'Be warm.'
+    });
+
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('http://10.0.0.5:8000/v1/audio/speech');
+    expect(JSON.parse(init.body as string)).toEqual({
+      model: 'speak-1',
+      input: 'Hello.',
+      voice: 'alloy',
+      response_format: 'flac',
+      speed: 0.9,
+      instructions: 'Be warm.'
+    });
+  });
+
+  it('audio-less known presets pass through too — the host error surfaces verbatim', async () => {
+    const fetchMock = vi.fn(
+      async () => new Response('404 page not found', { status: 404, headers: { 'content-type': 'text/plain' } })
+    );
+    const provider = new OpenAICompatibleProvider({
+      id: 'openai-compatible:together',
+      baseUrl: 'https://api.together.ai/v1',
+      presetId: 'together',
+      fetch: fetchMock
+    });
+
+    const error = await provider
+      .speechGeneration({
+        model: 'openai-compatible:together/any-tts',
+        providerModel: 'any-tts',
+        credential: apiKey,
+        input: 'Hello.',
+        voice: 'alloy',
+        responseFormat: 'mp3'
+      })
+      .catch((caught: unknown) => caught);
+
+    expect((error as Error).message).toContain('(404)');
+    expect((error as Error).message).toContain('404 page not found');
+  });
+
+  it('throws the missing-credential error before any fetch for speech', async () => {
+    const fetchMock = vi.fn();
+    const error = await groqProvider(fetchMock)
+      .speechGeneration({
+        model: 'openai-compatible:groq/canopylabs/orpheus-v1-english',
+        providerModel: 'canopylabs/orpheus-v1-english',
+        input: 'Hello.',
+        voice: 'troy',
+        responseFormat: 'wav'
+      })
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(ProviderCredentialMissingError);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('OpenAICompatibleProvider speechTranscription', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  const apiKey = {
+    provider: 'openai-compatible',
+    type: 'api-key' as const,
+    value: 'compat-audio-key-fixture'
+  };
+
+  const TRANSCRIPT_ENVELOPE = {
+    text: 'Hello from the fixture.',
+    duration: 1.84,
+    language: 'en',
+    segments: [{ id: 0, start: 0, end: 1.84, text: 'Hello from the fixture.' }]
+  };
+
+  function jsonEnvelope(): Response {
+    return new Response(JSON.stringify(TRANSCRIPT_ENVELOPE), {
+      status: 200,
+      headers: { 'content-type': 'application/json' }
+    });
+  }
+
+  function groqProvider(fetchSpy: typeof fetch): OpenAICompatibleProvider {
+    return new OpenAICompatibleProvider({
+      id: 'openai-compatible:groq',
+      baseUrl: GROQ_BASE_URL,
+      keyEnv: 'GROQ_API_KEY',
+      presetId: 'groq',
+      fetch: fetchSpy
+    });
+  }
+
+  it('posts multipart to {base}/audio/transcriptions and keeps the JSON envelope on json', async () => {
+    const fetchMock = vi.fn(async () => jsonEnvelope());
+
+    const response = await groqProvider(fetchMock).speechTranscription({
+      model: 'openai-compatible:groq/whisper-large-v3-turbo',
+      providerModel: 'whisper-large-v3-turbo',
+      credential: apiKey,
+      file: { data: new Uint8Array([1, 2, 3, 4]), filename: 'clip.mp3', contentType: 'audio/mpeg' },
+      language: 'en',
+      prompt: 'Gateway fixtures.',
+      responseFormat: 'json',
+      temperature: 0
+    });
+
+    expect(response).toEqual(TRANSCRIPT_ENVELOPE);
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe(`${GROQ_BASE_URL}/audio/transcriptions`);
+    expect(init.headers).toEqual({ authorization: 'Bearer compat-audio-key-fixture' });
+    const form = init.body as FormData;
+    expect([...form.keys()]).toEqual(['model', 'file', 'language', 'prompt', 'response_format', 'temperature']);
+    expect(form.get('model')).toBe('whisper-large-v3-turbo');
+    const blob = form.get('file') as File;
+    expect(blob.name).toBe('clip.mp3');
+    expect(blob.type).toBe('audio/mpeg');
+    expect(new Uint8Array(await blob.arrayBuffer())).toEqual(new Uint8Array([1, 2, 3, 4]));
+  });
+
+  it('wraps plain-text bodies as {text} for the text formats groq documents', async () => {
+    const fetchMock = vi.fn(
+      async () => new Response('Hello from the fixture.', { status: 200, headers: { 'content-type': 'text/plain' } })
+    );
+
+    const response = await groqProvider(fetchMock).speechTranscription({
+      model: 'openai-compatible:groq/whisper-large-v3-turbo',
+      providerModel: 'whisper-large-v3-turbo',
+      credential: apiKey,
+      file: { data: new Uint8Array([9]) },
+      responseFormat: 'text'
+    });
+
+    expect(response).toEqual({ text: 'Hello from the fixture.' });
+  });
+
+  it('groq honest-400s srt/vtt (not in the documented set) and surfaces upstream errors verbatim', async () => {
+    const fetchMock = vi.fn(async () => jsonEnvelope());
+    const provider = groqProvider(fetchMock);
+
+    const srt = await provider
+      .speechTranscription({
+        model: 'openai-compatible:groq/whisper-large-v3-turbo',
+        providerModel: 'whisper-large-v3-turbo',
+        credential: apiKey,
+        file: { data: new Uint8Array([9]) },
+        responseFormat: 'srt'
+      })
+      .catch((caught: unknown) => caught);
+    expect(srt).toBeInstanceOf(InvalidRequestError);
+    expect((srt as Error).message).toContain('json | verbose_json | text');
+
+    fetchMock.mockImplementation(
+      async () =>
+        new Response(JSON.stringify({ error: { message: 'Invalid file' } }), {
+          status: 422,
+          headers: { 'content-type': 'application/json' }
+        })
+    );
+    const upstream = await provider
+      .speechTranscription({
+        model: 'openai-compatible:groq/whisper-large-v3-turbo',
+        providerModel: 'whisper-large-v3-turbo',
+        credential: apiKey,
+        file: { data: new Uint8Array([9]) },
+        responseFormat: 'json'
+      })
+      .catch((caught: unknown) => caught);
+    expect((upstream as Error).message).toContain('[openai-compatible:groq]');
+    expect((upstream as Error).message).toContain('Invalid file');
+  });
+
+  it('sambanova: json/text only, temperature rejected, CamelCase id forwards', async () => {
+    const fetchMock = vi.fn(async () => jsonEnvelope());
+    const provider = new OpenAICompatibleProvider({
+      id: 'openai-compatible:sambanova',
+      baseUrl: 'https://api.sambanova.ai/v1',
+      presetId: 'sambanova',
+      fetch: fetchMock
+    });
+
+    const verbose = await provider
+      .speechTranscription({
+        model: 'openai-compatible:sambanova/Whisper-Large-v3',
+        providerModel: 'Whisper-Large-v3',
+        credential: apiKey,
+        file: { data: new Uint8Array([9]) },
+        responseFormat: 'verbose_json'
+      })
+      .catch((caught: unknown) => caught);
+    expect(verbose).toBeInstanceOf(InvalidRequestError);
+    expect((verbose as Error).message).toContain('json | text');
+
+    const temperature = await provider
+      .speechTranscription({
+        model: 'openai-compatible:sambanova/Whisper-Large-v3',
+        providerModel: 'Whisper-Large-v3',
+        credential: apiKey,
+        file: { data: new Uint8Array([9]) },
+        responseFormat: 'json',
+        temperature: 0.2
+      })
+      .catch((caught: unknown) => caught);
+    expect(temperature).toBeInstanceOf(InvalidRequestError);
+    expect((temperature as Error).message).toContain('temperature');
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    await provider.speechTranscription({
+      model: 'openai-compatible:sambanova/Whisper-Large-v3',
+      providerModel: 'Whisper-Large-v3',
+      credential: apiKey,
+      file: { data: new Uint8Array([9]) },
+      responseFormat: 'json'
+    });
+    const form = (fetchMock.mock.calls[0] as [string, RequestInit])[1].body as FormData;
+    expect(form.get('model')).toBe('Whisper-Large-v3');
+    expect([...form.keys()]).toEqual(['model', 'file', 'response_format']);
+  });
+
+  it('deepinfra: the audio base override applies to ASR too, srt allowed and text-wrapped', async () => {
+    const fetchMock = vi.fn(
+      async () => new Response('1\n00:00:00,000 --> 00:00:01,840\nHello from the fixture.\n', {
+        status: 200,
+        headers: { 'content-type': 'text/plain' }
+      })
+    );
+    const provider = new OpenAICompatibleProvider({
+      id: 'openai-compatible:deepinfra',
+      baseUrl: 'https://api.deepinfra.com/v1/openai',
+      presetId: 'deepinfra',
+      fetch: fetchMock
+    });
+
+    const response = await provider.speechTranscription({
+      model: 'openai-compatible:deepinfra/openai/whisper-large-v3-turbo',
+      providerModel: 'openai/whisper-large-v3-turbo',
+      credential: apiKey,
+      file: { data: new Uint8Array([9]) },
+      responseFormat: 'srt'
+    });
+
+    expect(response.text).toContain('00:00:00,000');
+    const [url] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('https://api.deepinfra.com/v1/audio/transcriptions');
+  });
+
+  it('siliconflow (TTS-only dialect): ASR honest-400s naming the lane it does serve', async () => {
+    const fetchMock = vi.fn(async () => jsonEnvelope());
+    const provider = new OpenAICompatibleProvider({
+      id: 'openai-compatible:siliconflow',
+      baseUrl: 'https://api.siliconflow.com/v1',
+      presetId: 'siliconflow',
+      fetch: fetchMock
+    });
+
+    const error = await provider
+      .speechTranscription({
+        model: 'openai-compatible:siliconflow/anything',
+        providerModel: 'anything',
+        credential: apiKey,
+        file: { data: new Uint8Array([9]) },
+        responseFormat: 'json'
+      })
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(InvalidRequestError);
+    expect((error as Error).message).toContain('no ASR lane');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('custom hosts get the raw multipart passthrough on their own base', async () => {
+    const fetchMock = vi.fn(async () => jsonEnvelope());
+    const provider = new OpenAICompatibleProvider({
+      id: 'openai-compatible:work-vllm',
+      baseUrl: 'http://10.0.0.5:8000/v1',
+      fetch: fetchMock
+    });
+
+    await provider.speechTranscription({
+      model: 'openai-compatible:work-vllm/whisper-local',
+      providerModel: 'whisper-local',
+      credential: apiKey,
+      file: { data: new Uint8Array([9]) },
+      responseFormat: 'verbose_json',
+      temperature: 0.1
+    });
+
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('http://10.0.0.5:8000/v1/audio/transcriptions');
+    const form = init.body as FormData;
+    expect(form.get('response_format')).toBe('verbose_json');
+    expect(form.get('temperature')).toBe('0.1');
+  });
+
+  it('honest-errors a non-JSON body on a json request', async () => {
+    const fetchMock = vi.fn(
+      async () => new Response('garbage', { status: 200, headers: { 'content-type': 'text/plain' } })
+    );
+
+    const error = await groqProvider(fetchMock)
+      .speechTranscription({
+        model: 'openai-compatible:groq/whisper-large-v3-turbo',
+        providerModel: 'whisper-large-v3-turbo',
+        credential: apiKey,
+        file: { data: new Uint8Array([9]) },
+        responseFormat: 'json'
+      })
+      .catch((caught: unknown) => caught);
+
+    expect((error as Error).message).toContain('non-JSON body');
+  });
+});
+
+describe('openai-compatible audio dialect + capability gating', () => {
+  it('pins the four audio-capable presets exactly (the doc-verified table)', () => {
+    expect(Object.keys(OPENAI_COMPATIBLE_AUDIO_DIALECTS)).toEqual([
+      'groq',
+      'deepinfra',
+      'siliconflow',
+      'sambanova'
+    ]);
+    // groq wav-only + the 200-char ceiling + alloy→troy.
+    expect(OPENAI_COMPATIBLE_AUDIO_DIALECTS.groq.tts).toEqual({
+      voice: { kind: 'map-alloy', alloyVoice: 'troy' },
+      responseFormat: ['wav'],
+      speed: 'reject',
+      inputMaxLength: 200
+    });
+    // deepinfra's audio plane leaves the chat preset's /v1/openai base.
+    expect(OPENAI_COMPATIBLE_AUDIO_DIALECTS.deepinfra.audioBaseUrl).toBe('https://api.deepinfra.com/v1');
+    // siliconflow TTS-only, sambanova ASR-only.
+    expect(OPENAI_COMPATIBLE_AUDIO_DIALECTS.siliconflow.asr).toBeUndefined();
+    expect(OPENAI_COMPATIBLE_AUDIO_DIALECTS.sambanova.tts).toBeUndefined();
+  });
+
+  it('claims speech capabilities exactly where the dialect table documents them', () => {
+    // groq + deepinfra: both halves.
+    expect(openAICompatibleEndpointSupportsSpeech('groq')).toBe(true);
+    expect(openAICompatibleEndpointSupportsTranscription('groq')).toBe(true);
+    expect(openAICompatibleEndpointSupportsSpeech('deepinfra')).toBe(true);
+    expect(openAICompatibleEndpointSupportsTranscription('deepinfra')).toBe(true);
+    // siliconflow: TTS only. sambanova: ASR only.
+    expect(openAICompatibleEndpointSupportsSpeech('siliconflow')).toBe(true);
+    expect(openAICompatibleEndpointSupportsTranscription('siliconflow')).toBe(false);
+    expect(openAICompatibleEndpointSupportsSpeech('sambanova')).toBe(false);
+    expect(openAICompatibleEndpointSupportsTranscription('sambanova')).toBe(true);
+    // Audio-less presets claim nothing (novita stays uncurated — shape ⚠).
+    for (const id of ['together', 'cerebras', 'fireworks', 'chutes', 'nebius', 'baseten', 'hyperbolic', 'novita']) {
+      expect(openAICompatibleEndpointSupportsSpeech(id)).toBe(false);
+      expect(openAICompatibleEndpointSupportsTranscription(id)).toBe(false);
+    }
+    // Custom/self-hosted hosts claim both — the passthrough serves any host
+    // implementing the routes.
+    expect(openAICompatibleEndpointSupportsSpeech(undefined)).toBe(true);
+    expect(openAICompatibleEndpointSupportsTranscription(undefined)).toBe(true);
+  });
+
+  it('pins the curated audio statics per preset (ids verified on public /models or docs, 2026-10-27)', () => {
+    expect(findOpenAICompatiblePresetById('groq')!.audioModels).toEqual([
+      'canopylabs/orpheus-v1-english',
+      'canopylabs/orpheus-arabic-saudi',
+      'whisper-large-v3',
+      'whisper-large-v3-turbo'
+    ]);
+    expect(findOpenAICompatiblePresetById('deepinfra')!.audioModels).toEqual([
+      'hexgrad/Kokoro-82M',
+      'Qwen/Qwen3-TTS',
+      'openai/whisper-large-v3',
+      'openai/whisper-large-v3-turbo'
+    ]);
+    expect(findOpenAICompatiblePresetById('siliconflow')!.audioModels).toEqual(['FunAudioLLM/CosyVoice2-0.5B']);
+    expect(findOpenAICompatiblePresetById('sambanova')!.audioModels).toEqual(['Whisper-Large-v3']);
+    // Audio-less presets carry no list at all.
+    expect(findOpenAICompatiblePresetById('together')!.audioModels).toBeUndefined();
+  });
+
+  it('carries audio statics through endpoint resolution: presets, custom curation, env bases', () => {
+    // (a) A preset-named endpoint carries the preset's curated audio ids.
+    const [groq] = resolveOpenAICompatibleEndpoints({
+      endpoints: parseOpenAICompatibleEndpointsFile({ groq: {} })
+    });
+    expect(groq.audioModels).toEqual(findOpenAICompatiblePresetById('groq')!.audioModels);
+
+    // (b) An audio-less preset resolves none — the key is omitted entirely.
+    const [together] = resolveOpenAICompatibleEndpoints({
+      endpoints: parseOpenAICompatibleEndpointsFile({ together: {} })
+    });
+    expect(together.audioModels ?? []).toEqual([]);
+    expect(together).not.toHaveProperty('audioModels');
+
+    // (c) A custom host's config-file curation carries through; a preset's
+    // list can be overridden or emptied the same way.
+    const [custom] = resolveOpenAICompatibleEndpoints({
+      endpoints: parseOpenAICompatibleEndpointsFile({
+        'work-vllm': { baseUrl: 'http://10.0.0.5:8000/v1', audioModels: ['whisper.local'] }
+      })
+    });
+    expect(custom.audioModels).toEqual(['whisper.local']);
+    const [curated] = resolveOpenAICompatibleEndpoints({
+      endpoints: parseOpenAICompatibleEndpointsFile({ groq: { audioModels: ['whisper-large-v3'] } })
+    });
+    expect(curated.audioModels).toEqual(['whisper-large-v3']);
+
+    // (d) A bare env base matching a preset resolves its audio statics.
+    const [env] = resolveOpenAICompatibleEndpoints({ baseUrl: 'https://api.groq.com/openai/v1' });
+    expect(env.audioModels).toEqual(findOpenAICompatiblePresetById('groq')!.audioModels);
+  });
+
+  it('parses and validates the audioModels config field (the imageModels contract)', () => {
+    expect(
+      parseOpenAICompatibleEndpointsFile({
+        'work-vllm': { baseUrl: 'http://10.0.0.5:8000/v1', audioModels: ['whisper.local', 'speak.local'] }
+      })[0].audioModels
+    ).toEqual(['whisper.local', 'speak.local']);
+
+    const badAudioModels = {
+      'work-vllm': { baseUrl: 'http://10.0.0.5:8000/v1', audioModels: ['whisper.local', 3] }
+    } as never;
+    expect(() => parseOpenAICompatibleEndpointsFile(badAudioModels)).toThrow(
+      '"audioModels" must be an array of non-empty model id strings'
+    );
+  });
+});
+
 describe('sanitizeProviderOptions', () => {
   it('copies options and strips the gateway-managed blocklist keys without mutating the input', () => {
     expect(PROVIDER_OPTION_BLOCKLIST).toEqual([
@@ -2477,6 +3168,7 @@ describe('resolveOpenAICompatibleEndpoints', () => {
       keyEnv: OPENAI_COMPATIBLE_KEY_ENV,
       label: 'Groq',
       models: findOpenAICompatiblePresetById('groq')!.models,
+      audioModels: findOpenAICompatiblePresetById('groq')!.audioModels,
       streamUsage: true
     });
   });
@@ -2508,6 +3200,7 @@ describe('resolveOpenAICompatibleEndpoints', () => {
       keyEnv: 'GROQ_API_KEY',
       label: 'Groq',
       models: findOpenAICompatiblePresetById('groq')!.models,
+      audioModels: findOpenAICompatiblePresetById('groq')!.audioModels,
       streamUsage: true
     });
   });
@@ -2565,6 +3258,7 @@ describe('resolveOpenAICompatibleEndpoints', () => {
       keyEnv: 'PROXY_GROQ_KEY',
       label: 'Groq via proxy',
       models: ['openai/gpt-oss-20b'],
+      audioModels: findOpenAICompatiblePresetById('groq')!.audioModels,
       streamUsage: false
     });
   });
@@ -2659,6 +3353,19 @@ describe('filterOpenAICompatibleModelIds', () => {
         'deepseek-ocr-2'
       ])
     ).toEqual(['openai/gpt-oss-120b', 'Qwen/Qwen3-235B-A22B-Instruct-2507']);
+  });
+
+  it('drops the audio-family ids live /models serves beside chat (audio Phase 3: groq orpheus, deepinfra Kokoro)', () => {
+    expect(
+      filterOpenAICompatibleModelIds([
+        'canopylabs/orpheus-v1-english',
+        'hexgrad/Kokoro-82M',
+        'FunAudioLLM/CosyVoice2-0.5B',
+        'playai-tts',
+        'Audio8/Audio8-TTS-Preview-0.6b',
+        'openai/gpt-oss-120b'
+      ])
+    ).toEqual(['openai/gpt-oss-120b']);
   });
 
   it('keeps vision-capable chat ids', () => {

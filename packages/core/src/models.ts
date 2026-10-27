@@ -1436,6 +1436,23 @@ export function createDefaultModelRegistry(
           kind: 'image' as const
         });
       }
+      // Audio statics (audio roadmap Phase 3, spec #10): curated per-preset
+      // doc-verified ids — TTS + ASR together in one list, the openai trio
+      // precedent (groq orpheus pair + whisper pair, deepinfra Kokoro/Qwen
+      // TTS + whisper pair, siliconflow CosyVoice2, sambanova
+      // Whisper-Large-v3); custom config-file endpoints curate their own
+      // via "audioModels". The dynamic sync's non-chat filter keeps audio
+      // families out of live sync by design — statics are the only catalog
+      // path (the image statics' rule).
+      for (const providerModel of endpoint.audioModels ?? []) {
+        models.push({
+          id: `${endpoint.providerId}/${providerModel}`,
+          provider: endpoint.providerId,
+          providerModel,
+          displayName: providerModel,
+          kind: 'audio' as const
+        });
+      }
     }
   }
 
