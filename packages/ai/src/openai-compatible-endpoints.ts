@@ -2,6 +2,8 @@ import {
   findOpenAICompatiblePresetById,
   openAICompatibleEndpointSupportsImageEdits,
   openAICompatibleEndpointSupportsImages,
+  openAICompatibleEndpointSupportsSpeech,
+  openAICompatibleEndpointSupportsTranscription,
   resolveOpenAICompatibleEndpoints,
   type OpenAICompatibleEndpointConfig
 } from '@miaw-token/core';
@@ -50,7 +52,11 @@ export function openAICompatibleEndpointDescriptors(options: {
         // implementing the route. E5 2026-10-13: image-edit claims only where
         // the core edit dialect table covers the preset (siliconflow Kontext
         // family + together kontext pro/max) — custom hosts claim NO edit lane
-        // (the edit body is per-host dialect, no passthrough).
+        // (the edit body is per-host dialect, no passthrough). Audio Phase 3
+        // 2026-10-27 (roadmap spec #10): speech/transcription claims follow the
+        // core audio dialect table (groq + deepinfra both halves, siliconflow
+        // TTS, sambanova ASR) — custom hosts claim both (passthrough), audio-
+        // less presets claim neither.
         capabilities: [
           'chat',
           'stream',
@@ -59,6 +65,12 @@ export function openAICompatibleEndpointDescriptors(options: {
             : []),
           ...(openAICompatibleEndpointSupportsImageEdits(endpoint.presetId)
             ? (['image-edit'] as const)
+            : []),
+          ...(openAICompatibleEndpointSupportsSpeech(endpoint.presetId)
+            ? (['speech-generation'] as const)
+            : []),
+          ...(openAICompatibleEndpointSupportsTranscription(endpoint.presetId)
+            ? (['speech-transcription'] as const)
             : [])
         ] as ProviderDescriptor['capabilities'],
         defaultEnabled: true

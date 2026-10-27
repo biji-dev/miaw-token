@@ -105,7 +105,16 @@ const providerInfoSchema = {
       type: 'array',
       items: {
         type: 'string',
-        enum: ['chat', 'stream', 'messages', 'responses', 'image-generation', 'image-edit']
+        enum: [
+          'chat',
+          'stream',
+          'messages',
+          'responses',
+          'image-generation',
+          'image-edit',
+          'speech-generation',
+          'speech-transcription'
+        ]
       }
     },
     credentialConfigured: { type: 'boolean' },
