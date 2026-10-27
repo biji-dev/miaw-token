@@ -1,4 +1,5 @@
 import { ProviderCredentialMissingError } from './errors.js';
+import { flattenChatMessagesForTextProviders } from './chat-content-parts.js';
 import type {
   ProviderAdapter,
   ProviderChatCompletionRequest,
@@ -554,7 +555,7 @@ export class MimoWebProvider implements ProviderAdapter {
       );
     }
 
-    const prompt = flattenMimoMessages(request.messages);
+    const prompt = flattenMimoMessages(flattenChatMessagesForTextProviders(request.messages));
 
     // One honest retry: the serviceToken is short-lived and the ph/csrf
     // binding is strict; a 401 triggers one node-side mint from the

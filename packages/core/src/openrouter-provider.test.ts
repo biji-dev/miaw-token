@@ -1594,3 +1594,98 @@ describe('OpenrouterProvider', () => {
     });
   });
 });
+
+// --- Audio input on the chat lane (audio roadmap Part C, C-1) ---------------
+describe('OpenrouterProvider audio-input chat (Part C)', () => {
+  const fixtureRequest = (content: unknown) => ({
+    model: 'openrouter/qwen/qwen3.8-omni-flash',
+    providerModel: 'qwen/qwen3.8-omni-flash',
+    credential: fixtureCredential,
+    messages: [{ role: 'user' as const, content: content as never }]
+  });
+
+  it('declares supportsAudioInput and forwards the verbatim input_audio dialect (sync)', async () => {
+    const fetchMock = vi.fn(async () =>
+      new Response(
+        JSON.stringify({
+          id: 'chatcmpl_or_audio',
+          model: 'qwen/qwen3.8-omni-flash',
+          choices: [
+            {
+              index: 0,
+              message: { role: 'assistant', content: 'The secret phrase is marigold 72.' },
+              finish_reason: 'stop'
+            }
+          ],
+          usage: {
+            prompt_tokens: 60,
+            completion_tokens: 14,
+            prompt_tokens_details: { audio_tokens: 35 }
+          }
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      )
+    );
+    const provider = new OpenrouterProvider({ fetch: fetchMock });
+    expect(provider.supportsAudioInput).toBe(true);
+
+    const result = await provider.chatCompletion(
+      fixtureRequest([
+        { type: 'text', text: 'Describe everything you can hear in this audio clip.' },
+        { type: 'audio', data: 'AAEC', format: 'wav' }
+      ])
+    );
+
+    const body = JSON.parse((fetchMock.mock.calls[0]?.[1] as { body: string }).body);
+    expect(body.messages[0].content).toEqual([
+      { type: 'text', text: 'Describe everything you can hear in this audio clip.' },
+      { type: 'input_audio', input_audio: { data: 'AAEC', format: 'wav' } }
+    ]);
+    // The immutable privacy default still rides the same body.
+    expect(body.provider).toEqual({ data_collection: 'deny' });
+
+    expect(result.usage).toEqual({
+      inputTokens: 60,
+      outputTokens: 14,
+      audioInputTokens: 35
+    });
+  });
+
+  it('forwards the same dialect on the stream lane and meters audio tokens on the closing chunk', async () => {
+    const fetchMock = vi.fn(async () =>
+      sseResponse([
+        'data: {"id":"o1","choices":[{"index":0,"delta":{"role":"assistant","content":""},"finish_reason":null}]}\n\n',
+        'data: {"id":"o1","choices":[{"index":0,"delta":{"content":"marigold 72"},"finish_reason":"stop"}]}\n\n',
+        'data: {"id":"o1","choices":[],"usage":{"prompt_tokens":9,"completion_tokens":2,"prompt_tokens_details":{"audio_tokens":23}}}\n\n',
+        'data: [DONE]\n\n'
+      ])
+    );
+    const provider = new OpenrouterProvider({ fetch: fetchMock });
+
+    const events = await collectStream(
+      provider,
+      fixtureRequest([{ type: 'audio', data: 'AAEC', format: 'mp3' }])
+    );
+
+    const body = JSON.parse((fetchMock.mock.calls[0]?.[1] as { body: string }).body);
+    expect(body.messages[0].content).toEqual([
+      { type: 'input_audio', input_audio: { data: 'AAEC', format: 'mp3' } }
+    ]);
+    const closing = events.at(-1)?.data as { usage?: Record<string, unknown> };
+    expect(closing.usage).toEqual({
+      prompt_tokens: 9,
+      completion_tokens: 2,
+      prompt_tokens_details: { audio_tokens: 23 }
+    });
+  });
+
+  it('leaves plain-string message traffic byte-identical (back-compat)', async () => {
+    const fetchMock = vi.fn(async () => createChatCompletionResponse());
+    const provider = new OpenrouterProvider({ fetch: fetchMock });
+
+    await provider.chatCompletion(fixtureRequest('hello'));
+
+    const body = JSON.parse((fetchMock.mock.calls[0]?.[1] as { body: string }).body);
+    expect(body.messages).toEqual([{ role: 'user', content: 'hello' }]);
+  });
+});

@@ -12,6 +12,13 @@ import { createDefaultModelRegistry, StaticModelRegistry } from './models.js';
 import { ZAI_WEB_PROVIDER_ID, createDefaultProviders, isChatOrImageModelId } from './providers.js';
 import { openaiChunksToAnthropicEvents } from './openai-to-anthropic-stream.js';
 import {
+  anthropicMessagesCarryAudio,
+  chatMessagesHaveAudio,
+  flattenChatMessagesForTextProviders,
+  normalizeChatRequestMessages,
+  responsesInputCarriesAudio
+} from './chat-content-parts.js';
+import {
   anthropicMessagesToChatMessages,
   anthropicToolChoiceToOpenAi,
   anthropicToolsToOpenAiTools,
@@ -113,11 +120,46 @@ type GatewayChatResponseMessage = OpenAIChatCompletionResponse['choices'][number
  */
 type GatewayChatFinishReason = OpenAIChatCompletionResponse['choices'][number]['finish_reason'];
 
-/** Real OpenAI clients send `content: null` on tool-call-only assistant
- *  messages; the hub format wants `''`. Normalized once per request, before
- *  any provider sees the history. */
-function normalizedChatMessages(messages: ChatMessage[]): ChatMessage[] {
-  return messages.map((message) => ({ ...message, content: message.content ?? '' }));
+/**
+ * Audio-input connectors (Part C PC-4): the gate's error names them so a
+ * misdirected audio request points at working lanes.
+ */
+const AUDIO_INPUT_CONNECTORS = 'openai, openrouter, mistral';
+
+function audioInputGateError(providerModel: string): UnsupportedOperationError {
+  return new UnsupportedOperationError(
+    `audio-input on "${providerModel}" — this connector has no chat-audio dialect, so audio content parts are never ` +
+      `forwarded (silently-dropped audio is pre-empted here, not discovered by you). Audio-input connectors today: ` +
+      `${AUDIO_INPUT_CONNECTORS}. See docs/AUDIO-ROADMAP.md Part C.`
+  );
+}
+
+/**
+ * The chat surface's Part C pipeline steps, shared by createChatCompletion
+ * and streamChatCompletion: boundary-normalize content parts (three client
+ * audio shapes → the internal audio part), honest-400 the audio-OUTPUT
+ * request keys (PC-7 — they would otherwise be silently dropped), gate audio
+ * on connectors without a dialect (PC-4), and flatten text-parts arrays for
+ * dialect-less providers so legacy providers still see plain strings (PC-2).
+ */
+function prepareChatMessagesForProvider(
+  body: OpenAIChatCompletionRequest,
+  provider: ProviderAdapter,
+  providerModel: string
+): ChatMessage[] {
+  const extras = body as unknown as Record<string, unknown>;
+  if (extras.modalities !== undefined || extras.audio !== undefined) {
+    throw new InvalidRequestError(
+      'Audio OUTPUT chat is not supported v1 (the `modalities` and `audio` request keys) — the TTS surface ' +
+        'POST /v1/audio/speech covers speech generation end-to-end. See docs/AUDIO-ROADMAP.md Part C (decision PC-7).'
+    );
+  }
+
+  const messages = normalizeChatRequestMessages(body.messages);
+  if (chatMessagesHaveAudio(messages) && !provider.supportsAudioInput) {
+    throw audioInputGateError(providerModel);
+  }
+  return provider.supportsAudioInput ? messages : flattenChatMessagesForTextProviders(messages);
 }
 
 export const DYNAMIC_MODEL_TTL_MS = 60_000;
@@ -421,11 +463,19 @@ export class Aggregator {
           // surface, so image-output models (the Gemini "nano banana" family,
           // gpt-5-image) serve through this connector — keep them, like the
           // openai filter keeps image ids; the playground classifies image
-          // support from the id. Only audio/realtime/embedding families are
-          // non-chat here.
+          // support from the id. Audio-MARKETED families (audio/tts/realtime
+          // plus the Part C audio-input set: omni/voxtral/inkling/muse-/
+          // perceptron/jev-router/mimo-v2) stay out of the dynamic catalog —
+          // audio-input chat ids are curated statics ONLY (Part C PC-5), so
+          // an id advertising audio never routes without a dialect entry.
+          // General multimodal fleets that merely ACCEPT audio (google gemini,
+          // openrouter/auto) remain in the text catalog.
           if (providerId === OPENROUTER_PROVIDER_ID) {
             providerModels = providerModels.filter(
-              (id) => !/audio|tts|realtime|embedding|video/i.test(id)
+              (id) =>
+                !/audio|tts|realtime|embedding|video|omni|voxtral|inkling|muse-|perceptron|jev-router|mimo-v2/i.test(
+                  id
+                )
             );
           }
           // xAI's /models mixes in the Imagine image/video and voice families,
@@ -586,7 +636,7 @@ export class Aggregator {
       model: model.providerModel,
       providerModel: model.providerModel,
       credential: await this.getProviderCredential(model.provider),
-      messages: normalizedChatMessages(request.body.messages),
+      messages: prepareChatMessagesForProvider(request.body, provider, model.providerModel),
       temperature: request.body.temperature,
       maxTokens: request.body.max_tokens,
       reasoningEffort: request.body.reasoning_effort,
@@ -618,7 +668,12 @@ export class Aggregator {
         ? {
             usage: {
               prompt_tokens: result.usage.inputTokens,
-              completion_tokens: result.usage.outputTokens
+              completion_tokens: result.usage.outputTokens,
+              // Audio-input metering (PC-10): providers that upstream-meter
+              // audio tokens surface them in OpenAI's detail block.
+              ...(result.usage.audioInputTokens !== undefined
+                ? { prompt_tokens_details: { audio_tokens: result.usage.audioInputTokens } }
+                : {})
             }
           }
         : {})
@@ -642,7 +697,7 @@ export class Aggregator {
         model: model.providerModel,
         providerModel: model.providerModel,
         credential: await this.getProviderCredential(model.provider),
-        messages: normalizedChatMessages(request.body.messages),
+        messages: prepareChatMessagesForProvider(request.body, provider, model.providerModel),
         temperature: request.body.temperature,
         maxTokens: request.body.max_tokens,
         reasoningEffort: request.body.reasoning_effort,
@@ -689,6 +744,16 @@ export class Aggregator {
     await this.assertAuthenticated(request.authToken);
     const model = this.resolveModel(request.body.model);
     const provider = this.resolveProvider(model);
+
+    // Part C surface pin (PC-1): audio input is chat/completions-only —
+    // OpenAI's own /v1/responses live-400s input_audio ("Audio input is not
+    // available", 2026-10-27); no gateway invention ahead of upstream.
+    if (responsesInputCarriesAudio(request.body.input)) {
+      throw new InvalidRequestError(
+        'Audio input is not available on /v1/responses (OpenAI\'s own Responses API rejects input_audio) — send ' +
+          'audio content parts on POST /v1/chat/completions instead. See docs/AUDIO-ROADMAP.md Part C.'
+      );
+    }
 
     // Capability gate, before any mapping: providers without end-to-end tool
     // support get an honest 400 instead of silently dropped tools.
@@ -752,6 +817,14 @@ export class Aggregator {
     await this.assertAuthenticated(request.authToken);
     const model = this.resolveModel(request.body.model);
     const provider = this.resolveProvider(model);
+
+    // Same audio surface pin as createResponse, before any branch.
+    if (responsesInputCarriesAudio(request.body.input)) {
+      throw new InvalidRequestError(
+        'Audio input is not available on /v1/responses (OpenAI\'s own Responses API rejects input_audio) — send ' +
+          'audio content parts on POST /v1/chat/completions instead. See docs/AUDIO-ROADMAP.md Part C.'
+      );
+    }
 
     // Same capability gate as createResponse, on every branch.
     if ((request.body.tools?.length ?? 0) > 0 && !provider.supportsTools) {
@@ -950,6 +1023,15 @@ export class Aggregator {
     const model = this.resolveModel(request.body.model);
     const provider = this.resolveProvider(model);
 
+    // Part C surface pin (PC-1): no Anthropic audio content block is served
+    // v1 — the error names the audio-capable surface instead.
+    if (anthropicMessagesCarryAudio(request.body.messages)) {
+      throw new InvalidRequestError(
+        'Audio content blocks are not supported on /v1/messages — the gateway serves no Anthropic audio block shape ' +
+          'v1. Send audio content parts on POST /v1/chat/completions instead. See docs/AUDIO-ROADMAP.md Part C.'
+      );
+    }
+
     // Capability gate, before any mapping, on both branches (native and
     // via-chat emulation share it).
     if ((request.body.tools?.length ?? 0) > 0 && !provider.supportsTools) {
@@ -1006,6 +1088,14 @@ export class Aggregator {
     await this.assertAuthenticated(request.authToken);
     const model = this.resolveModel(request.body.model);
     const provider = this.resolveProvider(model);
+
+    // Same audio surface pin as createAnthropicMessage, before any branch.
+    if (anthropicMessagesCarryAudio(request.body.messages)) {
+      throw new InvalidRequestError(
+        'Audio content blocks are not supported on /v1/messages — the gateway serves no Anthropic audio block shape ' +
+          'v1. Send audio content parts on POST /v1/chat/completions instead. See docs/AUDIO-ROADMAP.md Part C.'
+      );
+    }
 
     // Capability gate, before any mapping, on ALL branches (native,
     // translated-stream, and buffered replay).

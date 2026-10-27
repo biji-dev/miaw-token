@@ -159,6 +159,28 @@ export function createDefaultModelRegistry(
       displayName: 'GPT 4o Mini Transcribe',
       kind: 'audio' as const
     },
+    // Chat-audio-input statics (audio roadmap Part C, C-1 — 2026-10-27): the
+    // gpt-audio pair takes input_audio content parts on chat/completions
+    // (dialect live-pinned on the marigold fixture; /v1/responses live-400s
+    // audio even upstream). kind stays 'chat' — the TTS/ASR statics above
+    // are the kind:'audio' surface. Dynamic sync never carries these ids
+    // (isChatOrImageModelId drops the 'audio' family) — statics only (PC-5).
+    {
+      id: 'openai/gpt-audio-1.5',
+      provider: 'openai',
+      providerModel: 'gpt-audio-1.5',
+      displayName: 'GPT Audio 1.5',
+      kind: 'chat' as const,
+      audioInput: true as const
+    },
+    {
+      id: 'openai/gpt-audio-mini',
+      provider: 'openai',
+      providerModel: 'gpt-audio-mini',
+      displayName: 'GPT Audio Mini',
+      kind: 'chat' as const,
+      audioInput: true as const
+    },
     {
       id: 'anthropic/claude-fable-5-1',
       provider: 'anthropic',
@@ -1167,6 +1189,23 @@ export function createDefaultModelRegistry(
         providerModel: 'voxtral-small-transcribe-3',
         displayName: 'Voxtral Small Transcribe 3 via Mistral API',
         kind: 'audio' as const
+      },
+      // Chat-audio-input static (audio roadmap Part C, C-1): voxtral-small
+      // takes input_audio content parts verbatim (live-pinned on the
+      // marigold fixture 2026-10-27 AND live-verified through the gateway
+      // 2026-10-28: audio_tokens 375, transcript verbatim). The docs-derived
+      // voxtral-mini-latest twin is a live-round DROP: upstream 400
+      // "Invalid model: voxtral-mini-latest" (code 1500) — the id does not
+      // exist on La Plateforme. kind stays 'chat' — the tts/transcribe
+      // statics above are the kind:'audio' surface.
+      // MISTRAL_CURATED_MODELS allowlists the same id for dynamic sync.
+      {
+        id: 'mistral/voxtral-small-latest',
+        provider: 'mistral',
+        providerModel: 'voxtral-small-latest',
+        displayName: 'Voxtral Small via Mistral API',
+        kind: 'chat' as const,
+        audioInput: true as const
       }
     );
   }
@@ -1626,6 +1665,52 @@ export function createDefaultModelRegistry(
         providerModel: 'google/chirp-3',
         displayName: 'Chirp 3 via OpenRouter',
         kind: 'audio' as const
+      },
+      // Chat-audio-input statics (audio roadmap Part C, C-1 — live-verified
+      // 2026-10-28 through the gateway on the marigold fixture): a curated
+      // shortlist of OpenRouter's ~20-id audio-input chat set, verbatim
+      // input_audio passthrough. qwen3.8-omni-flash transcribes verbatim,
+      // openai/gpt-audio(-mini) meter audio_tokens 35 (the openai/* 401
+      // images-lane trap does NOT extend to audio chat), voxtral-small-24b
+      // transcribes verbatim. Two live-round DROPS, pinned:
+      // thinkingmachines/inkling (Together's audio pipeline rejects BOTH
+      // OpenAI-TTS wav — "Ill-formed WAVE file" — and mp3 — "only WAV is
+      // supported") and nvidia/nemotron-3-nano-omni-…:free (404 "No
+      // endpoints found matching your data policy (Free model training)" —
+      // structurally incompatible with the gateway's immutable
+      // data_collection:'deny'). Statics only; the dynamic /models sync
+      // filters the audio-marketed families (PC-5: curated statics ONLY).
+      {
+        id: 'openrouter/qwen/qwen3.8-omni-flash',
+        provider: 'openrouter',
+        providerModel: 'qwen/qwen3.8-omni-flash',
+        displayName: 'Qwen3.8 Omni Flash via OpenRouter',
+        kind: 'chat' as const,
+        audioInput: true as const
+      },
+      {
+        id: 'openrouter/openai/gpt-audio',
+        provider: 'openrouter',
+        providerModel: 'openai/gpt-audio',
+        displayName: 'OpenAI GPT Audio via OpenRouter',
+        kind: 'chat' as const,
+        audioInput: true as const
+      },
+      {
+        id: 'openrouter/openai/gpt-audio-mini',
+        provider: 'openrouter',
+        providerModel: 'openai/gpt-audio-mini',
+        displayName: 'OpenAI GPT Audio Mini via OpenRouter',
+        kind: 'chat' as const,
+        audioInput: true as const
+      },
+      {
+        id: 'openrouter/mistralai/voxtral-small-24b-2507',
+        provider: 'openrouter',
+        providerModel: 'mistralai/voxtral-small-24b-2507',
+        displayName: 'Voxtral Small 24B via OpenRouter',
+        kind: 'chat' as const,
+        audioInput: true as const
       }
     );
   }

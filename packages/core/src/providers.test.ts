@@ -3123,3 +3123,90 @@ describe('createDefaultProviders qoder registration', () => {
     expect(fetchMock.mock.calls[0][0]).toBe('https://qoder.example/api/chat/completions');
   });
 });
+
+// --- Audio input on the chat lane (audio roadmap Part C, C-1) ---------------
+// openai is the reference dialect: verbatim input_audio b64+format, and the
+// upstream audio-token meter surfaces through the hub usage.
+describe('OpenAIProvider audio-input chat (Part C)', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  const fixtureRequest = (content: unknown) => ({
+    model: 'openai/gpt-audio-1.5',
+    providerModel: 'gpt-audio-1.5',
+    credential: {
+      provider: 'openai',
+      type: 'api-key' as const,
+      value: 'sk-openai-test'
+    },
+    messages: [{ role: 'user' as const, content: content as never }]
+  });
+
+  it('declares supportsAudioInput and forwards the verbatim input_audio dialect (sync)', async () => {
+    const fetchMock = vi.fn(async () =>
+      new Response(
+        JSON.stringify({
+          id: 'chatcmpl_audio_ref',
+          model: 'gpt-audio-1.5',
+          choices: [
+            {
+              index: 0,
+              message: { role: 'assistant', content: 'I heard the secret phrase.' },
+              finish_reason: 'stop'
+            }
+          ],
+          usage: {
+            prompt_tokens: 55,
+            completion_tokens: 9,
+            prompt_tokens_details: { audio_tokens: 35 }
+          }
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      )
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    const provider = new OpenAIProvider();
+    expect(provider.supportsAudioInput).toBe(true);
+
+    const result = await provider.chatCompletion(
+      fixtureRequest([
+        { type: 'text', text: 'Describe everything you can hear in this audio clip.' },
+        { type: 'audio', data: 'AAEC', format: 'wav' }
+      ])
+    );
+
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    const body = JSON.parse(init.body as string);
+    expect(body.messages[0].content).toEqual([
+      { type: 'text', text: 'Describe everything you can hear in this audio clip.' },
+      { type: 'input_audio', input_audio: { data: 'AAEC', format: 'wav' } }
+    ]);
+    expect(result.usage).toEqual({
+      inputTokens: 55,
+      outputTokens: 9,
+      audioInputTokens: 35
+    });
+  });
+
+  it('leaves plain-string message traffic byte-identical (back-compat)', async () => {
+    const fetchMock = vi.fn(async () =>
+      new Response(
+        JSON.stringify({
+          id: 'chatcmpl_plain',
+          model: 'gpt-5.5',
+          choices: [{ message: { content: 'ok' } }]
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      )
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    const provider = new OpenAIProvider();
+
+    await provider.chatCompletion(fixtureRequest('hello'));
+
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    const body = JSON.parse(init.body as string);
+    expect(body.messages).toEqual([{ role: 'user', content: 'hello' }]);
+  });
+});

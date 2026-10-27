@@ -1,4 +1,5 @@
 import { InvalidRequestError, ProviderCredentialMissingError } from './errors.js';
+import { flattenChatMessagesForTextProviders } from './chat-content-parts.js';
 import type {
   OpenAIImagesResponse,
   ProviderAdapter,
@@ -231,7 +232,7 @@ export class GrokWebProvider implements ProviderAdapter {
         body: JSON.stringify({
           session: createSessionCreateEvent(mode),
           response: createResponseCreateEvent(
-            flattenGrokMessages(request.messages),
+            flattenGrokMessages(flattenChatMessagesForTextProviders(request.messages)),
             this.now()
           )
         })

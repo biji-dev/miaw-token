@@ -1,4 +1,5 @@
 import { InvalidRequestError, ProviderCredentialMissingError } from './errors.js';
+import { flattenChatMessagesForTextProviders } from './chat-content-parts.js';
 import {
   generateMinimaxWebDeviceId,
   generateMinimaxWebUuid,
@@ -860,7 +861,7 @@ export class MinimaxWebProvider implements ProviderAdapter {
       );
     }
 
-    const prompt = flattenMinimaxMessages(request.messages);
+    const prompt = flattenMinimaxMessages(flattenChatMessagesForTextProviders(request.messages));
 
     // One honest retry per turn: the JWT pair rotates via
     // /v1/api/user/renewal; a 401 anywhere (agent list, session create,
