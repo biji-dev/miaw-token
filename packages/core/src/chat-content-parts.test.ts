@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import {
   anthropicMessagesCarryAudio,
   chatMessagesHaveAudio,
+  chatMessagesToNimAudioDialect,
   chatMessagesToOpenAiAudioDialect,
+  chatMessagesToQwencloudAudioDialect,
   flattenChatContentToText,
   flattenChatMessagesForTextProviders,
   normalizeChatContent,
@@ -176,6 +178,56 @@ describe('chatMessagesToOpenAiAudioDialect (the C-1 verbatim trio dialect)', () 
   it('leaves plain-string content untouched (legacy traffic byte-identical)', () => {
     const wire = chatMessagesToOpenAiAudioDialect([{ role: 'user', content: 'hello' }]);
     expect(wire[0]?.content).toBe('hello');
+  });
+});
+
+describe('native dialects (Part C C-2): qwencloud data-URL + nim audio_url re-type', () => {
+  const partsMessage = {
+    role: 'user' as const,
+    content: [
+      { type: 'text' as const, text: 'describe everything you can hear' },
+      { type: 'audio' as const, data: B64, format: 'wav' as const }
+    ]
+  };
+
+  it('qwencloud: wraps b64 as a data-URL inside input_audio.data, format alongside', () => {
+    const wire = chatMessagesToQwencloudAudioDialect([partsMessage]);
+    expect(wire[0]?.content).toEqual([
+      { type: 'text', text: 'describe everything you can hear' },
+      { type: 'input_audio', input_audio: { data: WAV_DATA_URL, format: 'wav' } }
+    ]);
+  });
+
+  it('qwencloud: mp3 mimes derive as audio/mpeg (PC-6)', () => {
+    const wire = chatMessagesToQwencloudAudioDialect([
+      { role: 'user', content: [{ type: 'audio', data: B64, format: 'mp3' }] }
+    ]);
+    expect(wire[0]?.content).toEqual([
+      { type: 'input_audio', input_audio: { data: MP3_DATA_URL, format: 'mp3' } }
+    ]);
+  });
+
+  it('qwencloud: plain-string content stays byte-identical', () => {
+    const wire = chatMessagesToQwencloudAudioDialect([{ role: 'user', content: 'hello' }]);
+    expect(wire[0]?.content).toBe('hello');
+  });
+
+  it('nim: re-types the whole audio part to audio_url with a data-URL (input_audio is silently dropped upstream)', () => {
+    const wire = chatMessagesToNimAudioDialect([partsMessage]);
+    expect(wire[0]?.content).toEqual([
+      { type: 'text', text: 'describe everything you can hear' },
+      { type: 'audio_url', audio_url: { url: WAV_DATA_URL } }
+    ]);
+    // The verbatim shape must NOT survive on the nim wire.
+    expect(JSON.stringify(wire)).not.toContain('input_audio');
+  });
+
+  it('nim: mp3 mimes derive as audio/mpeg; strings untouched', () => {
+    const wire = chatMessagesToNimAudioDialect([
+      { role: 'user', content: [{ type: 'audio', data: B64, format: 'mp3' }] }
+    ]);
+    expect(wire[0]?.content).toEqual([{ type: 'audio_url', audio_url: { url: MP3_DATA_URL } }]);
+    expect(chatMessagesToNimAudioDialect([{ role: 'user', content: 'hello' }])[0]?.content).toBe('hello');
   });
 });
 

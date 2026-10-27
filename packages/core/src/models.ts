@@ -526,6 +526,37 @@ export function createDefaultModelRegistry(
         providerModel: 'qwen3-asr-flash',
         displayName: 'Qwen3 ASR Flash via QwenCloud API',
         kind: 'audio' as const
+      },
+      // Chat-audio-input statics (audio roadmap Part C, C-2 — 2026-10-28): the
+      // omni family takes input_audio content parts on chat/completions with
+      // the data-URL-in-data dialect (dialect live-pinned 2026-10-27 on
+      // qwen3.5-omni-flash: audio_tokens 23, transcript verbatim). kind stays
+      // 'chat'. The dynamic /models sync drops omni ids (PC-5: curated
+      // statics ONLY) — qwen3-omni-flash (the oldest generation) stays
+      // un-curated per the newest-generation rule and routes on-the-spot.
+      {
+        id: 'qwencloud/qwen3.5-omni-flash',
+        provider: 'qwencloud',
+        providerModel: 'qwen3.5-omni-flash',
+        displayName: 'Qwen3.5 Omni Flash via QwenCloud API',
+        kind: 'chat' as const,
+        audioInput: true as const
+      },
+      {
+        id: 'qwencloud/qwen3.5-omni-plus',
+        provider: 'qwencloud',
+        providerModel: 'qwen3.5-omni-plus',
+        displayName: 'Qwen3.5 Omni Plus via QwenCloud API',
+        kind: 'chat' as const,
+        audioInput: true as const
+      },
+      {
+        id: 'qwencloud/qwen3.8-omni-flash',
+        provider: 'qwencloud',
+        providerModel: 'qwen3.8-omni-flash',
+        displayName: 'Qwen3.8 Omni Flash via QwenCloud API',
+        kind: 'chat' as const,
+        audioInput: true as const
       }
     );
   }
@@ -619,24 +650,32 @@ export function createDefaultModelRegistry(
   if (options.enableMimoProvider) {
     // Curated exactly to MiMo's current V2.6 ids — the V2.5 series is marked
     // "Offline Soon" upstream and stale ids must not be curated or aliased.
+    // Part C C-2 (2026-10-28): the V2.6 chat trio is natively audio-capable
+    // (verbatim input_audio, live-pinned on mimo-v2.6-flash 2026-10-27 —
+    // V2.6 un-retires the family for chat audio; the V2.5 tts/asr flag
+    // stands separately). ⚠ RETIREMENT WATCH: if the family flips offline,
+    // park the audioInput signals with the lane.
     models.push(
       {
         id: 'mimo/mimo-v2.6-flash',
         provider: 'mimo',
         providerModel: 'mimo-v2.6-flash',
-        displayName: 'MiMo V2.6 Flash via Xiaomi MiMo API'
+        displayName: 'MiMo V2.6 Flash via Xiaomi MiMo API',
+        audioInput: true as const
       },
       {
         id: 'mimo/mimo-v2.6-pro',
         provider: 'mimo',
         providerModel: 'mimo-v2.6-pro',
-        displayName: 'MiMo V2.6 Pro via Xiaomi MiMo API'
+        displayName: 'MiMo V2.6 Pro via Xiaomi MiMo API',
+        audioInput: true as const
       },
       {
         id: 'mimo/mimo-v2.6-pro-ultraspeed',
         provider: 'mimo',
         providerModel: 'mimo-v2.6-pro-ultraspeed',
-        displayName: 'MiMo V2.6 Pro UltraSpeed via Xiaomi MiMo API'
+        displayName: 'MiMo V2.6 Pro UltraSpeed via Xiaomi MiMo API',
+        audioInput: true as const
       },
       // Audio statics (2026-10-27 audio Phase 2, roadmap spec #7): the WHOLE
       // audio family rides the retirement-flagged V2.5 series — the four ids
@@ -1311,6 +1350,19 @@ export function createDefaultModelRegistry(
         provider: 'nim',
         providerModel: 'nvidia/nemotron-3.5-lightning-30b-a3b',
         displayName: 'Nemotron 3.5 Lightning via NVIDIA NIM API'
+      },
+      // Chat-audio-input static (audio roadmap Part C, C-2 — 2026-10-28): the
+      // omni reasoning nano takes audio content parts on chat/completions in
+      // the audio_url data-URL dialect (input_audio silently dropped
+      // upstream — spec #12; dialect live-pinned 2026-10-27, transcript
+      // verbatim on the marigold fixture). kind stays 'chat'.
+      {
+        id: 'nim/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning',
+        provider: 'nim',
+        providerModel: 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning',
+        displayName: 'Nemotron 3 Nano Omni via NVIDIA NIM API',
+        kind: 'chat' as const,
+        audioInput: true as const
       },
       {
         id: 'nim/flux.1-schnell',

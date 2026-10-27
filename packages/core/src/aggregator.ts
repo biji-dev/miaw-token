@@ -124,7 +124,7 @@ type GatewayChatFinishReason = OpenAIChatCompletionResponse['choices'][number]['
  * Audio-input connectors (Part C PC-4): the gate's error names them so a
  * misdirected audio request points at working lanes.
  */
-const AUDIO_INPUT_CONNECTORS = 'openai, openrouter, mistral';
+const AUDIO_INPUT_CONNECTORS = 'openai, openrouter, mistral, qwencloud, mimo, nim';
 
 function audioInputGateError(providerModel: string): UnsupportedOperationError {
   return new UnsupportedOperationError(
@@ -437,10 +437,12 @@ export class Aggregator {
             providerModels = providerModels.filter(isChatOrImageModelId);
           }
           // QwenCloud's /models mixes in image/audio/realtime playgrounds
-          // this provider cannot serve over chat completions.
+          // this provider cannot serve over chat completions. The omni chat
+          // ids drop here too (Part C PC-5: audio-input ids are curated
+          // statics ONLY, carrying the audioInput signal).
           if (providerId === QWENCLOUD_PROVIDER_ID) {
             providerModels = providerModels.filter(
-              (id) => !/image|audio|tts|realtime|embedding|video/i.test(id)
+              (id) => !/image|audio|tts|realtime|omni|embedding|video/i.test(id)
             );
           }
           // DeepSeek's /models still lists accepted-but-retired legacy ids

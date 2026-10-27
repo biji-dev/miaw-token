@@ -1,4 +1,5 @@
 import { normalizeChatFinishReason, toProviderToolCalls } from './openai-chat-sse.js';
+import { chatMessagesToNimAudioDialect } from './chat-content-parts.js';
 import { InvalidRequestError, ProviderCredentialMissingError } from './errors.js';
 import type {
   OpenAIImageData,
@@ -20,11 +21,17 @@ export const NIM_DEFAULT_BASE_URL = 'https://integrate.api.nvidia.com/v1';
 // size suffix, same id as OpenRouter's gateway). Second id is the newer-gen
 // fast companion `nvidia/nemotron-3.5-lightning-30b-a3b`, chat-verified the
 // same day. Chat echoes the requested id exactly, so the curated spellings
-// are stable. The other ~78 catalog ids (guard models, embedders, the omni
-// reasoning nano, legacy llama-nemotron generations) stay un-curated.
+// are stable. The other ~78 catalog ids (guard models, embedders, legacy
+// llama-nemotron generations) stay un-curated. Audio Part C C-2 (2026-10-28):
+// the omni reasoning nano joins as the audio-input chat id —
+// `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning`, the ONE audio-ish id in
+// the live /models, serving the audio_url dialect (OpenAI input_audio is
+// SILENTLY DROPPED upstream — spec #12; speech-fixture re-verified
+// 2026-10-27).
 export const NVIDIA_CURATED_MODELS = [
   'nvidia/nemotron-3-ultra-550b-a55b',
-  'nvidia/nemotron-3.5-lightning-30b-a3b'
+  'nvidia/nemotron-3.5-lightning-30b-a3b',
+  'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning'
 ];
 
 // Hosted-FLUX genai endpoints live on a DIFFERENT host from chat —
@@ -70,6 +77,7 @@ export interface NimProviderOptions {
 type NimSseUsage = {
   prompt_tokens?: number;
   completion_tokens?: number;
+  prompt_tokens_details?: { audio_tokens?: number };
 };
 
 interface NimChunk {
@@ -85,6 +93,12 @@ interface NimChunk {
 export class NimProvider implements ProviderAdapter {
   readonly id = NIM_PROVIDER_ID;
   readonly supportsTools = true;
+  // Chat-audio-input dialect (audio roadmap Part C, C-2): audio_url with a
+  // data-URL — OpenAI input_audio is SILENTLY DROPPED upstream (200 + "I
+  // cannot hear any audio", spec #12), so the verbatim shape never forwards.
+  // Live-pinned 2026-10-27 on nemotron-3-nano-omni (verbatim transcript of
+  // the marigold fixture).
+  readonly supportsAudioInput = true;
   private readonly baseUrl: string;
   private readonly fetchFn: FetchLike;
   private readonly now: () => number;
@@ -118,7 +132,11 @@ export class NimProvider implements ProviderAdapter {
         message?: { content?: string; tool_calls?: unknown };
         finish_reason?: string | null;
       }>;
-      usage?: { prompt_tokens?: number; completion_tokens?: number };
+      usage?: {
+        prompt_tokens?: number;
+        completion_tokens?: number;
+        prompt_tokens_details?: { audio_tokens?: number };
+      };
     };
 
     return {
@@ -127,7 +145,12 @@ export class NimProvider implements ProviderAdapter {
       content: data.choices?.[0]?.message?.content ?? '',
       usage: {
         inputTokens: data.usage?.prompt_tokens,
-        outputTokens: data.usage?.completion_tokens
+        outputTokens: data.usage?.completion_tokens,
+        // The omni lane's audio metering passes through when upstream sends
+        // the detail block (Part C, PC-10 — pinned live behavior otherwise).
+        ...(data.usage?.prompt_tokens_details?.audio_tokens !== undefined
+          ? { audioInputTokens: data.usage.prompt_tokens_details.audio_tokens }
+          : {})
       },
       // Not probed this round — treated as documented OpenAI-style
       // (tools / tool_choice / delta.tool_calls / finish_reason:'tool_calls').
@@ -351,7 +374,12 @@ export class NimProvider implements ProviderAdapter {
         lastUsage
           ? {
               prompt_tokens: lastUsage.prompt_tokens,
-              completion_tokens: lastUsage.completion_tokens
+              completion_tokens: lastUsage.completion_tokens,
+              // Audio-input metering rides the closing chunk when upstream
+              // sends the detail block (Part C, PC-10).
+              ...(lastUsage.prompt_tokens_details !== undefined
+                ? { prompt_tokens_details: lastUsage.prompt_tokens_details }
+                : {})
             }
           : undefined
       );
@@ -471,7 +499,10 @@ function createNimChatBody(
 ): Record<string, unknown> {
   return {
     model: request.providerModel,
-    messages: request.messages,
+    // Part C C-2: audio content parts re-type to the audio_url data-URL
+    // dialect — input_audio is SILENTLY DROPPED upstream (spec #12), never
+    // forwarded. Plain-string traffic stays untouched (PC-2 back-compat).
+    messages: chatMessagesToNimAudioDialect(request.messages),
     temperature: request.temperature,
     max_tokens: request.maxTokens,
     stream,

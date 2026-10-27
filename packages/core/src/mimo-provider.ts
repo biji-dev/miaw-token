@@ -1,4 +1,5 @@
 import { InvalidRequestError, ProviderCredentialMissingError } from './errors.js';
+import { chatMessagesToOpenAiAudioDialect } from './chat-content-parts.js';
 import type {
   OpenAITranscriptionResponse,
   ProviderAdapter,
@@ -27,6 +28,7 @@ export interface MimoProviderOptions {
 type MimoSseUsage = {
   prompt_tokens?: number;
   completion_tokens?: number;
+  prompt_tokens_details?: { audio_tokens?: number };
 };
 
 interface MimoChunk {
@@ -41,6 +43,11 @@ interface MimoChunk {
 
 export class MimoProvider implements ProviderAdapter {
   readonly id = MIMO_PROVIDER_ID;
+  // Chat-audio-input dialect (audio roadmap Part C, C-2): verbatim OpenAI
+  // input_audio b64+format — V2.6 landed NATIVELY for chat (live-pinned
+  // 2026-10-27 on mimo-v2.6-flash: audio_tokens 22, transcript verbatim;
+  // the no-text-part rule is the V2.5 ASR lane's, not chat's).
+  readonly supportsAudioInput = true;
   private readonly baseUrl: string;
   private readonly fetchFn: FetchLike;
   private readonly now: () => number;
@@ -67,7 +74,11 @@ export class MimoProvider implements ProviderAdapter {
       id?: string;
       model?: string;
       choices?: Array<{ message?: { content?: string } }>;
-      usage?: { prompt_tokens?: number; completion_tokens?: number };
+      usage?: {
+        prompt_tokens?: number;
+        completion_tokens?: number;
+        prompt_tokens_details?: { audio_tokens?: number };
+      };
     };
 
     return {
@@ -76,7 +87,12 @@ export class MimoProvider implements ProviderAdapter {
       content: data.choices?.[0]?.message?.content ?? '',
       usage: {
         inputTokens: data.usage?.prompt_tokens,
-        outputTokens: data.usage?.completion_tokens
+        outputTokens: data.usage?.completion_tokens,
+        // V2.6 chat meters audio input tokens (live 2026-10-27: 22 on the
+        // marigold fixture) — surfaced for the Part C battery (PC-10).
+        ...(data.usage?.prompt_tokens_details?.audio_tokens !== undefined
+          ? { audioInputTokens: data.usage.prompt_tokens_details.audio_tokens }
+          : {})
       }
     };
   }
@@ -302,7 +318,12 @@ export class MimoProvider implements ProviderAdapter {
         lastUsage
           ? {
               prompt_tokens: lastUsage.prompt_tokens,
-              completion_tokens: lastUsage.completion_tokens
+              completion_tokens: lastUsage.completion_tokens,
+              // Audio-input metering rides the closing chunk when upstream
+              // sends the detail block (Part C, PC-10).
+              ...(lastUsage.prompt_tokens_details !== undefined
+                ? { prompt_tokens_details: lastUsage.prompt_tokens_details }
+                : {})
             }
           : undefined
       );
@@ -386,7 +407,10 @@ function createMimoChatBody(
 ): Record<string, unknown> {
   return {
     model: request.providerModel,
-    messages: request.messages,
+    // Part C C-2: audio content parts ride the verbatim OpenAI input_audio
+    // dialect (V2.6 chat is natively audio-capable); plain-string traffic
+    // stays untouched (PC-2 back-compat).
+    messages: chatMessagesToOpenAiAudioDialect(request.messages),
     temperature: request.temperature,
     max_tokens: request.maxTokens,
     stream

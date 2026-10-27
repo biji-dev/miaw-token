@@ -527,3 +527,102 @@ describe('MimoProvider speechTranscription (audio Phase 2, spec #7)', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });
+
+// --- Audio input on the chat lane (audio roadmap Part C, C-2) ---------------
+// The mimo dialect: verbatim OpenAI input_audio b64+format — V2.6 landed
+// natively for chat (the no-text-part rule is the V2.5 ASR lane's, not chat's).
+describe('MimoProvider audio-input chat (Part C)', () => {
+  const fixtureRequest = (content: unknown, providerModel = 'mimo-v2.6-flash') => ({
+    model: `mimo/${providerModel}`,
+    providerModel,
+    credential: fixtureCredential,
+    messages: [{ role: 'user' as const, content: content as never }]
+  });
+
+  it('declares supportsAudioInput and forwards the verbatim input_audio dialect (sync)', async () => {
+    const fetchMock = vi.fn(async () =>
+      new Response(
+        JSON.stringify({
+          id: 'chatcmpl_omni_1',
+          model: 'mimo-v2.6-flash',
+          choices: [
+            {
+              index: 0,
+              message: { role: 'assistant', content: 'The secret phrase is marigold 72.' },
+              finish_reason: 'stop'
+            }
+          ],
+          usage: {
+            prompt_tokens: 34,
+            completion_tokens: 12,
+            prompt_tokens_details: { audio_tokens: 22 }
+          }
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      )
+    );
+    const provider = new MimoProvider({ fetch: fetchMock });
+    expect(provider.supportsAudioInput).toBe(true);
+
+    const result = await provider.chatCompletion(
+      fixtureRequest([
+        { type: 'text', text: 'Describe everything you can hear in this audio clip.' },
+        { type: 'audio', data: 'AAEC', format: 'wav' }
+      ])
+    );
+
+    const body = JSON.parse((fetchMock.mock.calls[0]?.[1] as { body: string }).body);
+    // Verbatim b64+format — no data-URL, no re-typing.
+    expect(body.messages[0].content).toEqual([
+      { type: 'text', text: 'Describe everything you can hear in this audio clip.' },
+      { type: 'input_audio', input_audio: { data: 'AAEC', format: 'wav' } }
+    ]);
+
+    // PC-10: the upstream audio-token meter maps into the hub usage.
+    expect(result.usage).toEqual({
+      inputTokens: 34,
+      outputTokens: 12,
+      audioInputTokens: 22
+    });
+  });
+
+  it('forwards the same dialect on the stream lane and carries the audio-token detail block (PC-8/PC-10)', async () => {
+    const fetchMock = vi.fn(async () =>
+      sseResponse([
+        'data: {"id":"v1","object":"chat.completion.chunk","created":1,"model":"mimo-v2.6-flash","choices":[{"index":0,"delta":{"role":"assistant","content":""},"finish_reason":null}]}\n\n',
+        'data: {"id":"v1","object":"chat.completion.chunk","created":1,"model":"mimo-v2.6-flash","choices":[{"index":0,"delta":{"content":"marigold 72"},"finish_reason":"stop"}]}\n\n',
+        'data: {"id":"v1","object":"chat.completion.chunk","created":1,"model":"mimo-v2.6-flash","choices":[{"index":0,"delta":{},"finish_reason":null}],"usage":{"prompt_tokens":9,"completion_tokens":2,"prompt_tokens_details":{"audio_tokens":22}}}\n\n',
+        'data: [DONE]\n\n'
+      ])
+    );
+    const provider = new MimoProvider({ fetch: fetchMock });
+
+    const events = await collectStream(
+      provider,
+      fixtureRequest([{ type: 'audio', data: 'AAEC', format: 'mp3' }], 'mimo-v2.6-pro')
+    );
+
+    const body = JSON.parse((fetchMock.mock.calls[0]?.[1] as { body: string }).body);
+    expect(body.messages[0].content).toEqual([
+      { type: 'input_audio', input_audio: { data: 'AAEC', format: 'mp3' } }
+    ]);
+    // MiMo's usage rides a trailing choices-empty chunk — the closing chunk
+    // must still carry the audio detail block.
+    const closing = events.at(-1)?.data as { usage?: Record<string, unknown> };
+    expect(closing.usage).toEqual({
+      prompt_tokens: 9,
+      completion_tokens: 2,
+      prompt_tokens_details: { audio_tokens: 22 }
+    });
+  });
+
+  it('leaves plain-string message traffic byte-identical (back-compat)', async () => {
+    const fetchMock = vi.fn(async () => createChatCompletionResponse());
+    const provider = new MimoProvider({ fetch: fetchMock });
+
+    await provider.chatCompletion(fixtureRequest('hello'));
+
+    const body = JSON.parse((fetchMock.mock.calls[0]?.[1] as { body: string }).body);
+    expect(body.messages).toEqual([{ role: 'user', content: 'hello' }]);
+  });
+});

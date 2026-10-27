@@ -1,4 +1,5 @@
 import { InvalidRequestError, ProviderCredentialMissingError } from './errors.js';
+import { chatMessagesToQwencloudAudioDialect } from './chat-content-parts.js';
 import {
   anthropicMessagesToChatMessages,
   anthropicToolChoiceToOpenAi,
@@ -76,6 +77,7 @@ export interface QwencloudProviderOptions {
 type QwencloudSseUsage = {
   prompt_tokens?: number;
   completion_tokens?: number;
+  prompt_tokens_details?: { audio_tokens?: number };
 };
 
 interface QwencloudChunk {
@@ -94,6 +96,11 @@ export class QwencloudProvider implements ProviderAdapter {
   // through verbatim; the chat body forwards OpenAI-shaped tools (the Token
   // Plan branches translate the full Anthropic tools request locally).
   readonly supportsTools = true;
+  // Chat-audio-input dialect (audio roadmap Part C, C-2): the qwencloud twist
+  // on the OpenAI shape — input_audio with `data` = data-URL (bare b64 400s
+  // upstream). Live-pinned 2026-10-27 on qwen3.5-omni-flash (audio_tokens 23,
+  // transcript verbatim).
+  readonly supportsAudioInput = true;
   private readonly openaiBaseUrl: string | undefined;
   private readonly anthropicBaseUrl: string;
   private readonly anthropicBaseUrlExplicit: boolean;
@@ -127,7 +134,11 @@ export class QwencloudProvider implements ProviderAdapter {
         message?: { content?: string; tool_calls?: unknown };
         finish_reason?: string | null;
       }>;
-      usage?: { prompt_tokens?: number; completion_tokens?: number };
+      usage?: {
+        prompt_tokens?: number;
+        completion_tokens?: number;
+        prompt_tokens_details?: { audio_tokens?: number };
+      };
     };
 
     return {
@@ -136,7 +147,12 @@ export class QwencloudProvider implements ProviderAdapter {
       content: data.choices?.[0]?.message?.content ?? '',
       usage: {
         inputTokens: data.usage?.prompt_tokens,
-        outputTokens: data.usage?.completion_tokens
+        outputTokens: data.usage?.completion_tokens,
+        // Omni chat meters audio input tokens (live 2026-10-27: 23 on the
+        // marigold fixture) — surfaced for the Part C battery (PC-10).
+        ...(data.usage?.prompt_tokens_details?.audio_tokens !== undefined
+          ? { audioInputTokens: data.usage.prompt_tokens_details.audio_tokens }
+          : {})
       },
       toolCalls: toProviderToolCalls(data.choices?.[0]?.message?.tool_calls),
       finishReason: normalizeChatFinishReason(data.choices?.[0]?.finish_reason)
@@ -713,12 +729,7 @@ export class QwencloudProvider implements ProviderAdapter {
           yield chunk(
             {},
             normalizedFinish,
-            lastUsage
-              ? {
-                  prompt_tokens: lastUsage.prompt_tokens,
-                  completion_tokens: lastUsage.completion_tokens
-                }
-              : undefined
+            lastUsage ? qwencloudSseUsageToWire(lastUsage) : undefined
           );
         }
       }
@@ -726,18 +737,21 @@ export class QwencloudProvider implements ProviderAdapter {
 
     if (!finished) {
       // Stream ended without a finish_reason; close politely with what we have.
-      yield chunk(
-        {},
-        'stop',
-        lastUsage
-          ? {
-              prompt_tokens: lastUsage.prompt_tokens,
-              completion_tokens: lastUsage.completion_tokens
-            }
-          : undefined
-      );
+      yield chunk({}, 'stop', lastUsage ? qwencloudSseUsageToWire(lastUsage) : undefined);
     }
   }
+}
+
+/** Usage → wire shape, carrying the audio-token detail block when upstream
+ *  meters one (Part C, PC-10 — the omni chat lanes). */
+function qwencloudSseUsageToWire(usage: QwencloudSseUsage): Record<string, unknown> {
+  return {
+    prompt_tokens: usage.prompt_tokens,
+    completion_tokens: usage.completion_tokens,
+    ...(usage.prompt_tokens_details !== undefined
+      ? { prompt_tokens_details: usage.prompt_tokens_details }
+      : {})
+  };
 }
 
 export function createQwencloudHeaders(credential: ProviderCredential): Record<string, string> {
@@ -753,7 +767,9 @@ function createQwencloudChatBody(
 ): Record<string, unknown> {
   const body: Record<string, unknown> = {
     model: request.providerModel,
-    messages: request.messages,
+    // Part C C-2: audio content parts translate to the data-URL input_audio
+    // dialect; plain-string traffic rides untouched (PC-2 back-compat).
+    messages: chatMessagesToQwencloudAudioDialect(request.messages),
     temperature: request.temperature,
     max_tokens: request.maxTokens,
     stream
@@ -771,8 +787,9 @@ function createQwencloudChatBody(
 
   // Non-OpenAI parameters ride at the top level of the body. Thinking is a
   // Qwen3-family switch; other vendors on the platform reject the flag, so it
-  // is only sent for qwen3 model ids.
-  if (isQwenThinkingModel(request.providerModel)) {
+  // is only sent for qwen3 model ids. The omni chat lane is excluded — the
+  // live-pinned wire (2026-10-27) carries no enable_thinking on omni ids.
+  if (isQwenThinkingModel(request.providerModel) && !isQwenOmniModel(request.providerModel)) {
     body.enable_thinking = true;
   }
 
@@ -781,6 +798,11 @@ function createQwencloudChatBody(
 
 function isQwenThinkingModel(providerModel: string): boolean {
   return /^qwen3[\d.-]/i.test(providerModel);
+}
+
+/** The audio-chat omni family (Part C C-2) — thinking rides upstream default. */
+function isQwenOmniModel(providerModel: string): boolean {
+  return /^qwen3[\d.]*-omni/i.test(providerModel);
 }
 
 function systemPromptText(system: NonNullable<ProviderAnthropicMessageRequest['system']>): string {
