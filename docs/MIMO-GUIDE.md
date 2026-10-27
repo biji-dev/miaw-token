@@ -112,6 +112,40 @@ curl http://127.0.0.1:3000/v1/audio/transcriptions \
 
 Streaming variants (`delta.audio` PCM16LE chunks), voiceclone/voicedesign, and singing tags are non-goals v1.
 
+## Audio as chat input (V2.6, native)
+
+The **V2.6 chat trio is natively audio-capable** (audio roadmap Part C, C-2 —
+live-verified through the gateway 2026-10-28): `mimo/mimo-v2.6-flash`,
+`mimo/mimo-v2.6-pro` and `mimo/mimo-v2.6-pro-ultraspeed` take audio content
+parts on `POST /v1/chat/completions`, forwarded **verbatim** in OpenAI's
+`input_audio` shape (all gateway boundary shapes normalize on intake; see
+[AI-API.md](./AI-API.md)). V2.6 landing on the native catalog un-retires the
+family for the chat half — the ⚠ V2.5 retirement flag above covers the TTS/ASR
+lanes only (keep the watch on both sides).
+
+The V2.5-ASR "no text part" rule does NOT apply here: chat audio mixes text
+and audio parts freely (a text part beside the clip is the normal shape).
+
+Live pins on the whisper-verified "marigold seventy-two" fixture (2026-10-28,
+PC-10 discipline): flash + pro both transcribe verbatim ("the secret phrase
+is marigold 72") with `audio_tokens` 23–24 metered (flash ~4.4–5.4 s; the
+models think by default, so first tokens carry `reasoning_content`). The
+battery's spec-round number was 22 — the count varies by ±2 with the
+re-minted fixture, the transcript is the stable evidence.
+
+```bash
+curl http://127.0.0.1:3000/v1/chat/completions \
+  -H "Authorization: Bearer dev-local-key" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "mimo/mimo-v2.6-flash",
+    "messages": [{"role":"user","content":[
+      {"type":"text","text":"Describe everything you can hear in this audio clip."},
+      {"type":"input_audio","input_audio":{"data":"'"$(base64 -i clip.wav)"'","format":"wav"}}
+    ]}]
+  }'
+```
+
 ## Local Integration Test
 
 List models:

@@ -155,6 +155,47 @@ curl http://127.0.0.1:3000/v1/audio/transcriptions \
 
 Realtime/s2s/livetranslate variants (WebSocket), the qwen3-tts-flash-realtime lane, and the broader DashScope audio mall (cosyvoice, paraformer, fun-music…) are non-goals / CN-product-line.
 
+## Audio as chat input (omni statics)
+
+Audio as chat INPUT is wired on the omni family (audio roadmap Part C, C-2 —
+live-verified through the gateway 2026-10-28): the statics
+`qwencloud/qwen3.5-omni-flash`, `qwencloud/qwen3.5-omni-plus` and
+`qwencloud/qwen3.8-omni-flash` take audio content parts on
+`POST /v1/chat/completions` (all gateway boundary shapes normalize on intake;
+see [AI-API.md](./AI-API.md)). `qwen3-omni-flash` (the oldest generation)
+stays un-curated per the newest-generation rule and routes on-the-spot as
+`qwencloud/qwen3-omni-flash`.
+
+**The dialect is the ASR lane's quirk, on chat**: the hub's canonical
+`{type:'audio', data:<b64>, format}` part translates to
+`{type:"input_audio", input_audio:{data:"data:audio/wav;base64,…", format}}` —
+a **data-URL inside `data`** (bare base64 400s upstream with `The provided
+URL does not appear to be valid`, the same rejection the Phase-2 ASR lane
+pinned). `enable_thinking` is NOT sent on omni ids (the thinking switch is
+the qwen3 text lane's; the omni wire was pinned without it).
+
+Live pins on the whisper-verified "marigold seventy-two" fixture
+(2026-10-28, PC-10 discipline — transcript + meter, never self-report): all
+three statics transcribe verbatim ("the secret phrase is marigold 72") with
+**`audio_tokens: 23` on every generation** (~1.0–1.6 s on flash); the flash
+lane also characterized the voice ("a single male voice speaking clearly and
+calmly"). Streaming rides the existing chat SSE lanes (audio in, text out).
+
+```bash
+curl http://127.0.0.1:3000/v1/chat/completions \
+  -H "Authorization: Bearer dev-local-key" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "qwencloud/qwen3.5-omni-flash",
+    "messages": [{"role":"user","content":[
+      {"type":"text","text":"Describe everything you can hear in this audio clip."},
+      {"type":"input_audio","input_audio":{"data":"'"$(base64 -i clip.wav)"'","format":"wav"}}
+    ]}]
+  }'
+```
+
+The `-realtime` omni twins are WebSocket non-goals.
+
 ## Local Integration Test
 
 List models:
