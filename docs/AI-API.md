@@ -192,7 +192,7 @@ campaign matrix):
   (buffered bytes only); realtime voice sessions are a permanent
   non-goal.
 
-The catalog's audio statics after campaign Phase 2 (2026-10-27): the six
+The catalog's audio statics after campaign Phase 3 (2026-10-27): the six
 `openai/*` ids (TTS trio `tts-1`, `tts-1-hd`, `gpt-4o-mini-tts` + ASR
 `whisper-1`, `gpt-4o-transcribe`, `gpt-4o-mini-transcribe`) · `grok/grok-tts`
 + `grok/grok-voice-transcribe-2.0` (model-less `/v1/tts`+`/v1/stt`; 28-voice
@@ -206,9 +206,18 @@ Voxtral quartet `mistral/voxtral-mini-tts-latest`/`-tts-3`/
 only) · `mimo/mimo-v2.5-tts` + `mimo/mimo-v2.5-asr` (chat dialect,
 retirement-flagged V2.5 ids) · `qwencloud/qwen3-tts-flash` +
 `qwencloud/qwen3-asr-flash` (multimodal TTS + chat-lane ASR) ·
-`zai/glm-asr-2512` (ASR only). Every other connector answers both routes
-with an honest 400 `unsupported_operation` until its campaign phase ships
-(Phase 3: the openai-compatible lane + groq preset; see the roadmap).
+`zai/glm-asr-2512` (ASR only) · the openai-compatible lane's
+per-endpoint statics — `openai-compatible:groq/` orpheus pair + whisper
+pair (whisper live-verified on the funded key; orpheus behind Groq's
+console terms gate), `openai-compatible:deepinfra/` Kokoro + Qwen3-TTS +
+whisper pair, `openai-compatible:siliconflow/FunAudioLLM/CosyVoice2-0.5B`
+(TTS only), `openai-compatible:sambanova/Whisper-Large-v3` (ASR only) —
+keyless presets hermetic by choice; voice lists and the per-preset
+dialects live in OPENAI-COMPATIBLE-GUIDE.md "Audio (TTS + ASR)". Every
+other connector answers both routes with an honest 400
+`unsupported_operation` until its campaign phase ships (Phase 4
+conditionals: hunyuan mall probe-first, nim canary probe-first, cohere
+behind the funded-key rider; see the roadmap).
 
 ## Reasoning effort
 
