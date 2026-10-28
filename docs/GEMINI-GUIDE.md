@@ -191,7 +191,7 @@ curl http://127.0.0.1:3000/v1/audio/speech \
   }' -o gemini-tts.wav
 ```
 
-Audio-INPUT (interactions `{type:'audio'}` blocks) and the omni family are Part C of the audio campaign — not wired here. `gemini-omni-1.1-flash` is VIDEO-with-audio generation, not an audio-chat model — deliberately not routed.
+Audio-INPUT (interactions `{type:'audio'}` blocks) and the omni family are Part C of the audio campaign — **verdict: DEFERRED/future-scope, resolved 2026-10-28 (decision PC-9)**. The dialect is live-pinned and waiting (gemini-3.8-flash 200 on a speech fixture, `{type:'audio', data:<b64>, mime_type}` input blocks, `input_tokens_by_modality` meters `{modality:'audio', tokens:88}`, transcript verbatim), but serving chat-with-audio means giving this connector a CHAT lane first — its own campaign-grade scope decision, never bolted onto the image-first connector. Re-open trigger: a gemini chat-surface round (or explicit user ask). `gemini-omni-1.1-flash` is VIDEO-with-audio generation, not an audio-chat model — deliberately not routed.
 
 ## Tradeoffs
 
