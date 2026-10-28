@@ -1,5 +1,9 @@
 import { InvalidRequestError, ProviderCredentialMissingError } from './errors.js';
 import {
+  chatMessagesToAudioUrlDialect,
+  chatMessagesToOpenAiAudioDialect
+} from './chat-content-parts.js';
+import {
   normalizeChatFinishReason,
   parseOpenAiChatSse,
   toProviderToolCalls
@@ -66,6 +70,14 @@ export interface OpenAICompatiblePreset {
    * 2026-10-27, audio roadmap spec #10.
    */
   audioModels?: string[];
+  /**
+   * Curated audio-INPUT chat ids (Part C C-3, hermetic 2026-10-28): kind
+   * stays 'chat' + the audioInput signal (PC-5); empty = no audio-input
+   * dialect on the host. deepinfra ids verified against its PUBLIC /models
+   * (with in-catalog per-second audio pricing); siliconflow ids docs-derived
+   * (api /models stays auth-walled).
+   */
+  audioChatModels?: string[];
   notes: string;
 }
 
@@ -135,6 +147,12 @@ export const OPENAI_COMPATIBLE_PRESETS: OpenAICompatiblePreset[] = [
       'openai/whisper-large-v3',
       'openai/whisper-large-v3-turbo'
     ],
+    // Audio-INPUT chat (Part C C-3, hermetic — no key by choice): the two
+    // Voxtral chat models, id-verified on the public /models 2026-10-28 with
+    // in-catalog pricing (input_seconds $1.67e-5 Mini / $5e-5 Small per
+    // second = $0.001/$0.003 per audio minute); vLLM-style serving → the
+    // verbatim input_audio dialect (⚠ pin live when a key ever lands).
+    audioChatModels: ['mistralai/Voxtral-Mini-3B-2507', 'mistralai/Voxtral-Small-24B-2507'],
     notes: 'Cheapest open-weight host; note the /v1/openai path suffix; Kimi-K3 left the catalog 2026-10 (K2.6 is the Kimi on-host).'
   },
   {
@@ -158,6 +176,16 @@ export const OPENAI_COMPATIBLE_PRESETS: OpenAICompatiblePreset[] = [
     // Audio (roadmap spec #10, docs-verified 2026-10-27): TTS only — the
     // voice id format is `model:voice` (CosyVoice2 system presets).
     audioModels: ['FunAudioLLM/CosyVoice2-0.5B'],
+    // Audio-INPUT chat (Part C C-3, hermetic — docs-derived, the api /models
+    // stays auth-walled): the restored docs.siliconflow.com chat-completions
+    // reference names `audio_url` content parts for the Qwen3-Omni series
+    // ("Recommend videos and audio within 30 seconds"); the public models
+    // page lists the 30B-A3B trio — Instruct + Thinking curated (the
+    // Captioner sibling is a captioning specialist, left un-curated); the
+    // omni family drops from live /models sync so these statics are the only
+    // catalog path (PC-5). Dialect: audio_url re-type (⚠ data-URL shape
+    // unpinned — pin live when a key ever lands).
+    audioChatModels: ['Qwen/Qwen3-Omni-30B-A3B-Instruct', 'Qwen/Qwen3-Omni-30B-A3B-Thinking'],
     notes: 'Cheapest Qwen/GLM/DeepSeek serving; .cn twin at api.siliconflow.cn/v1.'
   },
   {
@@ -242,6 +270,8 @@ export interface OpenAICompatibleEndpointConfig {
   imageModels?: string[];
   /** Curated static audio ids (TTS + ASR together); defaults to the preset's list (custom hosts: none). */
   audioModels?: string[];
+  /** Curated audio-input chat ids; defaults to the preset's list (custom hosts: none). */
+  audioChatModels?: string[];
   /** Whether to send stream_options.include_usage (default true). */
   streamUsage?: boolean;
 }
@@ -262,6 +292,8 @@ export interface OpenAICompatibleEndpoint {
   imageModels?: string[];
   /** Resolved audio statics (config curation else the preset's list); omitted when neither resolves — read via `?? []`. */
   audioModels?: string[];
+  /** Resolved audio-input chat statics (config curation else the preset's list); omitted when neither resolves — read via `?? []`. */
+  audioChatModels?: string[];
   streamUsage: boolean;
 }
 
@@ -340,6 +372,19 @@ export function parseOpenAICompatibleEndpointsFile(raw: unknown): OpenAICompatib
       audioModels = entry.audioModels.map((id) => (id as string).trim());
     }
 
+    let audioChatModels: string[] | undefined;
+    if (entry.audioChatModels !== undefined) {
+      if (
+        !Array.isArray(entry.audioChatModels) ||
+        entry.audioChatModels.some((id) => typeof id !== 'string' || id.trim().length === 0)
+      ) {
+        throw new Error(
+          `openai-compatible endpoint "${name}": "audioChatModels" must be an array of non-empty model id strings.`
+        );
+      }
+      audioChatModels = entry.audioChatModels.map((id) => (id as string).trim());
+    }
+
     if (entry.streamUsage !== undefined && typeof entry.streamUsage !== 'boolean') {
       throw new Error(`openai-compatible endpoint "${name}": "streamUsage" must be a boolean.`);
     }
@@ -352,6 +397,7 @@ export function parseOpenAICompatibleEndpointsFile(raw: unknown): OpenAICompatib
       models,
       imageModels,
       audioModels,
+      audioChatModels,
       streamUsage: entry.streamUsage as boolean | undefined
     });
   }
@@ -395,6 +441,7 @@ export function resolveOpenAICompatibleEndpoints(
     // contract the endpoint tests pin.
     const imageModels = preset ? [...(preset.imageModels ?? [])] : [];
     const audioModels = preset ? [...(preset.audioModels ?? [])] : [];
+    const audioChatModels = preset ? [...(preset.audioChatModels ?? [])] : [];
     endpoints.push({
       providerId: OPENAI_COMPATIBLE_PROVIDER_ID,
       name: '',
@@ -405,6 +452,7 @@ export function resolveOpenAICompatibleEndpoints(
       models: preset ? [...preset.models] : [],
       ...(imageModels.length > 0 ? { imageModels } : {}),
       ...(audioModels.length > 0 ? { audioModels } : {}),
+      ...(audioChatModels.length > 0 ? { audioChatModels } : {}),
       streamUsage: true
     });
   }
@@ -424,6 +472,7 @@ export function resolveOpenAICompatibleEndpoints(
       config.keyEnv?.trim() || preset?.keyEnv || defaultKeyEnvForName(config.name);
     const imageModels = config.imageModels ?? (preset ? [...(preset.imageModels ?? [])] : []);
     const audioModels = config.audioModels ?? (preset ? [...(preset.audioModels ?? [])] : []);
+    const audioChatModels = config.audioChatModels ?? (preset ? [...(preset.audioChatModels ?? [])] : []);
 
     endpoints.push({
       providerId: openAICompatibleEndpointProviderId(config.name),
@@ -435,6 +484,7 @@ export function resolveOpenAICompatibleEndpoints(
       models: config.models ?? (preset ? [...preset.models] : []),
       ...(imageModels.length > 0 ? { imageModels } : {}),
       ...(audioModels.length > 0 ? { audioModels } : {}),
+      ...(audioChatModels.length > 0 ? { audioChatModels } : {}),
       streamUsage: config.streamUsage ?? true
     });
   }
@@ -460,10 +510,13 @@ export function openAICompatibleKeyBindings(
  * Non-chat id families seen across preset catalogs (embedders, rerankers,
  * speech, image/video generation, moderation guards). Used to filter live
  * /models sync; curated statics bypass it. Mirrors the openrouter filter's
- * bring-your-catalog philosophy — permissive, not an allowlist.
+ * bring-your-catalog philosophy — permissive, not an allowlist. The Part C
+ * C-3 additions (asr/voxtral/omni) keep audio-input chat ids out of live
+ * sync too — they enter as curated audioChatModels statics ONLY, carrying
+ * the audioInput signal (PC-5, the openrouter filter's rule).
  */
 const OPENAI_COMPATIBLE_NON_CHAT_MODEL_PATTERN =
-  /audio|tts|realtime|embedding|video|whisper|rerank|moderation|guard|ocr|image|flux|sdxl|stable-diffusion|speaker|voice|speech|bge|orpheus|playai|kokoro|cosyvoice|higgs|sense/i;
+  /audio|tts|asr|realtime|embedding|video|whisper|rerank|moderation|guard|ocr|image|flux|sdxl|stable-diffusion|speaker|voice|speech|bge|orpheus|playai|kokoro|cosyvoice|higgs|sense|voxtral|omni/i;
 
 export function filterOpenAICompatibleModelIds(ids: string[]): string[] {
   return [...new Set(ids.map((id) => id.trim()))]
@@ -788,6 +841,39 @@ export function openAICompatibleEndpointSupportsTranscription(presetId: string |
   return presetId === undefined || Boolean(OPENAI_COMPATIBLE_AUDIO_DIALECTS[presetId]?.asr);
 }
 
+/**
+ * Chat-audio-input dialects (audio roadmap Part C C-3, hermetic 2026-10-28 —
+ * the keyless-posture round; both entries are doc/id-verified, never live):
+ *
+ * - deepinfra: hosts the Voxtral chat pair (public-/models id-verified with
+ *   in-catalog per-second audio pricing); vLLM-style serving → the verbatim
+ *   OpenAI `input_audio` shape (⚠ presumed — pin live if a key ever lands).
+ * - siliconflow: the restored docs name `audio_url` content parts for the
+ *   Qwen3-Omni series → the audio_url re-type dialect (⚠ the data-URL shape
+ *   is docs-unpinned — same wire family as nim's live-pinned lane).
+ *
+ * Custom/self-hosted hosts (presetId undefined) claim the verbatim
+ * `input_audio` passthrough — any host implementing OpenAI chat completions
+ * with audio speaks that shape natively (the speech/TTS passthrough posture).
+ */
+export type OpenAICompatibleChatAudioDialect = 'input-audio' | 'audio-url';
+
+const OPENAI_COMPATIBLE_CHAT_AUDIO_DIALECTS: Record<string, OpenAICompatibleChatAudioDialect> = {
+  deepinfra: 'input-audio',
+  siliconflow: 'audio-url'
+};
+
+export function openAICompatibleChatAudioDialect(
+  presetId: string | undefined
+): OpenAICompatibleChatAudioDialect | undefined {
+  return presetId === undefined ? 'input-audio' : OPENAI_COMPATIBLE_CHAT_AUDIO_DIALECTS[presetId];
+}
+
+/** Catalog/UI signal: does this endpoint accept audio chat content parts? */
+export function openAICompatibleEndpointSupportsAudioInput(presetId: string | undefined): boolean {
+  return openAICompatibleChatAudioDialect(presetId) !== undefined;
+}
+
 type FetchLike = typeof fetch;
 
 export interface OpenAICompatibleProviderOptions {
@@ -808,10 +894,16 @@ export interface OpenAICompatibleProviderOptions {
 export class OpenAICompatibleProvider implements ProviderAdapter {
   readonly id: string;
   readonly supportsTools = true;
+  // Chat-audio-input dialect (Part C C-3): preset-gated — deepinfra (verbatim
+  // input_audio) + siliconflow (audio_url re-type) + custom-host passthrough;
+  // audio-less presets stay false so the aggregator's PC-4 gate honest-400s
+  // audio parts instead of forwarding them into a silent drop.
+  readonly supportsAudioInput: boolean;
   private readonly baseUrl: string;
   private readonly keyEnv: string;
   private readonly streamUsage: boolean;
   private readonly presetId: string | undefined;
+  private readonly chatAudioDialect: OpenAICompatibleChatAudioDialect | undefined;
   private readonly fetchFn: FetchLike;
   private readonly now: () => number;
 
@@ -825,8 +917,10 @@ export class OpenAICompatibleProvider implements ProviderAdapter {
     this.keyEnv = options.keyEnv ?? OPENAI_COMPATIBLE_KEY_ENV;
     this.streamUsage = options.streamUsage ?? true;
     this.presetId = options.presetId;
+    this.chatAudioDialect = openAICompatibleChatAudioDialect(this.presetId);
     this.fetchFn = options.fetch ?? fetch;
     this.now = options.now ?? Date.now;
+    this.supportsAudioInput = this.chatAudioDialect !== undefined;
   }
 
   async chatCompletion(request: ProviderChatCompletionRequest): Promise<ProviderTextResult> {
@@ -834,7 +928,9 @@ export class OpenAICompatibleProvider implements ProviderAdapter {
     const response = await this.fetchFn(`${this.baseUrl}/chat/completions`, {
       method: 'POST',
       headers: createOpenAICompatibleHeaders(credential),
-      body: JSON.stringify(createOpenAICompatibleChatBody(request, false, this.streamUsage))
+      body: JSON.stringify(
+        createOpenAICompatibleChatBody(request, false, this.streamUsage, this.chatAudioDialect)
+      )
     });
 
     if (!response.ok) {
@@ -880,7 +976,9 @@ export class OpenAICompatibleProvider implements ProviderAdapter {
     const response = await this.fetchFn(`${this.baseUrl}/chat/completions`, {
       method: 'POST',
       headers: createOpenAICompatibleHeaders(credential),
-      body: JSON.stringify(createOpenAICompatibleChatBody(request, true, this.streamUsage))
+      body: JSON.stringify(
+        createOpenAICompatibleChatBody(request, true, this.streamUsage, this.chatAudioDialect)
+      )
     });
 
     const contentType = response.headers.get('content-type') ?? '';
@@ -1662,7 +1760,8 @@ export function sanitizeProviderOptions(
 function createOpenAICompatibleChatBody(
   request: ProviderChatCompletionRequest,
   stream: boolean,
-  streamUsage: boolean
+  streamUsage: boolean,
+  chatAudioDialect: OpenAICompatibleChatAudioDialect | undefined
 ): Record<string, unknown> {
   return {
     // Per-request extension keys merge in first; the gateway-managed fields
@@ -1670,7 +1769,17 @@ function createOpenAICompatibleChatBody(
     // outright — un-overridable by construction, twice over.
     ...sanitizeProviderOptions(request.providerOptions),
     model: request.providerModel,
-    messages: request.messages,
+    // Chat-audio-input dialect (Part C C-3): endpoints with a dialect entry
+    // translate the hub's internal audio part to their wire shape
+    // (input-audio verbatim / audio_url re-type); dialect-less endpoints only
+    // ever see flattened strings (the aggregator's PC-4 gate + PC-2 flatten
+    // run before dispatch), so messages ride untouched there.
+    messages:
+      chatAudioDialect === 'input-audio'
+        ? chatMessagesToOpenAiAudioDialect(request.messages)
+        : chatAudioDialect === 'audio-url'
+          ? chatMessagesToAudioUrlDialect(request.messages)
+          : request.messages,
     temperature: request.temperature,
     max_tokens: request.maxTokens,
     stream,

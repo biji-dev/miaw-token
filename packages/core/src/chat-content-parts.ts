@@ -309,6 +309,14 @@ export function chatMessagesToNimAudioDialect(messages: ChatMessage[]): NimAudio
 }
 
 /**
+ * The `audio_url` re-type dialect under its shape name (C-3): siliconflow's
+ * docs name `audio_url` content parts for the Qwen3-Omni series — the same
+ * wire shape nim serves (where the dialect was live-pinned), so the re-type
+ * helper is shared. Alias, not a copy: one dialect, two hosts.
+ */
+export const chatMessagesToAudioUrlDialect = chatMessagesToNimAudioDialect;
+
+/**
  * Runtime scan for audio-shaped parts in a `/v1/responses` input array (the
  * surface honest-400s audio — PC-1 parity pin). Lenient on purpose: it sees
  * the wire shape before any normalization.

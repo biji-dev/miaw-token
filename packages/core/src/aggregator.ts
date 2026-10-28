@@ -122,9 +122,12 @@ type GatewayChatFinishReason = OpenAIChatCompletionResponse['choices'][number]['
 
 /**
  * Audio-input connectors (Part C PC-4): the gate's error names them so a
- * misdirected audio request points at working lanes.
+ * misdirected audio request points at working lanes. The compat lane is
+ * preset-conditional (C-3): its deepinfra + siliconflow presets + custom
+ * self-hosted hosts carry dialects; the other ten presets do not.
  */
-const AUDIO_INPUT_CONNECTORS = 'openai, openrouter, mistral, qwencloud, mimo, nim';
+const AUDIO_INPUT_CONNECTORS =
+  'openai, openrouter, mistral, qwencloud, mimo, nim, openai-compatible (deepinfra + siliconflow presets + custom self-hosted hosts)';
 
 function audioInputGateError(providerModel: string): UnsupportedOperationError {
   return new UnsupportedOperationError(

@@ -14,10 +14,12 @@ import {
   findOpenAICompatiblePresetByBaseUrl,
   findOpenAICompatiblePresetById,
   openAICompatibleEndpointProviderId,
+  openAICompatibleEndpointSupportsAudioInput,
   openAICompatibleEndpointSupportsImageEdits,
   openAICompatibleEndpointSupportsImages,
   openAICompatibleEndpointSupportsSpeech,
   openAICompatibleEndpointSupportsTranscription,
+  openAICompatibleChatAudioDialect,
   openAICompatibleKeyBindings,
   isOpenAICompatibleProviderId,
   parseOpenAICompatibleEndpointsFile,
@@ -2963,6 +2965,229 @@ describe('openai-compatible audio dialect + capability gating', () => {
   });
 });
 
+// --- Audio input on the chat lane (audio roadmap Part C, C-3 — hermetic) ------
+// The keyless-posture round: deepinfra's Voxtral pair is id-verified on its
+// public /models (in-catalog per-second audio pricing), siliconflow's
+// Qwen3-Omni pair docs-derived (its api /models stays auth-walled) — neither
+// lane is live-spent by choice; the bodies below are the pinned contract.
+describe('openai-compatible audio-input chat (Part C C-3)', () => {
+  const audioPartsFixture = (content: unknown) => ({
+    model: 'openai-compatible:siliconflow/Qwen/Qwen3-Omni-30B-A3B-Instruct',
+    providerModel: 'Qwen/Qwen3-Omni-30B-A3B-Instruct',
+    credential: fixtureCredential,
+    messages: [{ role: 'user' as const, content: content as never }],
+    temperature: 0.2,
+    maxTokens: 256
+  });
+
+  const chatResponse = (model: string) =>
+    new Response(
+      JSON.stringify({
+        id: 'chatcmpl_omni_1',
+        model,
+        choices: [
+          { index: 0, message: { role: 'assistant', content: 'The secret phrase is marigold 72.' }, finish_reason: 'stop' }
+        ],
+        usage: { prompt_tokens: 30, completion_tokens: 20 }
+      }),
+      { status: 200, headers: { 'content-type': 'application/json' } }
+    );
+
+  it('pins the chat-audio dialect table exactly (deepinfra verbatim, siliconflow re-type, others none)', () => {
+    expect(openAICompatibleChatAudioDialect('deepinfra')).toBe('input-audio');
+    expect(openAICompatibleChatAudioDialect('siliconflow')).toBe('audio-url');
+    for (const id of ['groq', 'together', 'sambanova', 'novita', 'chutes']) {
+      expect(openAICompatibleChatAudioDialect(id)).toBeUndefined();
+      expect(openAICompatibleEndpointSupportsAudioInput(id)).toBe(false);
+    }
+    // Custom/self-hosted hosts claim the input_audio passthrough.
+    expect(openAICompatibleChatAudioDialect(undefined)).toBe('input-audio');
+    expect(openAICompatibleEndpointSupportsAudioInput(undefined)).toBe(true);
+  });
+
+  it('pins the curated audio-input chat statics per preset (deepinfra public-/models-verified, siliconflow docs-derived)', () => {
+    expect(findOpenAICompatiblePresetById('deepinfra')!.audioChatModels).toEqual([
+      'mistralai/Voxtral-Mini-3B-2507',
+      'mistralai/Voxtral-Small-24B-2507'
+    ]);
+    expect(findOpenAICompatiblePresetById('siliconflow')!.audioChatModels).toEqual([
+      'Qwen/Qwen3-Omni-30B-A3B-Instruct',
+      'Qwen/Qwen3-Omni-30B-A3B-Thinking'
+    ]);
+    // Audio-less presets carry no list at all (groq: no audio-input chat ids live).
+    expect(findOpenAICompatiblePresetById('groq')!.audioChatModels).toBeUndefined();
+  });
+
+  it('carries audioChatModels through endpoint resolution: presets, custom curation, env bases', () => {
+    // (a) A preset-named endpoint carries the preset's curated ids.
+    const [deepinfra] = resolveOpenAICompatibleEndpoints({
+      endpoints: parseOpenAICompatibleEndpointsFile({ deepinfra: {} })
+    });
+    expect(deepinfra.audioChatModels).toEqual(
+      findOpenAICompatiblePresetById('deepinfra')!.audioChatModels
+    );
+
+    // (b) An audio-less preset resolves none — the key is omitted entirely.
+    const [groq] = resolveOpenAICompatibleEndpoints({
+      endpoints: parseOpenAICompatibleEndpointsFile({ groq: {} })
+    });
+    expect(groq).not.toHaveProperty('audioChatModels');
+
+    // (c) A custom host's config-file curation carries through; a preset's
+    // list can be overridden the same way.
+    const [custom] = resolveOpenAICompatibleEndpoints({
+      endpoints: parseOpenAICompatibleEndpointsFile({
+        'work-vllm': { baseUrl: 'http://10.0.0.5:8000/v1', audioChatModels: ['qwen3-omni.local'] }
+      })
+    });
+    expect(custom.audioChatModels).toEqual(['qwen3-omni.local']);
+    const [curated] = resolveOpenAICompatibleEndpoints({
+      endpoints: parseOpenAICompatibleEndpointsFile({
+        siliconflow: { audioChatModels: ['Qwen/Qwen3-Omni-30B-A3B-Instruct'] }
+      })
+    });
+    expect(curated.audioChatModels).toEqual(['Qwen/Qwen3-Omni-30B-A3B-Instruct']);
+
+    // (d) A bare env base matching a preset resolves its audio-input statics.
+    const [env] = resolveOpenAICompatibleEndpoints({ baseUrl: 'https://api.siliconflow.com/v1' });
+    expect(env.audioChatModels).toEqual(findOpenAICompatiblePresetById('siliconflow')!.audioChatModels);
+  });
+
+  it('parses and validates the audioChatModels config field', () => {
+    expect(
+      parseOpenAICompatibleEndpointsFile({
+        'work-vllm': { baseUrl: 'http://10.0.0.5:8000/v1', audioChatModels: ['a.local', 'b.local'] }
+      })[0].audioChatModels
+    ).toEqual(['a.local', 'b.local']);
+
+    const bad = {
+      'work-vllm': { baseUrl: 'http://10.0.0.5:8000/v1', audioChatModels: ['a.local', 3] }
+    } as never;
+    expect(() => parseOpenAICompatibleEndpointsFile(bad)).toThrow(
+      '"audioChatModels" must be an array of non-empty model id strings'
+    );
+  });
+
+  it('deepinfra endpoint declares supportsAudioInput and forwards the verbatim input_audio dialect (sync)', async () => {
+    const fetchMock = vi.fn(async () => chatResponse('mistralai/Voxtral-Mini-3B-2507'));
+    const provider = new OpenAICompatibleProvider({
+      id: 'openai-compatible:deepinfra',
+      baseUrl: 'https://api.deepinfra.com/v1/openai',
+      keyEnv: 'DEEPINFRA_API_KEY',
+      presetId: 'deepinfra',
+      fetch: fetchMock
+    });
+    expect(provider.supportsAudioInput).toBe(true);
+
+    await provider.chatCompletion({
+      ...audioPartsFixture([
+        { type: 'text', text: 'Describe everything you can hear in this audio clip.' },
+        { type: 'audio', data: 'AAEC', format: 'wav' }
+      ]),
+      model: 'openai-compatible:deepinfra/mistralai/Voxtral-Mini-3B-2507',
+      providerModel: 'mistralai/Voxtral-Mini-3B-2507'
+    });
+
+    const body = JSON.parse((fetchMock.mock.calls[0]?.[1] as { body: string }).body);
+    expect(body.messages[0].content).toEqual([
+      { type: 'text', text: 'Describe everything you can hear in this audio clip.' },
+      { type: 'input_audio', input_audio: { data: 'AAEC', format: 'wav' } }
+    ]);
+  });
+
+  it('siliconflow endpoint re-types audio parts to the audio_url data-URL dialect (sync + stream)', async () => {
+    const fetchMock = vi.fn(async () => chatResponse('Qwen/Qwen3-Omni-30B-A3B-Instruct'));
+    const provider = new OpenAICompatibleProvider({
+      id: 'openai-compatible:siliconflow',
+      baseUrl: 'https://api.siliconflow.com/v1',
+      keyEnv: 'SILICONFLOW_API_KEY',
+      presetId: 'siliconflow',
+      fetch: fetchMock
+    });
+    expect(provider.supportsAudioInput).toBe(true);
+
+    await provider.chatCompletion(
+      audioPartsFixture([
+        { type: 'text', text: 'Describe everything you can hear in this audio clip.' },
+        { type: 'audio', data: 'AAEC', format: 'wav' }
+      ])
+    );
+
+    const body = JSON.parse((fetchMock.mock.calls[0]?.[1] as { body: string }).body);
+    expect(body.messages[0].content).toEqual([
+      { type: 'text', text: 'Describe everything you can hear in this audio clip.' },
+      { type: 'audio_url', audio_url: { url: 'data:audio/wav;base64,AAEC' } }
+    ]);
+    // The docs-unpinned lane never rides the OpenAI input_audio shape blind —
+    // the dialect table owns the one wire form.
+    expect(JSON.stringify(body.messages)).not.toContain('input_audio');
+
+    // Stream lane: same dialect (PC-8 — audio in, text out).
+    const streamMock = vi.fn(async () =>
+      sseResponse([
+        'data: {"id":"v1","object":"chat.completion.chunk","created":1,"model":"Qwen/Qwen3-Omni-30B-A3B-Instruct","choices":[{"index":0,"delta":{"role":"assistant","content":"marigold 72"},"finish_reason":null}]}\n\n',
+        'data: {"id":"v1","object":"chat.completion.chunk","created":1,"model":"Qwen/Qwen3-Omni-30B-A3B-Instruct","choices":[{"index":0,"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":9,"completion_tokens":2}}\n\n',
+        'data: [DONE]\n\n'
+      ])
+    );
+    const streamProvider = new OpenAICompatibleProvider({
+      id: 'openai-compatible:siliconflow',
+      baseUrl: 'https://api.siliconflow.com/v1',
+      keyEnv: 'SILICONFLOW_API_KEY',
+      presetId: 'siliconflow',
+      fetch: streamMock
+    });
+    const events = await collectStream(streamProvider, audioPartsFixture([{ type: 'audio', data: 'AAEC', format: 'mp3' }]));
+    const streamBody = JSON.parse((streamMock.mock.calls[0]?.[1] as { body: string }).body);
+    expect(streamBody.messages[0].content).toEqual([
+      { type: 'audio_url', audio_url: { url: 'data:audio/mpeg;base64,AAEC' } }
+    ]);
+    expect(events.length).toBeGreaterThan(0);
+  });
+
+  it('audio-less presets keep the gate closed and plain strings ride untouched', async () => {
+    const fetchMock = vi.fn(async () => createChatCompletionResponse());
+    const provider = new OpenAICompatibleProvider({
+      id: 'openai-compatible:groq',
+      baseUrl: GROQ_BASE_URL,
+      keyEnv: 'GROQ_API_KEY',
+      presetId: 'groq',
+      fetch: fetchMock
+    });
+    expect(provider.supportsAudioInput).toBe(false);
+
+    await provider.chatCompletion({
+      ...chatRequest,
+      model: 'openai-compatible:groq/openai/gpt-oss-120b'
+    });
+    const body = JSON.parse((fetchMock.mock.calls[0]?.[1] as { body: string }).body);
+    // The aggregator's PC-4 gate + PC-2 flatten ran before dispatch — the
+    // provider never sees part arrays on a dialect-less endpoint.
+    expect(body.messages).toEqual(chatRequest.messages);
+  });
+
+  it('custom self-hosted hosts get the input_audio passthrough dialect', async () => {
+    const fetchMock = vi.fn(async () => createChatCompletionResponse());
+    const provider = new OpenAICompatibleProvider({
+      id: 'openai-compatible:work-vllm',
+      baseUrl: 'http://10.0.0.5:8000/v1',
+      keyEnv: 'OPENAI_COMPATIBLE_WORK_VLLM_API_KEY',
+      fetch: fetchMock
+    });
+    expect(provider.supportsAudioInput).toBe(true);
+
+    await provider.chatCompletion({
+      ...audioPartsFixture([{ type: 'audio', data: 'AAEC', format: 'mp3' }]),
+      model: 'openai-compatible:work-vllm/local-omni',
+      providerModel: 'local-omni'
+    });
+    const body = JSON.parse((fetchMock.mock.calls[0]?.[1] as { body: string }).body);
+    expect(body.messages[0].content).toEqual([
+      { type: 'input_audio', input_audio: { data: 'AAEC', format: 'mp3' } }
+    ]);
+  });
+});
+
 describe('sanitizeProviderOptions', () => {
   it('copies options and strips the gateway-managed blocklist keys without mutating the input', () => {
     expect(PROVIDER_OPTION_BLOCKLIST).toEqual([
@@ -3366,6 +3591,23 @@ describe('filterOpenAICompatibleModelIds', () => {
         'openai/gpt-oss-120b'
       ])
     ).toEqual(['openai/gpt-oss-120b']);
+  });
+
+  it('drops the audio-INPUT chat ids too — they enter as curated statics only (Part C C-3, PC-5)', () => {
+    // deepinfra's live catalog (2026-10-28): the Voxtral chat pair + the
+    // ASR/TTS families that grew since Phase 3; siliconflow's Qwen3-Omni
+    // trio per the restored docs.
+    expect(
+      filterOpenAICompatibleModelIds([
+        'mistralai/Voxtral-Mini-3B-2507',
+        'mistralai/Voxtral-Small-24B-2507',
+        'Qwen/Qwen3-Omni-30B-A3B-Instruct',
+        'Qwen/Qwen3-Omni-30B-A3B-Thinking',
+        'Qwen/Qwen3-ASR-1.7B',
+        'bosonai/HiggsAudioV2.5',
+        'deepseek-ai/DeepSeek-V4.1-Flash'
+      ])
+    ).toEqual(['deepseek-ai/DeepSeek-V4.1-Flash']);
   });
 
   it('keeps vision-capable chat ids', () => {

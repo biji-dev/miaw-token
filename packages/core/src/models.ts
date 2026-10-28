@@ -1544,6 +1544,25 @@ export function createDefaultModelRegistry(
           kind: 'audio' as const
         });
       }
+      // Audio-INPUT chat statics (audio roadmap Part C C-3): kind stays
+      // 'chat' (PC-5 — these are chat models; kind:'audio' is the TTS/ASR
+      // surface) and the audioInput signal rides along, the C-1 statics'
+      // convention. deepinfra's Voxtral pair is public-/models id-verified,
+      // siliconflow's Qwen3-Omni pair docs-derived (its api /models is
+      // auth-walled); custom config-file endpoints curate their own via
+      // "audioChatModels". The dynamic sync's non-chat filter drops the
+      // voxtral/omni/asr families by design — these statics are the only
+      // catalog path.
+      for (const providerModel of endpoint.audioChatModels ?? []) {
+        models.push({
+          id: `${endpoint.providerId}/${providerModel}`,
+          provider: endpoint.providerId,
+          providerModel,
+          displayName: providerModel,
+          kind: 'chat' as const,
+          audioInput: true as const
+        });
+      }
     }
   }
 
