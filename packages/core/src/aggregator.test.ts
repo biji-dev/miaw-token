@@ -918,6 +918,58 @@ describe('Aggregator', () => {
     expect(audioStatics).toHaveLength(4);
   });
 
+  it('audio-input chat statics land in the registry with the audioInput signal, kind stays chat (Part C C-3)', () => {
+    // Preset-named endpoints { name: 'deepinfra' } / { name: 'siliconflow' }
+    // resolve their audioChatModels — the deepinfra Voxtral pair (public-
+    // /models id-verified) and the siliconflow Qwen3-Omni pair (docs-derived)
+    // — as chat statics carrying audioInput (PC-5: kind:'audio' is the
+    // TTS/ASR surface; these are chat models).
+    const registry = createDefaultModelRegistry({
+      enableOpenaiCompatibleProvider: true,
+      openaiCompatibleEndpoints: [{ name: 'deepinfra' }, { name: 'siliconflow' }]
+    });
+
+    const audioChatStatics = registry
+      .list()
+      .filter((model) => model.audioInput === true && model.provider.startsWith('openai-compatible'));
+    expect(audioChatStatics).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: 'openai-compatible:deepinfra/mistralai/Voxtral-Mini-3B-2507',
+          provider: 'openai-compatible:deepinfra',
+          providerModel: 'mistralai/Voxtral-Mini-3B-2507',
+          audioInput: true,
+          kind: 'chat'
+        }),
+        expect.objectContaining({
+          id: 'openai-compatible:deepinfra/mistralai/Voxtral-Small-24B-2507',
+          provider: 'openai-compatible:deepinfra',
+          providerModel: 'mistralai/Voxtral-Small-24B-2507',
+          audioInput: true
+        }),
+        expect.objectContaining({
+          id: 'openai-compatible:siliconflow/Qwen/Qwen3-Omni-30B-A3B-Instruct',
+          provider: 'openai-compatible:siliconflow',
+          providerModel: 'Qwen/Qwen3-Omni-30B-A3B-Instruct',
+          audioInput: true
+        }),
+        expect.objectContaining({
+          id: 'openai-compatible:siliconflow/Qwen/Qwen3-Omni-30B-A3B-Thinking',
+          provider: 'openai-compatible:siliconflow',
+          providerModel: 'Qwen/Qwen3-Omni-30B-A3B-Thinking',
+          audioInput: true
+        })
+      ])
+    );
+    expect(audioChatStatics).toHaveLength(4);
+    expect(audioChatStatics.every((model) => model.kind === 'chat')).toBe(true);
+    // The kind-audio statics of the same presets stay separate (TTS/ASR half).
+    const kindAudio = registry
+      .list()
+      .filter((model) => model.provider === 'openai-compatible:deepinfra' && model.kind === 'audio');
+    expect(kindAudio).toHaveLength(4);
+  });
+
   it('routes image edits for the openrouter image static to the provider imageEdit', async () => {
     // The mock supplies imageEdit: the aggregator routes on the registry
     // entry regardless of whether the real OpenrouterProvider method exists
@@ -3206,7 +3258,12 @@ describe('openai-compatible registry + dynamic models', () => {
       'openai-compatible:siliconflow/black-forest-labs/FLUX.1-Kontext-dev',
       // siliconflow's curated audio static (audio Phase 3, spec #10): the
       // CosyVoice2 TTS id rides the same per-endpoint loop after images.
-      'openai-compatible:siliconflow/FunAudioLLM/CosyVoice2-0.5B'
+      'openai-compatible:siliconflow/FunAudioLLM/CosyVoice2-0.5B',
+      // Part C C-3 (2026-10-28): siliconflow's audio-INPUT chat statics land
+      // last — the Qwen3-Omni pair (docs-derived), kind stays chat + the
+      // audioInput signal.
+      'openai-compatible:siliconflow/Qwen/Qwen3-Omni-30B-A3B-Instruct',
+      'openai-compatible:siliconflow/Qwen/Qwen3-Omni-30B-A3B-Thinking'
     ]);
   });
 
@@ -5410,7 +5467,9 @@ describe('audio content-parts lane (Part C)', () => {
 
     await expect(
       aggregator.createChatCompletion({ authToken: 'local-key', body: audioPartsBody() })
-    ).rejects.toThrow(/audio-input.*openai, openrouter, mistral, qwencloud, mimo, nim/s);
+    ).rejects.toThrow(
+      /audio-input.*openai, openrouter, mistral, qwencloud, mimo, nim, openai-compatible \(deepinfra \+ siliconflow presets \+ custom self-hosted hosts\)/s
+    );
 
     // Streaming shares the gate.
     await expect(

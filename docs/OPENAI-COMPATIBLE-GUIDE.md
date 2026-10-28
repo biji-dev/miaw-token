@@ -448,6 +448,51 @@ srt/vtt answered groq's native enum error
 pre-wire 400 matches it exactly. The orpheus TTS pair reaches Groq but
 sits behind the console terms gate above.
 
+## Audio input on the chat lane (Part C)
+
+*Added 2026-10-28 (audio campaign Part C C-3 — the hermetic/keyless
+round; `docs/AUDIO-ROADMAP.md` Part C).* Audio rides `/v1/chat/completions`
+as message content parts (the same three client shapes every audio-input
+connector accepts — `input_audio` b64, `input_audio` data-URL-in-`data`,
+`audio_url` data-URL), translated per preset exactly like the TTS/ASR
+dialect table:
+
+| Preset | Audio-input chat | Dialect | Notes |
+| --- | --- | --- | --- |
+| `deepinfra` | ✓ Voxtral pair | `input_audio {data, format}` verbatim | `mistralai/Voxtral-Mini-3B-2507` + `Voxtral-Small-24B-2507`; ids + per-second audio pricing verified on their public `/models` 2026-10-28 ($0.001 / $0.003 per audio minute) |
+| `siliconflow` | ✓ Qwen3-Omni pair | `audio_url {url:'data:…'}` re-type | `Qwen/Qwen3-Omni-30B-A3B-Instruct` + `-Thinking`; docs-cited (their chat-completions reference names `audio_url` for the Qwen3-Omni series, ≤30s recommended) |
+| groq / together / sambanova / novita / cerebras / fireworks / chutes / nebius / baseten / hyperbolic | — | honest 400 | no audio-input chat ids documented — the gateway's capability gate 400s audio parts naming the audio-capable connectors instead of forwarding them into a silent drop |
+| custom / self-hosted | ✓ (passthrough) | `input_audio {data, format}` verbatim | the OpenAI shape IS the self-hosted dialect — any host implementing OpenAI chat + audio (vLLM etc.) |
+
+Curated statics carry the `audioInput` catalog signal (`kind` stays
+`chat` — these are chat models, unlike the `kind:'audio'` TTS/ASR
+statics above):
+
+- **deepinfra** — `mistralai/Voxtral-Mini-3B-2507`,
+  `mistralai/Voxtral-Small-24B-2507`
+- **siliconflow** — `Qwen/Qwen3-Omni-30B-A3B-Instruct`,
+  `Qwen/Qwen3-Omni-30B-A3B-Thinking` (the `-Captioner` sibling is a
+  captioning specialist, left un-curated)
+
+Custom endpoints curate their own via `"audioChatModels"`:
+
+```json
+{
+  "work-vllm": {
+    "baseUrl": "http://10.0.0.5:8000/v1",
+    "audioChatModels": ["qwen3-omni-local"]
+  }
+}
+```
+
+**Hermetic by choice (the standing keyless posture)**: neither preset has
+a key in this gateway's `.env`, so no live battery ran — the dialects are
+id-/docs-verified and the wire shapes are the pinned contract in the
+offline suite. If you add a `DEEPINFRA_API_KEY` or `SILICONFLOW_API_KEY`,
+the lanes ride as-is; the two ⚠ shape presumptions (deepinfra's
+vLLM-style `input_audio`, siliconflow's data-URL form inside
+`audio_url`) pin live on first use.
+
 ## Local Integration Test
 
 With a real key in `.env` (single-endpoint mode pointed at a preset):

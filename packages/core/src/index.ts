@@ -133,6 +133,7 @@ export {
 export {
   anthropicMessagesCarryAudio,
   chatMessagesHaveAudio,
+  chatMessagesToAudioUrlDialect,
   chatMessagesToNimAudioDialect,
   chatMessagesToOpenAiAudioDialect,
   chatMessagesToQwencloudAudioDialect,
@@ -458,10 +459,12 @@ export {
   findOpenAICompatiblePresetById,
   isOpenAICompatibleProviderId,
   openAICompatibleEndpointProviderId,
+  openAICompatibleEndpointSupportsAudioInput,
   openAICompatibleEndpointSupportsImageEdits,
   openAICompatibleEndpointSupportsImages,
   openAICompatibleEndpointSupportsSpeech,
   openAICompatibleEndpointSupportsTranscription,
+  openAICompatibleChatAudioDialect,
   openAICompatibleKeyBindings,
   parseOpenAICompatibleEndpointsFile,
   resolveOpenAICompatibleEndpoints
@@ -470,6 +473,7 @@ export type {
   OpenAICompatibleAudioAsrDialect,
   OpenAICompatibleAudioDialect,
   OpenAICompatibleAudioTtsDialect,
+  OpenAICompatibleChatAudioDialect,
   OpenAICompatibleEndpoint,
   OpenAICompatibleEndpointConfig,
   OpenAICompatibleImageDialect,

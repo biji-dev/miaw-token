@@ -220,10 +220,11 @@ conditionals: hunyuan mall probe-first, nim canary probe-first, cohere
 behind the funded-key rider; see the roadmap).
 ### Audio input on chat — content parts on `POST /v1/chat/completions`
 
-Audio as chat INPUT (audio roadmap Part C, C-1 + C-2 — live-verified
-2026-10-28): a message `content` may be an array of parts on
-`/v1/chat/completions`. Plain strings keep working everywhere; text-only
-parts flatten back to strings on connectors without an audio dialect.
+Audio as chat INPUT (audio roadmap Part C — C-1 + C-2 live-verified
+2026-10-28, C-3 hermetic the same day): a message `content` may be an
+array of parts on `/v1/chat/completions`. Plain strings keep working
+everywhere; text-only parts flatten back to strings on connectors
+without an audio dialect.
 
 Three client audio shapes are accepted at the boundary (all normalized to
 one internal audio part; `wav` | `mp3` base64 only, no transcoding):
@@ -253,7 +254,9 @@ one internal audio part; `wav` | `mp3` base64 only, no transcoding):
   on integrate.api.nvidia.com does exactly this to OpenAI `input_audio`
   parts, which is why the nim wire re-types them to `audio_url` data-URLs).
   Audio-input connectors today: **openai, openrouter, mistral, qwencloud,
-  mimo, nim**.
+  mimo, nim, openai-compatible** (the compat lane on its deepinfra +
+  siliconflow presets + custom self-hosted hosts — hermetic on the
+  keyless presets; every other preset honest-400s).
 - `/v1/responses` and `/v1/messages` honest-400 audio parts naming
   `/v1/chat/completions` (parity pins: OpenAI's own Responses API rejects
   `input_audio`; the gateway serves no Anthropic audio block v1). Audio
@@ -270,7 +273,10 @@ Curated audio-input statics (`kind:'chat'` + the `audioInput` signal — the
 · `mistral/voxtral-small-latest` · the C-2 native dialects —
 `qwencloud/qwen3.5-omni-flash` + `-plus`, `qwencloud/qwen3.8-omni-flash`
 (data-URL translation), the `mimo/mimo-v2.6-*` chat trio (verbatim),
-`nim/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning` (`audio_url` re-type).
+`nim/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning` (`audio_url` re-type) ·
+the C-3 compat statics — `openai-compatible:deepinfra/mistralai/Voxtral-Mini-3B-2507`
++ `Voxtral-Small-24B-2507` (`input_audio` verbatim), `openai-compatible:siliconflow/Qwen/Qwen3-Omni-30B-A3B-Instruct`
++ `-Thinking` (`audio_url` re-type) — hermetic, no preset keys by choice.
 
 One verification warning for anyone building on this (campaign pin PC-10):
 omni models routinely CLAIM they cannot hear audio while demonstrably
