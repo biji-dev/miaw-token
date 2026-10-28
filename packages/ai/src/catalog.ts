@@ -715,14 +715,31 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
       'e.g. GROQ_API_KEY). Image generation passes through wherever the host implements ' +
       '/v1/images/generations (together, siliconflow and novita presets ship curated ' +
       'image models); image editing rides the same route for the doc-verified Kontext ' +
-      'lanes (siliconflow FLUX.1-Kontext family + together kontext pro/max). ' +
+      'lanes (siliconflow FLUX.1-Kontext family + together kontext pro/max). Audio ' +
+      'rides two lanes: TTS/ASR on /v1/audio/* where the host documents them (groq, ' +
+      'deepinfra, siliconflow TTS, sambanova ASR — the Phase 3 dialect table), and ' +
+      'audio as chat INPUT on /v1/chat/completions for the deepinfra Voxtral pair + ' +
+      'siliconflow Qwen3-Omni pair (Part C C-3, hermetic — preset keys absent by ' +
+      'choice; custom self-hosted hosts get the input_audio passthrough). ' +
       'See docs/OPENAI-COMPATIBLE-GUIDE.md.',
     auth: {
       methods: ['api-key'],
       preferred: 'api-key',
       envVars: ['OPENAI_COMPATIBLE_API_KEY']
     },
-    capabilities: ['chat', 'stream', 'image-generation', 'image-edit'],
+    // The bare descriptor claims the surfaces the LANE serves on some
+    // preset (or custom host): images (standing convention), speech halves +
+    // audio-input (added with Part C C-3 — per-endpoint claims in
+    // openai-compatible-endpoints.ts stay the preset-gated truth).
+    capabilities: [
+      'chat',
+      'stream',
+      'image-generation',
+      'image-edit',
+      'speech-generation',
+      'speech-transcription',
+      'audio-input'
+    ],
     defaultEnabled: false,
     enableEnvVar: 'ENABLE_OPENAI_COMPATIBLE_PROVIDER'
   },

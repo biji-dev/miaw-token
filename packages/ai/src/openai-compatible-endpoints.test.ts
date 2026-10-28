@@ -40,8 +40,16 @@ describe('openAICompatibleEndpointDescriptors', () => {
       auth: { envVars: ['WORK_VLLM_API_KEY'] },
       // Custom/self-hosted endpoints (no presetId) claim the image + audio
       // surfaces — the passthrough dialects serve any host implementing
-      // the routes.
-      capabilities: ['chat', 'stream', 'image-generation', 'speech-generation', 'speech-transcription'],
+      // the routes (audio-input included, Part C C-3: the input_audio
+      // passthrough).
+      capabilities: [
+        'chat',
+        'stream',
+        'image-generation',
+        'speech-generation',
+        'speech-transcription',
+        'audio-input'
+      ],
       defaultEnabled: true
     });
   });
@@ -76,14 +84,16 @@ describe('openAICompatibleEndpointDescriptors', () => {
       'stream',
       'image-generation',
       'speech-generation',
-      'speech-transcription'
+      'speech-transcription',
+      'audio-input'
     ]);
     expect(siliconflow!.capabilities).toEqual([
       'chat',
       'stream',
       'image-generation',
       'image-edit',
-      'speech-generation'
+      'speech-generation',
+      'audio-input'
     ]);
     // Roadmap-pinned 2026-10-13: novita's OpenAI-compat lane has no
     // documented image-input — no edit claim.
@@ -119,6 +129,28 @@ describe('openAICompatibleEndpointDescriptors', () => {
     expect(vllm!.capabilities).toEqual(
       expect.arrayContaining(['speech-generation', 'speech-transcription'])
     );
+  });
+
+  it('claims audio-input exactly where the chat-audio dialect table covers the endpoint (Part C C-3)', () => {
+    // deepinfra (Voxtral pair, public-/models id-verified) + siliconflow
+    // (Qwen3-Omni pair, docs-derived) + custom hosts (input_audio
+    // passthrough); audio-less presets claim nothing — the aggregator's PC-4
+    // gate honest-400s audio parts there instead of forwarding them.
+    const [together, deepinfra, siliconflow, groq, vllm] = openAICompatibleEndpointDescriptors({
+      endpoints: [
+        { name: 'together' },
+        { name: 'deepinfra' },
+        { name: 'siliconflow' },
+        { name: 'groq' },
+        { name: 'work-vllm', baseUrl: 'https://vllm.internal/v1' }
+      ]
+    });
+
+    expect(deepinfra!.capabilities).toContain('audio-input');
+    expect(siliconflow!.capabilities).toContain('audio-input');
+    expect(vllm!.capabilities).toContain('audio-input');
+    expect(together!.capabilities).not.toContain('audio-input');
+    expect(groq!.capabilities).not.toContain('audio-input');
   });
 });
 

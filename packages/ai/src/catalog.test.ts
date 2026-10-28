@@ -203,18 +203,25 @@ describe('provider catalog', () => {
     });
   });
 
-  it('claims chat, stream, image-generation and image-edit for the openai-compatible catalog entry', () => {
+  it('claims chat, stream, the image + audio surfaces for the openai-compatible catalog entry', () => {
     // The bare entry claims the image surface broadly: preset dialects cover
     // together/siliconflow/novita and the passthrough serves any custom host
     // implementing /v1/images/generations (named-endpoint cards refine this
     // per endpoint in openai-compatible-endpoints.test.ts). Edit-campaign E5
     // (2026-10-13): the edit flag joins where the doc-verified Kontext lanes
-    // ship (siliconflow + together).
+    // ship (siliconflow + together). Part C C-3 (2026-10-28): the speech
+    // halves + audio-input join the same convention — the lane serves them
+    // on some preset or custom host (deepinfra Voxtral + siliconflow
+    // Qwen3-Omni; the input_audio passthrough), per-endpoint cards stay the
+    // preset-gated truth.
     expect(getProviderDescriptor('openai-compatible')?.capabilities).toEqual([
       'chat',
       'stream',
       'image-generation',
-      'image-edit'
+      'image-edit',
+      'speech-generation',
+      'speech-transcription',
+      'audio-input'
     ]);
   });
 

@@ -1,5 +1,6 @@
 import {
   findOpenAICompatiblePresetById,
+  openAICompatibleEndpointSupportsAudioInput,
   openAICompatibleEndpointSupportsImageEdits,
   openAICompatibleEndpointSupportsImages,
   openAICompatibleEndpointSupportsSpeech,
@@ -56,7 +57,10 @@ export function openAICompatibleEndpointDescriptors(options: {
         // 2026-10-27 (roadmap spec #10): speech/transcription claims follow the
         // core audio dialect table (groq + deepinfra both halves, siliconflow
         // TTS, sambanova ASR) — custom hosts claim both (passthrough), audio-
-        // less presets claim neither.
+        // less presets claim neither. Part C C-3 2026-10-28: audio-input
+        // claims follow the chat-audio dialect table (deepinfra Voxtral pair
+        // + siliconflow Qwen3-Omni pair, both hermetic) — custom hosts claim
+        // (the input_audio passthrough), audio-less presets claim nothing.
         capabilities: [
           'chat',
           'stream',
@@ -71,6 +75,9 @@ export function openAICompatibleEndpointDescriptors(options: {
             : []),
           ...(openAICompatibleEndpointSupportsTranscription(endpoint.presetId)
             ? (['speech-transcription'] as const)
+            : []),
+          ...(openAICompatibleEndpointSupportsAudioInput(endpoint.presetId)
+            ? (['audio-input'] as const)
             : [])
         ] as ProviderDescriptor['capabilities'],
         defaultEnabled: true
