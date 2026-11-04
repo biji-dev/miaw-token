@@ -31,7 +31,7 @@ The key check is pluggable: the server ships a local API-key authenticator and a
 | `ANTHROPIC_AUTH_TOKEN` | Claude OAuth bearer token — the **preferred** Anthropic credential when set. |
 | `ANTHROPIC_API_KEY` | Official Anthropic console key (pay-as-you-go) — used when no OAuth credential is available. |
 
-For Anthropic, resolution order is: a key saved in the playground Connect screen (runtime store; wins until removed) → `ANTHROPIC_AUTH_TOKEN` → Claude Code login credentials (macOS Keychain on darwin, `~/.claude/.credentials.json` elsewhere, with automatic token refresh) → `ANTHROPIC_API_KEY`. See the [Claude credentials guide](/claude-oauth).
+For Anthropic, resolution order is: a key saved in the playground Connect screen (runtime store; wins until removed) → `ANTHROPIC_AUTH_TOKEN` → Claude Code login credentials (macOS Keychain on darwin, `~/.claude/.credentials.json` elsewhere, with automatic token refresh) → Miaw Token's own Claude OAuth session (`~/.miaw-token/claude-oauth.json`) → `ANTHROPIC_API_KEY`. See the [Claude credentials guide](/claude-oauth).
 
 ## Subscription providers
 
@@ -63,12 +63,13 @@ Optional providers are **enabled by default** — set a flag to `false` to turn 
 | `ENABLE_MINIMAX_TOKEN_PLAN_PROVIDER` | `MINIMAX_TOKEN_PLAN_API_KEY`, `MINIMAX_TOKEN_PLAN_BASE_URL`, `MINIMAX_TOKEN_PLAN_ANTHROPIC_BASE_URL`, `MINIMAX_TOKEN_PLAN_REMAINS_URL` | MiniMax Token Plan subscription (flat-fee Plus $22 / Max $55 / Ultra $132; 5-hour rolling + weekly quota windows) on the same `api.minimax.io` bases; adds the Token-Plan-only `MiniMax-M3.1-Flash-Preview`; quota windows read from `www.minimax.io/v1/token_plan/remains`. See the [MiniMax guide](/minimax). |
 | `ENABLE_MINIMAX_WEB_PROVIDER` | `MINIMAX_WEB_TOKEN`, `MINIMAX_WEB_BASE_URL` | MiniMax Agent free web chat (signed-fingerprint bridge; JWT pair auto-renews on 401). See the [MiniMax Agent web guide](/minimax-web). |
 | `ENABLE_MISTRAL_PROVIDER` | `MISTRAL_API_KEY`, `MISTRAL_BASE_URL` | Official Mistral La Plateforme API (pay-as-you-go; Vibe subscription credits spend from the same key). See the [Mistral guide](/mistral). |
+| `ENABLE_COHERE_PROVIDER` | `COHERE_API_KEY`, `COHERE_BASE_URL` | Cohere on the OpenAI-compat Chat lane (`api.cohere.com/compatibility/v1`, pay-as-you-go; funded-key verification still pending — the connector shipped hermetic-first). See the [Cohere guide](/cohere). |
 | `ENABLE_PERPLEXITY_PROVIDER` | `PERPLEXITY_API_KEY`, `PERPLEXITY_BASE_URL` | Official Perplexity Agent API (Responses protocol; pay-as-you-go). See the [Perplexity guide](/perplexity). |
 | `ENABLE_QODER_PROVIDER` | `QODER_API_KEY` | Qoder Forward API (PAT `pt-…`, plan credits; api.qoder.com/v1). See the [Qoder guide](/qoder). |
 | `ENABLE_QODER_WEB_PROVIDER` | `QODER_WEB_PAT` (falls back to `QODER_API_KEY`) | qoder-web — the COSY-signed client protocol the Qoder IDE/CLI speak (jobToken exchange, re-auth retry; live-verified statics). See the [Qoder web guide](/qoder-web). |
 | `ENABLE_NVIDIA_PROVIDER` | `NVIDIA_API_KEY`, `NVIDIA_BASE_URL` | Official NVIDIA NIM API (Nemotron family; default-on reasoning). See the [NIM guide](/nim). |
 | `ENABLE_GEMINI_PROVIDER` | `GEMINI_API_KEY`, `GEMINI_BASE_URL` | Google AI direct connector (aistudio.google.com key) — image generation on the Interactions API: the Nano Banana family, b64 JPEG inline, SynthID-watermarked. See the [Gemini guide](/gemini). |
-| `ENABLE_OPENAI_COMPATIBLE_PROVIDER` | `OPENAI_COMPATIBLE_BASE_URL`, `OPENAI_COMPATIBLE_API_KEY`, `OPENAI_COMPATIBLE_ENDPOINTS_FILE`, per-endpoint key vars (e.g. `GROQ_API_KEY`) | Generic OpenAI-compatible endpoints — host presets (Groq, Cerebras, Together, Fireworks, DeepInfra, Novita, SiliconFlow, Chutes) or self-hosted vLLM/ollama; single endpoint via env, several via `.miaw/openai-compatible.json`. See the [OpenAI-compatible guide](/openai-compatible). |
+| `ENABLE_OPENAI_COMPATIBLE_PROVIDER` | `OPENAI_COMPATIBLE_BASE_URL`, `OPENAI_COMPATIBLE_API_KEY`, `OPENAI_COMPATIBLE_ENDPOINTS_FILE`, per-endpoint key vars (e.g. `GROQ_API_KEY`) | Generic OpenAI-compatible endpoints — twelve host presets (Groq, Cerebras, Together, Fireworks, DeepInfra, Novita, SiliconFlow, Chutes, SambaNova, Nebius Token Factory, Baseten, Hyperbolic) or self-hosted vLLM/ollama; single endpoint via env, several via `.miaw/openai-compatible.json`. See the [OpenAI-compatible guide](/openai-compatible). |
 | `ENABLE_EXPERIMENTAL_PERSONAL_TOKENS` | — | Opt-in experimental personal token store. Off by default. |
 
 ## Credential persistence

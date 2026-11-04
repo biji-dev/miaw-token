@@ -19,7 +19,7 @@ Create a Node.js/TypeScript library and self-hosted API gateway that lets other 
 - Add optional JWT/OIDC validation interfaces, with local JWT validation implemented and full issuer discovery/management kept as a later hardening pass.
 - Support official OpenAI and Anthropic API keys as production upstream credentials.
 - Support Claude OAuth as a local single-user Anthropic upstream credential, with API-key fallback.
-- Route model aliases such as `coding-fast` to provider model IDs such as `openai/gpt-5.5`, `anthropic/claude-fable-5`, `anthropic/claude-opus-4-8`, `anthropic/claude-sonnet-4-6`, or `anthropic/claude-haiku-5-5`.
+- Route model aliases such as `coding-fast` to provider model IDs such as `openai/gpt-6.1-sol`, `anthropic/claude-fable-5-1`, `anthropic/claude-opus-5-5`, `anthropic/claude-sonnet-5-5`, or `anthropic/claude-haiku-5-5`.
 - Preserve streaming boundaries with async iterable events so HTTP endpoints can emit SSE.
 
 ## Non-Goals

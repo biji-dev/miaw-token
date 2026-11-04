@@ -55,9 +55,11 @@ directions: Anthropic-native models stream real `chat.completion.chunk`
 frames on the OpenAI surface, and OpenAI-protocol models with a streaming
 method stream the full `message_start`…`message_stop` Anthropic lifecycle on
 `/v1/messages` (translated locally, `reasoning_content` surfaced as
-`thinking` blocks). Models whose connector has no streaming method on that
-surface — `zai-web/*`, `openai/*`, `codex/*`, `chatgpt/*`, `zai/*`,
-`qwencloud/*`, `anthropic/*` — still arrive as one buffered delta there.
+`thinking` blocks) — `anthropic/*`, `zai/*` (zai-subscription), and
+`qwencloud/*` stream the native lifecycle directly (2026-10-08 round).
+Models whose connector has no streaming method on that
+surface — `zai-web/*`, `openai/*`, `codex/*`, `chatgpt/*` — still arrive
+as one buffered delta there.
 
 ## Function Calling (Tools)
 
@@ -79,8 +81,11 @@ through Miaw Token.
 
 Tools are supported on: `openai`, `anthropic`, `deepseek`, `kimi`,
 `minimax`, `minimax-token-plan`, `qwencloud`, `zai-subscription`,
-`grok`, `mistral`, `nim`, `hunyuan`, `openrouter`, and
-`openai-compatible` (+ its config-file endpoints). Live-verified with
+`grok`, `mistral`, `nim`, `hunyuan`, `openrouter`, `perplexity`,
+`cohere`, `qoder-web`, and `openai-compatible` (+ its config-file
+endpoints); the other `*-web` bridges, `mimo`, `codex`,
+`openai-subscription`, and `zai-web` refuse `tools` with an honest 400.
+Live-verified with
 real tool round-trips 2026-10-08 (anthropic direct, deepseek/kimi/
 minimax `/anthropic`, glm-5.3, mistral-large-4, grok-4.7 chat).
 
@@ -288,7 +293,7 @@ Model: coding-fast-direct-subscription
 
 For Claude models, the OpenAI-compatible route above works too — set `model` to an `anthropic/claude-*` id. The Anthropic-shaped path is `POST http://127.0.0.1:3000/v1/messages` with `Authorization: Bearer dev-local-key`.
 
-Reference: [Paperclip agent adapters docs](https://paperclip.inc/docs/paperclip/guides/org/agent-adapters) and [custom local LLM adapter](https://github.com/codeg-dev/paperclip-adapter-custom-llm-local).
+Reference: Paperclip's agent-adapters docs (the vendor page moved — link dead as of 2026-11-04; search "Paperclip agent adapters") and [custom local LLM adapter](https://github.com/codeg-dev/paperclip-adapter-custom-llm-local).
 
 ## Generic AI Agents
 

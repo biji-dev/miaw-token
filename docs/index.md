@@ -45,7 +45,7 @@ Miaw Token is a self-hosted aggregator in front of AI provider APIs. Instead of 
 - **Anthropic-compatible clients** use `http://127.0.0.1:3000`.
 - **Node.js apps** can skip HTTP entirely and embed `@miaw-token/ai` or `@miaw-token/client`.
 
-It fronts 32 connectors: first-party API keys (OpenAI, Anthropic, QwenCloud, DeepSeek, Grok, Kimi, Hunyuan, MiniMax, MiMo, Mistral, NVIDIA NIM, Gemini, Z.AI PAYG, OpenRouter, Perplexity), subscription keys (Z.AI GLM Coding Plan, MiniMax Token Plan, Qoder Forward API), ChatGPT/Codex OAuth subscriptions, eleven free-tier web/client-protocol bridges (ChatGPT, Gemini, Qwen, QwenCloud, Z.AI, DeepSeek, Grok, Kimi, MiMo, MiniMax, Qoder), and a generic OpenAI-compatible endpoint with eight host presets — see the provider guides in the sidebar.
+It fronts 33 connectors: first-party API keys (OpenAI, Anthropic, QwenCloud, DeepSeek, Grok, Kimi, Hunyuan, MiniMax, MiMo, Mistral, NVIDIA NIM, Gemini, Z.AI PAYG, OpenRouter, Perplexity, Cohere), subscription keys (Z.AI GLM Coding Plan, MiniMax Token Plan, Qoder Forward API), ChatGPT/Codex OAuth subscriptions, eleven free-tier web/client-protocol bridges (ChatGPT, Gemini, Qwen, QwenCloud, Z.AI, DeepSeek, Grok, Kimi, MiMo, MiniMax, Qoder), and a generic OpenAI-compatible endpoint with twelve host presets — see the provider guides in the sidebar.
 
 ## Quick start
 

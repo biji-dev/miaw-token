@@ -44,7 +44,7 @@ const result = await ai.generate({ model: 'zai/glm-5.3', prompt: 'Hello!' });
 
 // Multi-turn with a system prompt:
 await ai.generate({
-  model: 'anthropic/claude-sonnet-4-6',
+  model: 'anthropic/claude-sonnet-5-5',
   messages: [
     { role: 'user', content: 'Hi' },
     { role: 'assistant', content: 'Hello!' },
@@ -135,10 +135,11 @@ Both compatibility routes flush incrementally as the provider produces:
 `/v1/chat/completions`, and on `/v1/messages` chat-only providers with a
 streaming method get the full `message_start`…`message_stop` lifecycle
 translated from their OpenAI chunks (`reasoning_content` deltas become
-`thinking` blocks). Providers whose connector has no streaming method on
-that surface (`codex`, `openai-subscription`, `openai`, `zai-web`,
-`zai-subscription`, `qwencloud`, `anthropic`) still answer with a single
-buffered delta wrapped in the same framing.
+`thinking` blocks) — anthropic, zai-subscription, and qwencloud stream
+the native lifecycle directly (the 2026-10-08 native-streamMessages
+round). Providers whose connector has no streaming method on that surface
+(`codex`, `openai-subscription`, `openai`, `zai-web`) still answer with a
+single buffered delta wrapped in the same framing.
 
 ### Images model scope — `POST /v1/images/generations` + `POST /v1/images/edits`
 
@@ -321,13 +322,15 @@ the OpenAI error envelope on `/v1/chat/completions`,
 `invalid_request_error` in the Anthropic envelope on `/v1/messages` —
 never a silently dropped `tools` field.
 
-**Supported (`supportsTools`) — 15 connectors:** `openai`,
+**Supported (`supportsTools`) — 17 connectors:** `openai`,
 `anthropic`, `deepseek`, `kimi`, `minimax`, `minimax-token-plan`,
 `qwencloud`, `zai-subscription`, `grok`, `mistral`, `nim`,
-`hunyuan`, `openrouter`, `perplexity`, and `openai-compatible` (+ every
+`hunyuan`, `openrouter`, `perplexity`, `cohere`, `qoder-web`, and
+`openai-compatible` (+ every
 `openai-compatible:<name>` config-file endpoint). **Not supported:**
-`mimo` (upstream unverified), all `*-web` web-session bridges,
-`codex`, `openai-subscription`, and `zai-web` (sidecar support
+`mimo` (upstream unverified), the `*-web` web-session bridges other
+than `qoder-web`, `codex`, `openai-subscription`, and `zai-web`
+(sidecar support
 unknown). Live-verified 2026-10-08 with real tool_use/tool_calls
 round-trips: `anthropic/claude-sonnet-5-5` direct,
 `deepseek/deepseek-flash`, `kimi/kimi-k2.7-code`, and
@@ -489,8 +492,8 @@ The same capability gate as the other surfaces runs before any mapping:
 `tools` aimed at a provider without `supportsTools` answers **HTTP 400**
 `unsupported_operation` (`Unsupported operation: responses.tools`) — never a
 silently dropped `tools` field. Buffered, streamed, and emulated requests all
-pass the gate; the ten `*-web` bridges, `mimo`, `codex`,
-`openai-subscription`, and `zai-web` are refused here honestly.
+pass the gate; the `*-web` bridges other than `qoder-web`, `mimo`,
+`codex`, `openai-subscription`, and `zai-web` are refused here honestly.
 
 Deliberately out of scope for v1: native Responses **upstreams** for
 `grok`/`minimax` (their `/v1/responses` requests still ride the chat
