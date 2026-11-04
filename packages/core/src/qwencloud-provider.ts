@@ -496,7 +496,12 @@ export class QwencloudProvider implements ProviderAdapter {
    * transcript rides `choices[0].message.content` → `{text}`; usage meters
    * audio_tokens + audio `seconds` and passes through on json. The async
    * filetrans surface (X-DashScope-Async + task polling) stays unwired —
-   * non-goal v1.
+   * non-goal v1. 2026-11-04 (M4 sweep): compatible-mode /models stopped
+   * listing qwen3-asr-flash (only -realtime + qwen-audio-3.0-asr-flash) —
+   * NOT dropped on that evidence: this lane rides the DashScope-native
+   * surface /models does not describe, and the re-pin attempt that day was
+   * quota-blocked account-side (AllocationQuota.FreeTierOnly), not a
+   * model-side rejection. Re-probe on a funded key.
    */
   async speechTranscription(request: ProviderTranscriptionRequest): Promise<OpenAITranscriptionResponse> {
     const credential = assertQwencloudCredential(request.credential);

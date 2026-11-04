@@ -203,11 +203,11 @@ export const OPENAI_COMPATIBLE_PRESETS: OpenAICompatiblePreset[] = [
     baseUrl: 'https://api.sambanova.ai/v1',
     keyEnv: 'SAMBANOVA_API_KEY',
     signupUrl: 'https://cloud.sambanova.ai/apis',
-    models: ['DeepSeek-V3.1', 'Meta-Llama-3.3-70B-Instruct', 'gpt-oss-120b'],
-    // Audio (roadmap spec #10, docs-verified 2026-10-27): ASR only, the
-    // host's own CamelCase spelling; response_format json|text only.
-    audioModels: ['Whisper-Large-v3'],
-    notes: 'Fast lane (published ~435 t/s); public /models (no key); no free tier since Aug 2026 — pay-as-you-go credits; un-namespaced CamelCase ids.'
+    // 2026-11-04 (M4 sweep, public /models): DeepSeek-V3.1 died upstream —
+    // replaced by the two live newcomers (MiniMax-M3.1-Flash, gemma-4-31B-it;
+    // CamelCase like the survivors).
+    models: ['MiniMax-M3.1-Flash', 'gemma-4-31B-it', 'Meta-Llama-3.3-70B-Instruct', 'gpt-oss-120b'],
+    notes: 'Fast lane (published ~435 t/s); public /models (no key); no free tier since Aug 2026 — pay-as-you-go credits; un-namespaced CamelCase ids; no ASR id since Whisper-Large-V3 left the catalog (2026-11-04 — audioModels + the ASR dialect entry retired with it).'
   },
   {
     id: 'nebius',
@@ -771,11 +771,11 @@ export interface OpenAICompatibleAudioAsrDialect {
  *   anna/bella/claire/diana (F)) — alloy maps to the CosyVoice2 anna;
  *   response_format mp3|opus|wav|pcm; speed 0.25–4. sample_rate/gain/
  *   references have no gateway knob and are never sent.
- * - sambanova: ASR only on `{base}/audio/transcriptions` — model id is the
- *   host's own CamelCase `Whisper-Large-v3`; response_format **json|text
- *   only** (their docs: verbose_json/srt/vtt answer plain text — pre-wired
- *   as an honest 400 instead); temperature not documented → reject; 25MB
- *   file ceiling shared with the gateway route cap. TTS: none documented.
+ * - sambanova: RETIRED 2026-11-04 (M4 sweep) — Whisper-Large-v3, its only
+ *   ASR id, left the public /models catalog, so the preset claims no audio
+ *   surface (entry deleted from the table below). Historical dialect for
+ *   the record: ASR-only on {base}/audio/transcriptions, CamelCase id,
+ *   response_format json|text only, temperature rejected.
  */
 export interface OpenAICompatibleAudioDialect {
   /** Audio-route base override when the host splits chat/audio planes (deepinfra). */
@@ -817,13 +817,13 @@ export const OPENAI_COMPATIBLE_AUDIO_DIALECTS: Record<string, OpenAICompatibleAu
       responseFormat: ['mp3', 'opus', 'wav', 'pcm'],
       speed: { min: 0.25, max: 4 }
     }
-  },
-  sambanova: {
-    asr: {
-      responseFormat: ['json', 'text'],
-      temperature: 'reject'
-    }
   }
+  // sambanova: RETIRED 2026-11-04 (M4 sweep) — its only ASR id
+  // Whisper-Large-v3 left the public catalog, so the preset claims no audio
+  // surface anymore (openAICompatibleEndpointSupportsTranscription → false).
+  // Historical dialect for the record: ASR-only on {base}/audio/
+  // transcriptions, CamelCase id, response_format json|text only,
+  // temperature rejected.
 };
 
 /**
@@ -1369,7 +1369,7 @@ export class OpenAICompatibleProvider implements ProviderAdapter {
     if (dialect && !tts) {
       throw new InvalidRequestError(
         `OpenAI-compatible speech generation [${this.id}] has no TTS lane — this endpoint's dialect ` +
-          'covers transcription only (SambaNova: Whisper-Large-v3 ASR) — see docs/OPENAI-COMPATIBLE-GUIDE.md#audio-tts--asr.'
+          "covers transcription only (an ASR-only preset — the sambanova precedent, retired 2026-11-04) — see docs/OPENAI-COMPATIBLE-GUIDE.md#audio-tts--asr."
       );
     }
 
@@ -1474,10 +1474,11 @@ export class OpenAICompatibleProvider implements ProviderAdapter {
    * ASR (audio Phase 3, roadmap spec #10) over the OpenAI-shaped multipart
    * `POST {base}/audio/transcriptions` lane — the openai provider's
    * multipart re-wrap with the per-preset dialect's response_format /
-   * temperature validation (groq whisper pair, deepinfra whisper pair,
-   * sambanova Whisper-Large-v3; siliconflow's dialect covers TTS only →
-   * honest 400). Presets with no table entry and custom hosts get the raw
-   * passthrough — a host without the route answers its own error verbatim.
+   * temperature validation (groq whisper pair, deepinfra whisper pair;
+   * siliconflow's dialect covers TTS only → honest 400; sambanova's entry
+   * retired 2026-11-04 — Whisper-Large-V3 left its catalog). Presets with
+   * no table entry and custom hosts get the raw passthrough — a host
+   * without the route answers its own error verbatim.
    * `json`/`verbose_json` answer JSON (`{text}` minimum, envelope kept);
    * `text`/`srt`/`vtt` answer plain text wrapped as `{text}` (decision #4).
    */

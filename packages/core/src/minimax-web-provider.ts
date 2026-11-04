@@ -93,7 +93,7 @@ export interface MinimaxWebModelSpec {
   contextLimit: number;
   /** The model object's `reasoning` flag (M3 is switchable; M2.7 pair is bare). */
   reasoning?: boolean;
-  /** Only MiniMax-M3.1-Flash-Preview accepts thinking:{effort}. */
+  /** Only MiniMax-M3.1-Flash accepts thinking:{effort} (the graduated stable id). */
   effort?: boolean;
   /** Whether live completions emit thinking_content chunks. */
   streamsThinking: boolean;

@@ -18,16 +18,19 @@ import type {
 export const PERPLEXITY_PROVIDER_ID = 'perplexity';
 export const PERPLEXITY_DEFAULT_BASE_URL = 'https://api.perplexity.ai/v1';
 export const PERPLEXITY_CONSOLE_URL = 'https://console.perplexity.ai';
-// Live /models (checked 2026-10-08 on our key) serves 52 ids across the
-// openai/anthropic/google/xai/perplexity vendors; six carry the `perplexity/`
-// prefix. The curated subset picks the four generalist chat models — the
-// aggregator applies this allowlist to the provider's unfiltered upstream
-// list (sonar and deepseek-v4-pro-0813 stay un-curated this round).
+// Live /models (re-checked 2026-11-04 on our key, M4 sweep) serves 54 ids
+// across the openai/anthropic/google/xai/perplexity vendors; six carry the
+// `perplexity/` prefix. The curated subset picks the four generalist chat
+// models — the aggregator applies this allowlist to the provider's
+// unfiltered upstream list (sonar and deepseek-v4-pro-0813 stay
+// un-curated). 2026-11-04: nemotron-3-ultra-550b-a55b is DEAD upstream and
+// swapped for its replacement perplexity/nemotron-3.5-super-120b-a12b
+// (chat-pinned green on /v1/responses the same day).
 export const PERPLEXITY_CURATED_MODELS = [
   'perplexity/kimi-k3',
   'perplexity/glm-5.3',
   'perplexity/glm-5.3-flash',
-  'perplexity/nemotron-3-ultra-550b-a55b'
+  'perplexity/nemotron-3.5-super-120b-a12b'
 ] as const;
 
 /**
