@@ -142,7 +142,7 @@ curl http://127.0.0.1:3000/v1/audio/transcriptions \
 
 ## Tradeoffs
 
-- **Image-only**: `POST /v1/images/generations` is the connector's only surface — no chat methods, no `listModels`, no dynamic sync (the curated statics are the catalog).
+- **No chat methods**: image generation (`POST /v1/images/generations`) and ASR (`POST /v1/audio/transcriptions`, the 2026-10-27 audio round) are the connector's only surfaces — no chat, no `listModels`, no dynamic sync (the curated statics are the catalog).
 - **Watermarked, JPEG-only output**: every image carries Z.AI's `_watermark` and the bytes are always JPEG regardless of the `.png` URL and `image/png` content-type — no format or watermark knob to expose.
 - **No edit surface**: the platform exposes no image-edit endpoint — generation only.
 - **Snap-to-preset sizes**: custom validator-legal sizes (per-side 512–2880px, multiple of 32, ≤2²² px) are an upstream capability the gateway deliberately doesn't expose — `size` snaps to the curated 7-value tables for a deterministic catalog.

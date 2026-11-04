@@ -72,7 +72,7 @@ To connect third-party clients to this provider through Miaw Token, see [THIRD-P
 
 OpenRouter exposes ~500 models — the full list is fetched live from `GET /api/v1/models` (60s TTL) and joined into the unified catalog; audio-marketed families (audio/tts/realtime/embedding/video plus the omni/voxtral/inkling/muse/perceptron/jev-router/mimo-v2 audio-input set — curated statics only, see "Audio input on chat") are filtered out, while image-output models (the Gemini "nano banana" image family, `openai/gpt-5-image`) are kept — the playground's **image** filter classifies them from the id. Model ids are `vendor/model` pairs under the `openrouter/` provider prefix, so the playground's family picker groups them by vendor (DeepSeek, Z.AI, OpenAI, Anthropic, Google, Qwen, Moonshot, …).
 
-The curated static set (top-20 from the live catalog on 2026-09-30, mirroring the provider roadmap's rankings) keeps the sidebar usable before the first live sync:
+The curated static set (18 chat picks from the live catalog, refreshed 2026-10-07, mirroring the provider roadmap's rankings) keeps the sidebar usable before the first live sync:
 
 | Model | Curated id |
 | --- | --- |

@@ -82,10 +82,11 @@ On the whisper-verified marigold fixture: **`audio_tokens: 375` metered**,
 transcript verbatim — sometimes preceded by a canned "I'm unable to hear
 audio clips directly" preamble (the pinned self-report trap: the transcript
 and the meter are the evidence, never the preamble). The docs-derived
-`voxtral-mini-latest` twin is NOT curated: live 400 `"Invalid model:
-voxtral-mini-latest"` (code 1500) — the id does not exist on La
-Plateforme. The tts/transcribe voxtral statics below are the TTS/ASR
-surface, a different lane from this chat id.
+`voxtral-mini-latest` twin is NOT curated: the chat lane answers 400
+`"Invalid model: voxtral-mini-latest"` (code 1500, live-pinned
+2026-10-28) even though `/models` lists the id (re-listed 2026-11-04 —
+listed-but-chat-unservable). The tts/transcribe voxtral statics below are
+the TTS/ASR surface, a different lane from this chat id.
 
 Mistral serves the Voxtral audio family on the same `api.mistral.ai/v1` base with the `MISTRAL_API_KEY` key (live-verified 2026-10-26 on our funded key; 17 voxtral ids in `/models` — the realtime `*-realtime-*` variants are WebSocket non-goals):
 
@@ -145,7 +146,7 @@ curl http://127.0.0.1:3000/v1/audio/transcriptions \
   -F file=@voxtral.mp3
 ```
 
-Audio-input chat on `voxtral-small` (input_audio parts) is Part C of the audio campaign — not wired here.
+Audio-input chat on `mistral/voxtral-small-latest` (input_audio parts, live-verified 2026-10-28 in audio Part C C-1) is documented at the top of this section.
 
 ## Local Integration Test
 

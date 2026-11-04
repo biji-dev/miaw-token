@@ -177,10 +177,11 @@ the chat-surface rule). Three presets carry curated image statics (kind
 Named endpoints answer as
 `openai-compatible:together/black-forest-labs/FLUX.1-schnell-Free` and so
 on; the bare env endpoint gets the preset statics too when
-`OPENAI_COMPATIBLE_BASE_URL` matches a preset base. **No preset key exists
-in this repo's `.env` — the wiring is hermetic-verified only; live
-verification pending a user-supplied preset key** (everything below is
-doc-verified against the hosts' current docs, 2026-10-10).
+`OPENAI_COMPATIBLE_BASE_URL` matches a preset base. **Only one preset key
+exists in this repo's `.env` (groq, funded — the audio-round pins below);
+the other eleven hosts are hermetic-verified only, doc-verified against
+the hosts' current docs (2026-10-26 preset-pack round) and pending
+user-supplied keys for live image verification.**
 
 Per-host dialects (the gateway translates, never silently defaults):
 

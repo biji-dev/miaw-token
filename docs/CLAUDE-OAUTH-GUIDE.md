@@ -263,7 +263,7 @@ for model in \
   anthropic/claude-fable-5-1 \
   anthropic/claude-opus-5-5 \
   anthropic/claude-sonnet-5-5 \
-  anthropic/claude-haiku-4-5; do
+  anthropic/claude-haiku-5-5; do
   curl http://127.0.0.1:3000/v1/messages \
     -H "Authorization: Bearer dev-local-key" \
     -H "Content-Type: application/json" \
