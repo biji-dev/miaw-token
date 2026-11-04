@@ -76,7 +76,7 @@ When `ENABLE_QWENCLOUD_PROVIDER=true`, Miaw Token adds these model IDs:
 | `qwencloud/wan2.7-image` | `qwencloud` | Image mid tier — `n` up to 12, token-billed (kind `image`). |
 | `qwencloud/z-image-turbo` | `qwencloud` | Image fast/cheap tier — snaps sizes to 1024×1024, `n` = 1 (kind `image`). |
 | `qwencloud/qwen3-tts-flash` | `qwencloud` | TTS — 17 system voices, WAV (kind `audio`, 2026-10-27). |
-| `qwencloud/qwen3-asr-flash` | `qwencloud` | ASR — chat-lane data-URL dialect (kind `audio`, 2026-10-27). |
+| `qwencloud/qwen3-asr-flash` | `qwencloud` | ASR — chat-lane data-URL dialect (kind `audio`, 2026-10-27). 2026-11-04: compatible-mode /models stopped listing the id — NOT dropped (the lane rides the DashScope-native surface /models does not describe; the same-day re-pin was quota-blocked account-side, `AllocationQuota.FreeTierOnly` — not a model-side rejection; re-probe on a funded key). |
 
 Only verified-live models are pinned (kimi-k3 answers 404 and stays un-pinned; qwen3.7-plus failed upstream with a serving error at curation time but is listed again on the Token Plan catalog as of 2026-10-07 — it still does not route on the PAYG host, so it stays un-pinned). The provider also refreshes the live catalog from `GET /compatible-mode/v1/models` (60s TTL, image/audio/realtime entries filtered out — the image family is served by the statics above), so new upstream models appear as `qwencloud/<upstream-id>` automatically — `glm-5.3` and `deepseek-v4.1-flash` show up this way today. (`qwencloud/auto` was one of these until the Token Plan lapsed 2026-10-22 — the `auto` router id is not on the PAYG catalog and answers 404.)
 
@@ -134,7 +134,7 @@ Pricing: **¥0.733924 / 10k chars** international list (~$0.10/10k); rate limit 
 
 **ASR — `qwencloud/qwen3-asr-flash`** on `/v1/audio/transcriptions: rides the **chat-compatible lane** (`POST /compatible-mode/v1/chat/completions`) with a single user message whose content is one `{type:"input_audio", input_audio:{data}}` part — and `data` must be a **data URL** (`data:audio/mpeg;base64,…`; live-pinned: bare base64 400s upstream with `The provided URL does not appear to be valid`). The transcript rides `choices[0].message.content` → `{text}`; usage meters audio_tokens + audio `seconds` and passes through on json. `language`/`prompt`/`temperature` honest-400 (context biasing rides the upstream SDK dialect, not wired); `srt`/`vtt` honest-400 (no timestamps). The **async filetrans** surface (X-DashScope-Async header + task polling — path + header live-proven at intake) stays unwired: non-goal v1.
 
-Live pins (2026-10-27): TTS "Hello from the Qwen audio lane. This is a test." / Cherry → 180.5KB RIFF PCM16 mono 24kHz WAV; ASR round-trip on the openai TTS fixture → exact transcript, `usage {audio_tokens: 85, seconds: 3}`.
+Live pins (2026-10-27): TTS "Hello from the Qwen audio lane. This is a test." / Cherry → 180.5KB RIFF PCM16 mono 24kHz WAV; ASR round-trip on the openai TTS fixture → exact transcript, `usage {audio_tokens: 85, seconds: 3}`. ASR re-pin attempt 2026-11-04 (M4): quota-blocked account-side (`AllocationQuota.FreeTierOnly` — the PAYG key's free tier is exhausted pending payment info), NOT a model-side rejection; the static stands.
 
 ```bash
 curl http://127.0.0.1:3000/v1/audio/speech \

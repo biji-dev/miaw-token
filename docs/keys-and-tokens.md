@@ -115,7 +115,7 @@ Detail: [CODEX-SUBSCRIPTION-GUIDE.md](CODEX-SUBSCRIPTION-GUIDE.md).
 
 ## MiniMax Token Plan subscription key (optional)
 
-The Token Plan routes MiniMax model usage through your flat-fee subscription (Plus $22 / Max $55 / Ultra $132 per month; 5-hour rolling + weekly quota windows) instead of pay-as-you-go billing — including the Token-Plan-only `MiniMax-M3.1-Flash-Preview`.
+The Token Plan routes MiniMax model usage through your flat-fee subscription (Plus $22 / Max $55 / Ultra $132 per month; 5-hour rolling + weekly quota windows) instead of pay-as-you-go billing — including `MiniMax-M3.1-Flash` (originally the Token-Plan-only `-Preview` id; since the 2026-11-04 upstream rename it lists on both plans' catalogs).
 
 1. Subscribe at [platform.minimax.io](https://platform.minimax.io/subscribe/token-plan) and get a seat.
 2. Copy the **Subscription Key** (prefix `sk-cp-`) from [Account → Billing → Token Plan](https://platform.minimax.io/user-center/payment/token-plan) — NOT the user-center PAYG API Key, and the two are not interchangeable.

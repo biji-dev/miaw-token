@@ -76,7 +76,7 @@ The curated static set keeps the sidebar usable before the first live sync:
 | Tencent Hy-Image 3.0 (image) | `hunyuan/hy-image-v3` (+ `image-fast-hy` alias) |
 | Tencent Hy-Image 3.5 Preview (image) | `hunyuan/hy-image-v3.5-preview` (2026-10-24 edit round — serves generation AND editing) |
 
-The dynamic sync from `GET /models` is allowlisted to `hy4-preview`, `hy3`, and `hy3-preview` — the international docs (product/1300 Hy API Guide) list only the first two, while `hy3-preview` exists on the CN surfaces, so it routes only when the live catalog actually lists it. TokenHub's catalog also carries translation-only (`hy-mt2-*`) and roleplay (`hy-role` / `hunyuan-role-*`) families, which stay out. The curated map is swappable in `packages/core/src/models.ts` when Tencent ships new ids. The hy-image-v3 image static rides the same curated set (2026-10-10 image round) — image ids never enter the dynamic sync.
+The dynamic sync from `GET /models` is allowlisted to `hy4-preview` and `hy3` — `hy3-preview` was the third entry until the 2026-11-04 M4 sweep dropped it (absent from the intl 98-id catalog; it only ever existed on CN surfaces). `hy4` went GA upstream beside `hy4-preview` but is NOT curated: the chat pin hit 401006 (model not in this account's Online-Inference-Service console list — the per-model gate; flip the model's service on in the console and re-probe before curating). TokenHub's catalog also carries translation-only (`hy-mt2-*`) and roleplay (`hy-role` / `hunyuan-role-*`) families, which stay out. The curated map is swappable in `packages/core/src/models.ts` when Tencent ships new ids. The hy-image-v3 image static rides the same curated set (2026-10-10 image round) — image ids never enter the dynamic sync.
 
 hy4-preview is the flagship (770B total / 49B active parameters; 1M context, 960k max input, 64k max output; agent/coding-oriented per Tencent's release notes) and also speaks the OpenAI Responses and Anthropic Messages protocols upstream. hy3 is the balanced workhorse (256k context). The chat models think by default — the international docs put the default reasoning effort at **high** (the CN doc documents `low` for hy3/hy3-preview); reasoning deltas stream as `reasoning_content` and are forwarded when present. **Reasoning and the answer share the `max_tokens` budget** (the CN guide recommends ≥16000 tokens on thinking-enabled ids; the integration generate+stream cases budget 4096 to keep thinking latency in seconds, while the identity crosscheck keeps 16384) — a small budget truncates or empties the answer.
 
@@ -250,7 +250,7 @@ curl http://127.0.0.1:3000/v1/models \
   -H "Authorization: Bearer dev-local-key"
 ```
 
-Expected: the response includes the curated `hunyuan/hy4-preview` and `hunyuan/hy3` ids (`hy3-preview` stays curated but only routes when the live catalog lists it — the international TokenHub surface does not; verified 2026-10-07).
+Expected: the response includes the curated `hunyuan/hy4-preview` and `hunyuan/hy3` ids (`hy3-preview` left the allowlist 2026-11-04 — the international TokenHub surface never listed it).
 
 Call the OpenAI-compatible endpoint:
 
