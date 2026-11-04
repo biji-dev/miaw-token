@@ -22,7 +22,7 @@ stubs):
 | Provider id | Transport | Guide |
 | --- | --- | --- |
 | `openai` | Official API key (`api.openai.com/v1`) | AI-API docs |
-| `anthropic` | Dual-credential: Claude OAuth preferred (Keychain/console refresh) **or** console API key (`ANTHROPIC_API_KEY`) — the API-key path is implemented but dormant (last-resort credential; never live-verified — account credit-blocked); surfacing + verification round queued 2026-10-25 (Part B §14) | `claude-oauth` |
+| `anthropic` | Dual-credential: Claude OAuth (Keychain/console refresh) **or** console API key (`ANTHROPIC_API_KEY` / a Connect-screen key, which wins until removed) — both tiers live-verified 2026-10-25 (Part B §14: direct-key battery 7/7; `claude-haiku-5-5` curated; adaptive-thinking dialect) | `claude-oauth` |
 | `codex` | Native bridge — local `codex` CLI binary; catalog from `~/.codex/models_cache.json` | `codex-subscription` |
 | `openai-subscription` | OAuth PKCE → `chatgpt.com/backend-api/codex` | `openai-chatgpt-subscription` |
 | `zai-subscription` | API key — GLM Coding Plan (`api.z.ai/api/coding/paas/v4` + `/api/anthropic`) | `zai-subscription` |
@@ -45,10 +45,12 @@ stubs):
 | `qoder-web` | Web HTTP — COSY-signed client-protocol gateway (`api3.qoder.sh/algo/api/v2/…`, live-confirmed serving host) + PAT→jobToken exchange; **live-verified 2026-10-21** (13-key lineup, reasoning_content deltas, in-band 403/105 re-auth, quota/usage rider) | `qoder-web` |
 | `hunyuan` | API key — Tencent TokenHub intl (`tokenhub-intl.tencentcloudmaas.com/v1`), pay-per-token; **audio PARKED RED 2026-10-27 (audio Phase 4): the mall's 15 audio ids are listed+priced but no serving lane exists (chat 400s the ids, `/v1/audio/*` 404s, the `/wand/` audio skeleton rejects every action) — AUDIO-ROADMAP spec #11** | `hunyuan` |
 | `minimax` | API key — MiniMax PAYG (`api.minimax.io/v1`), pay-per-token | `minimax` |
+| `minimax-token-plan` | Subscription Key — MiniMax Token Plan (flat fee, 5-hour + weekly quota windows; inherits the minimax adapter + quota `keyStatus`) | `minimax` |
 | `minimax-web` | Web HTTP — MiniMax Agent (agent.minimax.io) signed-fingerprint bridge (two rotating JWTs + MD5 `x-signature`/`yy` over an ordered query; renewal on 401) | `minimax-web` |
 | `mistral` | API key — Mistral La Plateforme (`api.mistral.ai/v1`), pay-per-token | `mistral` |
 | `cohere` | API key — Cohere compatibility/v1 Chat lane (`api.cohere.com/compatibility/v1`), pay-as-you-go; hermetic-first (no key at wiring — live /models + chat pins pending a funded key; bad-key 401 envelope live-probed) | `cohere` |
 | `nim` | API key — NVIDIA NIM (`integrate.api.nvidia.com/v1`), trial credits / PAYG migration; **audio: hosted ASR PARKED RED 2026-10-27 (audio Phase 4 — the whole `/v1/asr/` family 404s, catalog downloadable-only) + omni audio-input GREEN as the Part C lead-in (`audio_url` data-URL dialect; `input_audio` silently dropped) — AUDIO-ROADMAP spec #12** | `nim` |
+| `perplexity` | API key — Perplexity Agent API (`api.perplexity.ai`, Responses protocol — the Router API is limited-preview) | `perplexity` |
 | `gemini` | API key — Google AI direct (`generativelanguage.googleapis.com`, AI Studio key; `x-goog-api-key` header, not Bearer) — image-first connector (no chat surface); image ✅ `POST /v1/images/generations` via the Interactions API (`/v1beta/interactions`); **audio TTS ✅ 2026-10-27 (audio Phase 2): same interactions endpoint, `structured_speech_config.speakers:[{voice}]` string dialect, wav-only, statics gemini-3.8-flash-tts + -flash-lite-tts**; audio-INPUT dialect live-pinned 2026-10-27 (audio Part C: interactions `{type:'audio', data:b64, mime_type}` block on regular chat models) but rides any future chat lane — the connector stays image/audio-only (AUDIO-ROADMAP Part C decision PC-9) | `gemini` |
 | `zai` | API key — Z.AI PAYG open platform (`api.z.ai/api/paas/v4`, console key, Bearer) — image-first connector (PAYG images); image ✅ `/v1/images/generations` via `api.z.ai/api/paas/v4`; **audio ASR ✅ 2026-10-27 (audio Phase 2): glm-asr-2512 multipart transcription — the connector's first non-image capability** | `zai-api` |
 | `openai-compatible` (+ `openai-compatible:<name>` endpoints) | Bearer `/chat/completions` per endpoint; multi-endpoint via `.miaw/openai-compatible.json`; 12 built-in host presets (preset-pack round 2026-10-26) | [OpenAI-compatible guide](/openai-compatible) |
@@ -345,6 +347,59 @@ client-rendered pricing pages). Fixed on `fix/m2-guide-sweep`, 14 fix commits:
   qwencloud "~$6/month" — client-rendered pages, no drift evidence).
   Known-backlog check: configuration.md's missing-connector rows were
   already resolved — all 27 covered.
+
+**2026-11-04 (second run, the scheduled quarterly — M4 rode along)** —
+same check-mode shape, scoped to the month of campaigns the guides
+absorbed since 10-07 (audio sections across 11 guides, cohere guide,
+Claude dual-credential retitle, image-edit sections, the 12-preset
+table) plus the cross-cutting tallies: 5 file-disjoint check clusters
+(audio-native guides / compat+OR+cohere / claude+platform /
+cross-cutting counts / M4 live probes), 32 typed findings —
+**1 high, 27 medium, 4 low; every command-decidable claim
+architect-confirmed**. Fixed forward same round (docs commits on main,
+the M-round precedent):
+
+- **1 high**: CLAUDE-OAUTH integration loop still named retired
+  `claude-haiku-4-5` (→ 5-5).
+- **Stale-tally class (the predicted drift)**: coverage TL;DR said
+  "32 connectors"/"15 API"/"~126 curated ids"/"tools 15"/"TTS-ASR
+  10"/bottom-line "editing 10" vs code reality 33/16/~227/17/11/11;
+  index.md "32 connectors + eight presets"; configuration.md's
+  compat row still named the old 8 presets; the roadmap current-state
+  table was missing the perplexity + minimax-token-plan rows (31 rows
+  under a "thirty-three" headline) and its anthropic row still said
+  §14 "queued" (shipped 10-25); IMAGE-ROADMAP header "holds at 32";
+  the "top-20" prose over OR's 18-id table. Curated-id count re-based:
+  185 models.ts statics (13 aliases) + 55 preset statics = ~227.
+- **Stale-claim class**: AI-API + THIRD-PARTY-CLIENTS still listed
+  anthropic/zai-subscription/qwencloud as buffered on `/v1/messages`
+  (they went native-streaming 2026-10-08) and the tools rosters missed
+  cohere + qoder-web ("all *-web bridges refuse tools" wrong for
+  qoder-web); MISTRAL guide's audio section contradicted itself on
+  audio-input ("not wired" vs wired C-1) and overstated
+  voxtral-mini-latest "does not exist" (listed-but-unservable —
+  re-listed 11-04); ZAI guide's "image-only" tradeoff predated its ASR
+  round; PLAYGROUND "Chat vs Image" missed the audio chip;
+  configuration.md missed the cohere row + the own-OAuth tier in the
+  Anthropic chain; keys-and-tokens missed cohere + gemini rows;
+  requirements.md example ids 2 generations stale; compat guide's
+  blanket "no preset key" vs the funded groq key.
+- **M4 (2nd run — the headline)**: the FIRST real upstream catalog
+  drift — perplexity `nemotron-3-ultra` dead (→ `nemotron-3.5-super-
+  120b-a12b`), 5 of 28 OR curated ids gone (BFL + seedream vendors
+  left; OR dropped its whole TTS/ASR lane), sambanova preset 2 dead
+  statics, minimax `M3.1-Flash-Preview` renamed upstream and now on
+  BOTH plans, hunyuan `hy3-preview` absent intl, qwencloud
+  `qwen3-asr-flash` absent compatible-mode (native-surface pin
+  needed). New arrivals: **gemini-4-argon** (Gemini 4 live on Google +
+  OR + perplexity), kimi-k3.1-pro, gpt-6.1-terra, hy4 GA. Watch list
+  fully answered (no v4.1-pro, no Qwen4, no GLM-5.4/5.5, prime still
+  not first-party, space-bunny still unlisted, no mistral drift).
+  Per the convention, NO models.ts edits this round — the drift is
+  queued as coverage §4c rows 5–11 for one verified catalog-update
+  session. Riders re-probed: groq orpheus terms gate STILL UP
+  (`model_terms_required`), no COHERE_API_KEY in `.env`. Nothing in
+  packages/ changed — offline suites not re-run (docs-only round).
 
 ### Model-freshness sweep run log (2026-10-07) — M4, first run (early)
 

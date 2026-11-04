@@ -268,8 +268,10 @@ Live-probe evidence is from this round unless noted.
 | `chatgpt-web`, `gemini-web`, `grok-web` | Web (browser/WS) | voice modes are WebRTC/WebSocket realtime products (GPT-Live, Gemini Live, grok voice) — the exact class decision #9 excludes | — | — | N/A v1 — deliberate (realtime non-goal); audio-asset-in-chat-SSE would reopen | — |
 | `minimax-web` | Web | agent chat bridge; no audio tool observed in any prior round (the image tool was found 2026-10-12; nothing audio equivalent since) | — | — | N/A v1 — re-check if the agent gains an audio/music tool (the image-tool discovery is the precedent) | — |
 
-Reading of the matrix (final, post-Phase 4): **10 connectors serve
-plain TTS/ASR today** — openai (reference), grok (TTS+ASR), openrouter
+Reading of the matrix (final, post-Phase 4): **11 connectors serve
+plain TTS/ASR today** (the campaign tallied "10" counting the minimax
+twin once; re-based to the twin-separate convention 2026-11-04) —
+openai (reference), grok (TTS+ASR), openrouter
 (TTS+ASR), mistral (TTS+ASR), minimax + token-plan twin (TTS), gemini
 (TTS), mimo (TTS+ASR, retirement-flagged), qwencloud (TTS+ASR), zai
 (ASR), and the compat lane (groq preset TTS+ASR live on the funded key —
