@@ -2500,7 +2500,13 @@ describe('OpenAICompatibleProvider speechGeneration', () => {
     });
   });
 
-  it('sambanova (ASR-only dialect): TTS honest-400s naming the lane it does serve', async () => {
+  it('sambanova (audio-less since 2026-11-04): no dialect claim, TTS raw passthrough', async () => {
+    // M4 sweep: Whisper-Large-V3 left the public /models catalog, so the
+    // preset's ASR dialect entry (and audioModels) retired with it — the
+    // preset joins the together/novita posture: no claimed audio lane, and
+    // the route itself is the entry-less raw passthrough (the host answers
+    // its own error verbatim). The CLAIM drop is asserted by the
+    // supports-speech/transcription flags test below.
     const fetchMock = vi.fn(async () => wavResponse());
     const provider = new OpenAICompatibleProvider({
       id: 'openai-compatible:sambanova',
@@ -2509,20 +2515,17 @@ describe('OpenAICompatibleProvider speechGeneration', () => {
       fetch: fetchMock
     });
 
-    const error = await provider
-      .speechGeneration({
-        model: 'openai-compatible:sambanova/anything',
-        providerModel: 'anything',
-        credential: apiKey,
-        input: 'Hello.',
-        voice: 'alloy',
-        responseFormat: 'mp3'
-      })
-      .catch((caught: unknown) => caught);
+    await provider.speechGeneration({
+      model: 'openai-compatible:sambanova/anything',
+      providerModel: 'anything',
+      credential: apiKey,
+      input: 'Hello.',
+      voice: 'alloy',
+      responseFormat: 'mp3'
+    });
 
-    expect(error).toBeInstanceOf(InvalidRequestError);
-    expect((error as Error).message).toContain('no TTS lane');
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0][0]).toBe('https://api.sambanova.ai/v1/audio/speech');
   });
 
   it('custom hosts get the raw passthrough: every param forwards verbatim', async () => {
@@ -2713,7 +2716,11 @@ describe('OpenAICompatibleProvider speechTranscription', () => {
     expect((upstream as Error).message).toContain('Invalid file');
   });
 
-  it('sambanova: json/text only, temperature rejected, CamelCase id forwards', async () => {
+  it('sambanova: entry-less ASR passthrough forwards every param (the dialect retired 2026-11-04)', async () => {
+    // Whisper-Large-V3 left the catalog — with no dialect entry, the preset
+    // rides the raw passthrough (together/novita posture): verbose_json and
+    // temperature forward verbatim instead of the old json|text-only /
+    // temperature-rejected validation, and the host answers its own error.
     const fetchMock = vi.fn(async () => jsonEnvelope());
     const provider = new OpenAICompatibleProvider({
       id: 'openai-compatible:sambanova',
@@ -2722,42 +2729,22 @@ describe('OpenAICompatibleProvider speechTranscription', () => {
       fetch: fetchMock
     });
 
-    const verbose = await provider
-      .speechTranscription({
-        model: 'openai-compatible:sambanova/Whisper-Large-v3',
-        providerModel: 'Whisper-Large-v3',
-        credential: apiKey,
-        file: { data: new Uint8Array([9]) },
-        responseFormat: 'verbose_json'
-      })
-      .catch((caught: unknown) => caught);
-    expect(verbose).toBeInstanceOf(InvalidRequestError);
-    expect((verbose as Error).message).toContain('json | text');
-
-    const temperature = await provider
-      .speechTranscription({
-        model: 'openai-compatible:sambanova/Whisper-Large-v3',
-        providerModel: 'Whisper-Large-v3',
-        credential: apiKey,
-        file: { data: new Uint8Array([9]) },
-        responseFormat: 'json',
-        temperature: 0.2
-      })
-      .catch((caught: unknown) => caught);
-    expect(temperature).toBeInstanceOf(InvalidRequestError);
-    expect((temperature as Error).message).toContain('temperature');
-    expect(fetchMock).not.toHaveBeenCalled();
-
     await provider.speechTranscription({
-      model: 'openai-compatible:sambanova/Whisper-Large-v3',
-      providerModel: 'Whisper-Large-v3',
+      model: 'openai-compatible:sambanova/gpt-oss-120b',
+      providerModel: 'gpt-oss-120b',
       credential: apiKey,
       file: { data: new Uint8Array([9]) },
-      responseFormat: 'json'
+      responseFormat: 'verbose_json',
+      temperature: 0.2
     });
-    const form = (fetchMock.mock.calls[0] as [string, RequestInit])[1].body as FormData;
-    expect(form.get('model')).toBe('Whisper-Large-v3');
-    expect([...form.keys()]).toEqual(['model', 'file', 'response_format']);
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('https://api.sambanova.ai/v1/audio/transcriptions');
+    const form = init.body as FormData;
+    expect(form.get('model')).toBe('gpt-oss-120b');
+    expect(form.get('temperature')).toBe('0.2');
+    expect(form.get('response_format')).toBe('verbose_json');
   });
 
   it('deepinfra: the audio base override applies to ASR too, srt allowed and text-wrapped', async () => {
@@ -2859,8 +2846,7 @@ describe('openai-compatible audio dialect + capability gating', () => {
     expect(Object.keys(OPENAI_COMPATIBLE_AUDIO_DIALECTS)).toEqual([
       'groq',
       'deepinfra',
-      'siliconflow',
-      'sambanova'
+      'siliconflow'
     ]);
     // groq wav-only + the 200-char ceiling + alloy→troy.
     expect(OPENAI_COMPATIBLE_AUDIO_DIALECTS.groq.tts).toEqual({
@@ -2871,9 +2857,9 @@ describe('openai-compatible audio dialect + capability gating', () => {
     });
     // deepinfra's audio plane leaves the chat preset's /v1/openai base.
     expect(OPENAI_COMPATIBLE_AUDIO_DIALECTS.deepinfra.audioBaseUrl).toBe('https://api.deepinfra.com/v1');
-    // siliconflow TTS-only, sambanova ASR-only.
+    // siliconflow TTS-only; sambanova's ASR-only entry retired 2026-11-04
+    // (Whisper-Large-V3 left its catalog — the preset is audio-less now).
     expect(OPENAI_COMPATIBLE_AUDIO_DIALECTS.siliconflow.asr).toBeUndefined();
-    expect(OPENAI_COMPATIBLE_AUDIO_DIALECTS.sambanova.tts).toBeUndefined();
   });
 
   it('claims speech capabilities exactly where the dialect table documents them', () => {
@@ -2882,13 +2868,12 @@ describe('openai-compatible audio dialect + capability gating', () => {
     expect(openAICompatibleEndpointSupportsTranscription('groq')).toBe(true);
     expect(openAICompatibleEndpointSupportsSpeech('deepinfra')).toBe(true);
     expect(openAICompatibleEndpointSupportsTranscription('deepinfra')).toBe(true);
-    // siliconflow: TTS only. sambanova: ASR only.
+    // siliconflow: TTS only.
     expect(openAICompatibleEndpointSupportsSpeech('siliconflow')).toBe(true);
     expect(openAICompatibleEndpointSupportsTranscription('siliconflow')).toBe(false);
-    expect(openAICompatibleEndpointSupportsSpeech('sambanova')).toBe(false);
-    expect(openAICompatibleEndpointSupportsTranscription('sambanova')).toBe(true);
-    // Audio-less presets claim nothing (novita stays uncurated — shape ⚠).
-    for (const id of ['together', 'cerebras', 'fireworks', 'chutes', 'nebius', 'baseten', 'hyperbolic', 'novita']) {
+    // Audio-less presets claim nothing (novita stays uncurated — shape ⚠;
+    // sambanova joined this set 2026-11-04 when its ASR id died).
+    for (const id of ['together', 'cerebras', 'fireworks', 'chutes', 'nebius', 'baseten', 'hyperbolic', 'novita', 'sambanova']) {
       expect(openAICompatibleEndpointSupportsSpeech(id)).toBe(false);
       expect(openAICompatibleEndpointSupportsTranscription(id)).toBe(false);
     }
@@ -2912,9 +2897,10 @@ describe('openai-compatible audio dialect + capability gating', () => {
       'openai/whisper-large-v3-turbo'
     ]);
     expect(findOpenAICompatiblePresetById('siliconflow')!.audioModels).toEqual(['FunAudioLLM/CosyVoice2-0.5B']);
-    expect(findOpenAICompatiblePresetById('sambanova')!.audioModels).toEqual(['Whisper-Large-v3']);
-    // Audio-less presets carry no list at all.
+    // Audio-less presets carry no list at all (sambanova's Whisper-Large-v3
+    // list retired 2026-11-04 — the id left the public catalog).
     expect(findOpenAICompatiblePresetById('together')!.audioModels).toBeUndefined();
+    expect(findOpenAICompatiblePresetById('sambanova')!.audioModels).toBeUndefined();
   });
 
   it('carries audio statics through endpoint resolution: presets, custom curation, env bases', () => {
@@ -3229,7 +3215,10 @@ describe('openai-compatible presets', () => {
     ]);
     for (const preset of OPENAI_COMPATIBLE_PRESETS) {
       expect(preset.models.length).toBeGreaterThanOrEqual(2);
-      expect(preset.models.length).toBeLessThanOrEqual(3);
+      // Cap 4 (was 3): the 2026-11-04 sambanova refresh carries both live
+      // newcomers (MiniMax-M3.1-Flash + gemma-4-31B-it) beside the two
+      // survivors.
+      expect(preset.models.length).toBeLessThanOrEqual(4);
       expect(preset.keyEnv).toMatch(/_API_KEY$/);
     }
   });
@@ -3250,10 +3239,17 @@ describe('openai-compatible presets', () => {
     );
     // 2026-10-26 pack: GLM-5.3 is org-prefixed `zai-org/GLM-5.3` on
     // baseten but bare lowercase `glm-5.3` on hyperbolic (both verified
-    // from each host's own docs); sambanova is un-namespaced CamelCase.
+    // from each host's own docs); sambanova is un-namespaced CamelCase
+    // (2026-11-04 M4 refresh: DeepSeek-V3.1 died — MiniMax-M3.1-Flash +
+    // gemma-4-31B-it joined, live on the public /models).
     expect(findOpenAICompatiblePresetById('baseten')!.models).toContain('zai-org/GLM-5.3');
     expect(findOpenAICompatiblePresetById('hyperbolic')!.models).toContain('glm-5.3');
-    expect(findOpenAICompatiblePresetById('sambanova')!.models).toContain('DeepSeek-V3.1');
+    expect(findOpenAICompatiblePresetById('sambanova')!.models).toEqual([
+      'MiniMax-M3.1-Flash',
+      'gemma-4-31B-it',
+      'Meta-Llama-3.3-70B-Instruct',
+      'gpt-oss-120b'
+    ]);
     // Nebius ids are case-sensitive org-prefixed (MiniMaxAI capital-M org).
     expect(findOpenAICompatiblePresetById('nebius')!.models).toContain('MiniMaxAI/MiniMax-M3');
   });

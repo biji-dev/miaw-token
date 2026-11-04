@@ -54,6 +54,11 @@ export function openrouterImageEditMaxReferences(providerModel: string): number 
  * exist") — both stay un-curated. The table mirrors upstream's own
  * pcm-restriction pre-wire for the curated model.
  */
+// 2026-11-04 (M4 sweep): OpenRouter dropped its whole TTS/ASR lane — zero
+// tts/whisper/chirp ids remain in the 453-id public catalog, so the audio
+// statics were un-curated and the constants below reference DEAD ids. They
+// stay as dialect memory (revive verbatim if OR re-adds the lane); explicit
+// calls on the dead ids answer upstream's own model-not-found.
 const OPENROUTER_TTS_PCM_ONLY_MODELS = ['google/gemini-3.1-flash-tts-preview'];
 
 /**
@@ -381,7 +386,10 @@ export class OpenrouterProvider implements ProviderAdapter {
    * pcm-only on the curated gemini model (pre-wired above); `instructions`
    * and `speed` are accepted upstream (tolerated-and-forwarded on the gemini
    * lane, live-verified). Attribution headers ride the shared
-   * createOpenrouterHeaders.
+   * createOpenrouterHeaders. 2026-11-04 (M4 sweep): OR dropped its whole
+   * TTS/ASR lane — no curated audio statics remain, so this method only
+   * serves explicit model ids (dead-lane ids answer upstream 404); native
+   * connectors cover TTS now.
    */
   async speechGeneration(request: ProviderSpeechRequest): Promise<ProviderSpeechResult> {
     const credential = assertOpenrouterCredential(request.credential);
@@ -419,7 +427,10 @@ export class OpenrouterProvider implements ProviderAdapter {
    * `usage:{seconds, cost}` block; verbose_json passes through with real
    * Whisper segments (served via Groq); response_format is json|verbose_json
    * ONLY (srt 400s upstream — pre-wired here); prompt + language are
-   * accepted and forwarded.
+   * accepted and forwarded. 2026-11-04 (M4 sweep): OR dropped its whole
+   * TTS/ASR lane — no curated audio statics remain (the 2026-10-26 dialect
+   * facts above stand as history); explicit dead-lane ids answer upstream
+   * 404, native connectors cover ASR now.
    */
   async speechTranscription(request: ProviderTranscriptionRequest): Promise<OpenAITranscriptionResponse> {
     const credential = assertOpenrouterCredential(request.credential);

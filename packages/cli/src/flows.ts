@@ -992,7 +992,7 @@ export async function setupHunyuanApiKey(deps: FlowDeps): Promise<void> {
   });
   deps.log(`Saved HUNYUAN_API_KEY and ENABLE_HUNYUAN_PROVIDER=true to ${deps.envFilePath}.`);
   deps.log('Requests are billed per token against your Tencent Cloud account. Curated models:');
-  deps.log('hy4-preview, hy3 (hy3-preview on CN surfaces via HUNYUAN_BASE_URL).');
+  deps.log('hy4-preview, hy3 (hy3-preview left the intl catalog 2026-11-04; CN surfaces may still serve it via HUNYUAN_BASE_URL).');
 }
 
 export const MINIMAX_PLATFORM_URL = 'https://platform.minimax.io';
@@ -1077,8 +1077,8 @@ export async function setupMinimaxTokenPlanKey(deps: FlowDeps): Promise<void> {
     ENABLE_MINIMAX_TOKEN_PLAN_PROVIDER: 'true'
   });
   deps.log(`Saved MINIMAX_TOKEN_PLAN_API_KEY and ENABLE_MINIMAX_TOKEN_PLAN_PROVIDER=true to ${deps.envFilePath}.`);
-  deps.log('The plan serves M3 and M2.7, plus the Token-Plan-only MiniMax-M3.1-Flash-Preview.');
-  deps.log('Curated models: minimax-token-plan/MiniMax-M3.1-Flash-Preview,');
+  deps.log('The plan serves M3 and M2.7, plus MiniMax-M3.1-Flash (listed on both plans since the 2026-11-04 rename).');
+  deps.log('Curated models: minimax-token-plan/MiniMax-M3.1-Flash,');
   deps.log('minimax-token-plan/MiniMax-M3, minimax-token-plan/MiniMax-M2.7.');
 }
 

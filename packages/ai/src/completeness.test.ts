@@ -211,8 +211,8 @@ const PROVIDER_CASES = [
   },
   {
     id: 'minimax-token-plan',
-    model: 'minimax-token-plan/MiniMax-M3.1-Flash-Preview',
-    providerModel: 'MiniMax-M3.1-Flash-Preview',
+    model: 'minimax-token-plan/MiniMax-M3.1-Flash',
+    providerModel: 'MiniMax-M3.1-Flash',
     flags: { enableMinimaxTokenPlanProvider: true }
   },
   {
@@ -255,8 +255,8 @@ const PROVIDER_CASES = [
   },
   {
     id: 'perplexity',
-    model: 'perplexity/perplexity/nemotron-3-ultra-550b-a55b',
-    providerModel: 'perplexity/nemotron-3-ultra-550b-a55b',
+    model: 'perplexity/perplexity/nemotron-3.5-super-120b-a12b',
+    providerModel: 'perplexity/nemotron-3.5-super-120b-a12b',
     flags: { enablePerplexityProvider: true }
   },
   {

@@ -193,13 +193,12 @@ campaign matrix):
   (buffered bytes only); realtime voice sessions are a permanent
   non-goal.
 
-The catalog's audio statics after campaign Phase 3 (2026-10-27): the six
+The catalog's audio statics (Phase 3 set, 2026-10-27; **openrouter's trio and sambanova's ASR id left this set 2026-11-04 when both lanes died upstream** — OR dropped its whole TTS/ASR lane, and Whisper-Large-V3 left sambanova's catalog): the six
 `openai/*` ids (TTS trio `tts-1`, `tts-1-hd`, `gpt-4o-mini-tts` + ASR
 `whisper-1`, `gpt-4o-transcribe`, `gpt-4o-mini-transcribe`) · `grok/grok-tts`
 + `grok/grok-voice-transcribe-2.0` (model-less `/v1/tts`+`/v1/stt`; 28-voice
 inventory, mp3/wav/pcm, per-word timestamps) ·
-`openrouter/google/gemini-3.1-flash-tts-preview` (pcm only) +
-`openrouter/openai/whisper-large-v3` + `openrouter/google/chirp-3` · the
+the
 Voxtral quartet `mistral/voxtral-mini-tts-latest`/`-tts-3`/
 `-mini-transcribe-3`/`-small-transcribe-3` · `minimax/speech-2.8-hd` +
 `-turbo` and the `minimax-token-plan/` twins (TTS only — no ASR) ·
@@ -210,9 +209,10 @@ retirement-flagged V2.5 ids) · `qwencloud/qwen3-tts-flash` +
 `zai/glm-asr-2512` (ASR only) · the openai-compatible lane's
 per-endpoint statics — `openai-compatible:groq/` orpheus pair + whisper
 pair (whisper live-verified on the funded key; orpheus behind Groq's
-console terms gate), `openai-compatible:deepinfra/` Kokoro + Qwen3-TTS +
+console terms gate — re-probed 2026-11-04, now on the renamed
+`canopylabs/orpheus-v1-english`), `openai-compatible:deepinfra/` Kokoro + Qwen3-TTS +
 whisper pair, `openai-compatible:siliconflow/FunAudioLLM/CosyVoice2-0.5B`
-(TTS only), `openai-compatible:sambanova/Whisper-Large-v3` (ASR only) —
+(TTS only) —
 keyless presets hermetic by choice; voice lists and the per-preset
 dialects live in OPENAI-COMPATIBLE-GUIDE.md "Audio (TTS + ASR)". Every
 other connector answers both routes with an honest 400

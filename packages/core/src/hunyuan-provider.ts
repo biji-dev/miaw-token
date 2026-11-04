@@ -23,8 +23,13 @@ export const HUNYUAN_DEFAULT_BASE_URL = 'https://tokenhub-intl.tencentcloudmaas.
 // Curated to Tencent's current Hunyuan chat ids per the TokenHub 混元调用指南
 // (cloud.tencent.com/document/product/1823/132252); the dynamic /models sync
 // is allowlisted to these so translation-only (hy-mt2-*) and roleplay
-// (hy-role / hunyuan-role-*) ids never route as chat models.
-export const HUNYUAN_CURATED_MODELS = ['hy4-preview', 'hy3', 'hy3-preview'];
+// (hy-role / hunyuan-role-*) ids never route as chat models. 2026-11-04 (M4
+// sweep): hy3-preview dropped — absent from the intl /models (98 ids; the
+// hy* chat set is now hy3 + hy4 + hy4-preview). hy4 went GA but is NOT
+// added: the chat pin answered 401006 (model not in this account's
+// Online-Inference-Service console list — the per-model gate), so serving
+// is unproven on our key; revisit when the console gate clears.
+export const HUNYUAN_CURATED_MODELS = ['hy4-preview', 'hy3'];
 
 // hy-image-v3's documented size rules (intl docs product 1300/83708, fetched
 // 2026-10-10): each side 512–2048, total pixels capped at a 1024×1024 area.

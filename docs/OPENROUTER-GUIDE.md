@@ -72,7 +72,7 @@ To connect third-party clients to this provider through Miaw Token, see [THIRD-P
 
 OpenRouter exposes ~500 models — the full list is fetched live from `GET /api/v1/models` (60s TTL) and joined into the unified catalog; audio-marketed families (audio/tts/realtime/embedding/video plus the omni/voxtral/inkling/muse/perceptron/jev-router/mimo-v2 audio-input set — curated statics only, see "Audio input on chat") are filtered out, while image-output models (the Gemini "nano banana" image family, `openai/gpt-5-image`) are kept — the playground's **image** filter classifies them from the id. Model ids are `vendor/model` pairs under the `openrouter/` provider prefix, so the playground's family picker groups them by vendor (DeepSeek, Z.AI, OpenAI, Anthropic, Google, Qwen, Moonshot, …).
 
-The curated static set (18 chat picks from the live catalog, refreshed 2026-10-07, mirroring the provider roadmap's rankings) keeps the sidebar usable before the first live sync:
+The curated static set (21 chat picks from the live catalog — refreshed 2026-10-07, curation refresh #2 on 2026-11-04 when 5 ids died upstream, each replacement verified with a real generation before curation) keeps the sidebar usable before the first live sync:
 
 | Model | Curated id |
 | --- | --- |
@@ -85,15 +85,20 @@ The curated static set (18 chat picks from the live catalog, refreshed 2026-10-0
 | Claude Opus 5.5 | `openrouter/anthropic/claude-opus-5.5` |
 | Claude Sonnet 5.5 | `openrouter/anthropic/claude-sonnet-5.5` |
 | Gemini 3.8 Flash | `openrouter/google/gemini-3.8-flash` |
+| Gemini 4 Argon (2026-11-04 — the refresh pick) | `openrouter/google/gemini-4-argon` |
 | Nemotron 3 Ultra (free) | `openrouter/nvidia/nemotron-3-ultra-550b-a55b:free` |
 | MiMo V2.6 Flash | `openrouter/xiaomi/mimo-v2.6-flash` |
 | MiMo V2.6 Pro | `openrouter/xiaomi/mimo-v2.6-pro` |
 | Kimi K3 | `openrouter/moonshotai/kimi-k3` |
+| Kimi K3.1 Pro (2026-11-04 — the refresh pick) | `openrouter/moonshotai/kimi-k3.1-pro` |
 | Qwen3.8 Max | `openrouter/qwen/qwen3.8-max-prime` |
 | Grok 4.7 | `openrouter/x-ai/grok-4.7` |
 | MiniMax M3 | `openrouter/minimax/minimax-m3` |
 | Mistral Large 4 | `openrouter/mistralai/mistral-large-4-0` |
 | OpenAI GPT 6.1 Sol | `openrouter/openai/gpt-6.1-sol` |
+| OpenAI GPT 6.1 Terra Pro (2026-11-04 — the refresh pick) | `openrouter/openai/gpt-6.1-terra-pro` |
+
+**2026-11-04 drift note:** five curated ids died upstream that day and were un-curated — `bytedance-seed/seedream-5-0-flash` + `black-forest-labs/flux.2-klein-4b` (both vendors departed OpenRouter entirely; the bytedance line continues as `seed-*` and no FLUX ids remain anywhere in the catalog) and the whole TTS/ASR trio (`google/gemini-3.1-flash-tts-preview`, `openai/whisper-large-v3`, `google/chirp-3` — OpenRouter dropped its entire TTS/ASR lane; see [Audio](#audio-tts--asr)). The other 23 pre-drift curated ids all re-verified live in the same probe.
 
 Any upstream id also resolves without a curated entry — `openrouter/<vendor>/<model>` routes straight through (e.g. `openrouter/qwen/qwen3.8-27b`). Thinking models burn reasoning tokens against `max_tokens`, so give them generous headroom (the integration tests use 4096).
 
@@ -109,7 +114,7 @@ claude -p "hello" --model openrouter/deepseek/deepseek-v4.1-flash
 
 Image-capable models — the Gemini "nano banana" family, `openai/gpt-5-image*`, seedream, flux, grok-imagine, and the rest — generate over OpenRouter's dedicated endpoint, `POST https://openrouter.ai/api/v1/images`, with the same `sk-or-v1-…` Bearer key and attribution headers as chat completions. The `provider: { data_collection: 'deny' }` routing default is sent here too (verified tolerated live, 2026-10-09).
 
-On Miaw Token the surface is `POST /v1/images/generations` (the OpenAI images shape), and its `model` field takes any `openrouter/` image-capable id. The curated static set carries **three** image ids — `openrouter/google/gemini-nano-banana-2.1` (2026-10-09), plus `openrouter/bytedance-seed/seedream-5-0-flash` and `openrouter/black-forest-labs/flux.2-klein-4b` (2026-10-12 statics expansion — each verified with a real generation through the identical adapter body before curation, so all three work before any sync); every other image id routes after the dynamic `/models` sync, which already keeps image ids.
+On Miaw Token the surface is `POST /v1/images/generations` (the OpenAI images shape), and its `model` field takes any `openrouter/` image-capable id. The curated static set carries **one** image id — `openrouter/google/gemini-nano-banana-2.1` (2026-10-09). The 2026-10-12 statics expansion added `openrouter/bytedance-seed/seedream-5-0-flash` + `openrouter/black-forest-labs/flux.2-klein-4b` (each verified with a real generation before curation), but **both vendors departed OpenRouter entirely by the 2026-11-04 M4 sweep** (no FLUX ids remain; the bytedance line continues as `seed-*`) — the two statics were un-curated and only their pricing/caps rows below remain as history. Every other image id routes after the dynamic `/models` sync, which already keeps image ids.
 
 The adapter forwards `{model, prompt, n?, size?, quality?, output_format?}` plus the routing object, and maps the reply onto the OpenAI response shape: `created` is synthesized locally (upstream's value is unreliable — observed `0` on nano-banana) and each item carries `b64_json` + `revised_prompt?`. Images are **always base64** — OpenRouter never returns hosted URLs. Two upstream response fields have no slot in that shape and are documented only here: per-item `media_type` and `usage.cost` (the observed all-in price, e.g. $0.0357 for a 1376×768 nano-banana image).
 
@@ -129,8 +134,8 @@ Pricing (main-catalog fields, USD: `prompt`/`completion` per 1M tokens, `image_o
 | `openai/gpt-5.4-image-2` | $8.00 | $15.00 | $0.00003 | — |
 | `openai/gpt-5-image` | $10.00 | $10.00 | $0.00004 | — |
 | `openai/gpt-5-image-mini` | $2.50 | $2.00 | $0.000008 | — |
-| `bytedance-seed/seedream-5-0-flash` (curated static 2026-10-12) | not in main catalog | — | — | $0.018 per 1024×1024 image — billed as **4096 completion tokens per image** (`usage.cost` authoritative); 200/6.4 s, JPEG |
-| `black-forest-labs/flux.2-klein-4b` (curated static 2026-10-12) | not in main catalog | — | — | $0.014 per image (same 4096-token shape); 200/3.9 s, JPEG; honors `output_format` (flux.2 family lists it in `supported_parameters`) |
+| ~~`bytedance-seed/seedream-5-0-flash`~~ (curated 2026-10-12; vendor departed 2026-11-04) | — | — | — | historical: $0.018 per 1024×1024 image — billed as **4096 completion tokens per image** (`usage.cost` authoritative); 200/6.4 s, JPEG |
+| ~~`black-forest-labs/flux.2-klein-4b`~~ (curated 2026-10-12; vendor departed 2026-11-04) | — | — | — | historical: $0.014 per image (same 4096-token shape); 200/3.9 s, JPEG; honored `output_format` |
 | other image ids (gpt-image-2 family, seedream non-flash tiers, flux.1/flux.2 non-klein, grok-imagine, qwen-image, hy-image, mai-image, recraft, krea, riverflow…) | not in main catalog | — | — | per-request `usage.cost` in the /images response is authoritative |
 
 Try it through the gateway (nano-banana's default `media_type` is `image/jpeg`; decode the returned base64 into a file):
@@ -166,9 +171,9 @@ Reference-image editing rides the **same** `POST https://openrouter.ai/api/v1/im
 
 | Model (curated static) | input_references | Observed (live 2026-10-13) |
 | --- | --- | --- |
-| `black-forest-labs/flux.2-klein-4b` | 0–**4** | 1-ref edit $0.015 / 8.1 s, 2-ref $0.016 / 4.1 s (both vision-verified) |
+| ~~`black-forest-labs/flux.2-klein-4b`~~ (curated until the vendor departed 2026-11-04) | 0–**4** | 1-ref edit $0.015 / 8.1 s, 2-ref $0.016 / 4.1 s (both vision-verified) |
 | `google/gemini-nano-banana-2.1` | 0–**14** | — |
-| `bytedance-seed/seedream-5-0-flash` | 0–**14** | — |
+| ~~`bytedance-seed/seedream-5-0-flash`~~ (curated until the vendor departed 2026-11-04) | 0–**14** | — |
 | other image ids (gpt-image family 0–16, hy-image-v3.5-preview 0–20, grok-imagine-2.0 0–3, qwen-image-3 0–4, ming-design-layer exactly 1…) | per the listing | upstream funnel 400 names the limit |
 
 Over-cap example (upstream, verbatim): 5 refs on klein → 400 `{"error":{"message":"No provider for black-forest-labs/flux.2-klein-4b supports the requested parameter(s): input_references (5 items). Provider rejections: Black Forest Labs: input_references: must have between 0 and 4 items","code":400,"metadata":{"routing_funnel":[…],"failed_routing_step":"Filter by Image Capabilities"}}}`.
@@ -181,7 +186,7 @@ curl http://127.0.0.1:3000/v1/images/edits \
   -H "Authorization: Bearer dev-local-key" \
   -H "Content-Type: application/json" \
   -d "{
-    \"model\": \"openrouter/black-forest-labs/flux.2-klein-4b\",
+    \"model\": \"openrouter/google/gemini-nano-banana-2.1\",
     \"prompt\": \"Edit this image: remove the red circle and draw a green square in its place\",
     \"image\": \"$B64\"
   }" | jq -r '.data[0].b64_json' | base64 --decode > edited.jpg
@@ -196,7 +201,9 @@ Verified quirks (live 2026-10-13):
 
 ## Audio (TTS + ASR)
 
-OpenRouter's announced **Audio APIs** are live: `POST https://openrouter.ai/api/v1/audio/speech` (raw byte stream out) and `POST https://openrouter.ai/api/v1/audio/transcriptions` (multipart file or JSON `{model, input_audio:{data, format}}` — both verified; the gateway uses multipart). Same `OPENROUTER_API_KEY` and attribution headers as chat. **The announced model set has drifted** (live-probed 2026-10-26): of the announced TTS trio only `google/gemini-3.1-flash-tts-preview` actually serves — `openai/gpt-4o-mini-tts-2025-12-15` is a registry miss (`"Model … does not exist"`) and `mistralai/voxtral-mini-tts-2603` routes but its provider 404s — both stay un-curated. Of the announced ASR set, `openai/whisper-large-v3` (served via Groq) and `google/chirp-3` work; `openai/gpt-4o-transcribe` hits the standing `openai/*` provider-401 issue and is not curated.
+**⚠ LANE DEAD UPSTREAM (2026-11-04 M4 sweep):** OpenRouter dropped its entire TTS/ASR lane — the 453-id public catalog carries **zero** tts/whisper/chirp ids, so the three curated audio statics (`google/gemini-3.1-flash-tts-preview`, `openai/whisper-large-v3`, `google/chirp-3`) were un-curated and the connector's speech-generation/speech-transcription capability claims dropped with them. The `/v1/audio/speech` + `/v1/audio/transcriptions` methods remain wired as explicit-id passthrough — a dead id answers OpenRouter's own model-not-found — and the native connectors (`openai`, `grok`, `mistral`, `minimax`, `gemini`, `mimo`, `qwencloud`, `zai`, `openai-compatible`) cover TTS/ASR through the same gateway routes today. Everything below the drift marker is the 2026-10-26 dialect record, kept for the day OR re-adds audio models:
+
+OpenRouter's announced **Audio APIs** were live 2026-10-26: `POST https://openrouter.ai/api/v1/audio/speech` (raw byte stream out) and `POST https://openrouter.ai/api/v1/audio/transcriptions` (multipart file or JSON `{model, input_audio:{data, format}}` — both verified; the gateway uses multipart). Same `OPENROUTER_API_KEY` and attribution headers as chat. **The announced model set had drifted** (live-probed 2026-10-26): of the announced TTS trio only `google/gemini-3.1-flash-tts-preview` actually served — `openai/gpt-4o-mini-tts-2025-12-15` was a registry miss (`"Model … does not exist"`) and `mistralai/voxtral-mini-tts-2603` routed but its provider 404'd — both stayed un-curated. Of the announced ASR set, `openai/whisper-large-v3` (served via Groq) and `google/chirp-3` worked; `openai/gpt-4o-transcribe` hit the standing `openai/*` provider-401 issue and was not curated.
 
 Curated statics (all `kind:'audio'`, live-verified 2026-10-26):
 

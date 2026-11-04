@@ -36,15 +36,15 @@ The **Subscription Key does not work** here: this connector speaks the PAYG API 
 | **M2.7** | $0.30 in / $1.20 out | — |
 | **M2.7-highspeed** | $0.60 in / $2.40 out | — |
 
-M3's list price is $0.60/$2.40 with a "permanent 50% off" tag bringing it to $0.30/$1.20; `service_tier: priority` costs 1.5× when you need it. Miaw Token passes pricing through untouched — there is no client-side tiering; your invoice reflects the tier your cumulative input lands in. M2.5 and below are the previous generations (still listed on the live catalog, un-curated here). M3.1-Flash-Preview is Token-Plan/MiniMax-Code-only and does not appear on the PAYG catalog at all.
+M3's list price is $0.60/$2.40 with a "permanent 50% off" tag bringing it to $0.30/$1.20; `service_tier: priority` costs 1.5× when you need it. Miaw Token passes pricing through untouched — there is no client-side tiering; your invoice reflects the tier your cumulative input lands in. M2.5 and below are the previous generations (still listed on the live catalog, un-curated here). M3.1-Flash was Token-Plan/MiniMax-Code-only as `-Preview` until upstream renamed it — it lists on BOTH plans' /models since 2026-11-04.
 
 CN accounts (`minimaxi.com` family) are a separate account system with separate surfaces and are out of scope for this connector.
 
 ## Token Plan (`minimax-token-plan` provider)
 
-MiniMax's **Token Plan** is the flat-fee subscription — **Plus $22 / Max $55 / Ultra $132 per month** — whose usage is metered at PAYG-equivalent rates against quota windows instead of billing per token: a **5-hour rolling** window and a **weekly** window, both starting at first use, resetting independently, with **no carryover** between them. It serves the same `api.minimax.io` bases as the PAYG connector plus the **Token-Plan-only** `MiniMax-M3.1-Flash-Preview` — and, since 2026-10-12, the **image** static `minimax-token-plan/image-01`: the Subscription Key is accepted on `/v1/image_generation` (identical protocol to the PAYG twin — see [Image generation](#image-generation)), and image turns draw on **neither** quota window, so they bill the PAYG balance side (console-only attribution).
+MiniMax's **Token Plan** is the flat-fee subscription — **Plus $22 / Max $55 / Ultra $132 per month** — whose usage is metered at PAYG-equivalent rates against quota windows instead of billing per token: a **5-hour rolling** window and a **weekly** window, both starting at first use, resetting independently, with **no carryover** between them. It serves the same `api.minimax.io` bases as the PAYG connector plus the flash id `MiniMax-M3.1-Flash` (curated 2026-10-06 as the **Token-Plan-only** `-Preview`; renamed upstream — both plans' /models list the stable id since 2026-11-04) — and, since 2026-10-12, the **image** static `minimax-token-plan/image-01`: the Subscription Key is accepted on `/v1/image_generation` (identical protocol to the PAYG twin — see [Image generation](#image-generation)), and image turns draw on **neither** quota window, so they bill the PAYG balance side (console-only attribution).
 
-The Subscription Key is **not interchangeable** with the PAYG API Key (MiniMax's docs are explicit, and live probes agree): the catalog is key-gated — `MiniMax-M3.1-Flash-Preview` answers 200 under the Subscription Key and 400 `unknown model` under a PAYG key on the identical request. That is why the plan ships as its own connector (`minimax-token-plan`, the zai-subscription twin-connector precedent) rather than as key-type routing inside `minimax`: both key types share one base and one protocol, so a single credential slot cannot serve both catalogs unambiguously.
+The Subscription Key is **not interchangeable** with the PAYG API Key (MiniMax's docs are explicit, and live probes agree): at wiring (2026-10-06) the catalog was key-gated — the then-`MiniMax-M3.1-Flash-Preview` answered 200 under the Subscription Key and 400 `unknown model` under a PAYG key on the identical request. That is why the plan ships as its own connector (`minimax-token-plan`, the zai-subscription twin-connector precedent) rather than as key-type routing inside `minimax`: both key types share one base and one protocol, so a single credential slot cannot serve both catalogs unambiguously. (2026-11-04: the renamed stable id lists on BOTH plans' /models — the twin stays for the quota-window `keyStatus` surface and billing separation.)
 
 Miaw Token only reads the key you put in `MINIMAX_TOKEN_PLAN_API_KEY`; it does not read your MiniMax console, session, or billing page.
 
@@ -79,13 +79,13 @@ MINIMAX_TOKEN_PLAN_REMAINS_URL=
 | --- | --- | --- |
 | MiniMax M3 | `minimax-token-plan/MiniMax-M3` | Thinking flagship; inline ` thinking…` reasoning on `/v1` |
 | MiniMax M2.7 | `minimax-token-plan/MiniMax-M2.7` | — |
-| MiniMax M3.1-Flash-Preview | `minimax-token-plan/MiniMax-M3.1-Flash-Preview` | **Token-Plan-only** — 200 under the Subscription Key, 400 `unknown model` under a PAYG key |
+| MiniMax M3.1 Flash | `minimax-token-plan/MiniMax-M3.1-Flash` | Originally curated 2026-10-06 as the **Token-Plan-only** `-Preview` id; upstream renamed it and since 2026-11-04 the stable id lists on **BOTH plans' /models** (the token-plan-only invariant is retired) |
 
-Live-verified 2026-10-06:
+Live-verified 2026-10-06 (as `-Preview`; rename re-probed 2026-11-04):
 
-- `/models` returns the identical **8 PAYG capitalized ids under both key types** — the Token-Plan-only id is **never listed**, even under the Subscription Key. The connector's `listModels` appends it statically so the dynamic sync can route it, and the aggregator allowlist keeps exactly the curated trio.
-- On `/v1`, **M3.1-Flash-Preview answers without any reasoning** — no ` thinking` block, no `completion_tokens_details.reasoning_tokens` (the adapter needs no change; the inline splitter just never fires). On `/anthropic` it emits **proper Anthropic `thinking` blocks** with `signature` and `usage.output_tokens_details.thinking_tokens`. M3 keeps its PAYG behavior on both surfaces.
-- Ids resolve case-insensitively **only with the full `MiniMax-` prefix** (`minimax-m3.1-flash-preview` works and echoes canonical casing; bare `M3.1-Flash-Preview` → 400 `2013`).
+- `/models` returned the identical **8 PAYG capitalized ids under both key types** with the flash id **never listed** — so the connector's `listModels` appended it statically. 2026-11-04: upstream renamed `-Preview` → the stable `MiniMax-M3.1-Flash` and BOTH plans' /models list it natively now (probed under both keys) — the append is retired and the aggregator allowlist keeps exactly the curated trio.
+- On `/v1`, **M3.1-Flash answers without any reasoning** — no ` thinking` block, no `completion_tokens_details.reasoning_tokens` (the adapter needs no change; the inline splitter just never fires). On `/anthropic` it emits **proper Anthropic `thinking` blocks** with `signature` and `usage.output_tokens_details.thinking_tokens`. M3 keeps its PAYG behavior on both surfaces. (2026-11-04 PAYG chat pin: exact reply, 22 completion tokens over 9 reasoning tokens.)
+- Ids resolve case-insensitively **only with the full `MiniMax-` prefix** (`minimax-m3.1-flash` works and echoes canonical casing; bare `M3.1-Flash` → 400 `2013`).
 - Chat + SSE shapes are **byte-identical to the PAYG surface** the `minimax` connector parses (inline think-tag reasoning on M3; role frame → coarse deltas → finish_reason on the last content delta → trailing choices-empty usage chunk → no `data: [DONE]`), so the streaming and reasoning notes above apply unchanged.
 
 **Quota windows.** Three ways to read them:
@@ -100,7 +100,7 @@ The remains response carries one shared `general` pool (all non-video models sha
 
 **Window exhaustion.** Burning a window surfaces MiniMax's documented error **code 2056**: `usage limit exceeded — Please wait for the resource release in the next 5-hour window`. The live body shape is **unobserved** (exhaustion cannot be forced honestly), and the connector surfaces upstream error bodies **verbatim** — whatever arrives with 2056 passes through to the client unchanged, and the Test line's reset times are the honest way to see when the window reopens. The documented remedies: purchased **Credits auto-cover** overage within plan coverage; **upgrade** the plan tier; **switch to the PAYG key** (`MINIMAX_API_KEY`, whose billing is independent of the plan windows); or **wait for the window reset**. Request-rate limits (`1002` rate limit, `1041` conn limit) are **separate** from usage windows — "rate limited before reaching your usage limit" is a documented, non-quota condition.
 
-**Live integration + playground.** The integration suite carries a generate + stream case on `minimax-token-plan/MiniMax-M3.1-Flash-Preview` (4096 budget, 300s envelope) plus an identity crosscheck and a native `/anthropic` probe — all gated on `MIAW_INTEGRATION=1` and the Subscription Key in `.env`:
+**Live integration + playground.** The integration suite carries a generate + stream case on `minimax-token-plan/MiniMax-M3.1-Flash` (4096 budget, 300s envelope) plus an identity crosscheck and a native `/anthropic` probe — all gated on `MIAW_INTEGRATION=1` and the Subscription Key in `.env`:
 
 ```bash
 MIAW_INTEGRATION=1 npm run test:integration

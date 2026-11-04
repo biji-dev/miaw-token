@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
-  MINIMAX_TOKEN_PLAN_ONLY_MODEL,
+  MINIMAX_TOKEN_PLAN_CURATED_MODELS,
+  MINIMAX_TOKEN_PLAN_FLASH_MODEL,
   MINIMAX_TOKEN_PLAN_PROVIDER_ID,
   MINIMAX_TOKEN_PLAN_REMAINS_URL,
   MinimaxTokenPlanProvider
@@ -78,7 +79,7 @@ describe('MinimaxTokenPlanProvider', () => {
     const fetchMock = vi.fn(async () =>
       jsonResponse({
         id: 'chatcmpl_tokenplan_123',
-        model: 'MiniMax-M3.1-Flash-Preview',
+        model: 'MiniMax-M3.1-Flash',
         choices: [
           {
             index: 0,
@@ -92,18 +93,19 @@ describe('MinimaxTokenPlanProvider', () => {
     const provider = new MinimaxTokenPlanProvider({ fetch: fetchMock });
 
     const response = await provider.chatCompletion({
-      model: 'minimax-token-plan/MiniMax-M3.1-Flash-Preview',
-      providerModel: 'MiniMax-M3.1-Flash-Preview',
+      model: 'minimax-token-plan/MiniMax-M3.1-Flash',
+      providerModel: 'MiniMax-M3.1-Flash',
       credential: fixtureCredential,
       messages: [{ role: 'user', content: 'Reply with exactly: pong' }],
       maxTokens: 4096
     });
 
-    // Live 2026-10-06: the Token-Plan-only model answers without an inline
+    // Live 2026-10-06 (-Preview spelling; renamed upstream, re-pinned as the
+    // stable id 2026-11-04): the flash model answers without an inline
     // reasoning block and echoes the canonical capitalized id verbatim.
     expect(response).toEqual({
       id: 'chatcmpl_tokenplan_123',
-      model: 'MiniMax-M3.1-Flash-Preview',
+      model: 'MiniMax-M3.1-Flash',
       content: 'pong',
       usage: { inputTokens: 209, outputTokens: 3 }
     });
@@ -112,7 +114,7 @@ describe('MinimaxTokenPlanProvider', () => {
     expect((init.headers as Record<string, string>).authorization).toBe(
       'Bearer token-plan-fixture-key'
     );
-    expect(JSON.parse(String(init.body)).model).toBe('MiniMax-M3.1-Flash-Preview');
+    expect(JSON.parse(String(init.body)).model).toBe('MiniMax-M3.1-Flash');
   });
 
   it('forwards service_tier through the inherited chat body builder', async () => {
@@ -192,7 +194,7 @@ describe('MinimaxTokenPlanProvider', () => {
         id: 'msg_tokenplan_123',
         type: 'message',
         role: 'assistant',
-        model: 'MiniMax-M3.1-Flash-Preview',
+        model: 'MiniMax-M3.1-Flash',
         content: [
           { type: 'thinking', thinking: 'We need answer exactly pong.', signature: 'sig-fixture' },
           { type: 'text', text: 'pong' }
@@ -204,8 +206,8 @@ describe('MinimaxTokenPlanProvider', () => {
     const provider = new MinimaxTokenPlanProvider({ fetch: fetchMock });
 
     const response = await provider.messages({
-      model: 'minimax-token-plan/MiniMax-M3.1-Flash-Preview',
-      providerModel: 'MiniMax-M3.1-Flash-Preview',
+      model: 'minimax-token-plan/MiniMax-M3.1-Flash',
+      providerModel: 'MiniMax-M3.1-Flash',
       credential: fixtureCredential,
       maxTokens: 4096,
       messages: [{ role: 'user', content: 'Reply with exactly: pong' }]
@@ -240,39 +242,39 @@ describe('MinimaxTokenPlanProvider', () => {
     ).rejects.toThrow('Subscription Key');
   });
 
-  it('appends the Token-Plan-only model to the upstream /models catalog', async () => {
-    // Live 2026-10-06: /models answers with the PAYG catalog even under the
-    // Subscription Key — the Token-Plan-only id is never listed.
+  it('passes the upstream /models catalog through verbatim (the append is retired)', async () => {
+    // 2026-11-04 (M4 sweep): upstream renamed the flash id to the stable
+    // MiniMax-M3.1-Flash and BOTH plans' /models list it now — the
+    // 2026-10-06-era append of the then-Token-Plan-only -Preview id is gone,
+    // so listModels is the plain parent listing.
     const fetchMock = vi.fn(async () =>
       jsonResponse({
         object: 'list',
-        data: [{ id: 'MiniMax-M3' }, { id: 'MiniMax-M2.7' }, { id: 'MiniMax-M2.5' }]
+        data: [
+          { id: 'MiniMax-M3.1-Flash' },
+          { id: 'MiniMax-M3' },
+          { id: 'MiniMax-M2.7' },
+          { id: 'MiniMax-M2.5' }
+        ]
       })
     );
     const provider = new MinimaxTokenPlanProvider({ fetch: fetchMock });
 
     const models = await provider.listModels({ credential: fixtureCredential });
 
-    expect(models).toEqual(['MiniMax-M3', 'MiniMax-M2.7', 'MiniMax-M2.5', MINIMAX_TOKEN_PLAN_ONLY_MODEL]);
-    expect(fetchMock.mock.calls[0][0]).toBe(`${MINIMAX_DEFAULT_BASE_URL}/models`);
-  });
-
-  it('keeps listModels idempotent when upstream already lists the only-model', async () => {
-    const fetchMock = vi.fn(async () =>
-      jsonResponse({
-        object: 'list',
-        data: [{ id: 'MiniMax-M3' }, { id: MINIMAX_TOKEN_PLAN_ONLY_MODEL }]
-      })
-    );
-    const provider = new MinimaxTokenPlanProvider({ fetch: fetchMock });
-
-    expect(await provider.listModels({ credential: fixtureCredential })).toEqual([
+    expect(models).toEqual([
+      'MiniMax-M3.1-Flash',
       'MiniMax-M3',
-      MINIMAX_TOKEN_PLAN_ONLY_MODEL
+      'MiniMax-M2.7',
+      'MiniMax-M2.5'
     ]);
+    expect(fetchMock.mock.calls[0][0]).toBe(`${MINIMAX_DEFAULT_BASE_URL}/models`);
+    // The curated allowlist (aggregator-side) keeps exactly the trio.
+    expect(MINIMAX_TOKEN_PLAN_CURATED_MODELS).toContain(MINIMAX_TOKEN_PLAN_FLASH_MODEL);
+    expect(MINIMAX_TOKEN_PLAN_FLASH_MODEL).toBe('MiniMax-M3.1-Flash');
   });
 
-  it('does not append the only-model when no credential keeps the dynamic catalog empty', async () => {
+  it('keeps the dynamic catalog empty without a credential', async () => {
     const provider = new MinimaxTokenPlanProvider({ fetch: vi.fn() });
 
     expect(await provider.listModels({})).toEqual([]);

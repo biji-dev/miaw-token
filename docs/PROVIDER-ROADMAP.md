@@ -401,6 +401,61 @@ the M-round precedent):
   (`model_terms_required`), no COHERE_API_KEY in `.env`. Nothing in
   packages/ changed — offline suites not re-run (docs-only round).
 
+#### Catalog-update round (2026-11-04, same day) — §4c queue items 5–11 executed
+
+The 2026-10-07 precedent applied to the first real drift: branch
+`feat/catalog-update-2026-11`, every statics change pinned live, full
+offline suite + typecheck + build gates. What shipped (all seven rows;
+
+details in coverage §4c, each row's evidence inline):
+
+- **minimax twin rename (#5)**: `MiniMax-M3.1-Flash-Preview` → the
+  stable `MiniMax-M3.1-Flash` — /models probed under BOTH keys (each
+  lists it), PAYG chat pin green, the Subscription-Key pin that day
+  answered the plan's 402 2067 window (quota, not id; the identity case
+  routes + reaches upstream through the gateway). Static renamed,
+  `MINIMAX_TOKEN_PLAN_ONLY_MODEL` → `MINIMAX_TOKEN_PLAN_FLASH_MODEL`,
+  the listModels append override RETIRED (both plans list the id
+  natively now — the token-plan-only invariant is dead).
+- **perplexity swap (#6)**: `nemotron-3-ultra-550b-a55b` (dead) →
+  `perplexity/nemotron-3.5-super-120b-a12b`; pinned twice (direct
+  /v1/responses exact-reply + MIAW_INTEGRATION identity ✓).
+- **openrouter refresh #2 (#7)**: 5 dead ids dropped (seedream +
+  klein — both vendors departed OR, zero flux ids remain, bytedance
+  continues as `seed-*`; the whole TTS/ASR trio — OR's audio lane is
+  empty) + 3 replacements curated, each generation-verified first
+  (Phase-4-cheap-batch rule): `google/gemini-4-argon` $0.000206,
+  `openai/gpt-6.1-terra-pro` $0.001741, `moonshotai/kimi-k3.1-pro`
+  $0.00206 reasoning:true; the other 23 pre-drift ids re-verified live;
+  audio statics + speech capability claims retired, methods stay as
+  explicit-id passthrough. **gemini-4-argon intake decided: OR static**
+  (the gemini connector is image/audio-only per PC-9; gemini-web serves
+  its own model-named set).
+- **sambanova preset (#8)**: `DeepSeek-V3.1` dead → `MiniMax-M3.1-Flash`
+  + `gemma-4-31B-it` curated beside the 2 survivors (public /models
+  evidence); `Whisper-Large-V3` gone → audioModels + the ASR dialect
+  entry retired, the preset is audio-less (entry-less raw passthrough,
+  together/novita posture), speech claims false.
+- **hunyuan (#9)**: `hy3-preview` dropped from the dynamic-sync
+  allowlist (intl 98-id catalog lacks it; never a static). `hy4` GA NOT
+  added — the chat pin hit 401006 (model not in the account's
+  Online-Inference-Service console list); revisit when the gate clears.
+- **qwencloud asr (#10)**: `qwen3-asr-flash` STAYS — the re-pin was
+  quota-blocked account-side (`AllocationQuota.FreeTierOnly`), not
+  model evidence; /models absence is non-evidence for the
+  DashScope-native lane. Funded-key re-probe on the watch list.
+- **kimi (#11)**: `kimi-k3.1-pro` curated beside kimi-k3 (k2.7-code
+  pair stays); pinned twice (direct + identity ✓). Dialect pinned:
+  thinking model (39 reasoning tokens on a trivial prompt), upstream
+  rejects temperature≠1, `effort:low` accepted on the `kimi-k3*` prefix
+  match.
+- Riders: groq orpheus gate MOVED IDS — `orpheus-1` 404s, the
+  `model_terms_required` 400 now names `canopylabs/orpheus-v1-english`
+  (the groq preset statics already carry the canopylabs pair); still
+  no COHERE_API_KEY. Tallies re-based: ~226 curated ids (171 named +
+  55 preset), TTS/ASR connectors 11 → 10 (OR's lane died). Offline
+  baseline after the round: 2300 passed / 144 skipped.
+
 ### Model-freshness sweep run log (2026-10-07) — M4, first run (early)
 
 Trigger: launch wave — Mistral Large 4 shipped 2026-10-06, GPT-6.1

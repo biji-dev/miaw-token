@@ -217,12 +217,14 @@ const CASES: ProviderCase[] = [
   // matches the hunyuan thinking-latency precedent.
   { id: 'minimax', model: 'minimax/MiniMax-M3', maxTokens: 4096, timeoutMs: 300_000 },
   // MiniMax Token Plan (Subscription Key sk-cp-…): the same api.minimax.io
-  // protocol as the PAYG twin but a key-gated catalog — M3.1-Flash-Preview
-  // answers ONLY here (PAYG keys get 400 unknown model). M3.1-Flash-Preview
-  // answers without inline reasoning on /v1 (live 2026-10-06) but the budget
-  // stays generous like the reasoning flagships; 4096 + the 300s envelope
-  // match the minimax PAYG precedent.
-  { id: 'minimax-token-plan', model: 'minimax-token-plan/MiniMax-M3.1-Flash-Preview', maxTokens: 4096, timeoutMs: 300_000 },
+  // protocol as the PAYG twin. Curated 2026-10-06 as the Token-Plan-only
+  // M3.1-Flash-Preview; upstream renamed it — since the 2026-11-04 M4 sweep
+  // the stable MiniMax-M3.1-Flash lists on BOTH plans' /models (PAYG chat
+  // pin green; the Subscription-Key pin that day sat behind the plan's 402
+  // 2067 window). It answers without inline reasoning on /v1 (live
+  // 2026-10-06) but the budget stays generous like the reasoning flagships;
+  // 4096 + the 300s envelope match the minimax PAYG precedent.
+  { id: 'minimax-token-plan', model: 'minimax-token-plan/MiniMax-M3.1-Flash', maxTokens: 4096, timeoutMs: 300_000 },
   // Mistral La Plateforme is pay-per-token; the Large flagship runs
   // $0.5/$1.5 per 1M so the case is a fraction of a cent. The flagship is
   // mistral-large-4 and neither curated model thinks by default — plain
@@ -373,10 +375,18 @@ const IDENTITY_CASES: IdentityCase[] = [
   { id: 'openrouter/dots-studio/dots-3-note-preview:free', provider: 'openrouter', providerModel: 'dots-studio/dots-3-note-preview:free', family: /dots/i, selfReportUnreliable: true, maxTokens: 4096 },
   { id: 'openrouter/cohere/north-mini-code:free', provider: 'openrouter', providerModel: 'cohere/north-mini-code:free', family: /cohere|command/i, selfReportUnreliable: true, maxTokens: 4096 },
   { id: 'openrouter/deepseek/deepseek-v4.1-flash', provider: 'openrouter', providerModel: 'deepseek/deepseek-v4.1-flash', family: /deepseek/i, selfReportUnreliable: true, maxTokens: 4096 },
+  // 2026-11-04 (M4 curation refresh #2): the gemini-4-argon intake static —
+  // generation-verified before curation ($0.0002/call); echo-only asserts
+  // until live runs pin the self-report.
+  { id: 'openrouter/google/gemini-4-argon', provider: 'openrouter', providerModel: 'google/gemini-4-argon', family: /gemini|google/i, selfReportUnreliable: true, maxTokens: 4096 },
   // Direct xAI API. Echo-only asserts until live runs confirm the self-report.
   { id: 'grok/grok-4.7', provider: 'grok', providerModel: 'grok-4.7', family: /grok|xai/i, selfReportUnreliable: true, maxTokens: 4096 },
   // Direct Moonshot API. Echo-only asserts until live runs confirm the self-report.
   { id: 'kimi/kimi-k2.7-code', provider: 'kimi', providerModel: 'kimi-k2.7-code', family: /kimi|moonshot/i, selfReportUnreliable: true, maxTokens: 4096 },
+  // 2026-11-04 (M4 sweep): the new flagship-tier id, live-pinned (thinking —
+  // 39 reasoning tokens on a trivial prompt; temperature must stay 1
+  // upstream). Needs account balance like kimi-k3.
+  { id: 'kimi/kimi-k3.1-pro', provider: 'kimi', providerModel: 'kimi-k3.1-pro', family: /kimi|moonshot/i, selfReportUnreliable: true, maxTokens: 4096 },
   // kimi.com free web chat (Connect protocol). Echo-only asserts like the
   // other web surfaces; the web surface takes no max_tokens.
   { id: 'kimi-web/kimi-chat', provider: 'kimi-web', providerModel: 'k2d6-chat', family: /kimi|moonshot/i, selfReportUnreliable: true, maxTokens: 0 },
@@ -408,10 +418,11 @@ const IDENTITY_CASES: IdentityCase[] = [
   // Direct MiniMax API. Echo-only asserts until live runs confirm the
   // self-report; 16384 is the thinking-model budget precedent (hunyuan).
   { id: 'minimax/MiniMax-M3', provider: 'minimax', providerModel: 'MiniMax-M3', family: /minimax/i, selfReportUnreliable: true, maxTokens: 16384 },
-  // Token Plan twin. Live 2026-10-06: echo exact, but the M3.1-Flash-Preview
-  // self-report claims "OpenAI … GPT model family" (a distillation artifact,
-  // deepseek-v4-pro precedent) — echo-only, as the flag already says.
-  { id: 'minimax-token-plan/MiniMax-M3.1-Flash-Preview', provider: 'minimax-token-plan', providerModel: 'MiniMax-M3.1-Flash-Preview', family: /minimax/i, selfReportUnreliable: true, maxTokens: 16384 },
+  // Token Plan twin. Live 2026-10-06 (as -Preview; stable id since the
+  // 2026-11-04 rename): echo exact, but the M3.1-Flash self-report claims
+  // "OpenAI … GPT model family" (a distillation artifact, deepseek-v4-pro
+  // precedent) — echo-only, as the flag already says.
+  { id: 'minimax-token-plan/MiniMax-M3.1-Flash', provider: 'minimax-token-plan', providerModel: 'MiniMax-M3.1-Flash', family: /minimax/i, selfReportUnreliable: true, maxTokens: 16384 },
   // Direct Mistral API. Identity live-verified 2026-10-03: echo exact +
   // self-report "created by Mistral AI, Mistral model family"; keep the
   // family-only assert until more runs confirm.
@@ -421,8 +432,12 @@ const IDENTITY_CASES: IdentityCase[] = [
   { id: 'cohere/command-a-plus-05-2026', provider: 'cohere', providerModel: 'command-a-plus-05-2026', family: /command|cohere/i, selfReportUnreliable: true, maxTokens: 4096 },
   // Perplexity Agent API: upstream slug rides the provider namespace
   // (perplexity/perplexity/<slug>); the glm family self-reports reliably
-  // like its Z.AI/QwenCloud siblings.
+  // like its Z.AI/QwenCloud siblings. 2026-11-04 (M4 sweep): the
+  // nemotron-3-ultra static died upstream — its replacement
+  // nemotron-3.5-super-120b-a12b pinned here (live /v1/responses round-trip,
+  // exact reply on the swap day).
   { id: 'perplexity/perplexity/glm-5.3-flash', provider: 'perplexity', providerModel: 'perplexity/glm-5.3-flash', family: /glm/i, maxTokens: 1024 },
+  { id: 'perplexity/perplexity/nemotron-3.5-super-120b-a12b', provider: 'perplexity', providerModel: 'perplexity/nemotron-3.5-super-120b-a12b', family: /nemotron|nvidia/i, selfReportUnreliable: true, maxTokens: 1024 },
   // Direct NVIDIA NIM API. Identity live-verified 2026-10-04: echoes the
   // exact id + self-report "My name is Nemotron 3 Ultra"; keep the
   // family-only assert until more runs confirm.
@@ -878,10 +893,10 @@ const NATIVE_ANTHROPIC_CASES: NativeAnthropicCase[] = [
   },
   {
     id: 'minimax-token-plan',
-    model: 'minimax-token-plan/MiniMax-M3.1-Flash-Preview',
-    providerModel: 'MiniMax-M3.1-Flash-Preview',
+    model: 'minimax-token-plan/MiniMax-M3.1-Flash',
+    providerModel: 'MiniMax-M3.1-Flash',
     // The /anthropic surface emits proper thinking blocks for
-    // M3.1-Flash-Preview (live 2026-10-06: thinking + signature +
+    // M3.1-Flash (live 2026-10-06 as -Preview: thinking + signature +
     // output_tokens_details.thinking_tokens on a trivial prompt).
     maxTokens: 4096,
     timeoutMs: 300_000,
@@ -2190,38 +2205,11 @@ describe.skipIf(!RUN)('audio lanes (real calls)', () => {
     }
   );
 
-  it.skipIf(!ready.openrouter)(
-    'openrouter: gemini TTS pcm + whisper ASR envelope',
-    { timeout: 120_000 },
-    async (ctx) => {
-      // asrFixture is minted by the openai case above; skipIf cannot see it
-      // (collection-time evaluation), so the runtime check skips here.
-      if (!asrFixture) {
-        ctx.skip();
-      }
-      const started = Date.now();
-      const tts = await ai!.getAggregator().createSpeechGeneration({
-        body: {
-          model: 'openrouter/google/gemini-3.1-flash-tts-preview',
-          input: 'OpenRouter audio integration check.',
-          response_format: 'pcm'
-        }
-      });
-      expect(tts.contentType).toContain('audio/pcm');
-      expect(tts.audio.length).toBeGreaterThan(10_000);
-
-      const asr = await ai!.getAggregator().createSpeechTranscription({
-        body: {
-          model: 'openrouter/openai/whisper-large-v3',
-          file: asrFixture!,
-          response_format: 'json'
-        }
-      });
-      expect(typeof asr.text).toBe('string');
-      expect(asr.text.toLowerCase()).toContain('fox');
-      console.log(`[integration] openrouter audio ok in ${Date.now() - started}ms`, asr.usage);
-    }
-  );
+  // openrouter audio: REMOVED 2026-11-04 (M4 sweep) — OpenRouter dropped its
+  // whole TTS/ASR lane (zero tts/whisper/chirp ids in the public catalog);
+  // the gemini TTS pcm + whisper ASR case had nothing left to call. Native
+  // connectors cover TTS/ASR; the OR speech methods remain as explicit-id
+  // passthrough (dead ids answer upstream 404).
 
   it.skipIf(!ready.mistral)(
     'mistral: voxtral TTS b64 unwrap + ASR envelope with audio_tokens usage',

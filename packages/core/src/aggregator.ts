@@ -515,11 +515,13 @@ export class Aggregator {
           if (providerId === MINIMAX_PROVIDER_ID) {
             providerModels = providerModels.filter((id) => MINIMAX_CURATED_MODELS.includes(id));
           }
-          // The Token Plan twin keeps the PAYG pair plus the Token-Plan-only
-          // MiniMax-M3.1-Flash-Preview (appended by the provider's
-          // listModels — /models never lists it even under the Subscription
-          // Key, live 2026-10-06); every other id from the shared catalog
-          // stays on the PAYG connector.
+          // The Token Plan twin keeps the PAYG pair plus MiniMax-M3.1-Flash
+          // (curated 2026-10-06 as the Token-Plan-only -Preview id, appended
+          // by listModels because /models never listed it; upstream renamed
+          // it and the 2026-11-04 M4 sweep found the stable id listed on
+          // BOTH plans' /models, so the append retired and the allowlist
+          // filters the native listing); every other id from the shared
+          // catalog stays on the PAYG connector.
           if (providerId === MINIMAX_TOKEN_PLAN_PROVIDER_ID) {
             providerModels = providerModels.filter((id) =>
               MINIMAX_TOKEN_PLAN_CURATED_MODELS.includes(id)

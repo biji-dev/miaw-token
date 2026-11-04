@@ -339,7 +339,7 @@ export type { MinimaxProviderOptions } from './minimax-provider.js';
 export {
   MinimaxTokenPlanProvider,
   MINIMAX_TOKEN_PLAN_CURATED_MODELS,
-  MINIMAX_TOKEN_PLAN_ONLY_MODEL,
+  MINIMAX_TOKEN_PLAN_FLASH_MODEL,
   MINIMAX_TOKEN_PLAN_PROVIDER_ID,
   MINIMAX_TOKEN_PLAN_REMAINS_URL
 } from './minimax-token-plan-provider.js';

@@ -30,8 +30,12 @@ export const KIMI_ANTHROPIC_BASE_URL = 'https://api.moonshot.ai/anthropic';
 // Curated to Moonshot's current kimi chat ids; the dynamic /models sync is
 // allowlisted to these because the live catalog also lists the previous-gen
 // kimi-k2.6 (verified 2026-10-01), and legacy/un-curated ids stay out.
+// 2026-11-04 (M4 sweep): kimi-k3.1-pro joined the 5-id catalog and is
+// curated beside kimi-k3 (chat pin green; thinking model — see the models.ts
+// static note).
 export const KIMI_CURATED_MODELS = [
   'kimi-k3',
+  'kimi-k3.1-pro',
   'kimi-k2.7-code',
   'kimi-k2.7-code-highspeed'
 ];
@@ -41,6 +45,8 @@ export const KIMI_CURATED_MODELS = [
 // upstream default of max, so `effort` is sent ONLY on kimi-k3* ids; the
 // kimi-k2.7 line does not think and must not receive the field, and requests
 // without a reasoningEffort keep the upstream default by omitting it entirely.
+// The kimi-k3* prefix match also covers kimi-k3.1-pro (live 2026-11-04:
+// effort:low accepted, 200 exact reply).
 const KIMI_EFFORT_BY_REASONING_EFFORT: Record<ReasoningEffort, 'low' | 'high' | 'max'> = {
   minimal: 'low',
   low: 'low',

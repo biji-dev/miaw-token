@@ -249,7 +249,7 @@ describe('server compatibility endpoints', () => {
         'perplexity/perplexity/kimi-k3',
         'perplexity/perplexity/glm-5.3',
         'perplexity/perplexity/glm-5.3-flash',
-        'perplexity/perplexity/nemotron-3-ultra-550b-a55b'
+        'perplexity/perplexity/nemotron-3.5-super-120b-a12b'
       ])
     );
 

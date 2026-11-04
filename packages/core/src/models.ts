@@ -510,9 +510,15 @@ export function createDefaultModelRegistry(
       // Audio statics (2026-10-27 audio Phase 2, roadmap spec #8): TTS on
       // the same multimodal-generation path family (qwen3-tts-flash, the
       // route live-proven at intake) + ASR on the chat lane (qwen3-asr-flash
-      // — live-proven 2026-10-27 with the data-URL input_audio dialect). The
-      // realtime/filetrans variants are non-goals; dynamic sync stays
-      // filtered (audio|tts|realtime).
+      // — live-proven 2026-10-27 with the data-URL input_audio dialect).
+      // 2026-11-04 (M4 sweep): compatible-mode /models stopped listing
+      // qwen3-asr-flash (only -realtime + qwen-audio-3.0-asr-flash) — NOT
+      // dropped: the ASR lane rides the DashScope-native surface, which
+      // /models does not describe, and the re-pin attempt that day was
+      // quota-blocked account-side (AllocationQuota.FreeTierOnly on the
+      // PAYG key — not a model-side rejection). The static + native-pin
+      // stand; re-probe on a funded key. The realtime/filetrans variants
+      // are non-goals; dynamic sync stays filtered (audio|tts|realtime).
       {
         id: 'qwencloud/qwen3-tts-flash',
         provider: 'qwencloud',
@@ -773,14 +779,25 @@ export function createDefaultModelRegistry(
 
   if (options.enableKimiProvider) {
     // Curated to Moonshot's current kimi chat ids per platform.kimi.ai
-    // (checked 2026-10-01); the live catalog's un-curated kimi-k2.6 and any
-    // legacy ids stay out, and the dynamic sync allowlists the same trio.
+    // (checked 2026-10-01; kimi-k3.1-pro added 2026-11-04 — the M4 sweep
+    // found it live in the 5-id catalog and chat-pinned it green: exact
+    // reply over 39 reasoning tokens). kimi-k3.1-pro is a thinking model
+    // AND rejects temperature≠1 upstream ("only 1 is allowed for this
+    // model", live 2026-11-04) — clients hitting that get the honest
+    // passthrough 400; the live catalog's un-curated kimi-k2.6 and any
+    // legacy ids stay out, and the dynamic sync allowlists the same set.
     models.push(
       {
         id: 'kimi/kimi-k3',
         provider: 'kimi',
         providerModel: 'kimi-k3',
         displayName: 'Kimi K3 via Moonshot API'
+      },
+      {
+        id: 'kimi/kimi-k3.1-pro',
+        provider: 'kimi',
+        providerModel: 'kimi-k3.1-pro',
+        displayName: 'Kimi K3.1 Pro via Moonshot API'
       },
       {
         id: 'kimi/kimi-k2.7-code',
@@ -951,15 +968,17 @@ export function createDefaultModelRegistry(
   if (options.enableHunyuanProvider) {
     // Curated to the international TokenHub Hy API Guide
     // (tencentcloud.com/document/product/1300/80695) — and confirmed by the
-    // live /models listing (2026-10-02): the 86-id multi-vendor TokenHub
-    // catalog carries exactly these two hy* chat ids (no hy3-preview on the
-    // intl surface). hy3-preview exists on CN surfaces and stays in the
-    // dynamic-sync allowlist, so it routes only when the live catalog
-    // actually lists it; translation-only hy-mt2-* and roleplay hy-role ids
-    // stay out either way. The hy-image-v3 image model enters as a curated
-    // static + `image-fast-hy` alias (2026-10-10 image round, roadmap spec
-    // #4); the dynamic-sync allowlist keeps hy-image ids out by design — the
-    // same statics-not-loosening rule as grok/minimax/zai-web.
+    // live /models listing (re-probed 2026-11-04: 98 ids; the hy* chat set
+    // is hy3 + hy4 + hy4-preview — hy3-preview is gone intl-side and left
+    // the dynamic-sync allowlist with it; translation-only hy-mt2-* and
+    // roleplay hy-role ids stay out either way). hy4 went GA beside
+    // hy4-preview but is NOT curated: the chat pin hit 401006 (model not in
+    // this account's Online-Inference-Service console list), so serving is
+    // unproven on our key — the hy4-preview static stays the flagship. The
+    // hy-image-v3 image model enters as a curated static + `image-fast-hy`
+    // alias (2026-10-10 image round, roadmap spec #4); the dynamic-sync
+    // allowlist keeps hy-image ids out by design — the same
+    // statics-not-loosening rule as grok/minimax/zai-web.
     models.push(
       {
         id: 'hunyuan/hy4-preview',
@@ -1065,10 +1084,12 @@ export function createDefaultModelRegistry(
   if (options.enableMinimaxTokenPlanProvider) {
     // Subscription-Key twin of the minimax catalog (live 2026-10-06,
     // docs/MINIMAX-TOKEN-PLAN-RESEARCH.md): the curated PAYG pair plus the
-    // Token-Plan-only MiniMax-M3.1-Flash-Preview, which /models never lists
-    // even under the Subscription Key — listModels() appends it so the
-    // dynamic sync can route it, and the aggregator allowlist keeps exactly
-    // these three ids.
+    // flash id. Curated 2026-10-06 as the Token-Plan-ONLY
+    // MiniMax-M3.1-Flash-Preview (never on /models, appended by the
+    // provider's listModels); upstream renamed it — since the 2026-11-04 M4
+    // sweep the stable MiniMax-M3.1-Flash lists on BOTH plans' /models and
+    // the append is retired, the aggregator allowlist keeps exactly these
+    // three chat ids.
     models.push(
       {
         id: 'minimax-token-plan/MiniMax-M3',
@@ -1083,10 +1104,10 @@ export function createDefaultModelRegistry(
         displayName: 'MiniMax M2.7 via MiniMax Token Plan'
       },
       {
-        id: 'minimax-token-plan/MiniMax-M3.1-Flash-Preview',
+        id: 'minimax-token-plan/MiniMax-M3.1-Flash',
         provider: 'minimax-token-plan',
-        providerModel: 'MiniMax-M3.1-Flash-Preview',
-        displayName: 'MiniMax M3.1 Flash Preview via MiniMax Token Plan'
+        providerModel: 'MiniMax-M3.1-Flash',
+        displayName: 'MiniMax M3.1 Flash via MiniMax Token Plan'
       },
       // Image twin of the PAYG static (2026-10-12): the Subscription Key is
       // ACCEPTED on /v1/image_generation (re-verified live — 200 + real image),
@@ -1287,13 +1308,15 @@ export function createDefaultModelRegistry(
 
   if (options.enablePerplexityProvider) {
     // Curated to Perplexity's Agent-API-hosted open-weight quartet (live
-    // /models verified 2026-10-08; slugs are `perplexity/<name>` on every
+    // /models re-verified 2026-11-04; slugs are `perplexity/<name>` on every
     // endpoint). The catalog also hosts cross-vendor slugs (anthropic/*,
     // openai/*, …) plus perplexity/deepseek-v4-pro-0813 and perplexity/sonar —
     // all stay un-curated. The dynamic /models sync allowlists the same
-    // PERPLEXITY_CURATED_MODELS slugs. Registry ids carry the double
-    // `perplexity/` prefix (provider namespace + upstream slug), the
-    // openrouter/nim precedent.
+    // PERPLEXITY_CURATED_MODELS slugs. 2026-11-04 (M4 sweep):
+    // nemotron-3-ultra-550b-a55b died upstream and swapped for
+    // nemotron-3.5-super-120b-a12b (live /v1/responses pin, exact reply).
+    // Registry ids carry the double `perplexity/` prefix (provider namespace
+    // + upstream slug), the openrouter/nim precedent.
     models.push(
       {
         id: 'perplexity/perplexity/kimi-k3',
@@ -1314,10 +1337,10 @@ export function createDefaultModelRegistry(
         displayName: 'GLM 5.3 Flash via Perplexity API'
       },
       {
-        id: 'perplexity/perplexity/nemotron-3-ultra-550b-a55b',
+        id: 'perplexity/perplexity/nemotron-3.5-super-120b-a12b',
         provider: 'perplexity',
-        providerModel: 'perplexity/nemotron-3-ultra-550b-a55b',
-        displayName: 'Nemotron 3 Ultra 550B via Perplexity API'
+        providerModel: 'perplexity/nemotron-3.5-super-120b-a12b',
+        displayName: 'Nemotron 3.5 Super 120B via Perplexity API'
       }
     );
   }
@@ -1567,12 +1590,13 @@ export function createDefaultModelRegistry(
   }
 
   if (options.enableOpenrouterProvider) {
-    // Curated top-20 chat ids from the live openrouter.ai catalog (verified
-    // 2026-10-07) — the weekly-token leaders from the provider roadmap plus
-    // the big-vendor flagships — plus the nano-banana image flagship (image
-    // generation round, 2026-10-09), so the sidebar works before the dynamic
-    // /models sync lands. providerModel is the full vendor/model id
-    // OpenRouter routes on.
+    // Curated chat ids from the live openrouter.ai catalog (verified
+    // 2026-10-07, refreshed 2026-11-04 — curation refresh #2) — the
+    // weekly-token leaders from the provider roadmap plus the big-vendor
+    // flagships — plus the nano-banana image flagship (image generation
+    // round, 2026-10-09), so the sidebar works before the dynamic /models
+    // sync lands. providerModel is the full vendor/model id OpenRouter
+    // routes on.
     models.push(
       {
         id: 'openrouter/deepseek/deepseek-v4.1-flash',
@@ -1682,60 +1706,42 @@ export function createDefaultModelRegistry(
         providerModel: 'openai/gpt-6.1-sol',
         displayName: 'OpenAI GPT 6.1 Sol via OpenRouter'
       },
+      // Curation refresh #2 (2026-11-04 M4 sweep): five curated ids died
+      // upstream — bytedance-seed/seedream-5-0-flash +
+      // black-forest-labs/flux.2-klein-4b (both vendors departed OpenRouter
+      // entirely; zero flux ids and the bytedance line continues as seed-*),
+      // and google/gemini-3.1-flash-tts-preview + openai/whisper-large-v3 +
+      // google/chirp-3 (OR dropped its WHOLE TTS/ASR lane — the 453-id
+      // catalog carries zero tts/whisper/chirp ids; native connectors cover
+      // TTS/ASR now). Replacements, each verified with a real generation
+      // before curation (the Phase-4-cheap-batch rule): gemini-4-argon —
+      // Gemini 4's arrival, exact reply $0.000206; gpt-6.1-terra-pro —
+      // exact reply, 1451 prompt tokens (reasoning-billed) $0.001741;
+      // kimi-k3.1-pro — exact reply over reasoning, $0.00206.
+      {
+        id: 'openrouter/google/gemini-4-argon',
+        provider: 'openrouter',
+        providerModel: 'google/gemini-4-argon',
+        displayName: 'Google Gemini 4 Argon via OpenRouter'
+      },
+      {
+        id: 'openrouter/openai/gpt-6.1-terra-pro',
+        provider: 'openrouter',
+        providerModel: 'openai/gpt-6.1-terra-pro',
+        displayName: 'OpenAI GPT 6.1 Terra Pro via OpenRouter'
+      },
+      {
+        id: 'openrouter/moonshotai/kimi-k3.1-pro',
+        provider: 'openrouter',
+        providerModel: 'moonshotai/kimi-k3.1-pro',
+        displayName: 'Moonshot Kimi K3.1 Pro via OpenRouter'
+      },
       {
         id: 'openrouter/google/gemini-nano-banana-2.1',
         provider: 'openrouter',
         providerModel: 'google/gemini-nano-banana-2.1',
         displayName: 'Google Nano Banana 2.1 via OpenRouter',
         kind: 'image' as const
-      },
-      // Statics-expansion round (2026-10-12): both verified with real
-      // generations through the provider's verbatim body shape (size "WxH"
-      // accepted upstream as-is — no provider translation needed). Seedream
-      // 5.0 Flash 200/6.4s JPEG $0.018; FLUX.2 Klein 4B 200/3.9s JPEG $0.014
-      // (image cost rides usage.completion_tokens × 4096-per-image billing).
-      {
-        id: 'openrouter/bytedance-seed/seedream-5-0-flash',
-        provider: 'openrouter',
-        providerModel: 'bytedance-seed/seedream-5-0-flash',
-        displayName: 'ByteDance Seedream 5.0 Flash via OpenRouter',
-        kind: 'image' as const
-      },
-      {
-        id: 'openrouter/black-forest-labs/flux.2-klein-4b',
-        provider: 'openrouter',
-        providerModel: 'black-forest-labs/flux.2-klein-4b',
-        displayName: 'FLUX.2 Klein 4B via OpenRouter',
-        kind: 'image' as const
-      },
-      // Audio statics (2026-10-26 audio Phase 1): the announced Audio APIs
-      // model set DRIFTED — live-probed, only these three serve today. The
-      // gemini TTS lane is pcm-only (Kore/Puck/Aoede/Charon verified of the
-      // Gemini prebuilt voice set); whisper-large-v3 is served via Groq
-      // (json/verbose_json only); chirp-3 works at ~$0.96/h. The announced
-      // openai/gpt-4o-mini-tts-2025-12-15 is a registry miss and
-      // mistralai/voxtral-mini-tts-2603 routes but provider-404s — both stay
-      // un-curated.
-      {
-        id: 'openrouter/google/gemini-3.1-flash-tts-preview',
-        provider: 'openrouter',
-        providerModel: 'google/gemini-3.1-flash-tts-preview',
-        displayName: 'Gemini 3.1 Flash TTS via OpenRouter',
-        kind: 'audio' as const
-      },
-      {
-        id: 'openrouter/openai/whisper-large-v3',
-        provider: 'openrouter',
-        providerModel: 'openai/whisper-large-v3',
-        displayName: 'Whisper Large v3 via OpenRouter',
-        kind: 'audio' as const
-      },
-      {
-        id: 'openrouter/google/chirp-3',
-        provider: 'openrouter',
-        providerModel: 'google/chirp-3',
-        displayName: 'Chirp 3 via OpenRouter',
-        kind: 'audio' as const
       },
       // Chat-audio-input statics (audio roadmap Part C, C-1 — live-verified
       // 2026-10-28 through the gateway on the marigold fixture): a curated

@@ -45,7 +45,7 @@ table notes the 2026-10-26 state.
 | `novita` | `https://api.novita.ai/v3/openai` | `NOVITA_API_KEY` | `deepseek/deepseek-v4.1-flash`, `zai-org/glm-5.3`, `moonshotai/kimi-k3` | Public `/models` (no key needed to list); `$100` sandbox credits / 90 days at signup; the path has drifted before — `/openai/v1` also answers today |
 | `siliconflow` | `https://api.siliconflow.com/v1` | `SILICONFLOW_API_KEY` | `Qwen/Qwen3.8-2.4T-A95B`, `zai-org/GLM-5.3`, `deepseek-ai/DeepSeek-V4.1-Flash` | Cheapest Qwen/GLM/DeepSeek serving; `.cn` twin at `https://api.siliconflow.cn/v1` |
 | `chutes` | `https://llm.chutes.ai/v1` | `CHUTES_API_KEY` | `moonshotai/Kimi-K3-TEE`, `Qwen/Qwen3.8-27B-TEE`, `zai-org/GLM-5.2-TEE` | **Free tier discontinued** (Feb 2026 announcement ended the 200 req/day early-access perk; now pay-as-you-go from ~$0.01/1M or ~$20/mo for 5000 req/day); default deployments carry a `-TEE` suffix in ids; public `/models` |
-| `sambanova` | `https://api.sambanova.ai/v1` | `SAMBANOVA_API_KEY` | `DeepSeek-V3.1`, `Meta-Llama-3.3-70B-Instruct`, `gpt-oss-120b` | Fast lane (published ~435 t/s); public `/models`; **no free tier since Aug 2026** — pay-as-you-go credits only; ids are un-namespaced CamelCase (`DeepSeek-V3.1` but `gpt-oss-120b`). Keys: cloud.sambanova.ai/apis |
+| `sambanova` | `https://api.sambanova.ai/v1` | `SAMBANOVA_API_KEY` | `MiniMax-M3.1-Flash`, `gemma-4-31B-it`, `Meta-Llama-3.3-70B-Instruct`, `gpt-oss-120b` | Fast lane (published ~435 t/s); public `/models`; **no free tier since Aug 2026** — pay-as-you-go credits only; ids are un-namespaced CamelCase. 2026-11-04 refresh: `DeepSeek-V3.1` died upstream — the two live newcomers curated in its place; `Whisper-Large-V3` left too (no ASR id remains — the preset is audio-less, see [Audio](#audio-tts--asr)). Keys: cloud.sambanova.ai/apis |
 | `nebius` | `https://api.tokenfactory.nebius.com/v1` | `NEBIUS_API_KEY` | `deepseek-ai/DeepSeek-V4-Pro`, `moonshotai/Kimi-K3`, `MiniMaxAI/MiniMax-M3` | Cost hyperscaler — AI Studio rebranded **Token Factory** (the old `api.studio.nebius.*` hosts are superseded); $1 trial credit (30 days, bank card required at signup); ids are case-sensitive org-prefixed; frequent deprecation waves (Aug 2026 notice); `/models` needs auth |
 | `baseten` | `https://inference.baseten.co/v1` | `BASETEN_API_KEY` | `zai-org/GLM-5.3`, `deepseek-ai/DeepSeek-V4-Pro`, `moonshotai/Kimi-K3` | New accounts start with signup credits (amount unlisted); org-prefixed slugs; `/models` needs auth — the curated statics carry the cold start; also serves a beta Anthropic-compatible `/messages` (unwired here). Keys: app.baseten.co/settings/api_keys |
 | `hyperbolic` | `https://api.hyperbolic.ai/inference/v1` | `HYPERBOLIC_API_KEY` | `glm-5.3`, `kimi-k3`, `deepseek-v4.1-flash` | **Prepaid balance — no free calls** (inference unlocks with a one-time $5+ deposit); ids are lowercase and un-prefixed; `api.hyperbolic.xyz` was **decommissioned 2026-06-02** — the `/inference/v1` path is the current surface; only `sk_live_`-format keys are accepted. Keys: app.hyperbolic.ai/settings/api-keys |
@@ -359,11 +359,11 @@ own docs pin a dialect and passed through verbatim everywhere else.
 
 | Preset | TTS | ASR | Notes |
 | --- | --- | --- | --- |
-| `groq` | ✓ orpheus pair | ✓ whisper pair | wav-only TTS, 200-char input ceiling; whisper ASR json/verbose_json/text |
+| `groq` | ✓ orpheus pair | ✓ whisper pair | wav-only TTS, 200-char input ceiling; whisper ASR json/verbose_json/text; the orpheus lane is behind Groq's console terms gate (re-probed 2026-11-04: `model_terms_required` on the renamed `canopylabs/orpheus-v1-english`) |
 | `deepinfra` | ✓ | ✓ | the audio plane lives on `https://api.deepinfra.com/v1` — NOT the chat preset's `/v1/openai` base (the gateway overrides per request) |
 | `siliconflow` | ✓ CosyVoice2 | — | voice ids are `model:voice` strings; their ASR lane is not OpenAI-shaped, not curated |
-| `sambanova` | — | ✓ | ASR model id is the host's CamelCase `Whisper-Large-v3`; json/text only |
-| together / cerebras / fireworks / chutes / nebius / baseten / hyperbolic / novita | — | — | no OpenAI-shaped audio documented; requests pass through and the host's own 404/error surfaces verbatim |
+| ~~`sambanova`~~ | — | — | RETIRED 2026-11-04: `Whisper-Large-V3`, its only ASR id, left the public /models — the preset claims no audio surface (raw passthrough below) |
+| together / cerebras / fireworks / chutes / nebius / baseten / hyperbolic / novita / sambanova | — | — | no OpenAI-shaped audio documented; requests pass through and the host's own 404/error surfaces verbatim |
 | custom / self-hosted | ✓ (passthrough) | ✓ (passthrough) | every param forwards verbatim — any host implementing the routes works |
 
 Curated audio statics (the `kind:'audio'` catalog entries, TTS + ASR in
@@ -377,7 +377,9 @@ filter keeps audio families out):
   `openai/whisper-large-v3`, `openai/whisper-large-v3-turbo` (ids
   verified against their public `/models`)
 - **siliconflow** — `FunAudioLLM/CosyVoice2-0.5B`
-- **sambanova** — `Whisper-Large-v3`
+- ~~**sambanova** — `Whisper-Large-V3`~~ (retired 2026-11-04 — the id left
+  the public /models; historical dialect: ASR-only, json/text, temperature
+  rejected)
 
 Custom endpoints curate their own via the `"audioModels"` config field
 (the `"imageModels"` analog):
@@ -426,11 +428,10 @@ verbatim.
   and `temperature` forward.
 - **deepinfra** — TTS formats mp3 | opus | flac | wav | pcm, speed
   0.25–4; ASR serves the full OpenAI response-format enum.
-- **sambanova ASR** — response_format json | text only (their docs say
-  the others answer plain text — pre-wired as an honest 400 instead);
-  no `temperature` knob documented, honest 400. The ~30s/448-token
-  community ceiling from the roadmap applies: long files answer the
-  upstream error verbatim — chunk short.
+- ~~**sambanova ASR**~~ — RETIRED 2026-11-04 (`Whisper-Large-V3` left the
+  public /models; the preset is audio-less — entry-less raw passthrough).
+  Historical dialect for the record: response_format json | text only,
+  temperature rejected, the ~30s/448-token community ceiling applied.
 - **siliconflow TTS** — formats mp3 | opus | wav | pcm, speed 0.25–4;
   `sample_rate`/`gain`/`references` have no gateway knob and are never
   sent.

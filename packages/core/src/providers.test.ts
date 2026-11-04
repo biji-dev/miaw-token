@@ -1694,7 +1694,7 @@ describe('createDefaultProviders minimax-token-plan registration', () => {
       return new Response(
         JSON.stringify({
           id: 'chatcmpl_tokenplan',
-          model: 'MiniMax-M3.1-Flash-Preview',
+          model: 'MiniMax-M3.1-Flash',
           choices: [{ message: { role: 'assistant', content: 'pong' } }]
         }),
         { status: 200, headers: { 'content-type': 'application/json' } }
@@ -1711,8 +1711,8 @@ describe('createDefaultProviders minimax-token-plan registration', () => {
     expect(provider!.keyStatus).toBeDefined();
 
     const response = await provider!.chatCompletion!({
-      model: 'minimax-token-plan/MiniMax-M3.1-Flash-Preview',
-      providerModel: 'MiniMax-M3.1-Flash-Preview',
+      model: 'minimax-token-plan/MiniMax-M3.1-Flash',
+      providerModel: 'MiniMax-M3.1-Flash',
       credential: {
         provider: 'minimax-token-plan',
         type: 'api-key',

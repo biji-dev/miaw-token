@@ -24,9 +24,12 @@ Reference rates (per platform.kimi.ai pricing, checked 2026-10-01, per 1M tokens
 
 | Model | Input | Output | Context |
 | --- | --- | --- | --- |
+| kimi-k3.1-pro (added 2026-11-04) | see [platform.kimi.ai](https://platform.kimi.ai) | — | — |
 | kimi-k3 | $3.00 | $15.00 | 1M |
 | kimi-k2.7-code | $0.95 | $4.00 | 262k |
 | kimi-k2.7-code-highspeed | $1.90 | $8.00 | 262k |
+
+**kimi-k3.1-pro dialect notes (live-pinned 2026-11-04):** a thinking model — a trivial prompt burned 39 reasoning tokens before the answer, so budget `max_tokens` like the other reasoning flagships; upstream rejects `temperature` ≠ 1 outright ("invalid temperature: only 1 is allowed for this model" — the honest passthrough 400 reaches the client); and the gateway's `kimi-k3*` effort-prefix match covers it (`effort: "low"` accepted, 200 exact reply).
 
 **kimi-k3 requires a minimum $1 top-up** on the account before it can be called — fresh pay-as-you-go accounts without a balance get refused on k3 specifically, while kimi-k2.7-code calls work (live check 2026-10-01: on a funded account the gate does not fire and k3 answers immediately). Cache-hit input bills at a fraction of the input rate (k3: $0.30, k2.7-code: $0.19 per 1M); usage reports break out `reasoning_tokens` and `cached_tokens`. Check [platform.kimi.ai](https://platform.kimi.ai) pricing for the exact current figures.
 
@@ -68,10 +71,11 @@ The curated static set keeps the sidebar usable before the first live sync:
 | Model | Curated id |
 | --- | --- |
 | Kimi K3 | `kimi/kimi-k3` |
+| Kimi K3.1 Pro (added 2026-11-04) | `kimi/kimi-k3.1-pro` |
 | Kimi K2.7 Code | `kimi/kimi-k2.7-code` |
 | Kimi K2.7 Code HighSpeed | `kimi/kimi-k2.7-code-highspeed` |
 
-The dynamic sync from `GET /api.moonshot.ai/v1/models` is allowlisted to the same trio. The live listing (verified 2026-10-01) carries exactly four chat ids — the curated trio plus the previous-gen `kimi-k2.6` (262k ctx, reasoning), which stays un-curated; no deprecated `moonshot-v1-*` ids are listed upstream anymore, and the allowlist keeps any legacy/un-curated churn from ever routing. The curated map is swappable in `packages/core/src/models.ts` when Moonshot ships new ids.
+The dynamic sync from `GET /api.moonshot.ai/v1/models` is allowlisted to the same four. The live listing (re-probed 2026-11-04: exactly 5 ids) carries the curated set plus the previous-gen `kimi-k2.6` (262k ctx, reasoning), which stays un-curated; no deprecated `moonshot-v1-*` ids are listed upstream anymore, and the allowlist keeps any legacy/un-curated churn from ever routing. The curated map is swappable in `packages/core/src/models.ts` when Moonshot ships new ids.
 
 Kimi's thinking models emit reasoning deltas (`reasoning_content`), which are forwarded when the model streams them; kimi-k3 is thinking-only (`supports_thinking_type: "only"`, reasoning efforts low/high/max with default **max**, 1M context). Like the other thinking-by-default flagships, give `max_tokens` generous headroom (the integration tests use 4096).
 

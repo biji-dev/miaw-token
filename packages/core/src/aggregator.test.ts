@@ -986,7 +986,7 @@ describe('Aggregator', () => {
     const response = await aggregator.createImageEdit({
       authToken: 'local-key',
       body: {
-        model: 'openrouter/black-forest-labs/flux.2-klein-4b',
+        model: 'openrouter/google/gemini-nano-banana-2.1',
         prompt: 'remove the red circle and draw a green square',
         image: 'iVBORw0KGgo='
       }
@@ -994,8 +994,8 @@ describe('Aggregator', () => {
 
     expect(imageEdit).toHaveBeenCalledWith(
       expect.objectContaining({
-        model: 'black-forest-labs/flux.2-klein-4b',
-        providerModel: 'black-forest-labs/flux.2-klein-4b',
+        model: 'google/gemini-nano-banana-2.1',
+        providerModel: 'google/gemini-nano-banana-2.1',
         prompt: 'remove the red circle and draw a green square',
         image: 'iVBORw0KGgo=',
         responseFormat: 'b64_json'
@@ -1154,28 +1154,44 @@ describe('Aggregator', () => {
     expect(response).toEqual({ created: 1, data: [{ b64_json: 'x' }] });
   });
 
-  it('adds the OpenRouter statics-expansion image ids to the static registry when enabled', () => {
-    // 2026-10-12 statics round: both ids verified with real generations
-    // through the provider's verbatim body shape BEFORE curation (see the
-    // models.ts comment) — seedream-5-0-flash and flux.2-klein-4b join the
-    // nano-banana flagship as curated statics.
+  it('carries the OpenRouter curation-refresh-#2 swaps in the static registry when enabled', () => {
+    // 2026-11-04 (M4 sweep): seedream-5-0-flash + flux.2-klein-4b (both
+    // vendors departed OR) and the whole TTS/ASR trio left the catalog —
+    // un-curated. The three replacements were verified with real
+    // generations BEFORE curation (the Phase-4-cheap-batch rule; see the
+    // models.ts comment).
     const aggregator = new Aggregator({
       registry: createDefaultModelRegistry({ enableOpenrouterProvider: true })
     });
+    const ids = aggregator.listModels().map((model) => model.id);
 
+    // Dead ids gone…
+    for (const dead of [
+      'openrouter/bytedance-seed/seedream-5-0-flash',
+      'openrouter/black-forest-labs/flux.2-klein-4b',
+      'openrouter/google/gemini-3.1-flash-tts-preview',
+      'openrouter/openai/whisper-large-v3',
+      'openrouter/google/chirp-3'
+    ]) {
+      expect(ids).not.toContain(dead);
+    }
+    // …replacements present.
     expect(aggregator.listModels()).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
-          id: 'openrouter/bytedance-seed/seedream-5-0-flash',
+          id: 'openrouter/google/gemini-4-argon',
           provider: 'openrouter',
-          providerModel: 'bytedance-seed/seedream-5-0-flash',
-          kind: 'image'
+          providerModel: 'google/gemini-4-argon'
         }),
         expect.objectContaining({
-          id: 'openrouter/black-forest-labs/flux.2-klein-4b',
+          id: 'openrouter/openai/gpt-6.1-terra-pro',
           provider: 'openrouter',
-          providerModel: 'black-forest-labs/flux.2-klein-4b',
-          kind: 'image'
+          providerModel: 'openai/gpt-6.1-terra-pro'
+        }),
+        expect.objectContaining({
+          id: 'openrouter/moonshotai/kimi-k3.1-pro',
+          provider: 'openrouter',
+          providerModel: 'moonshotai/kimi-k3.1-pro'
         })
       ])
     );
@@ -2622,10 +2638,14 @@ describe('Aggregator', () => {
         hunyuan: {
           id: 'hunyuan',
           async listModels() {
-            // TokenHub docs (2026-10-01): the Hunyuan catalog mixes in the
-            // translation-only hy-mt2-* and roleplay hy-role / hunyuan-role-*
-            // families — specialized ids must never route as chat models.
-            return ['hy4-preview', 'hy3', 'hy3-preview', 'hy-mt2-pro', 'hunyuan-role-latest'];
+            // TokenHub docs (2026-10-01); live intl /models re-probed
+            // 2026-11-04 (M4 sweep): hy3-preview is gone intl-side (dropped
+            // from the allowlist with it) while hy4 went GA — left
+            // un-curated until the console gate lets a chat pin through.
+            // The catalog mixes in the translation-only hy-mt2-* and
+            // roleplay hy-role / hunyuan-role-* families — specialized ids
+            // must never route as chat models.
+            return ['hy4-preview', 'hy4', 'hy3', 'hy-mt2-pro', 'hunyuan-role-latest'];
           }
         } as never
       }
@@ -2634,10 +2654,8 @@ describe('Aggregator', () => {
     await aggregator.refreshDynamicModels();
     const ids = aggregator.listModels().map((model) => model.id);
 
-    expect(ids).toEqual(
-      expect.arrayContaining(['hunyuan/hy4-preview', 'hunyuan/hy3', 'hunyuan/hy3-preview'])
-    );
-    expect(ids.filter((id) => /hy-mt2|hy-role|hunyuan-role/.test(id))).toEqual([]);
+    expect(ids).toEqual(expect.arrayContaining(['hunyuan/hy4-preview', 'hunyuan/hy3']));
+    expect(ids.filter((id) => /hy-mt2|hy-role|hunyuan-role|hy3-preview|^hunyuan\/hy4$/.test(id))).toEqual([]);
   });
 
   it('syncs the minimax catalog allowlisted to the curated minimax chat ids', async () => {
@@ -2672,18 +2690,18 @@ describe('Aggregator', () => {
     expect(ids.filter((id) => /highspeed|M2\.5|M2\.1|MiniMax-M2$/.test(id))).toEqual([]);
   });
 
-  it('syncs the minimax-token-plan catalog to the curated trio incl. the Token-Plan-only id', async () => {
+  it('syncs the minimax-token-plan catalog to the curated trio incl. the flash id', async () => {
     const aggregator = new Aggregator({
       registry: [],
       providers: {
         'minimax-token-plan': {
           id: 'minimax-token-plan',
           async listModels() {
-            // The provider appends the Token-Plan-only id to the PAYG-shaped
-            // /models answer (live 2026-10-06: /models never lists it even
-            // under the Subscription Key); the allowlist keeps exactly the
-            // curated trio, so legacy generations never route.
-            return ['MiniMax-M3', 'MiniMax-M2.7', 'MiniMax-M2.5', 'MiniMax-M3.1-Flash-Preview'];
+            // Live 2026-11-04 (M4 sweep): BOTH plans' /models list the stable
+            // MiniMax-M3.1-Flash (the -Preview-only append is retired); the
+            // allowlist keeps exactly the curated trio, so legacy
+            // generations never route.
+            return ['MiniMax-M3.1-Flash', 'MiniMax-M3', 'MiniMax-M2.7', 'MiniMax-M2.5'];
           }
         } as never
       }
@@ -2696,7 +2714,7 @@ describe('Aggregator', () => {
       expect.arrayContaining([
         'minimax-token-plan/MiniMax-M3',
         'minimax-token-plan/MiniMax-M2.7',
-        'minimax-token-plan/MiniMax-M3.1-Flash-Preview'
+        'minimax-token-plan/MiniMax-M3.1-Flash'
       ])
     );
     expect(ids.filter((id) => /M2\.5|highspeed/.test(id))).toEqual([]);
@@ -2744,15 +2762,17 @@ describe('Aggregator', () => {
         perplexity: {
           id: 'perplexity',
           async listModels() {
-            // Live /models (2026-10-08): 52 cross-vendor slugs — anthropic/*,
-            // openai/*, google/*, xai/* — plus perplexity/sonar and
-            // perplexity/deepseek-v4-pro-0813 next to the curated open-weight
-            // quartet; only the quartet may route.
+            // Live /models (re-probed 2026-11-04, M4 sweep: 54 ids):
+            // cross-vendor slugs — anthropic/*, openai/*, google/*, xai/* —
+            // plus perplexity/sonar and perplexity/deepseek-v4-pro-0813 next
+            // to the curated open-weight quartet (nemotron-3-ultra died
+            // upstream, swapped for nemotron-3.5-super); only the quartet
+            // may route.
             return [
               'perplexity/kimi-k3',
               'perplexity/glm-5.3',
               'perplexity/glm-5.3-flash',
-              'perplexity/nemotron-3-ultra-550b-a55b',
+              'perplexity/nemotron-3.5-super-120b-a12b',
               'perplexity/sonar',
               'perplexity/deepseek-v4-pro-0813',
               'anthropic/claude-sonnet-5-5',
@@ -2769,13 +2789,13 @@ describe('Aggregator', () => {
     const ids = aggregator.listModels().map((model) => model.id);
 
     // The double `perplexity/` prefix is provider namespace + upstream slug
-    // (the openrouter/nim precedent); nothing else from the 52-id catalog
+    // (the openrouter/nim precedent); nothing else from the 54-id catalog
     // leaks into the gateway catalog.
     expect(ids).toEqual([
       'perplexity/perplexity/kimi-k3',
       'perplexity/perplexity/glm-5.3',
       'perplexity/perplexity/glm-5.3-flash',
-      'perplexity/perplexity/nemotron-3-ultra-550b-a55b'
+      'perplexity/perplexity/nemotron-3.5-super-120b-a12b'
     ]);
   });
 
