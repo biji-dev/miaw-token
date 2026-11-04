@@ -279,14 +279,15 @@ describe('provider catalog', () => {
     // the edit lane on the same images endpoint. Audio Phase 1 (2026-10-26):
     // the announced Audio APIs lanes (drifted model set) add both speech
     // capabilities. Part C (2026-10-27): verbatim input_audio passthrough on
-    // a curated audio-in shortlist adds 'audio-input'.
+    // a curated audio-in shortlist adds 'audio-input'. 2026-11-04 (M4
+    // sweep): OR dropped its whole TTS/ASR lane — the speech capabilities
+    // leave with the dead statics (native connectors cover TTS/ASR);
+    // audio-input stays (the C-1 shortlist all re-verified live).
     expect(getProviderDescriptor('openrouter')?.capabilities).toEqual([
       'chat',
       'stream',
       'image-generation',
       'image-edit',
-      'speech-generation',
-      'speech-transcription',
       'audio-input'
     ]);
   });

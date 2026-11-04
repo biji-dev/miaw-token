@@ -101,9 +101,11 @@ describe('openAICompatibleEndpointDescriptors', () => {
   });
 
   it('claims the audio halves exactly where the dialect table covers them (audio Phase 3, spec #10)', () => {
-    // groq + deepinfra: both halves. siliconflow: TTS only. sambanova: ASR
-    // only. together (audio-less preset) and novita (shape ⚠ uncurated):
-    // neither. Custom hosts: both (the passthrough).
+    // groq + deepinfra: both halves. siliconflow: TTS only. sambanova: the
+    // ASR-only claim RETIRED 2026-11-04 (M4 sweep — Whisper-Large-V3 left
+    // its catalog; audio-less like together). together (audio-less preset)
+    // and novita (shape ⚠ uncurated): neither. Custom hosts: both (the
+    // passthrough).
     const [together, deepinfra, siliconflow, sambanova, novita, vllm] = openAICompatibleEndpointDescriptors({
       endpoints: [
         { name: 'together' },
@@ -121,7 +123,7 @@ describe('openAICompatibleEndpointDescriptors', () => {
     expect(siliconflow!.capabilities).toContain('speech-generation');
     expect(siliconflow!.capabilities).not.toContain('speech-transcription');
     expect(sambanova!.capabilities).not.toContain('speech-generation');
-    expect(sambanova!.capabilities).toContain('speech-transcription');
+    expect(sambanova!.capabilities).not.toContain('speech-transcription');
     expect(together!.capabilities).not.toContain('speech-generation');
     expect(together!.capabilities).not.toContain('speech-transcription');
     expect(novita!.capabilities).not.toContain('speech-generation');
