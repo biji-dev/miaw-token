@@ -48,7 +48,7 @@ The full-landscape accounting. "Have" = shipped and live-verified on our keys un
 - **Tools on the remaining connectors** — codex, openai-subscription, zai-web, mimo, and the browser-bridge web tier other than qoder-web answer honest 400s; each needs its own probe round.
 - **Conditional providers:** Doubao (CN account-gated), StepFun Step Plan (marginal — `step-5-preview` already reachable via hunyuan dynamic sync); investigated-not-built: "zen" free upstream, dsh no-login MiMo, MiMo Token Plan / Anthropic endpoint (blocked on upstream confirmation).
 - ~~anthropic direct-API tier (dormant)~~ — **CLOSED 2026-10-25 (roadmap Part B §14 shipped + live-verified)**: dual auth surfaced on the one connector (Connect key form → runtime store, wins over OAuth until removed — hermetic + gateway-live proven), haiku-4-5 → haiku-5-5 curated, direct-key battery 7/7, thinking dialect live-corrected to `adaptive` + `output_config.effort` (fleet-wide retirement of `enabled`+budget), 5.5 thinking text server-redaction pinned.
-- **New-provider intake queue (2026-10-25)** — **Cohere** dedicated connector queued (roadmap Part B §15: Command A+ on the OpenAI-compatible Chat v2 surface, trial keys); **inference-host preset pack** queued as one session (Cerebras / SambaNova / Nebius / Chutes / Baseten / DeepInfra / Fireworks / Hyperbolic presets in the `openai-compatible` lane — no dedicated connectors); AI21 / Bedrock-Nova / Azure OpenAI / Vertex-Foundry / Meta recorded as skips (§3a).
+- ~~**New-provider intake queue (2026-10-25)**~~ — **DRAINED 2026-10-26**: **Cohere** connector SHIPPED hermetic-first (roadmap Part B §15, `e2b8e07` — the funded-key live battery remains the standing rider) and the **inference-host preset pack** SHIPPED (`e3043cf` — compat presets 8→12, hermetic, never keys); AI21 / Bedrock-Nova / Azure OpenAI / Vertex-Foundry / Meta recorded as skips (§3a).
 
 ### Hold / parked (blocked or waiting — unblock condition named)
 
@@ -64,8 +64,8 @@ The full-landscape accounting. "Have" = shipped and live-verified on our keys un
 | `glm-5.3-flashx` on zai-subscription | user plan tier | higher tier (429 code 1311 plan-gated on our key; id listed + routed) |
 | Perplexity Router API (native chat/messages) | Perplexity | limited-preview access granted (Agent API serves today) |
 | Qoder Cloud Agents API | — | parked by verdict (sandbox billing; roadmap Part B §13) |
-| M2 connector-guides staleness sweep | — | due ~2026-11, then quarterly (first run recipe in `.zcode/tasks/archive/01–06`) |
-| M4 model watch list | — | monthly: deepseek-v4.1-pro launch, haiku-5-5 curated swap (successor shipped 2026-10-07 — rides roadmap §14), qwen3.7-max PAYG retirement, Qwen4, GLM-5.4/5.5 rumors, `glm-5.3-prime` availability, OR `space-bunny-alpha` intake |
+| M2 connector-guides staleness sweep | — | next due ~2027-02 (quarterly; 2nd run DONE 2026-11-04 — 32 findings fixed, 1 high; recipe in `.zcode/tasks/archive/01–06`) |
+| M4 model watch list | — | monthly; 2026-11-04 run DONE (§4d — first real drift found + §4c rows 5–11 burned in the same-day catalog-update session `a209c61`). Next: ~early Dec — current watches: `gemini-4-argon` intake follow-through, `kimi-k3.1-pro` line, `gpt-6.1-terra`/`-pro`, `hy4` GA window, deepseek-v4.1-pro launch, Qwen4, GLM-5.4/5.5 rumors, `space-bunny-alpha` intake |
 
 ## 1. API surfaces the gateway exposes
 
