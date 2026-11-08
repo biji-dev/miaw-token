@@ -430,8 +430,17 @@ export async function* parseMinimaxWebStream(
         finishReason = message.finish_reason;
       }
       const content = message.msg_content;
-      if (typeof content === 'string' && /^\[Error\]/i.test(content.trim())) {
-        throw classifyMinimaxInStreamError(content.trim());
+      if (typeof content === 'string' && content.trim().length > 0) {
+        // Drift pinned live 2026-11-08: error restatements no longer carry
+        // the historical `[Error]` prefix — the Token Plan 2067 wall arrives
+        // bare ("42212:The Token Plan usage limit …") on a restatement whose
+        // own finish_reason is "error". Any error-finish restatement is an
+        // upstream failure surface; answers finish stop/normal and never
+        // take this branch. The `[Error]` prefix stays accepted for
+        // restatements that carry it without an error finish_reason.
+        if (message.finish_reason === 'error' || /^\[Error\]/i.test(content.trim())) {
+          throw classifyMinimaxInStreamError(content.trim());
+        }
       }
     }
     // role:"user" frames echo our own prompt — dropped on purpose.

@@ -281,6 +281,38 @@ describe('parseMinimaxWebStream', () => {
       collect(parseMinimaxWebStream(sseResponse(body).body!, { model: 'minimax-web/minimax-m3' }))
     ).rejects.toThrow(/model selection|invalid params|reasoning_effort/i);
   });
+
+  it('classifies error-finish restatements without the [Error] prefix (drift pinned 2026-11-08)', async () => {
+    // Live-captured 2026-11-08: the Token Plan 2067 quota wall arrives bare
+    // on a restatement with finish_reason "error" — no `[Error]` prefix, so
+    // the prefix gate alone surfaced the generic stream error instead of the
+    // honest tier wall.
+    const body = [
+      'data:{"type":6,"agent_message_chunk":{"msg_id":"msg-x","chunk_index":0,"finish":true,"finish_reason":"error","role":"assistant"}}',
+      '',
+      'data:{"type":2,"agent_message":{"msg_id":"msg-x","role":"assistant","msg_content":"42212:The Token Plan usage limit has been reached. To avoid interruption, please upgrade your plan or buy credits and turn on auto consumption. (2067)","finish_reason":"error","usage":{"total_tokens":0,"context_window":450000}}}',
+      ''
+    ].join('\n');
+    await expect(
+      collect(parseMinimaxWebStream(sseResponse(body).body!, { model: 'minimax-web/minimax-m3' }))
+    ).rejects.toThrow(MinimaxWebTierError);
+    await expect(
+      collect(parseMinimaxWebStream(sseResponse(body).body!, { model: 'minimax-web/minimax-m3' }))
+    ).rejects.toThrow(/Token Plan usage limit/);
+  });
+
+  it('never classifies a normal answer restatement as an error', async () => {
+    const body = [
+      'data:{"type":6,"agent_message_chunk":{"chunk_index":0,"msg_content":"miaw"}}',
+      '',
+      'data:{"type":2,"agent_message":{"role":"assistant","msg_content":"miaw","finish_reason":"stop","usage":{"input_tokens":5,"output_tokens":1}}}',
+      ''
+    ].join('\n');
+    const events = await collect(
+      parseMinimaxWebStream(sseResponse(body).body!, { model: 'minimax-web/minimax-m3' })
+    );
+    expect(events.length).toBeGreaterThan(0);
+  });
 });
 
 describe('classifyMinimaxInStreamError', () => {
