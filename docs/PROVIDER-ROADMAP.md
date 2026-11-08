@@ -300,6 +300,47 @@ anonymous-session trap as the login capture — it already gates on an
 accessToken-bearing payload, no change needed. Offline baseline now
 998 / 101; live grok-web re-run 4/4.
 
+**2026-11-08 (second run — the scheduled mid-November sweep)** — full
+`MIAW_INTEGRATION` suite (99 passed / 35 failed / 10 skipped of 144, run
+twice — one audio case flipped between runs, both states classified below)
++ per-bridge gateway probes (generate + stream through `:3000`) for all
+eight session-based surfaces. **One protocol churn found and fixed
+forward; every other failure classified env-expiry, quota, or transient.**
+The churn: minimax-web error restatements no longer carry the `[Error]`
+prefix (raw-frame capture pinned it — the Token Plan 2067 wall arrives as
+`"42212:The Token Plan usage limit …"` on an error-finish restatement), so
+the classifier never fired and the quota wall surfaced as the generic
+stream error. Fix: the classifier keys on the restatement's error finish
+(prefix optional), answers finish stop/normal and never classify —
+`MinimaxWebTierError` with the upstream detail now surfaces through the
+gateway (live-verified). Offline baseline 2302 / 144 after the fix.
+
+| Surface | Verdict | Evidence / notes |
+| --- | --- | --- |
+| deepseek-web | healthy | suite all green; gateway generate 1s + stream 3 deltas ("miaw"); PoW solver + AWS WAF posture intact |
+| grok-web | healthy (transient) | gateway generate green; one documented free-tier empty turn (`GrokWebEmptyTurnError`, 91d8ba9 shape) on a back-to-back stream, green on re-probe 3 deltas |
+| kimi-web | healthy | token refresh exchange healthy; suite + gateway generate/stream green |
+| mimo-web | env-expiry | honest `MimoWebSessionExpiredError` — serviceToken aged out AND the passport re-mint was rejected (passToken rotated/expired upstream); needs `npm run auth:mimo-web` |
+| minimax-web | churn-fixed + env (quota) | the drift fix above; with it surfaced: **Token Plan 2067 usage-limit wall — the same wall as the minimax-token-plan API twin, the account's shared plan quota is drained** (JWTs themselves valid to 2026-11-14); resets on the plan window, no re-auth needed |
+| chatgpt-web | env-expiry | honest `ChatgptWebSessionExpiredError` HTTP 401 — the 2026-10-24 extractor jar has aged out; re-capture via `npm run extract:chatgpt-web` |
+| gemini-web | healthy | suite + gateway generate 6s / stream 4s green; PSIDTS auto-refresh holding |
+| qwencloud-web | env-expiry | honest `QwencloudWebSessionExpiredError` (user info returned no sec token); needs `npm run auth:qwencloud-web` |
+| qwen-web (adjacent) | env-expiry | chat creation returns no chat id — the `QWEN_WEB_TOKEN` JWT expired 2026-10-21 (3 weeks stale); re-harvest per docs/QWEN-WEB-GUIDE.md |
+| qoder-web (adjacent) | env (account wall) | in-band 403 code 112 with `pricingUrl` — the plan/credit wall, session itself valid |
+| qwencloud (adjacent) | env (quota) | `AllocationQuota.FreeTierOnly` 403 on chat statics + TTS + omni audio lanes (the known quota-blocked pin) |
+| minimax-token-plan (adjacent) | env (quota) | 2067 usage-limit + 429 rate-limit retries — same Token Plan window as minimax-web above |
+| mistral voxtral / mimo audio (adjacent) | transient | voxtral "unable to hear" failed run 1, green run 2 (audio_tokens 375); mimo-v2.6-pro audio 400'd once in-suite, direct re-probe 200 with audio_tokens metered on both pro + flash — no dialect churn |
+
+Riders at start: **groq orpheus terms gate still UP** — one cheap TTS call
+on `canopylabs/orpheus-v1-english` answered 400 `model_terms_required`
+(dedi's console one-click still pending; TTS battery stays queued on it).
+**No `COHERE_API_KEY` in `.env`** — the cohere rider unchanged (note only).
+
+Env debt owed user-side (no code): chatgpt-web extractor re-capture,
+mimo-web re-login, qwencloud-web re-auth, qwen-web token re-harvest; the
+minimax Token Plan quota window; qoder plan credits. No follow-up fix
+sessions queued — nothing bigger than the one fix-forward landed.
+
 ### M2 run log
 
 **2026-10-07 (first run, early — guides were current as of 2026-10-06 but

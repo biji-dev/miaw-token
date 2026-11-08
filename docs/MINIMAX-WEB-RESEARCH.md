@@ -142,6 +142,14 @@ NOT the numeric `type` (the reference warns codes renumber). Frame kinds observe
   `agent_message` whose `msg_content` starts with `[Error] 400 {"type":"error",...}`
   (e.g. `invalid reasoning_effort` when the model object is wrong). The parser
   detects this and throws honestly instead of returning the error text as chat.
+  **Drift 2026-11-08 (M1 round)**: error restatements no longer carry the
+  `[Error]` prefix — the Token Plan 2067 wall arrives bare, `msg_content`
+  `"42212:The Token Plan usage limit has been reached. … (2067)"` on a
+  restatement whose own `finish_reason` is `"error"`. The classifier now keys
+  on the restatement's error finish (prefix optional); answers finish
+  stop/normal and never classify. Without the fix the quota wall surfaced as
+  the generic "in-stream error before any message text" instead of
+  `MinimaxWebTierError` with the upstream detail.
 
 ## Models (free tier, live-probed 2026-10-05 — all five complete)
 
